@@ -40,6 +40,7 @@ const T := {
 	"sea_1": "A fleet carries armies over the water. Walk an army to a lit beach beside your fleet, or into a port, and it boards.",
 	"sea_2": "Select the fleet and tap the sea to sail: the shaded water is how far it gets this turn, and the wind matters. Tap a lit beach to land the troops aboard.",
 	"sea_3": "Enemy fleets can fight yours at sea, and a fleet that lies off an enemy harbour blockades its trade.",
+	"sea_4": "In a sea battle tap a ship to command it and a double tap takes the whole fleet. Shift or Ctrl click adds a ship; on a touch screen press and hold a ship, then tap more and press Done. Shift and drag (or hold on open water, then drag) draws a box. With several ships selected pick Line abreast, Line ahead or As they are, then tap the sea.",
 	# 8. Diplomacy and goals
 	"dip_1": "Open Diplomacy to see every nation. You can propose trade or an alliance, give a gift, or declare war. The answer comes when the turn ends. A sea lane between your port and another nation's pays, and carries ships, only while you trade with that nation or are allied.",
 	"dip_2": "Trust matters: nations that trust you accept more, and breaking a treaty or attacking a friend costs you trust.",
@@ -156,7 +157,7 @@ const SECTIONS := [
 	{"id": "siege", "title": "Sieges", "lines": ["siege_1", "siege_2", "siege_3"]},
 	{"id": "battle", "title": "Battles and the chips", "lines": ["battle_1", "battle_2", "battle_3"]},
 	{"id": "weather", "title": "Weather", "lines": ["weather_1", "weather_2", "weather_3", "weather_4"]},
-	{"id": "sea", "title": "The sea", "lines": ["sea_1", "sea_2", "sea_3"]},
+	{"id": "sea", "title": "The sea", "lines": ["sea_1", "sea_2", "sea_3", "sea_4"]},
 	{"id": "dip", "title": "Diplomacy and goals", "lines": ["dip_1", "dip_2", "dip_3"]},
 	{"id": "ways", "title": "Three ways to play", "lines": ["ways_1", "ways_2", "ways_3"]},
 ]

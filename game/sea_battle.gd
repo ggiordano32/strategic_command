@@ -182,6 +182,25 @@ var _box_b := Vector2.ZERO
 var _pinch_d := 0.0
 var _last_tap_t := -10.0
 var _last_tap_ship := -1
+# multi-select (2026-11-10): the set is `selection` (the first is the focus), add mode is the touch way to add and remove
+const LONG_ADD := 0.48             # a long press on a ship enters add mode
+const FORM_ABREAST_M := 70.0       # the formations' spacing, metres
+const FORM_AHEAD_M := 90.0
+const FORMS := [["Line abreast", "sea_form_abreast", "abreast"], ["Line ahead", "sea_form_ahead", "ahead"], ["As they are", "sea_form_asis", "asis"]]
+var add_mode := false              # taps add or remove ships (the capsule's Done ends it)
+var formation := "abreast"         # a tap on the sea with several ships selected: abreast / ahead / asis (remembered for the battle)
+var test_shift := false            # testing aids: Shift / Ctrl count as held
+var test_ctrl := false
+var _press_shift := false          # Shift was held when this press began (a drag from it is the box)
+var _lp_fired := false             # the long press on a ship fired: the release is not a tap
+var _last_card := -1
+var _last_card_t := -10.0
+var _sel_capsule: PanelContainer = null
+var _cap_label: Label = null
+var _sel_sum: Label = null
+var _card_lit := {}                # ship -> the card wears the selected rim
+var _rim_on: StyleBox = null
+var _rim_off: StyleBox = null
 var _calpha := 1.0                 # co-op: interpolation between the last two ticks
 var _hud_shim = null
 var _sc: ScrollContainer = null
@@ -336,6 +355,7 @@ func _process(delta: float) -> void:
 					w.remove_at(0)
 			_wake[s] = w
 	_age_fx(delta)
+	_long_press_tick()
 	_inset_tick(delta)
 	if sim.decided_tick >= 0 and _decided_at < 0.0:
 		_decided_at = _clock
@@ -351,6 +371,30 @@ func _process(delta: float) -> void:
 		_sky.queue_redraw()
 	_rose.queue_redraw()
 	_refresh_hud()
+
+
+## A finger held on one of our ships for LONG_ADD seconds without moving: add mode, and she joins the set.
+func _long_press_tick() -> void:
+	if _touch.size() != 1 or _dragging or _boxing or _lp_fired or not interactive or _clock - _press_t < LONG_ADD:
+		return
+	var p: Vector2 = _touch.values()[0]
+	if p.distance_to(_press_pos) > DRAG_PX:
+		return
+	var s := v3.ship_at(_press_pos) if v3 != null else _ship_at(_world(_press_pos))
+	if s < 0 or sim.u_side[s] != player_side or sim.u_state[s] != SeaSim.S_SAIL:
+		return
+	if not _mine(s):
+		return
+	_lp_fired = true
+	if not add_mode:
+		add_mode = true
+		if not selection.has(s):
+			selection.append(s)
+		arm = ""
+		_refresh_bar()
+	else:
+		toggle_ship(s)
+	_update_capsule()
 
 
 func _alpha() -> float:
@@ -1150,7 +1194,7 @@ func _build_hud() -> void:
 		_follow_btn.toggle_mode = true
 		_follow_btn.custom_minimum_size = Vector2(46, 34)
 		BTheme.plate(_follow_btn, true)
-		Kit.tip(_follow_btn, "Follow", "The camera follows the selected ship. Dragging the view lets go. A double tap on her card follows her too.")
+		Kit.tip(_follow_btn, "Follow", "The camera follows the selected ship. Dragging the view lets go. A double tap on her card follows her too when she is your only ship or the whole fleet is selected.")
 		top.add_child(_follow_btn)
 	_book_btn = Kit.icon_button("Ships", "units", _open_book, 64, Kit.FONT_SMALL)
 	_book_btn.name = "sea_book_button"
@@ -1209,6 +1253,11 @@ func _build_hud() -> void:
 	_cards.add_theme_constant_override("separation", 3)
 	_cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(_cards)
+	_sel_sum = Kit.label("", 12, Kit.COL_GOLD, true)
+	_sel_sum.name = "sea_sel_summary"
+	_sel_sum.visible = false
+	_sel_sum.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cards.add_child(_sel_sum)
 	for s in sim.n_units:
 		if sim.u_side[s] == player_side:
 			var card := _ship_card(s)
@@ -1255,6 +1304,7 @@ func _build_hud() -> void:
 	if not _key_panel.visible and not SeaKey.hinted:
 		SeaKey.hinted = true
 		_show_hint("Not sure what a line means? Tap Key, top right.")
+	_build_select_capsule(root)
 	book = SeaBook.new()
 	book.closed.connect(_book_closed)
 	root.add_child(book)
@@ -1263,7 +1313,13 @@ func _build_hud() -> void:
 
 func _ship_card(s: int) -> Control:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", Kit.box(Color(0.08, 0.1, 0.12, 0.82), 5, 5))
+	if _rim_off == null:
+		_rim_off = Kit.box(Color(0.08, 0.1, 0.12, 0.82), 5, 5)
+		var on := Kit.box(Color(0.12, 0.1, 0.06, 0.9), 5, 5)
+		on.border_color = Kit.COL_GOLD
+		on.set_border_width_all(2)
+		_rim_on = on
+	p.add_theme_stylebox_override("panel", _rim_off)
 	p.custom_minimum_size = Vector2(132, 0)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 1)
@@ -1328,11 +1384,27 @@ func _card_input(e: InputEvent, s: int) -> void:
 	if not _mine(s):
 		_not_mine_hint(s)
 		return
-	if selection == [s] and _clock - _last_tap_t < DOUBLE_TAP * 2.0:
-		_center_on_ship(s, true)
-	selection = [s]
-	_last_tap_t = _clock
-	_refresh_bar()
+	var mb := e as InputEventMouseButton
+	var addh := add_mode or mb.shift_pressed or mb.ctrl_pressed or _shift_held() or _ctrl_held()
+	var dbl := _last_card == s and _clock - _last_card_t < DOUBLE_TAP * 2.0
+	_last_card = s
+	_last_card_t = _clock
+	if addh:
+		toggle_ship(s)
+		_last_card = -1
+	elif dbl:
+		# A double tap takes the fleet; when the fleet is already the selection, it centres on her (follows her in 3D).
+		var fleet := _fleet_ships()
+		if _same_set(fleet, selection):
+			_center_on_ship(s, true)
+		else:
+			selection = fleet
+			arm = ""
+			_refresh_bar()
+	else:
+		selection = [s]
+		arm = ""
+		_refresh_bar()
 
 
 ## The Key panel open or closed (remembered in settings).
@@ -1369,6 +1441,7 @@ func _refresh_hud() -> void:
 		if not _mine(int(s)):
 			card.modulate = Color(0.7, 0.7, 0.7, 0.75)
 	_info.text = _info_text()
+	_update_selection_marks()
 	# (Douse) The bar shows Douse only while a selected ship burns: rebuild it when that changes.
 	var fk := _bar_fire_key()
 	if fk != _bar_fire:
@@ -1391,7 +1464,7 @@ func _info_text() -> String:
 			return "Waiting for the battle to start."
 		return "Tap a ship of yours to command it. %s: %d fighting; the enemy: %d." % [side_names[player_side], f[player_side], f[1 - player_side]]
 	if mine.size() > 1:
-		return "%d ships selected. Tap the sea to sail, an enemy to engage%s." % [mine.size(), " (Board armed: tap an enemy)" if arm == "board" else ""]
+		return "%d ships selected. Tap the sea to sail (%s), an enemy to engage%s." % [mine.size(), str(FORMS[_form_index()][0]).to_lower(), " (Board armed: tap an enemy)" if arm == "board" else ""]
 	var s := mine[0]
 	var mode: String = ["holding her course", "sailing to the mark", "engaging", "closing to board", "running for it", "holding a heading",
 		"sent in: lit within %d m" % SeaSim.FS_LIGHT_M][sim.s_mode[s]]
@@ -1484,6 +1557,25 @@ func _refresh_bar() -> void:
 			Kit.tip(gb, str(gh["title"]), str(gh["tip"]))
 			_arm_long_help(gb, gh)
 		_bar.add_child(sg)
+	# Several ships: the formation a tap on the sea gives (a choice of one, remembered for the battle).
+	if mine.size() > 1:
+		var fopts: Array = []
+		for f in FORMS:
+			fopts.append([f[0], f[1]])
+		var fseg := BTheme.capsule(fopts, func(nm: String):
+			for f in FORMS:
+				if f[1] == nm:
+					formation = f[2]
+			var fh := SeaBook.order_help(nm, ty0, true)
+			_show_hint(str(fh["hint"]))
+			_refresh_bar(), "sea_formation", 12, 62.0, 32.0, FORMS[_form_index()][1])
+		for fb in fseg.buttons():
+			var fn: String = str(fb.get_meta("seg_value"))
+			fb.name = fn
+			var fh2 := SeaBook.order_help(fn, ty0, true)
+			Kit.tip(fb, str(fh2["title"]), str(fh2["tip"]))
+			_arm_long_help(fb, fh2)
+		_bar.add_child(fseg)
 	var galley := ST.is_galley(ty0)   # (R2: a galley's sail settings are her stroke: dash, cruise, rest)
 	group.call([["Dash" if galley else "Full sail", "sea_full", sim.s_sail[s0] == 2, func(): _orders_all(SeaSim.O_SAILS, {"on": 2})],
 		["Cruise" if galley else "Battle sail", "sea_battle_sail", sim.s_sail[s0] == 1, func(): _orders_all(SeaSim.O_SAILS, {"on": 1})],
@@ -2029,6 +2121,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_ESCAPE:
 				selection.clear()
 				arm = ""
+				set_add_mode(false)
 				_refresh_bar()
 			_:
 				if v3 != null and not (e as InputEventKey).echo and Controls.action_for_key(e as InputEventKey, "battle") == "camera_map":
@@ -2043,6 +2136,8 @@ func _unhandled_input(e: InputEvent) -> void:
 				_press_t = _clock
 				_dragging = false
 				_boxing = false
+				_press_shift = _shift_held()
+				_lp_fired = false
 			elif _touch.size() == 2:
 				var ps: Array = _touch.values()
 				_pinch_d = (ps[0] as Vector2).distance_to(ps[1])
@@ -2059,7 +2154,9 @@ func _unhandled_input(e: InputEvent) -> void:
 				_twist_acc = 0.0
 				_c3 = Vector2(-1e9, -1e9)
 			if was == 1:
-				if _boxing:
+				if _lp_fired:
+					pass   # (the long press on a ship entered add mode: not a tap)
+				elif _boxing:
 					_box_select()
 				elif not _dragging:
 					_tap(t.position)
@@ -2084,7 +2181,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			_dragging = true
 			return
 		if not _dragging and not _boxing and d.position.distance_to(_press_pos) > DRAG_PX:
-			if _clock - _press_t >= LONG_PRESS:
+			if _press_shift or _clock - _press_t >= LONG_PRESS:
 				_boxing = true
 				_box_a = _press_pos if v3 != null else _world(_press_pos)
 			else:
@@ -2125,21 +2222,22 @@ func _tap(screen: Vector2) -> void:
 		if not _mine(s):
 			_not_mine_hint(s)
 			return
+		var addh := _shift_held() or _ctrl_held()
+		if addh or (add_mode and not double):
+			toggle_ship(s)
+			return
 		if double:
-			selection.clear()
-			for k in sim.n_units:
-				if sim.u_side[k] == player_side and sim.u_state[k] == SeaSim.S_SAIL and _mine(k):
-					selection.append(k)
+			selection = _fleet_ships()
 		else:
 			selection = [s]
 		arm = ""
 		AudioFx.click()
 		_refresh_bar()
 		return
-	var mine: Array[int] = []
-	for k in selection:
-		if sim.u_side[k] == player_side and sim.u_state[k] == SeaSim.S_SAIL and _mine(k):
-			mine.append(k)
+	if add_mode:
+		set_add_mode(false)   # a tap anywhere but on a ship of ours ends add mode (and gives no order)
+		return
+	var mine := selected_live()
 	if mine.is_empty():
 		return
 	if s >= 0:
@@ -2149,26 +2247,169 @@ func _tap(screen: Vector2) -> void:
 			typ = SeaSim.O_BOARD  # a struck ship is taken by laying her alongside
 		for k in mine:
 			order({"tick": sim.tick, "type": typ, "unit": k, "target": s})
+		if mine.size() > 1:
+			_show_hint("%d ships %s %s." % [mine.size(), "board" if typ == SeaSim.O_BOARD else "engage", _name(s)])
 		arm = ""
 		_fx.append(["flash", _pos(s), 0.0, 0, 0])
 		AudioFx.play("order_ok", 0.6, 0.0, "ui")
 		get_tree().create_timer(0.15).timeout.connect(_refresh_bar)
 		return
 	arm = ""
-	# The sea: sail there, several ships in a line abreast across the way.
+	# The sea: sail there; several ships take the chosen formation (each its own course order to its slot).
+	var slots := formation_slots(mine, w, formation)
+	for i in mine.size():
+		var g := slots[i]
+		order({"tick": sim.tick, "type": SeaSim.O_SAIL, "unit": mine[i], "x": int(g.x), "y": int(g.y)})
+	if mine.size() > 1:
+		_show_hint("%d ships: %s." % [mine.size(), str(FORMS[_form_index()][0]).to_lower()])
+	AudioFx.play("order_ok", 0.6, 0.0, "ui")
+	get_tree().create_timer(0.15).timeout.connect(_refresh_bar)
+
+
+func _form_index() -> int:
+	for i in FORMS.size():
+		if FORMS[i][2] == formation:
+			return i
+	return 0
+
+
+# ---------------------------------------------------------- multi-select ---
+
+func _shift_held() -> bool:
+	return test_shift or Input.is_key_pressed(KEY_SHIFT)
+
+
+func _ctrl_held() -> bool:
+	return test_ctrl or Input.is_key_pressed(KEY_CTRL)
+
+
+## Every ship of the player's that is under sail and that this player commands.
+func _fleet_ships() -> Array[int]:
+	var out: Array[int] = []
+	for k in sim.n_units:
+		if sim.u_side[k] == player_side and sim.u_state[k] == SeaSim.S_SAIL and _mine(k):
+			out.append(k)
+	return out
+
+
+static func _same_set(a: Array, b: Array) -> bool:
+	if a.size() != b.size():
+		return false
+	for x in a:
+		if not b.has(x):
+			return false
+	return true
+
+
+## The selection's live ships (the ones the orders go to).
+func selected_live() -> Array[int]:
+	var mine: Array[int] = []
+	for k in selection:
+		if sim.u_side[k] == player_side and sim.u_state[k] == SeaSim.S_SAIL and _mine(k):
+			mine.append(k)
+	return mine
+
+
+## Shift / Ctrl click, a card, add mode: the ship joins the set or leaves it (the first of the set stays the focus).
+func toggle_ship(s: int) -> void:
+	if selection.has(s):
+		selection.erase(s)
+	else:
+		selection.append(s)
+	arm = ""
+	AudioFx.click()
+	_refresh_bar()
+
+
+func set_add_mode(on: bool) -> void:
+	if add_mode == on:
+		return
+	add_mode = on
+	_update_capsule()
+
+
+## "Selecting: 3 ships. Done", top left beside the cards.
+func _build_select_capsule(root: Control) -> void:
+	_sel_capsule = Kit.panel(Color(0.12, 0.1, 0.08, 0.96), 6)
+	_sel_capsule.name = "sea_select_capsule"
+	_sel_capsule.visible = false
+	_sel_capsule.position = Vector2(146, 68 if coop == null else 96)
+	var h := Kit.hbox(8)
+	_sel_capsule.add_child(h)
+	_cap_label = Kit.label("", Kit.FONT_SMALL, Color(1, 0.92, 0.8))
+	_cap_label.name = "sea_select_label"
+	h.add_child(_cap_label)
+	var done := Kit.button("Done", func(): set_add_mode(false), 64, Kit.FONT_SMALL)
+	done.name = "sea_select_done"
+	h.add_child(done)
+	root.add_child(_sel_capsule)
+
+
+func _update_capsule() -> void:
+	if _sel_capsule == null:
+		return
+	_sel_capsule.visible = add_mode and interactive
+	if add_mode:
+		var n := selected_live().size()
+		_cap_label.text = "Selecting: %d ship%s." % [n, "" if n == 1 else "s"]
+		_sel_capsule.reset_size()
+
+
+## The column's summary line and the selected cards' rim (only on a change).
+func _update_selection_marks() -> void:
+	var live := selected_live()
+	if _sel_sum != null:
+		var guns := 0
+		var crew := 0
+		for k in live:
+			guns += ST.stat(sim.s_type[k], "guns")
+			crew += sim.s_crew[k]
+		_sel_sum.visible = live.size() > 1
+		_sel_sum.text = "%d ships, %d guns, crew %d" % [live.size(), guns, crew]
+	for s in _card_nodes:
+		var on := live.has(int(s))
+		if bool(_card_lit.get(s, false)) != on:
+			_card_lit[s] = on
+			(_card_nodes[s] as PanelContainer).add_theme_stylebox_override("panel", _rim_on if on else _rim_off)
+	_update_capsule()
+
+
+## The slots a tap at `w` gives these ships: Line abreast (across the way, 70 m apart, the order they are in), Line ahead (a
+## column along the leader's course to the tap, 90 m apart: the leader the one nearest the tap, the rest in order of distance),
+## As they are (each keeps its offset from the group's centre). Index-aligned with `mine`; clamped to the field.
+func formation_slots(mine: Array[int], w: Vector2, kind: String) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(mine.size())
+	var lo := Vector2(20, 20)
+	var hi := Vector2(sim.field_w - 20, sim.field_h - 20)
 	var c := Vector2.ZERO
 	for k in mine:
 		c += _pos(k)
-	c /= mine.size()
-	var dir := (w - c).normalized() if w.distance_to(c) > 1.0 else Vector2.RIGHT
-	var across := Vector2(-dir.y, dir.x)
-	for i in mine.size():
-		var off := (i - (mine.size() - 1) * 0.5) * 70.0
-		var g := w + across * off
-		g = g.clamp(Vector2(20, 20), Vector2(sim.field_w - 20, sim.field_h - 20))
-		order({"tick": sim.tick, "type": SeaSim.O_SAIL, "unit": mine[i], "x": int(g.x), "y": int(g.y)})
-	AudioFx.play("order_ok", 0.6, 0.0, "ui")
-	get_tree().create_timer(0.15).timeout.connect(_refresh_bar)
+	c /= maxi(mine.size(), 1)
+	match kind:
+		"ahead":
+			var order_idx: Array[int] = []
+			for i in mine.size():
+				order_idx.append(i)
+			order_idx.sort_custom(func(a: int, b: int) -> bool:
+				var da := _pos(mine[a]).distance_to(w)
+				var db := _pos(mine[b]).distance_to(w)
+				return da < db if da != db else mine[a] < mine[b])
+			var lead := mine[order_idx[0]]
+			var dir := Vector2.from_angle(_head(lead))
+			if _pos(lead).distance_to(w) > 1.0:
+				dir = (w - _pos(lead)).normalized()
+			for r in order_idx.size():
+				out[order_idx[r]] = (w - dir * FORM_AHEAD_M * r).clamp(lo, hi)
+		"asis":
+			for i in mine.size():
+				out[i] = (w + _pos(mine[i]) - c).clamp(lo, hi)
+		_:
+			var dir2 := (w - c).normalized() if w.distance_to(c) > 1.0 else Vector2.RIGHT
+			var across := Vector2(-dir2.y, dir2.x)
+			for i in mine.size():
+				out[i] = (w + across * ((i - (mine.size() - 1) * 0.5) * FORM_ABREAST_M)).clamp(lo, hi)
+	return out
 
 
 func _box_select() -> void:
@@ -2184,7 +2425,12 @@ func _box_select() -> void:
 			if sim.u_side[s] == player_side and sim.u_state[s] == SeaSim.S_SAIL and r.has_point(_pos(s)) and _mine(s):
 				got.append(s)
 	if not got.is_empty():
-		selection = got
+		if add_mode or _ctrl_held():
+			for s in got:
+				if not selection.has(s):
+					selection.append(s)
+		else:
+			selection = got
 		arm = ""
 		_refresh_bar()
 

@@ -20,7 +20,7 @@ const Kit := preload("res://game/campaign/ui_kit.gd")
 const BTheme := preload("res://game/battle_theme.gd")
 const TouchScroll := preload("res://game/touch_scroll.gd")
 
-const PAGES := ["Points of sail", "Sails", "Shot", "Fighting", "Fire", "Galleys", "Ships"]
+const PAGES := ["Points of sail", "Sails", "Shot", "Fighting", "Fire", "Galleys", "Ships", "Selecting"]
 const KT := 1.94   # the status line's knots per unit (game/sea_battle.gd)
 
 var sim: SeaSim = null
@@ -143,7 +143,21 @@ func show_page(i: int) -> void:
 			_page_galleys()
 		6:
 			_page_ships()
+		7:
+			_page_selecting()
 	_scroll.scroll_vertical = 0
+
+
+## Selecting ships and giving them orders together (game/sea_battle.gd).
+func _page_selecting() -> void:
+	_h("One ship, several, the whole fleet")
+	_p("Tap a ship of yours to command her; tap another to command only her. A double tap on a ship (or on her card in the left column) takes the whole fleet.")
+	_p("To add ships to the set: on a desktop hold Shift or Ctrl and click a ship (or its card) to add it or take it out. On a phone or tablet press and hold a ship for half a second: the Selecting bar appears, then tap ships (or cards) to add or remove them. Done, a tap on open water, or Esc ends it.")
+	_p("To draw a box round ships: on a desktop hold Shift and drag from open water (a plain drag still moves the view; Ctrl as well adds the box to the set). On a phone press and hold on open water, then drag.")
+	_p("The selected ships keep their ring and both broadside arcs, and their cards wear a gold rim; the column's top line gives the count, guns and crew. Esc clears the selection.")
+	_h("Orders for the set")
+	_p("Sails, shot, Hold fire, Board, Hold course, Flee, Douse and a tap on an enemy go to every selected ship, each with its own order. A tap on the sea sends them to the formation you chose in the bar:")
+	_p("Line abreast: side by side across the way, 70 m apart (the default). Line ahead: a column 90 m apart behind the ship nearest your tap. As they are: each keeps its place in the group. The choice is remembered for the battle.")
 
 
 func _p(text: String, col: Color = Color(0.9, 0.9, 0.88)) -> void:
@@ -464,6 +478,15 @@ static func order_help(key: String, ship_type: int, fire_on: bool = true) -> Dic
 		"sea_light":
 			return {"title": "Light her", "tip": "Light her: sets the fire ship alight now; her crew take to the boat and she burns down. Tap an enemy instead to send her in.",
 				"more": "A sent-in fire ship lights herself within %d m of her mark when she can lie the course. What she touches is grappled and set alight." % SeaSim.FS_LIGHT_M, "hint": ""}
+		"sea_form_abreast":
+			return {"title": "Line abreast", "tip": "Line abreast: a tap on the sea sends the selected ships side by side across the way, %d m apart." % 70,
+				"more": "Each ship gets her own course order to her place in the line, in the order they were selected.", "hint": "Line abreast: the ships sail side by side to the tap."}
+		"sea_form_ahead":
+			return {"title": "Line ahead", "tip": "Line ahead: a tap on the sea sends the selected ships in a column, %d m apart: the ship nearest the tap leads and the rest follow in her wake, nearest first." % 90,
+				"more": "Each ship gets her own course order to her place in the column (the tap, then astern along the leader's course). Use it to pass a narrow place or to fight in line.", "hint": "Line ahead: the nearest ship leads, the rest follow astern."}
+		"sea_form_asis":
+			return {"title": "As they are", "tip": "As they are: a tap on the sea sends every selected ship to the tap, each keeping its place from the middle of the group.",
+				"more": "Use it to move a fleet that is already where you want it without shuffling the ships.", "hint": "As they are: each keeps its place in the group."}
 		"sea_gift":
 			return {"title": "Gift", "tip": "Gift: hands the selected ships to a team-mate, who then commands them.", "more": "", "hint": ""}
 	return {"title": "", "tip": "", "more": "", "hint": ""}

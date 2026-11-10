@@ -167,8 +167,8 @@ minutes.
   `O_FLEE` (what the lockstep's army withdrawal sends); `O_BOARD` target;
   `O_HEAD` facing; `O_DECK` (N3b).
 - **View** (`game/sea_battle.gd`, touch first): tap a ship of yours (double
-  tap: the fleet; long-press drag: a box), tap the sea to sail (several
-  ships spread in a line abreast; the planned course drawn with its tack),
+  tap: the fleet; long-press drag: a box; Shift / Ctrl click or a long press on a ship adds ships, see "Multi-select and formations in the sea
+  battle"), tap the sea to sail (several ships in the chosen formation, line abreast by default; the planned course drawn with its tack),
   tap an enemy to engage, Board armed then an enemy to board; one finger
   pans, two pinch, the wheel zooms; the bottom bar: Full sail / Battle sail
   / Heave to, Round / Chain / Grape, Fire at will, Board, Hold course, Flee;
@@ -1152,3 +1152,50 @@ phone and the Tab S7: the swell grid, the 35 MB download), D5 (delete the 2D dra
 fire ship, piragua, great canoe, corbita and fire canoe models; the brass compass; a shot with the Havana forts at the harbour's mouth; the
 swell's painted crests do not follow the displaced crests (the fragment's own trains are separate; a live-eye check at the owner's
 desk with `--sea-swell=`).
+
+### Multi-select and formations in the sea battle (as built, 2026-11-10)
+
+View only: nothing under `sim/`, `campaign/` or `game/net/`; a frame of selection leaves `sim.state_hash()` unchanged (`tests/sea_select_test.gd`
+checks it). The owner: "How about multi select for the ship battles?" The campaign map's vocabulary (ui.md "Multi-select on the campaign map")
+carried over; the 2D and the 3D view share the one code path in `game/sea_battle.gd` (`_tap`, `_box_select`, `_unhandled_input`), the 3D view
+only supplying `ship_at` and `ships_in_rect` as before.
+
+**The set.** `selection` stays the array of ship indices, its first the focus (the one the bar's lit buttons read); every old reader still works.
+- Desktop: Shift or Ctrl click on a ship adds her or takes her out (`toggle_ship`); a plain click replaces the set; a double click takes the
+  whole fleet (every ship of ours under sail that this player commands). Shift + left drag from open water draws the box at once (`_press_shift`);
+  a plain left drag keeps panning and selects nothing; a box with Ctrl held (or in add mode) adds to the set, otherwise it replaces it. Esc clears the
+  set and ends add mode.
+- Touch: a finger held still on a ship of ours for 480 ms (`LONG_ADD`, ticked from `_process` in real time, so a drag cancels it) enters add mode and
+  adds her; the release of that press is not a tap. The capsule "Selecting: 3 ships." with Done sits top left beside the cards; in add mode a tap on a
+  ship (or her card) adds or removes her, a second tap on the same ship within 0.35 s takes the fleet, and Done, Esc or a tap on open water or an
+  enemy ends the mode (that tap gives no order). A long press on open water then a drag stays the box (the 0.35 s `LONG_PRESS`).
+- The left column: a tap on a ship's card selects only her; Shift / Ctrl or add mode adds or removes her; a double tap takes the fleet, and when the
+  fleet is already the set it centres on her (follows her in 3D), so a lone ship's old double tap is unchanged. The cards of the selected ships wear a
+  gold rim (`_rim_on`, restyled only when a card changes), and above the cards a summary line reads "3 ships, 112 guns, crew 340" (the guns row of each
+  hull, the live crew) while more than one is selected. Every selected ship keeps her ring and both broadsides' arcs (2D and 3D drew them for all
+  already).
+
+**Group orders.** Each is the existing per-ship order once per selected ship, with a hint line saying so: Full sail / Battle sail / Heave to, shot kind,
+Fire at will / Hold fire, Hold course, Flee, Douse and Light her through `_orders_all`; a tap on an enemy queues one `O_TARGET` per ship (one `O_BOARD`
+each with Board armed or on a struck ship) with "3 ships engage the enemy galleon."; in co-op each goes through `coop.issue()` for the ships this player
+commands only, as before.
+
+**Formations** (`formation_slots(mine, tap, kind)`, computed in the view; the sim only ever sees one `O_SAIL` x, y per ship). A capsule at the head of
+the orders bar, shown while more than one ship is selected, chooses what a tap on the sea does; the choice (`formation`) is remembered for the battle:
+- Line abreast (the default and the old behaviour): across the way from the group's centre to the tap, 70 m apart, centred on the tap, in selection order.
+- Line ahead: a column 90 m apart; the leader is the ship nearest the tap and takes the tap itself, the others follow nearest first, each 90 m further
+  astern along the leader's course (the line from her to the tap; her own heading when she is within a metre of it).
+- As they are: each ship sails to the tap plus her own offset from the group's centre, so the formation's shape is kept.
+All slots are clamped 20 m inside the field. Help: tooltips and long-press cards (`SeaBook.order_help` `sea_form_*`), a Ship book page "Selecting", the
+How to play line `sea_4`. The Key gains nothing (no new line or colour on the water; the gold card rim is a HUD mark).
+
+**Tests.** `tests/sea_select_test.gd` (standalone; `-- --sea-view=3d`; `--shots=DIR` for the windowed shots): Shift and Ctrl add and remove, a plain tap replaces,
+the long press in real frames, the capsule's words, the release not a tap, add and remove by tap, open water and Done ending the mode, the plain drag
+panning, the Shift box and the Ctrl box, the double tap on a ship and on a card, the card tap, Shift and add mode on cards, the gold rim, the summary
+line, each formation's slots (geometry) and the orders queued (one `O_SAIL` per ship at its slot), engage / flee / hold / full sail / round / fire /
+board once per ship, Esc, the state hash, the layout at 1280 x 720 and 844 x 390 (capsule on screen and clear of the bar, nothing squeezed).
+Shots: `~/.cache/sc_seasel/shots/select_{2d,3d}_{1280x720,844x390}.png`.
+
+**Open.** No group formation for ships that are not in line to begin with beyond the slot assignment (abreast takes the selection order, not the nearest
+slot, so crossing courses are possible); no formation held after arrival (each ship gets a plain course order); the summary line wraps to two lines in
+the 136 px column; no device check of the long press.

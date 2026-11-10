@@ -2120,6 +2120,15 @@ the numbers): `Weather.effects(w[, sea])` (every active rule a plain sentence), 
   844 px, its text, the plate's title and every line, the deployment line, no chip without weather; shots
   wx_plate_844x390.png and wx_plate_1280x720.png), tutorial_test and menu_test (ten sections), custom_battle_test.
 
+### The sea screen's selection input (as built, 2026-11-10, view only)
+
+The campaign map's multi-select vocabulary on the sea battle screen (2D and 3D alike; sea.md "Multi-select and formations in the sea battle"):
+Shift or Ctrl click adds or removes a ship; Shift + left drag from open water draws the box while a plain left drag pans; a double click or tap on a
+ship or her card takes the fleet. On touch a 480 ms press held on a ship enters add mode (capsule "Selecting: n ships." with Done, top left beside the
+cards; taps on ships and cards add or remove; Done, Esc or a tap on open water ends it), a long press on open water then a drag boxes, as before. The
+left column's cards of selected ships wear a gold rim and a summary line ("3 ships, 112 guns, crew 340") shows over them; the orders bar gains a
+formation capsule (Line abreast / Line ahead / As they are) while more than one ship is selected. Esc clears.
+
 ### The sea camera (as built, 2026-11-09, view only; stage D1 of the sea battle in 3D, behind `--sea-view=3d`)
 
 The sea screen's 3D camera is the land battle's in behaviour (the 3D camera section above), on the sea plane, with its own state (target,
