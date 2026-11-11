@@ -9,5 +9,8 @@ void fragment() {
 }
 
 void light() {
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * (0.45 + 0.29 * ATTENUATION);   // (LIGHT_COLOR carries PI, as the built-in Lambert divides it out)
+	// (A point light, the muzzle flash's, adds its share only where its own falloff reaches: the flat 0.45 share was added to every
+	// fragment of an object a flash's box touched, a multimesh's whole town; smooth to zero at the light's range (a window on the omni falloff, which is about d^-1.3 inside the range), 2026-11-11.)
+	float reach = LIGHT_IS_DIRECTIONAL ? 1.0 : smoothstep(0.0, 0.04, ATTENUATION);
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * (0.45 + 0.29 * ATTENUATION) * reach;   // (LIGHT_COLOR carries PI, as the built-in Lambert divides it out)
 }

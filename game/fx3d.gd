@@ -264,7 +264,7 @@ func _update_flashes() -> void:
 			var l := lights[i]
 			l.visible = true
 			l.position = wp
-			l.omni_range = 22.0 if cc[5] > 1.5 else 9.0
+			l.omni_range = 25.0 if cc[5] > 1.5 else 12.0
 			l.light_energy = 2.4 * st
 	for i in range(n, lights.size()):
 		lights[i].visible = false

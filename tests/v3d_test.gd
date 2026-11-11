@@ -92,6 +92,11 @@ func _open(sc: String, weather := "") -> void:
 
 func _run() -> void:
 	await _f(3)
+	if "--only-flash" in OS.get_cmdline_user_args():
+		await _check_flash_reach()
+		print("RESULT: ", "PASS" if ok else "FAIL")
+		quit(0 if ok else 1)
+		return
 	# --- 1-3 on a hill map (battle_2000's ridge)
 	await _open("battle_2000")
 	_check(battle.view3d != null and BoardView.v3d and BoardView.oblique, "battle_2000 opens in the 3D view")
@@ -348,6 +353,7 @@ func _run() -> void:
 		"the battle_view event: view 3d, path, quality and the first seconds' fps (%s)" % str(seen))
 	battle._tele.free()
 	battle._tele = null
+	await _check_flash_reach()
 	BoardView.force = ""
 	ConfirmOrders.force = ""
 	print("RESULT: ", "PASS" if ok else "FAIL")
@@ -851,3 +857,123 @@ func _check_no_inertia() -> void:
 	await _f(10)
 	_check(absf(wrapf(yk - yb, -PI, PI)) > 0.01, "keys: Q turns the camera while held (%.3f rad)" % (yk - yb))
 	_check(absf(BoardView.yaw - yr) < 0.001, "keys: the turn stops within 0.15 s of release (yaw %.4f -> %.4f)" % [yr, BoardView.yaw])
+
+
+## The mean luminance of a 9 x 9 patch of the viewer's frame around a 3D point.
+func _patch(p3: Vector3) -> float:
+	var img := root.get_texture().get_image()
+	var c := _px(p3, img)
+	var sum := 0.0
+	var n := 0
+	for dy in range(-4, 5):
+		for dx in range(-4, 5):
+			var q := Vector2i(clampi(c.x + dx, 0, img.get_width() - 1), clampi(c.y + dy, 0, img.get_height() - 1))
+			var col := img.get_pixelv(q)
+			sum += col.r * 0.3 + col.g * 0.59 + col.b * 0.11
+			n += 1
+	return sum / float(n)
+
+
+## A house's roof as a 3D point, looked at: the camera centred on it, the frame settled.
+func _look_at_house(h: Vector3) -> Vector3:
+	battle.camera.zoom = Vector2.ONE * 2.0
+	battle._cam_to(Vector2(h.x, h.z) * Battle.PX_PER_M)
+	battle.view3d.sync_camera()
+	await _f(5)
+	return h + Vector3(0.0, 3.0, 0.0)
+
+
+## 14 Muzzle flashes light only what is near (2026-11-11): the kits' light() added its flat 0.45 share whatever the light's falloff,
+## so a flash lit every house of a multimesh its box touched, the whole town's; now a house within 15 m of eight musket flashes
+## (the pool's full) brightens, the houses 40-75 m and the ones beyond 80 m from every flash do not (below 1 % of the near ones'
+## change; the town is too small for 300 m with eight spread flashes: a single flash alone showed no leak at 300 m even before), and lightning still lifts every house.
+func _check_flash_reach() -> void:
+	await _open("west_town")
+	var v3 = battle.view3d
+	var ov = battle.overlay
+	battle._set_paused(true)   # (no volley of the battle's own: the flashes are ours)
+	ov._mf_pos.clear()
+	ov._mf_dir.clear()
+	ov._mf_age.clear()
+	ov._mf_life.clear()
+	ov._mf_sz.clear()
+	BoardView.set_view(0.0, 40.0)
+	v3.refresh_kit(true)
+	var houses: Array[Vector3] = []
+	for km in v3.kit_meshes:
+		for nm in km["mmis"]:
+			var m: MultiMeshInstance3D = km["mmis"][nm]
+			if str(nm).begins_with("house"):
+				for i in m.multimesh.instance_count:
+					houses.append((m.global_transform * m.multimesh.get_instance_transform(i)).origin)
+	_check(houses.size() > 20, "flash reach: west_town has %d houses" % houses.size())
+	if houses.size() < 20:
+		return
+	# eight flashes 6 m west of every fifth house (houses of every kind, spread over the town: the pool is full)
+	var fl: Array[Vector3] = []
+	for i in 8:
+		fl.append(houses[i * 5] + Vector3(-6.0, 0.0, 0.0))
+	var groups := {"near": [], "60": [], "300": []}
+	var want := {"near": [4.0, 15.0], "60": [40.0, 75.0], "300": [80.0, 1000.0]}
+	for h in houses:
+		var dmin := 1.0e9
+		for f in fl:
+			dmin = minf(dmin, Vector2(h.x - f.x, h.z - f.z).length())
+		for g in want:
+			if dmin >= want[g][0] and dmin <= want[g][1] and (groups[g] as Array).size() < 6:
+				(groups[g] as Array).append(h)
+	var dark := {}
+	for g in groups:
+		dark[g] = []
+		for h in groups[g]:
+			var rp: Vector3 = await _look_at_house(h)
+			(dark[g] as Array).append(_patch(rp))
+	for f in fl:
+		ov._mf_pos.append(Vector2(f.x, f.z) * Battle.PX_PER_M)
+		ov._mf_dir.append(Vector2.RIGHT)
+		ov._mf_age.append(0.0)
+		ov._mf_life.append(1.0e6)
+		ov._mf_sz.append(Battle.PX_PER_M * 0.34)
+	var delta := {}
+	for g in groups:
+		var tot := 0.0
+		for k in (groups[g] as Array).size():
+			var rp: Vector3 = await _look_at_house(groups[g][k])
+			v3.fx.update()
+			await _f(2)
+			tot += _patch(rp) - float(dark[g][k])
+		delta[g] = tot / maxf(1.0, float((groups[g] as Array).size()))
+		print("flash reach: %s houses (%d): luminance change %.4f" % [g, (groups[g] as Array).size(), delta[g]])
+	_check(groups["near"].size() > 0 and groups["60"].size() > 0 and groups["300"].size() > 0, "flash reach: houses found within 15 m, at 40-75 m and beyond 80 m of the nearest flash")
+	_check(float(delta["near"]) > 0.01, "flash reach: houses within 15 m brighten (%.4f)" % delta["near"])
+	_check(absf(float(delta["60"])) < 0.01 * float(delta["near"]), "flash reach: houses 40-75 m from the nearest flash do not (%.5f against %.4f)" % [delta["60"], delta["near"]])
+	_check(absf(float(delta["300"])) < 0.01 * float(delta["near"]), "flash reach: houses beyond 80 m do not (%.5f against %.4f)" % [delta["300"], delta["near"]])
+	var shot_to := OS.get_environment("SC_FLASH_SHOTS")   # (a testing aid: the same flash frame over the town, saved there)
+	if shot_to != "":
+		battle.camera.zoom = Vector2.ONE * 1.0
+		battle._cam_to(Vector2(fl[0].x + 12.0, fl[0].z) * Battle.PX_PER_M)
+		v3.sync_camera()
+		v3.fx.update()
+		await _f(3)
+		root.get_texture().get_image().save_png(shot_to)
+	ov._mf_pos.clear()
+	ov._mf_dir.clear()
+	ov._mf_age.clear()
+	ov._mf_life.clear()
+	ov._mf_sz.clear()
+	v3.fx.update()
+	# lightning is the whole scene: a far house brightens at a strike
+	await _open("west_town", "storm")
+	battle._set_paused(true)
+	v3 = battle.view3d
+	var far: Vector3 = houses[houses.size() - 1]
+	var rp2: Vector3 = await _look_at_house(far)
+	var before := _patch(rp2)
+	battle.wx_layer._next_strike = 1.0e9
+	battle.wx_layer.strike(0)
+	battle.wx_layer.step(0.02)
+	v3.wx.update(0.016)
+	await _f(2)
+	var after := _patch(rp2)
+	_check(Quality.is_low() or after > before + 0.02, "flash reach: lightning still lifts a far house (%.3f to %.3f)" % [before, after])
+

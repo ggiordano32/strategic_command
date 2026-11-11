@@ -2342,3 +2342,30 @@ land battle's shore ships (`game/ship_layer.gd` `_model3`) read the same model a
 sea view's scale is toy (2 x) and its water a live displaced swell with a resin finish (sea.md "stage D2"). Reference: the owner's OcCre kit
 photos (Endeavour for the frigate class, Santa Maria for the galleon, the schooners for the sloop, the Black Swan and Buccaneer for the
 brigantine). Command: see `tools/battlekit/README.md`.
+
+
+## Muzzle flashes light only what is near (as built, 2026-11-11)
+
+The owner: "Muzzle flashes make all buildings on the whole terrain flash, it should only be the houses close to the muzzle flash."
+
+**Cause.** The pooled flash lights (game/fx3d.gd, an OmniLight3D each, range 9 m small arms / 22 m guns, decay 1.3) reach the kit
+meshes through their own `light()` functions (game/kit_mesh3d.gdshader:84, the same line in game/solid3d.gdshader and
+game/battlekit3d.gdshaderinc), which add `LIGHT_COLOR / PI * (0.45 + 0.29 * ATTENUATION)`. The 0.45 is the lamp's flat share (the paint carries
+its own light, the lamp adds only shadows), and it does not depend on ATTENUATION, which for a point light is its distance falloff. A
+light is handed to a whole object whose box it touches (the compatible renderer picks lights per object, a MultiMesh being one object
+of a whole kind of house), and for every fragment of such an object beyond the range ATTENUATION was 0 but the flat 0.45 stayed: every
+house of a kind with one house near a flash lit up at full strength, eight pooled lights lit eight times that. The weather's lightning
+is a different path (the lamp's and the ambient's energy, game/weather3d.gd `_apply_lamp`) and the gate flash (game/battlekit.gd
+`_ob_gate_flash`) is a hit's, neither is touched by gunfire.
+
+**Fix.** In the three `light()` functions a point light's share is multiplied by `smoothstep(0.0, 0.04, ATTENUATION)` (the directional
+lamp, `LIGHT_IS_DIRECTIONAL`, unchanged): full strength inside about 8 m of a small-arms flash, falling smoothly to nothing at the
+range. The ranges are now 12 m (small arms) and 25 m (guns), the two reaches asked for; the men's and smoke's `flash_pts` (8 m) were
+already local. Low has no lights, the compatible path is the same code.
+
+**Numbers** (tests/v3d_test.gd part 14, west_town, 8 musket flashes spread over the town, High, 1280 x 720, a 9 x 9 patch of each
+roof, luminance change with the flash against without): houses within 15 m 0.227 before / 0.201 after (the look near the muzzle is
+kept, the single flash's near house 0.184 / 0.141); houses 40-75 m from the nearest flash 0.051 before / 0.000 after; houses beyond
+80 m 0.000 / 0.000; lightning still lifts a far house (0.32 to 0.53). The town is too small for a 300 m band with spread flashes, and one
+flash alone showed no leak at 300 m even before. Cost (siege west_fort_storm, 6 lights, frame / render CPU / GPU ms): 4.25 / 1.33 / 0.76
+before, 4.55 / 1.43 / 0.71 after (noise). Shots: ~/.cache/sc_flash/shots/before.png and after.png (the same flash frame over the town).

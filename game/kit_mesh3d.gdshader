@@ -83,5 +83,8 @@ void fragment() {
 // wall in its own shade is not darkened twice.)
 void light() {
 	float att = mix(1.0, ATTENUATION, smoothstep(0.0, 0.25, dot(NORMAL, LIGHT)));
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * (0.45 + 0.29 * att);
+	// (A point light, the muzzle flash's, adds its share only where its own falloff reaches: the flat 0.45 share was added to every
+	// fragment of an object a flash's box touched, the multimesh's whole town; smooth to zero at the light's range (a window on the omni falloff, which is about d^-1.3 inside the range), 2026-11-11.)
+	float reach = LIGHT_IS_DIRECTIONAL ? 1.0 : smoothstep(0.0, 0.04, ATTENUATION);
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * (0.45 + 0.29 * att) * reach;
 }
