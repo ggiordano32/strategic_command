@@ -762,6 +762,7 @@ func _run() -> void:
 		await _weather_check(sc, sz[2])
 		await _ammo_mark_check()
 		await _vet_mark_check()
+		await _status_marks_check()
 		await _groups_check(by_role, sz[2])
 		await _ship_check(sz[2])
 	await _states(by_role)
@@ -943,6 +944,59 @@ func _vet_mark_check() -> void:
 		_size_name, ", ".join(bad)])
 	if _shots != "":
 		root.get_texture().get_image().save_png("%s/hud_vet_%s.png" % [_shots, _size_name])
+
+
+## Unit status marks (2026-11-11, docs/design/ui.md "Unit status marks"): a veteran unit with all three marks (poison, burn,
+## the pulsing losing mark) keeps them on its card inside the card and clear of its stars, and on its marker the row stands
+## on screen above it, three discs wide at most.
+func _status_marks_check() -> void:
+	var mu := UT.index_of("musketeers")
+	var units: Array = []
+	for k in 3:
+		var su := Scenarios.unit(0, mu, 100, 60 + 40 * k, 150, 0)
+		su["vet"] = 3
+		units.append(su)
+	units.append(Scenarios.unit(1, UT.index_of("spear"), 80, 150, 40, 512))
+	var sc := Scenarios._test(units, [])
+	sc["ai_sides"] = [1]
+	await _new_battle(sc)
+	var h = b.hud
+	var sim = b.sim
+	var u0 := 0
+	sim.poi_on = 1
+	sim.u_poisoned[u0] = 5
+	sim.u_burn[u0] = 30
+	b.overlay.marks.update(sim)
+	b.overlay.marks.tide[u0] = -1
+	sim.u_morale[u0] = 300
+	var mine: Array[int] = [0, 1, 2]
+	await _pick(mine)
+	h.update_cards(sim)
+	b.overlay.queue_redraw()
+	await _frames(3)
+	var bad: Array[String] = []
+	var f = h._faces[u0]
+	_check(f.marks.size() == 3, "%s: three marks on the card (%s)" % [_size_name, str(f.marks)])
+	var slots: Array = f.mark_slots(ThemeDB.fallback_font, str(f.alive))
+	var vr: Rect2 = f.vet_rect()
+	if slots.is_empty():
+		bad.append("no mark fits")
+	for sl in slots:
+		var rc := Rect2(sl[1] - Vector2(5.5, 5.5), Vector2(11, 11))
+		if not Rect2(Vector2.ZERO, f.size).grow(0.5).encloses(rc):
+			bad.append("%s outside the card %s" % [str(rc), str(f.size)])
+		if rc.intersects(vr):
+			bad.append("%s on the stars %s" % [str(rc), str(vr)])
+	_check(f_ok(bad), "%s: the card's marks (%d of 3 fit) stand inside the card and clear of the veterancy stars (%s)" % [
+		_size_name, slots.size(), ", ".join(bad)])
+	var ov = b.overlay
+	var mr := maxf(ov.MARKER_MIN_R, ov.MARKER_SCREEN_R / b.camera.zoom.x)
+	var row: Vector2 = b.get_canvas_transform() * (b.marker_board(u0, mr) - Vector2(0, ov.mark_row_dy(mr)))
+	var vp: Vector2 = b.get_viewport_rect().size
+	_check(ov.marks_shown(u0).size() == 3 and ov.marks_drawn >= 3 and Rect2(Vector2.ZERO, vp).has_point(row),
+		"%s: the marker's row of three marks is on screen (%s of %s)" % [_size_name, str(row), str(vp)])
+	if _shots != "":
+		root.get_texture().get_image().save_png("%s/hud_marks_%s.png" % [_shots, _size_name])
 
 
 ## Control groups (docs/design/ui.md "Control groups"): the Groups cluster with 0, 3 and 9 groups fits at every size (chips on

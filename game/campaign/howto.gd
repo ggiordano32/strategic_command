@@ -36,6 +36,7 @@ const T := {
 	"battle_1": "In a battle you place your companies in the blue zone, press Start battle, then give orders by tapping: the ground to move, an enemy to attack.",
 	"battle_2": "The buttons along the bottom are chips: Fire at will, Halt, Withdraw and more. Hold your finger or the mouse on a chip to read what it does.",
 	"battle_3": "Halt keeps a company where it stands, and Withdraw pulls a hurt one out of the fight. The battle ends when one side is beaten or the time is up. Horse with pistols caracole: they ride up, fire, wheel back and reload (the card says Firing, Wheeling, Reloading; pistols wait 30 s), and set the Caracole chip to Hold or double tap the enemy to charge home instead.",
+	"battle_4": "Small marks float over a company when its men suffer: a green drop for poison, a flame for fire, a green up triangle when it is winning its melee and a red down triangle when it is losing (pulsing when it is about to break). Hold your finger on a mark to read why. Enemy companies you can see show them too.",
 	# 7. The sea
 	"sea_1": "A fleet carries armies over the water. Walk an army to a lit beach beside your fleet, or into a port, and it boards.",
 	"sea_2": "Select the fleet and tap the sea to sail: the shaded water is how far it gets this turn, and the wind matters. Tap a lit beach to land the troops aboard.",
@@ -155,7 +156,7 @@ const SECTIONS := [
 	{"id": "armies", "title": "Armies and recruiting", "lines": ["armies_1", "armies_2", "armies_3", "armies_4"]},
 	{"id": "move", "title": "Movement and supply", "lines": ["move_1", "move_2", "move_3", "move_4"]},
 	{"id": "siege", "title": "Sieges", "lines": ["siege_1", "siege_2", "siege_3"]},
-	{"id": "battle", "title": "Battles and the chips", "lines": ["battle_1", "battle_2", "battle_3"]},
+	{"id": "battle", "title": "Battles and the chips", "lines": ["battle_1", "battle_2", "battle_3", "battle_4"]},
 	{"id": "weather", "title": "Weather", "lines": ["weather_1", "weather_2", "weather_3", "weather_4"]},
 	{"id": "sea", "title": "The sea", "lines": ["sea_1", "sea_2", "sea_3", "sea_4"]},
 	{"id": "dip", "title": "Diplomacy and goals", "lines": ["dip_1", "dip_2", "dip_3"]},

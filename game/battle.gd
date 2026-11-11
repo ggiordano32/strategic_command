@@ -728,6 +728,8 @@ func _ld_connect() -> void:
 	hud.ability_pressed.connect(_ability_pressed)
 	hud.ability_set.connect(_ability_set)
 	hud.card_states = _card_states
+	hud.unit_marks = func(u: int) -> Array: return overlay.marks.marks_of(sim, u) if overlay != null else []
+	hud.unit_mark_lines = func(u: int) -> Array: return overlay.marks.lines_of(sim, u) if overlay != null else []
 	hud.add_toggled.connect(func(on: bool):
 		add_mode = on
 		_count("add_mode_on" if on else "add_mode_off"))
@@ -4846,8 +4848,13 @@ func _keys_held(delta: float) -> void:
 	if _primary >= 0 and not _dragging and not _gesture_multi and _field_lp_start > 0.0 \
 			and Time.get_ticks_msec() / 1000.0 - _field_lp_start >= hud.LONG_PRESS_SEC:
 		_field_lp_start = -1.0
+		var mu := overlay.mark_unit_at(BoardView.to_board(_screen_to_world(_press_pos)),
+			maxf(Overlay.MARKER_MIN_R, Overlay.MARKER_SCREEN_R / camera.zoom.x))
 		var u := _pick_unit(_screen_to_world(_press_pos))
-		if u >= 0:
+		if mu >= 0:
+			_count("marks_plate")
+			overlay.inspect_marks(mu)   # (a long press on a status mark: what it means, 2026-11-11)
+		elif u >= 0:
 			_open_book(sim.u_otype[u], "book_open_longpress", sim.u_vet[u] if sim.vet_on != 0 else 0)  # (veterancy: either side's: the enemy sees it)
 		else:
 			_inspect_at(_screen_to_world(_press_pos))  # (a piece of the town: its plate, 2026-11-07)

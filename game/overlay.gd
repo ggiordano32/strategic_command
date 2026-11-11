@@ -232,6 +232,8 @@ func _process(delta: float) -> void:
 	if sim == null:
 		return
 	_clock += delta
+	if marks_on:
+		marks.update(sim)   # (once a sim second; the cards read it too)
 	if not _tex_warm:
 		_tex_warm = true
 		GunSmoke.texture()   # (the cotton atlas baked now, not in the first frame that draws a puff)
@@ -913,6 +915,8 @@ func _draw() -> void:
 	if trays != null:
 		_draw_standards(r)
 	_draw_markers(r, lw)
+	if _mark_plate_u >= 0:
+		_draw_mark_plate(r)
 	if not last_seen.recs.is_empty():
 		_draw_last_seen(r, lw)
 	for tu in target_lit:
@@ -1451,6 +1455,9 @@ func _draw_markers(r: float, lw: float) -> void:
 	_lp = logical_px()
 	var chs: bool = sim.ch_on != 0
 	var vis: bool = sim.vis_on != 0
+	if marks_on:
+		marks.update(sim)
+	marks_drawn = 0
 	for u in sim.n_units:
 		if sim.u_state[u] >= BattleSim.U_DESTROYED:
 			continue
@@ -1480,6 +1487,8 @@ func _draw_markers(r: float, lw: float) -> void:
 			draw_polyline(pts + PackedVector2Array([pts[0]]), Color(0, 0, 0, 0.8), lw)
 		if selected_units.has(u):
 			draw_arc(c, r * 1.6, 0, TAU, 20, Color.WHITE, lw)
+		if marks_on:
+			_draw_status_marks(u, c, r)
 		if not group_tags.is_empty() and group_tags.has(u) and sim.u_side[u] == player_side:
 			var gtx: String = group_tags[u]
 			var gfs := _font_size(11.0)
@@ -1549,6 +1558,117 @@ func _draw_markers(r: float, lw: float) -> void:
 			draw_line(c + Vector2(0, down * r), b, COL_WITHDRAW, lw)
 			draw_line(b, b + Vector2(-r * 0.5, -down * r * 0.5), COL_WITHDRAW, lw)
 			draw_line(b, b + Vector2(r * 0.5, -down * r * 0.5), COL_WITHDRAW, lw)
+	_flat()
+
+
+## Unit status marks (2026-11-11, docs/design/ui.md "Unit status marks"; game/status_marks.gd): a row of at most three small
+## discs centred over the marker, at least 10 CSS px across, growing with the marker when zoomed in. Zoomed far out
+## (MARKS_FAR_ZOOM) only the losing mark stays. View only.
+const MARKS_FAR_ZOOM := 0.18
+const StatusMarks := preload("res://game/status_marks.gd")
+var marks := StatusMarks.new()
+var marks_on := true       # (tests: a run with the marks off must hash like one with them on)
+var marks_drawn := 0       # (tests) marks drawn last frame
+var _mark_plate_u := -1
+var _mark_plate_until := 0
+
+
+## The size of one mark (world px) for marker radius r, and how far above the marker's centre the row's middle stands.
+func mark_size(r: float) -> float:
+	return maxf(r * 1.0, 10.0 * (_lp if _lp > 0.0 else logical_px()))
+
+
+func mark_row_dy(r: float) -> float:
+	return r * 1.75 + mark_size(r) * 0.5
+
+
+## The marks of unit u that show at this zoom (the far-out view keeps only the losing mark).
+func marks_shown(u: int) -> Array:
+	if (sim.ch_on != 0 or sim.vis_on != 0) and sim.hidden_from(u, player_side):
+		return []   # (the fog rule: a unit we do not see shows nothing, as its marker)
+	var ms: Array = marks.marks_of(sim, u)
+	if zoom < MARKS_FAR_ZOOM:
+		ms = ms.filter(func(m): return str(m).begins_with("lose"))
+	return ms
+
+
+func _draw_status_marks(u: int, c: Vector2, r: float) -> void:
+	var ms := marks_shown(u)
+	if ms.is_empty():
+		return
+	var d := mark_size(r)
+	var gap := d * 0.2
+	var w := ms.size() * d + (ms.size() - 1) * gap
+	var x := c.x - w * 0.5 + d * 0.5
+	var y := c.y - mark_row_dy(r)
+	var t := Time.get_ticks_msec() / 1000.0
+	for m in ms:
+		StatusMarks.draw_mark(self, str(m), Vector2(x, y), d, t)
+		x += d + gap
+		marks_drawn += 1
+
+
+## A long press on a mark row: its plate (the sentences) for MARK_PLATE_MS, over the row.
+const MARK_PLATE_MS := 4500
+func inspect_marks(u: int) -> void:
+	_mark_plate_u = u
+	_mark_plate_until = Time.get_ticks_msec() + MARK_PLATE_MS
+	queue_redraw()
+
+
+## The unit whose mark row the board point `bp` (board px, as BoardView.to_board gives) is on, else -1 (a long press there
+## shows the plate instead of opening the unit book). The row's middle is where _draw_status_marks puts it.
+func mark_unit_at(bp: Vector2, r: float) -> int:
+	var d := mark_size(r)
+	var pad := 6.0 * (_lp if _lp > 0.0 else logical_px())
+	var best := -1
+	var best_d := 0.0
+	for u in sim.n_units:
+		if sim.u_state[u] >= BattleSim.U_DESTROYED or ((sim.ch_on != 0 or sim.vis_on != 0) and sim.hidden_from(u, player_side)):
+			continue
+		var ms := marks_shown(u)
+		if ms.is_empty():
+			continue
+		var c := BoardView.to_board(to_px(sim.u_cx[u], sim.u_cy[u])) - Vector2(0, marker_dy(r) + TrayLayer.wall_lift(sim, u))
+		var mid := c - Vector2(0, mark_row_dy(r))
+		var hw := (ms.size() * d + (ms.size() - 1) * d * 0.2) * 0.5 + pad
+		var off := bp - mid
+		if absf(off.x) <= hw and absf(off.y) <= d * 0.5 + pad:
+			var dd := off.length_squared()
+			if best < 0 or dd < best_d:
+				best = u
+				best_d = dd
+	return best
+
+
+func _draw_mark_plate(r: float) -> void:
+	var u := _mark_plate_u
+	if u < 0 or u >= sim.n_units or Time.get_ticks_msec() >= _mark_plate_until:
+		return
+	var ln: Array = marks.lines_of(sim, u)
+	if ln.is_empty():
+		return
+	var anc := to_px(sim.u_cx[u], sim.u_cy[u])
+	var c := anc + Vector2(0, -marker_dy(r) - TrayLayer.wall_lift(sim, u))
+	var fs := _font_size(13.0)
+	var font := ThemeDB.fallback_font
+	var tw := 0.0
+	for l in ln:
+		tw = maxf(tw, font.get_string_size(str(l), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+	tw = minf(tw, fs * 26.0)
+	var h := fs * 0.8
+	for l in ln:
+		h += font.get_multiline_string_size(str(l), HORIZONTAL_ALIGNMENT_LEFT, tw, fs).y + fs * 0.25
+	var top := Vector2(c.x - tw * 0.5, c.y - mark_row_dy(r) - mark_size(r) - h - fs * 0.4)
+	_up(anc)
+	var box := Rect2(top + Vector2(-fs * 0.5, 0), Vector2(tw + fs, h))
+	draw_rect(box, Color(0.07, 0.06, 0.05, 0.88))
+	draw_rect(box, Color(0.85, 0.68, 0.35, 0.9), false, maxf(1.0, fs * 0.08))
+	var y := top.y + fs * 1.05
+	for l in ln:
+		var rr := font.get_multiline_string_size(str(l), HORIZONTAL_ALIGNMENT_LEFT, tw, fs).y
+		draw_multiline_string(font, Vector2(top.x, y), str(l), HORIZONTAL_ALIGNMENT_LEFT, tw, fs, -1, Color(1, 0.93, 0.78))
+		y += rr + fs * 0.25
 	_flat()
 
 

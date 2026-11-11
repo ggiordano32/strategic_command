@@ -365,6 +365,7 @@ func _process(_d: float) -> bool:
 					"the 3D scene is built only in the 3D view (%s)" % str(cs.battle.view3d != null))
 				if _v3d:
 					_v3d_cases(cs.battle)
+				_marks_cases(cs.battle)
 				cs.battle.hud.menu_pressed.emit()
 				_check(cs.battle.leave_dialog == null, "a Leave tap while the battle opens does nothing")
 				cs.battle.leave_grace = 0.0
@@ -541,6 +542,43 @@ func _v3d_cases(b) -> void:
 	var back: Vector2 = b._screen_to_world(s3)
 	_check(back.distance_to(w) < b.PX_PER_M * 0.3, "3D: a tap where the 3D camera shows a ground point comes back to it (%.2f m)" % (back.distance_to(w) / b.PX_PER_M))
 	b._v3d_turn(-deg_to_rad(75.0), 0.0, vp * 0.5)
+
+
+## Unit status marks (2026-11-11, docs/design/ui.md "Unit status marks"): a poisoned unit of ours carries the drop on its marker
+## and its card (the sentence names the men), and a poisoned enemy unit we do not see shows none (the fog rule).
+func _marks_cases(b) -> void:
+	var sim = b.sim
+	var mine := -1
+	var theirs := -1
+	for u in sim.n_units:
+		if sim.u_state[u] == BattleSim.U_READY and sim.u_alive[u] > 4:
+			if sim.u_side[u] == b.player_side and mine < 0:
+				mine = u
+			elif sim.u_side[u] != b.player_side and theirs < 0:
+				theirs = u
+	if mine < 0 or theirs < 0:
+		_check(false, "marks: a unit of each side to poison")
+		return
+	var was_poi: int = sim.poi_on
+	var was_vis: int = sim.vis_on
+	var was_seen: int = sim.u_seen[theirs]
+	sim.poi_on = 1
+	sim.u_poisoned[mine] = 3
+	sim.u_poisoned[theirs] = 2
+	b.overlay.marks.update(sim)
+	b.hud.update_cards(sim)
+	_check(b.overlay.marks_shown(mine).has("poison") and b.overlay.marks_shown(theirs).has("poison"),
+		"marks: a poisoned unit of each side shows the drop")
+	_check(b.hud._faces.has(mine) and (b.hud._faces[mine].marks as Array).has("poison"), "marks: our poisoned unit's card carries the drop")
+	_check(str(b.overlay.marks.lines_of(sim, mine)[0]) == "Poisoned: 3 men, losing one every 20 s.", "marks: the plate's sentence names the 3 men")
+	sim.vis_on = 1
+	sim.u_seen[theirs] = 0
+	_check(b.overlay.marks_shown(theirs).is_empty(), "marks: a poisoned enemy unit we do not see shows none")
+	sim.vis_on = was_vis
+	sim.u_seen[theirs] = was_seen
+	sim.u_poisoned[mine] = 0
+	sim.u_poisoned[theirs] = 0
+	sim.poi_on = was_poi
 
 
 func _end_close() -> void:

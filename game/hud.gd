@@ -78,6 +78,7 @@ const BTheme := preload("res://game/battle_theme.gd")
 const AbilityChip := preload("res://game/ability_chip.gd")
 const RoleTile := preload("res://game/role_tile.gd")
 const Weather := preload("res://game/weather.gd")
+const StatusMarks := preload("res://game/status_marks.gd")
 const BANNER_SIZE := 30   # the end banner (Cinzel); the pursuit line is 20
 const LONG_PRESS_SEC := 0.5
 # Layout in logical pixels (game/ui_scale.gd turns them into device sizes).
@@ -127,6 +128,8 @@ var chips_up: HBoxContainer       # the upper row of the double stack (above the
 var cap_up: Control               # the captions under the upper row
 var two_rows := false             # the double stack is on (chips 36 px high, two rows)
 var cap_layer: Control            # draws the clusters' captions under the bar's chips (a top-level child of chips_box)
+var unit_marks := Callable()        # (u) -> StatusMarks.marks_of: the cards' status marks (battle.gd sets it)
+var unit_mark_lines := Callable()   # (u) -> their plain sentences, for the card's tip
 var explain_panel: PanelContainer # the long-press explanation of a chip
 var explain_box: VBoxContainer
 var _exp_chip: AbilityChip = null
@@ -2784,6 +2787,11 @@ func update_cards(sim) -> void:
 		f.poisoned = sim.poi_on != 0 and sim.u_poisoned[u] > 0
 		if f.poisoned:
 			f.summary += " | %d poisoned" % sim.u_poisoned[u]
+		f.marks = unit_marks.call(u) if unit_marks.is_valid() else []
+		if unit_mark_lines.is_valid() and not f.marks.is_empty():
+			for ml in unit_mark_lines.call(u):
+				if not str(ml).begins_with("Poisoned"):
+					f.summary += " | " + str(ml).trim_suffix(".")
 		# Holding a building under fire (destruction): its hit points as a small bar.
 		f.bld_pm = -1
 		f.bld_fire = false
@@ -3202,6 +3210,32 @@ class CardFace extends Control:
 	var bld_fire := false
 	## Poisoned men in it (poisoned arrows): a green strip down the right edge.
 	var poisoned := false
+	## The status marks (StatusMarks.marks_of: "poison", "burn", "win", "lose", "lose!"): small discs at the right end of the
+	## headcount bar, left of the shot count (the tide's mark last, so it is the one kept when the card is short).
+	var marks: Array = []
+	const MARK_D := 11.0
+
+	## The marks that fit, as [kind, centre]: from the right end of the headcount bar leftwards (left of the shot count),
+	## those that fit beside the count and state word `line`; at least the last (the tide's) when there is any room.
+	func mark_slots(font: Font, line: String) -> Array:
+		var out := []
+		if marks.is_empty() or state == ST_GONE:
+			return out
+		var bx := 3.0 if narrow else (minf(size.y * 0.3, 10.0) * 2 + 6)
+		if role != "":
+			bx += 16.0
+		var bw := size.x - bx - 3
+		var by := size.y - 14
+		var aw := font.get_string_size(ammo_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 3 if ammo_text != "" else 0.0
+		var kw := 13.0 if ak >= 0 else 0.0
+		var txw := font.get_string_size(line + " ", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x   # (the count; the state word gives way)
+		var room := bw - aw - kw - 4.0 - txw - 2.0
+		var fit := clampi(int(room / (MARK_D + 2.0)), 1 if room > 0.0 else 0, marks.size())
+		var mx := bx + bw - aw - kw - 2.0 - MARK_D * 0.5
+		for mi in range(marks.size() - 1, marks.size() - 1 - fit, -1):
+			out.append([marks[mi], Vector2(mx, by + 6.0)])
+			mx -= MARK_D + 2.0
+		return out
 	## The state strip (top right): a glyph per chip not at its default, "icon" (a state), "icon!" (on Hold: struck
 	## through) or "icon*" (a Use now waiting for its target, gold).
 	var glyphs: Array[String] = []
@@ -3361,11 +3395,15 @@ class CardFace extends Control:
 			if ak_use == 2:
 				draw_line(krc.position + Vector2(0, 11), krc.position + Vector2(11, 0), Color(0.95, 0.35, 0.3), 1.4)
 		var line := str(alive)
+		var mslots := mark_slots(font, line)
+		var mres := mslots.size() * (MARK_D + 2.0)
+		for ms in mslots:
+			StatusMarks.draw_mark(self, str(ms[0]), ms[1], MARK_D, Time.get_ticks_msec() / 1000.0)
 		if supp != 0 and state_text != "" and not narrow and state != ST_GONE:
 			# Suppressed / Pinned: the count, then the word in the chip's colour.
 			draw_string(font, Vector2(bx + 2, by + 10), line, HORIZONTAL_ALIGNMENT_LEFT, maxf(bw - aw - kw - 4, 8), 11, txt)
 			var lw2 := font.get_string_size(line + " ", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-			var room := bw - aw - kw - 4 - lw2
+			var room := bw - aw - kw - 4 - lw2 - mres
 			var word := state_text
 			var ww := font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			if ww > room and supp == 1:
@@ -3379,7 +3417,7 @@ class CardFace extends Control:
 		elif state_text != "" and not narrow:
 			line += " " + state_text
 		if line != "":
-			draw_string(font, Vector2(bx + 2, by + 10), line, HORIZONTAL_ALIGNMENT_LEFT, maxf(bw - aw - kw - 4, 8), 11, txt)
+			draw_string(font, Vector2(bx + 2, by + 10), line, HORIZONTAL_ALIGNMENT_LEFT, maxf(bw - aw - kw - 4 - mres, 8), 11, txt)
 		if narrow and state_text != "" and state != ST_OK:
 			draw_rect(Rect2(sz.x - 6, 3, 3, 8), txt)
 		if narrow and car_phase:
