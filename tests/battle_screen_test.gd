@@ -131,6 +131,42 @@ func _assault(a: Dictionary, damage: bool) -> void:
 	cs._next_step()
 
 
+## (2026-11-11) The running auto-resolve card: no die, the men bars drain, the ticker has a line, the clock moves, the
+## "Fight it myself" button is there; sampled each frame of the run.
+var _aw := {"min_men": 1.0, "max_clock": 0.0, "line": "", "card": false, "fight": false, "die": false, "seen": 0}
+
+
+func _auto_watch() -> void:
+	var card = cs.dialog_box.find_child("auto_card", true, false)
+	if card == null:
+		return
+	_aw["card"] = true
+	_aw["seen"] = int(_aw["seen"]) + 1
+	for n in cs.find_children("*", "Control", true, false):
+		if str(n.get_script().resource_path if n.get_script() != null else "").ends_with("die_roll.gd"):
+			_aw["die"] = true
+	for row in 2:
+		var pb = card.find_child("auto_men_%d" % row, true, false)
+		if pb != null:
+			_aw["min_men"] = minf(float(_aw["min_men"]), (pb as ProgressBar).value)
+	var ck = card.find_child("auto_clock", true, false)
+	if ck != null:
+		_aw["max_clock"] = maxf(float(_aw["max_clock"]), (ck as ProgressBar).value)
+	var l := _label(card, "auto_line_0").strip_edges()
+	if l != "":
+		_aw["line"] = l
+	_aw["fight"] = cs.find_child("dlg_Fight_it_myself", true, false) != null
+
+
+func _check_auto_card() -> void:
+	_check(bool(_aw["card"]), "the auto-resolve card was shown while it ran (%d frames)" % int(_aw["seen"]))
+	_check(not bool(_aw["die"]), "no die on the auto-resolve")
+	_check(float(_aw["min_men"]) < 1.0, "the men bars drained live (lowest %.3f)" % float(_aw["min_men"]))
+	_check(float(_aw["max_clock"]) > 0.0, "the battle clock moved (%.3f)" % float(_aw["max_clock"]))
+	_check(str(_aw["line"]) != "", "the ticker showed a line: " + str(_aw["line"]))
+	_check(bool(_aw["fight"]), "Fight it myself offered while it ran")
+
+
 func _button(part: String) -> Button:
 	for b in cs.find_children("*", "Button", true, false):
 		if (b as Button).is_visible_in_tree() and str(b.name).contains(part):
@@ -328,14 +364,19 @@ func _process(_d: float) -> bool:
 			_wait = 3
 		2:
 			_check_pre()
+			_aw = {"min_men": 1.0, "max_clock": 0.0, "line": "", "card": false, "fight": false, "die": false, "seen": 0}
 			_button("auto_%d" % _bid).pressed.emit()
 		3:
 			if cs._resolver != null and _frame < 20000:
+				_auto_watch()
 				_step -= 1
 				return false
 			_wait = 3
 		4:
 			_check(CState.battle(cs.st, _bid).is_empty(), "auto-resolve applied the battle")
+			_check_auto_card()
+			var cause := _label(cs.dialog_box, "result_cause")
+			_check(cause.begins_with("Won") or cause.begins_with("Lost") or cause.begins_with("Drawn"), "the result card opens with a cause: " + cause)
 			_check_result(true)
 			_button("dlg_Continue").pressed.emit()
 			_wait = 3

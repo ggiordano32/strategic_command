@@ -1028,8 +1028,8 @@ a long string").** View only.
 - *Table motion (tabletop pass 5, 2026-10-30)*: a third capsule **Motion / Still** (`home_battle_dive`, in-game `menu_battle_dive`,
   stored `[video] battle_dive = on | off`, default on, `game/table_motion.gd`) shares the Battle look row (the same
   `_beside` pair, so the Options page does not grow and does not scroll at 1024 x 576; the Battle view capsule that was the pair's second one is gone, stage B, 2026-11-09). Motion is the camera's dive onto the table as a
-  battle opens (`Battle.dive`, game/battle.gd) and the die that rolls on the campaign's Auto-resolve
-  (game/campaign/die_roll.gd); Still turns both off; `--no-dive` does the same for one run. A tap or key skips either. Takes effect at the next battle /
+  battle opens (`Battle.dive`, game/battle.gd; the die that rolled on the campaign's Auto-resolve was dropped 2026-11-11);
+  Still turns it off; `--no-dive` does the same for one run. A tap or key skips either. Takes effect at the next battle /
   auto-resolve. Details: docs/design/art_pipeline.md "Pass 5, furniture and motion".
 - *Crest ghost (tabletop pass 6, 2026-10-30; the Options row removed 2026-11-09, stage B)*: the crest ghost is oblique-only, so its capsule is gone;
   `BoardView.crest_ghost_pref` answers only the developer flag `--crest-ghost=on|off` (an old stored `[video] crest_ghost` is ignored).
@@ -2152,6 +2152,13 @@ camera: N, yaw 0, tilt 85 over the whole field, pressed while in it, again goes 
 and the target (follow the selected ship; a double tap on her card follows her too; a drag lets go). The wind rose turns with the yaw. At
 844 x 390 the bar takes both chits and the opening fit keeps the fleets out from under the cards and the bar.
 
+### Auto-resolve, fast and shown (as built, 2026-11-11)
+
+The campaign's Auto-resolve card (`game/campaign/auto_card.gd`) replaces the progress bar and the die: weather icon and title, a bar of men alive
+per side (ours first, "537 / 610"), the battle clock against the time limit, a three-line ticker of real events (one new line a second at most), and
+the dialog button "Fight it myself" (in the bar that does not scroll). The result card opens with a gold cause line ("Won: their line broke after the
+gate fell."). Readable at 844 x 390 and 1280 x 720 (shots `tests/auto_card_shots.gd`). The Options "Motion" capsule no longer touches the
+auto-resolve (the die is gone; it still governs the battle dive). Rules and timings: campaign_rules.md "Auto-resolve, fast and shown (as built, 2026-11-11)".
 
 ### Unit status marks (as built, 2026-11-11)
 

@@ -2442,3 +2442,45 @@ raids and blockades"; the war rule of 2026-10-23), so two nations merely at peac
   between turns).
 - Tests: campaign_test `_lanes_by_agreement` (`--only=lanes`: one owner, mere peace, a treaty, an alliance, war, an
   unowned end, format 8, the sails, the diplomacy text, the AI's proposal and answer, no draw where no lane joins).
+
+### Auto-resolve, fast and shown (as built, 2026-11-11)
+
+**The owner's decision.** "The auto resolve takes quite a long time to calculate, and the dice roll is cool, but feels and looks
+inconsequential." Kept: the real battle sim behind a human's land auto-resolve ("it reflects the map, the forces and the weather;
+as much as I like the dice roll, it can be too unfair once you have larger forces and it ignores weather"). Changed: it is shown
+instead of dice, and its stepping is tuned. The AI-against-AI formula (`CBattle.formula`) is separate and unchanged; a human's sea
+battle still resolves by the fleets' formula at once (no card, no die).
+
+**Result unchanged (hard requirement).** Nothing under `sim/`, `campaign/` or `game/net/` moved. `tests/auto_resolve_probe.gd` runs
+`AutoResolve` on 12 fixed pending battles (a Rome field, a Rome walls-2 siege, a West town siege walls 1, a West storm field, each at about 600,
+2,000 and 4,000 men; the 4,000 ones run at the 50 % fast scale as before) on this tree and on a `git archive HEAD` copy: the outcome
+dictionary, the winner and `CState.state_hash` after `CTurn.apply_battle` are identical in all 12 (tables in the session's
+`~/.cache/sc_auto/before.md`, `after.md`).
+
+**Speed.** The old path already ran the sim with no view (a bare Node with a `BattleSim`; no battle scene, layers, 3D, audio or telemetry),
+so there was no view cost to remove: the wall time is the sim. Per tick (headless, probe): 1.0-2.4 ms at 550-1,800 men on a small map, 2.1-3.9 ms
+at 2,000, 2.9-5.1 ms for the scaled 4,000s; the AI think 8-12 % of a tick; the card's readouts 0.005 ms; building the scenario and `setup` 0.03-1.1 s
+once (siege maps the dearest). Wall time 5-6 s (about 540-600 men, field or storm) to 19-24 s (2,000-4,000 men in a town): before -> after within
+the machine's noise (+-15 %), as it must be. What changed is the slicing: the budget a frame is `TARGET_FRAME_MS` 33 minus the frame's other
+cost, clamped to 12-26 ms (was a fixed 24), so the sim fills the frame the card leaves and the UI stays near 30 frames a second on desktop and
+web alike. An early-end rule (stop at the sim's `decided_tick`, not the end of the pursuit) would save the 600-tick pursuit, 9-15 % of the ticks
+(none in a time-limit draw); it would change the result (the pursuit's kills and routs), so it is NOT built.
+
+**The card** (`game/campaign/auto_card.gd`, `auto_ticker.gd`; view only, read from the running sim, nothing written back): the weather icon and
+its title ("Fought in: Rain, muddy ground."; the tip has every rule), both sides' men alive over started draining live (a bar and "537 / 610" per
+side, ours first, in the faction colours), the battle clock against the time limit ("Battle clock 5:52 of 15:00" and a bar), a ticker of real
+events (at most one new line a second, the first at once, the most important since the last line, three lines on screen): "The gate is broken",
+"A wall is breached", "A tower falls", "Their 2nd Cretan Archers rout", "Our Musketeers are wiped out", "Their guns fall silent", "Our horse is
+broken", "Their line is below half strength / nearly gone". Events are read once a time slice from the sim's own state (unit states, gate states, the
+destruction events ring, men alive), so a unit that routs and rallies inside one slice is not reported. The result card opens with a gold cause line
+from the same events ("Won: their line broke after the gate fell.", "Lost: our army was cut down.", "Drawn: the clock ran out with neither side
+broken."), kept on the card's snapshot, never in the outcome (the outcome and what is uploaded are unchanged). The die is gone from the auto-resolve
+(`die_roll.gd` and its test stay; nothing uses it).
+**Fight it myself** is the dialog's own button (the bar that never scrolls; at 844 x 390 a button in the card fell below the fold). Allowed by the
+rules: the auto-resolve has applied and uploaded nothing until it ends, and online the same seat re-claims the battle as "fight" (the server lets
+the holder change the mode); the resolver is dropped and `fight()` opens the battle. Co-op: nothing about who runs the battle or what is uploaded changed.
+**Tests**: `tests/battle_screen_test.gd` (the card shown, no die, the men bars drained, the clock moved, a ticker line, the button, the result's cause),
+`campaign_input_test` (`_s_auto_wait` / `_s_auto_check`), `tests/auto_card_shots.gd` (windowed: both sizes on screen, Fight it myself drops the run and
+the battle opens still pending). Open: the scenario build is one synchronous hitch (up to about 1 s on a siege) before the card appears; a cause names
+the gate or the wall only when it fell before the first rout; no "horse breaks their left" line (no flank readout); the ticker misses events inside one
+slice; no device check; a sea battle's card.

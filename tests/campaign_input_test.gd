@@ -502,13 +502,44 @@ func _s_auto_wait() -> void:
 	if cs._resolver != null and _poll < 2000:
 		_poll += 1
 		if _poll == 2:
-			_check(cs._progress != null and cs.dialog.visible, "progress dialog during auto-resolve")
+			_check(cs._auto_card != null and cs.dialog.visible, "auto-resolve card during auto-resolve")
+			_check(cs.find_child("dlg_Fight_it_myself", true, false) != null, "Fight it myself on the card")
+		if cs._auto_card != null and is_instance_valid(cs._auto_card):
+			_ar_card = true
+			for row in 2:
+				var pb = cs._auto_card.find_child("auto_men_%d" % row, true, false)
+				if pb != null:
+					_ar_min = minf(_ar_min, (pb as ProgressBar).value)
+			var l0 = cs._auto_card.find_child("auto_line_0", true, false)
+			if l0 != null and (l0 as Label).text.strip_edges() != "":
+				_ar_line = (l0 as Label).text
 		steps.push_front(_s_auto_wait)
 		wait = 1
 
 
+var _ar_min := 1.0
+var _ar_line := ""
+var _ar_card := false
+
+
 func _s_auto_check() -> void:
+	# (Where the auto-resolve button cannot be tapped, the known environmental failure above, no card ran: nothing to check.)
+	if _ar_card:
+		_auto_card_checks()
 	_check(CState.battle_at(cs.st, CData.region_index("venetia")).is_empty(), "auto-resolve result applied")
+	_auto_rest()
+
+
+func _auto_card_checks() -> void:
+	_check(_ar_min < 1.0, "the card's men bars drained (%.3f)" % _ar_min)
+	_check(_ar_line != "", "the card's ticker showed a line: " + _ar_line)
+	_check(cs.find_child("DieRoll", true, false) == null and cs.dialog_box.find_child("auto_card", true, false) == null, "no die and no card after the auto-resolve")
+	var cause = cs.dialog_box.find_child("result_cause", true, false)
+	_check(cause != null and ((cause as Label).text.begins_with("Won") or (cause as Label).text.begins_with("Lost") or (cause as Label).text.begins_with("Drawn")),
+		"the result card opens with a cause")
+
+
+func _auto_rest() -> void:
 	var ok := false
 	for e in cs.st["events"]:
 		if str(e["k"]) == "battle" and str(e["mode"]) == "auto":

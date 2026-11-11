@@ -71,7 +71,7 @@ const CChars := preload("res://campaign/cchars.gd")
 const MapKey := preload("res://game/campaign/map_key.gd")
 const UiScale := preload("res://game/ui_scale.gd")
 const StoryView := preload("res://game/campaign/story_view.gd")
-const DieRoll := preload("res://game/campaign/die_roll.gd")
+const AutoCard := preload("res://game/campaign/auto_card.gd")
 const TableMotion := preload("res://game/table_motion.gd")
 const Tutorial := preload("res://game/campaign/tutorial.gd")
 const Tips := preload("res://game/campaign/tips.gd")
@@ -169,9 +169,7 @@ var _battle_built: Dictionary = {}
 var _battle_snap: Dictionary = {}
 var _battle_id := -1
 var _resolver: AutoResolve = null
-var _progress: ProgressBar = null
-var _auto_box: Control = null   # the auto-resolve dialog's content (the die rolls in it)
-var _die: Control = null        # the die rolling on an auto-resolve (tabletop pass 5), null otherwise
+var _auto_card: Control = null  # the auto-resolve card (game/campaign/auto_card.gd), null otherwise
 var _plan_start_ms := 0
 var _tele: Node = null
 var online = null              # game/net/online_campaign.gd when playing online
@@ -3440,17 +3438,11 @@ func auto_resolve(bid: int) -> void:
 	add_child(_resolver)
 	_resolver.start(st, b)
 	_battle_id = bid
-	var box := Kit.vbox(10)
-	box.add_child(Kit.label("Auto-resolving the battle at %s: both armies under the battle AI%s." % [
-		CData.REGIONS[int(b["r"])]["city"], " (big battle: fast mode, half-size units)" if _resolver.scale < 100 else ""], Kit.FONT, Color.WHITE, true))
-	_progress = ProgressBar.new()
-	_progress.custom_minimum_size = Vector2(300, 26)
-	_progress.max_value = 1.0
-	_progress.step = 0.001
-	_progress.show_percentage = false
-	box.add_child(_progress)
-	_auto_box = box
-	show_dialog("Battle of %s" % CData.REGIONS[int(b["r"])]["city"], box, [])
+	var cs := CRules.battle_side_of(st, b, f)
+	_auto_card = AutoCard.new()
+	_auto_card.setup(_resolver, b, maxi(cs, 0), CWeather.of(b))
+	# "Fight it myself": allowed while it runs (nothing is applied or uploaded until the end; online the seat re-claims the battle as "fight").
+	show_dialog("Battle of %s" % CData.REGIONS[int(b["r"])]["city"], _auto_card, [["Fight it myself", func(): _auto_to_fight(bid)]], 640)
 	_resolver.finished.connect(_on_auto_done)
 
 
@@ -3522,8 +3514,8 @@ func _tick(delta: float) -> void:
 			_refresh_map6()   # (the selected army's reach, deferred from the tap's frame)
 	map_view.pulse += delta
 	overlay.pulse += delta
-	if _resolver != null and _progress != null:
-		_progress.value = _resolver.progress
+	if _resolver != null and _auto_card != null and is_instance_valid(_auto_card):
+		_auto_card.refresh()
 	world.position = offset
 	world.scale = Vector2(zoom, zoom)
 	map_view.zoom = zoom
@@ -3579,38 +3571,29 @@ func _on_auto_done(outcome: Dictionary) -> void:
 	_t("campaign_battle", {"mode": "auto", "turn": int(st["turn"]), "region": int(b.get("r", -1)),
 		"ms": int(outcome.get("wall_ms", 0)), "scale": int(outcome.get("scale", 100)),
 		"ticks": int(outcome.get("ticks", 0)), "winner": int(outcome["winner"])})
+	var ticker = _resolver.ticker
+	var ss: Array = _resolver.built["sim_side"]
+	var cs := CRules.battle_side_of(st, b, f)
+	var ours := int(ss[maxi(cs, 0)])
+	var win_sim := -1 if int(outcome.get("draw", 0)) != 0 else int(ss[0 if int(outcome["winner"]) == 0 else 1])
+	if _battle_snap.has("bid") and int(_battle_snap["bid"]) == _battle_id:
+		_battle_snap["cause"] = ticker.cause(ours, win_sim, _resolver.sim.tick >= _resolver.sim.time_limit)
 	_resolver.queue_free()
 	_resolver = null
-	_progress = null
-	if _roll_die(_battle_id, outcome):
-		return
+	_auto_card = null
 	_apply_battle(_battle_id, outcome)
 
 
-## The table's die (tabletop pass 5, game/campaign/die_roll.gd; view only): it rolls in the auto-resolve dialog and settles on the
-## face the rules gave this player (laurel, broken shield, crossed swords), then the result is applied and shown as before.
-## False (nothing rolled) with the setting off, in tests and with a command-line aid, or when the dialog is gone.
-func _roll_die(bid: int, outcome: Dictionary) -> bool:
-	if not TableMotion.allowed() or _auto_box == null or not is_instance_valid(_auto_box) or not _auto_box.is_inside_tree():
-		_auto_box = null
-		return false
-	var result := "draw"
-	var bt := CState.battle(st, bid)
-	if int(outcome.get("draw", 0)) == 0 and f >= 0 and not bt.is_empty():
-		var won := CRules.battle_side_of(st, bt, f) == (0 if int(outcome.get("winner", 1)) == 0 else 1)
-		result = "win" if won else "loss"
-	for c in _auto_box.get_children():
-		if c is ProgressBar:
-			c.visible = false   # (the die takes its place)
-	_die = DieRoll.new()
-	_die.setup(result)
-	_auto_box.add_child(_die)
-	_die.settled.connect(func():
-		_die.queue_free()
-		_die = null
-		_auto_box = null
-		_apply_battle(bid, outcome), CONNECT_ONE_SHOT)
-	return true
+## "Fight it myself" on the auto-resolve card: the auto-resolve is dropped (nothing of it was applied or uploaded; online
+## the same seat claims the battle again as "fight") and the battle opens for the player to command.
+func _auto_to_fight(bid: int) -> void:
+	if _resolver == null:
+		return
+	_resolver.queue_free()
+	_resolver = null
+	_auto_card = null
+	close_dialog()
+	fight(bid)
 
 
 func _apply_battle(bid: int, outcome: Dictionary) -> void:

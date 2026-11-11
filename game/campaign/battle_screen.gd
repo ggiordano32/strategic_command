@@ -628,6 +628,12 @@ static func result(s, snap: Dictionary, outcome: Dictionary, st: Dictionary, eve
 	ml.name = "result_mode"
 	ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(ml)
+	if str(snap.get("cause", "")) != "":
+		# (2026-11-11) An auto-resolve's cause, read from the sim's events as it ran (game/campaign/auto_ticker.gd).
+		var cl := Kit.label(str(snap["cause"]), Kit.FONT, Kit.COL_GOLD, true)
+		cl.name = "result_cause"
+		cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(cl)
 	var ol := Kit.label(outcome_line(snap, outcome, st), Kit.FONT, Color.WHITE, true)
 	ol.name = "result_outcome"
 	ol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
