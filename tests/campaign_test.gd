@@ -97,6 +97,7 @@ func _init() -> void:
 		# (2026-11-09) The lane trade and lanes trade by agreement alone.
 		_sea_lanes()
 		_lanes_by_agreement()
+		_sail_and_arrive()
 		print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
 		quit(0 if fails == 0 else 1)
 		return
@@ -198,6 +199,7 @@ func _init() -> void:
 	_west_roads()
 	_sea_lanes()
 	_lanes_by_agreement()
+	_sail_and_arrive()
 	_amphibious()
 	_rome_fleets()
 	_sea_cq()
@@ -9417,3 +9419,146 @@ func _overland_retreat() -> void:
 		"overland retreat (Rome): beaten on Sicily with no friendly land there, the army stays on Sicily (the old fallback named %s on the mainland; now %s)" % [
 		CData.REGIONS[oldR]["key"] if oldR >= 0 else "none", str(_rt_retreat_ev(sR, int(pR["id"])).get("how", ""))])
 	CData.use_pack("rome")
+
+
+## (2026-11-11, sail and blockade / land / dock) The arrival-action orders: a fleet ordered at an enemy port blockades on
+## arriving, a fleet ordered at our port docks on arriving, a loaded fleet ordered at a shore lands its troops on arriving,
+## each carried across turns with no second order, refused with a reason when not allowed, surviving a JSON round trip.
+func _sail_and_arrive() -> void:
+	CData.use_pack("west")
+	var eng := _f("england")
+	var ns := _f("new_spain")
+	var st := CState.new_campaign("w", 11, [eng], {}, [], "west")
+	# Spain's fleets are gone, so the English power off a port decides the blockade.
+	var keep: Array = []
+	for fl in st["fleets"]:
+		if int(fl["f"]) != ns:
+			keep.append(fl)
+	st["fleets"] = keep
+	var mine: Array = CFleet.fleets_of(st, eng)
+	_check(not mine.is_empty(), "sail and arrive: England has fleets")
+	# A fleet and a Spanish port with the station at least two turns away.
+	var fid := -1
+	var port := -1
+	var turns := 0
+	for fl in mine:
+		for r in CData.region_count():
+			var o := CState.owner(st, r)
+			if o != ns or CFleet.harbour(r) < 0:
+				continue
+			var stn := CSea.blockade_station(st, eng, fl, r)
+			if stn < 0 or stn == CFleet.cell(fl):
+				continue
+			var p := CFleet.plan(st, eng, int(fl["id"]), stn)
+			if p.has("why") or (p["t"] as Array).is_empty():
+				continue
+			var tn := int(p["t"][-1]) + 1
+			if tn >= 2 and tn <= 6 and (turns == 0 or tn < turns):
+				fid = int(fl["id"])
+				port = r
+				turns = tn
+	_check(fid >= 0, "sail and blockade: a Spanish port whose station is two or more turns from an English fleet (%d turns)" % turns)
+	if fid < 0:
+		return
+	var bord := {"t": "fblockade", "fleet": fid, "r": port}
+	_check(CRules.apply_order(CState.copy(st), eng, bord) == "", "sail and blockade: the order is accepted")
+	var s1 := CTurn.resolve_turn(st, [CTurn.submission(st, eng, [bord])])
+	_check(CSea.blockader(s1, port) < 0 or turns <= 1, "sail and blockade: not on station after the first turn of a %d-turn voyage" % turns)
+	var js := CState.from_json(CState.to_json(s1))
+	_check(not js.is_empty() and CState.hash_text(js) == CState.hash_text(s1), "sail and blockade: the stored voyage round-trips JSON")
+	var a := s1
+	var b := js
+	var stood := -1
+	for t in 8:
+		a = CTurn.resolve_turn(a, [])
+		b = CTurn.resolve_turn(b, [])
+		if stood < 0 and CSea.blockader(a, port) == eng:
+			stood = t + 2
+	_check(CState.hash_text(a) == CState.hash_text(b), "sail and blockade: a state loaded mid-voyage plays on identically")
+	_check(stood >= 2 and stood <= turns + 1, "sail and blockade: the blockade of the port stands after %d turns with no second order (voyage %d)" % [stood, turns])
+	# At peace the order is refused with a reason.
+	var sp := CState.copy(st)
+	CState.set_dip(sp, eng, ns, CState.PEACE)
+	_check(CRules.apply_order(sp, eng, bord) != "", "sail and blockade: refused at peace")
+	# Two fleets at one port: both orders are accepted, both reach the port's waters, and the blockade stands.
+	var second := -1
+	for fl in mine:
+		if int(fl["id"]) != fid:
+			second = int(fl["id"])
+			break
+	if second < 0:   # (one English fleet at the start: a second, beside the first)
+		var f0 := CFleet.fleet(st, fid)
+		var nf := _lane_fleet(9601, eng, CFleet.cell(f0))
+		(st["fleets"] as Array).append(nf)
+		second = 9601
+		mine = CFleet.fleets_of(st, eng)
+	if second >= 0:
+		var o2 := {"t": "fblockade", "fleet": second, "r": port}
+		var sb := CTurn.resolve_turn(st, [CTurn.submission(st, eng, [bord, o2])])
+		for t in 10:
+			sb = CTurn.resolve_turn(sb, [])
+		var near := 0
+		for q in [fid, second]:
+			var qf := CFleet.fleet(sb, q)
+			if not qf.is_empty() and CGrid.cheb(CFleet.cell(qf), CFleet.harbour(port)) <= CSea.k("BLOCKADE_CELLS", 3):
+				near += 1
+		_check(near == 2 and CSea.blockader(sb, port) == eng, "sail and blockade: two fleets ordered at one port both lie off it, one blockader (England)")
+	# Dock: an English fleet ordered to our own port docks on arriving.
+	var home := -1
+	for r in CData.region_count():
+		if CState.owner(st, r) == eng and CFleet.dock(r) >= 0:
+			home = r
+			break
+	var dfl: Dictionary = mine[0]
+	var dord := {"t": "fdock", "fleet": int(dfl["id"]), "r": home}
+	_check(home >= 0 and CRules.apply_order(CState.copy(st), eng, dord) == "", "sail and dock: the order to our own port is accepted")
+	var d1 := CTurn.resolve_turn(st, [CTurn.submission(st, eng, [dord])])
+	var docked := CFleet.docked(CFleet.fleet(d1, int(dfl["id"]))) == home
+	var dj := CState.from_json(CState.to_json(d1))
+	for t in 12:
+		if docked:
+			break
+		d1 = CTurn.resolve_turn(d1, [])
+		dj = CTurn.resolve_turn(dj, [])
+		docked = CFleet.docked(CFleet.fleet(d1, int(dfl["id"]))) == home
+	_check(docked and CState.hash_text(d1) == CState.hash_text(dj), "sail and dock: the fleet is docked in %s on arriving with no second order, a loaded state agrees" % CData.REGIONS[home]["city"])
+	_check(CRules.apply_order(CState.copy(st), eng, {"t": "fdock", "fleet": int(dfl["id"]), "r": port}) != "", "sail and dock: an enemy port is refused")
+	# Land: a loaded fleet ordered at a shore lands its troops on arriving.
+	var sl := CState.copy(st)
+	sl["fleets"] = []
+	var army: Dictionary = CState.armies_of(sl, eng)[0]
+	army["units"] = (army["units"] as Array).slice(0, 2)
+	var pr := _r("port_royal")
+	var lf := _dk_fleet(sl, eng, CFleet.dock(pr), ["frigate"], pr)
+	CState.place(army, CGrid.site(pr))
+	var ok_b := CRules.apply_order(sl, eng, {"t": "embark", "army": int(army["id"]), "fleet": int(lf["id"])}) == ""
+	var shore := -1
+	var land_r := -1
+	for r in CData.region_count():
+		if CState.owner(sl, r) < 0 and CFleet.beach(r) >= 0 and CFleet.land_ok(sl, eng, CFleet.beach(r)):
+			var pp := CFleet.plan(sl, eng, int(lf["id"]), CFleet.beach(r))
+			if not pp.has("why") and not (pp["t"] as Array).is_empty() and int(pp["t"][-1]) >= 1:
+				shore = CFleet.beach(r)
+				land_r = r
+				break
+	if shore >= 0 and ok_b:
+		var lord := {"t": "fmove", "fleet": int(lf["id"]), "x": CGrid.cx(shore), "y": CGrid.cy(shore), "persist": 1}
+		var l1 := CTurn.resolve_turn(sl, [CTurn.submission(sl, eng, [lord])])
+		var still := not CFleet.fleet(l1, int(lf["id"])).is_empty() and not (CFleet.fleet(l1, int(lf["id"]))["carry"] as Array).is_empty()
+		var lj := CState.from_json(CState.to_json(l1))
+		var landed := false
+		for t in 10:
+			l1 = CTurn.resolve_turn(l1, [])
+			lj = CTurn.resolve_turn(lj, [])
+			var lfl := CFleet.fleet(l1, int(lf["id"]))
+			if lfl.is_empty() or (lfl["carry"] as Array).is_empty():
+				landed = true
+				break
+		_check(still and landed and CState.hash_text(l1) == CState.hash_text(lj), "sail and land: the troops land at %s's shore on arriving with no second order, a loaded state agrees" % CData.REGIONS[land_r]["city"])
+		var empty_plan := CFleet.plan(sl, eng, int(lf["id"]), shore)
+		var se := CState.copy(sl)
+		var ef := CFleet.fleet(se, int(lf["id"]))
+		ef["carry"] = []
+		_check(CFleet.plan(se, eng, int(lf["id"]), shore).has("why") and not empty_plan.has("why"), "sail and land: an empty fleet is refused (nobody aboard)")
+	else:
+		_check(false, "sail and land: a neutral shore a turn or more from Port Royal and a boarded army (%s)" % str(ok_b))

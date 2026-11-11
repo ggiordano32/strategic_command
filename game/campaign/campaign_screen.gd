@@ -100,6 +100,7 @@ var moves: Array = []          # planned moves [[army, to]]
 var sel_army := -1
 var sel_region := -1
 var sel_fleet := -1            # a fleet (a pack with ships, campaign/cfleet.gd)
+var blockade_mode := -1         # (Sail and blockade) the fleet whose next tap on an enemy port orders the blockade, -1 none
 var dock_mode := -1            # (Docking) the fleet whose next tap on one of our port cities orders fdock, -1 none
 var _wave_redraw := 0.0        # fleets bob on the waves: the overlay redraws a few times a second
 var zoom := 0.6
@@ -2480,7 +2481,7 @@ func set_board(army: int, fid: int) -> void:
 	_replan()
 	save_plan()
 	_t("campaign_input", {"what": "move", "fleet": fid})
-	show_toast("Marching to board the fleet: %d turn(s), boards on arriving." % maxi(best_t, 1))
+	show_toast("March to board fleet %d beside the shore: arrives %s, boards on arriving." % [fid, _when_words(best_t - 1)])
 
 
 ## First tap on another of our armies with one selected: preview the merge
@@ -2634,6 +2635,8 @@ func _refresh_map6() -> void:
 	var raid_changed := raid_ids != overlay.raid_lanes
 	overlay.raid_lanes = raid_ids
 	overlay.fleet_paths = []
+	var was_marks: Array = overlay.port_marks
+	overlay.port_marks = []
 	var t_fl := ZProf.begin()
 	if CFleet.on(ps) and f >= 0:
 		for fl in CFleet.fleets_of(ps, f):
@@ -2643,8 +2646,10 @@ func _refresh_map6() -> void:
 			var fp := CFleet.plan(ps, f, int(fl["id"]), int(vy[0]), int(vy[1]))
 			if fp.has("why"):
 				continue
+			var ity := voyage_intent(int(fl["id"]))
 			overlay.fleet_paths.append({"fleet": int(fl["id"]), "path": fp["path"], "t": fp["t"], "land": int(fp["land"]),
-				"attack": 1 if int(fp["tgt"]) >= 0 else 0, "join": 1 if int(fp.get("join", -1)) >= 0 else 0})
+				"attack": 1 if int(fp["tgt"]) >= 0 else 0, "join": 1 if int(fp.get("join", -1)) >= 0 else 0,
+				"intent": str(ity.get("kind", "")), "label": str(ity.get("label", ""))})
 		var sfl := CFleet.fleet(ps, sel_fleet) if sel_fleet >= 0 else {}
 		var sea_rt := CFleet.reach(ps, sfl, 0) if not sfl.is_empty() and int(sfl["f"]) == f else PackedInt32Array()
 		for oid in set_fleets().slice(1):
@@ -2655,6 +2660,8 @@ func _refresh_map6() -> void:
 					if orr[c] != 0 and sea_rt[c] == 0:
 						sea_rt[c] = -1
 		overlay.set_sea_reach(sea_rt)
+		if not sfl.is_empty() and int(sfl["f"]) == f:
+			overlay.port_marks = port_marks_of(sfl)
 		if not sfl.is_empty():
 			var px2 := float(CGrid.cell_px())
 			for e in CFleet.fleets(ps):
@@ -2669,7 +2676,7 @@ func _refresh_map6() -> void:
 	# set_selected_region): the map's territories and edges are not drawn again for a tap.
 	var p_paths := fresh or paths != overlay.paths6 or zones != overlay.zones or links != overlay.links
 	var p_armies := fresh or marks != overlay.merge_marks or int(was_sel[2]) != merge_tap or int(was_sel[0]) != sel_army or was_extra != str(overlay.extra_armies) + "|" + str(overlay.extra_fleets)   # (the halo is its own node; the selected standard lifts and has a gold rim, so the armies redraw)
-	var p_fleets := fresh or int(was_sel[1]) != sel_fleet or was_extra != str(overlay.extra_armies) + "|" + str(overlay.extra_fleets) or overlay.fleet_paths != was_fleets or overlay.sea_reach_rt != was_sea or land_changed or raid_changed
+	var p_fleets := fresh or int(was_sel[1]) != sel_fleet or was_extra != str(overlay.extra_armies) + "|" + str(overlay.extra_fleets) or overlay.fleet_paths != was_fleets or overlay.sea_reach_rt != was_sea or land_changed or raid_changed or overlay.port_marks != was_marks
 	overlay.paths6 = paths
 	overlay.zones = zones
 	overlay.links = links
@@ -2953,6 +2960,8 @@ func _can_raid_here(a: Dictionary) -> bool:
 func select_fleet(id: int) -> void:
 	if id != dock_mode:
 		dock_mode = -1
+	if id != blockade_mode:
+		blockade_mode = -1
 	if id != sel_fleet:
 		_clear_more()
 	sel_fleet = id
@@ -3047,6 +3056,15 @@ func set_station(id: int, lane: int, r: int, dock: bool = false) -> void:
 		why = add_order(o)
 	if why == "":
 		_t("campaign_input", {"what": "fleet_dock" if dock else "fleet_raid" if lane >= 0 else "fleet_blockade"})
+
+
+## (Sail and blockade) The Blockade button: with a port in reach it orders that one; the tap on an enemy port chooses
+## another (blockade_mode: the next port tap blockades even for a fleet with troops aboard).
+func start_blockade(id: int) -> void:
+	blockade_mode = id
+	dock_mode = -1
+	show_toast("Tap an enemy port to sail there and blockade it.")
+	_refresh_map()
 
 
 ## (Docking) The region fleet id is ordered to dock in (an fdock order of the plan), -1 none.
@@ -3145,6 +3163,208 @@ func best_blockade(fl: Dictionary) -> int:
 			bv = sc
 			best = r
 	return best
+
+
+# ---------------------------------------------------------------------------
+# Sail and blockade / land / dock (2026-11-11, view only; campaign_rules.md "Sail and blockade (as built, 2026-11-11)").
+# One click orders a voyage with an arrival action; the rules already carry each one across turns (fblockade / fdock
+# station orders and fmove to a land cell are stored voyages: the dock "dk", the landing a land destination, the
+# blockade standing by itself because CSea.update_blockades is positional), so nothing is added to the state. This
+# section reads the intent back (voyage_intent) for the label and the mark at the path's end.
+# ---------------------------------------------------------------------------
+
+## Turns' words for a plan p of CFleet.plan: "this turn", "next turn", "in 3 turns" ("" when there is no path).
+func _plan_when(p: Dictionary) -> String:
+	var tl: Array = p.get("t", [])
+	return _when_words(int(tl[-1])) if not tl.is_empty() else "this turn"
+
+
+## What fleet id's voyage does on arriving: {kind: "blockade" / "land" / "dock" / "", r, label}; {} when it has no voyage.
+## The orders of the plan first, else the stored voyage (a dock "dk", a land destination, a station near an enemy harbour).
+func voyage_intent(id: int) -> Dictionary:
+	var fl := CFleet.fleet(ps, id)
+	if fl.is_empty() or not CFleet.on(ps) or f < 0:
+		return {}
+	var kind := ""
+	var r := -1
+	var ordered := false
+	for o in orders:
+		if int(o.get("fleet", -1)) != id:
+			continue
+		var t := str(o.get("t", ""))
+		if t == "fblockade":
+			kind = "blockade"
+			r = int(o["r"])
+			ordered = true
+		elif t == "fdock":
+			kind = "dock"
+			r = int(o["r"])
+			ordered = true
+		elif t == "fraid" or t == "fmove":
+			ordered = true
+	var vy := planned_voyage(id)
+	if int(vy[0]) < 0 and int(vy[1]) < 0:
+		return {}
+	if kind == "" and int(vy[1]) < 0:
+		var c := int(vy[0])
+		if not ordered and int(fl.get("dk", -1)) >= 0:
+			kind = "dock"
+			r = int(fl["dk"])
+		elif not CFleet.is_sea(c):
+			kind = "land"
+			r = CGrid.region(c)
+		else:
+			var rad := CSea.k("BLOCKADE_CELLS", 3)
+			var bd := 1 << 30
+			for q in CData.region_count():
+				var hb := CFleet.harbour(q)
+				var ow := CState.owner(ps, q)
+				if hb < 0 or ow < 0 or not CState.at_war(ps, f, ow) or CGrid.cheb(c, hb) > rad:
+					continue
+				if CGrid.cheb(c, hb) < bd:
+					bd = CGrid.cheb(c, hb)
+					kind = "blockade"
+					r = q
+	if kind == "" or r < 0:
+		return {"kind": ""}
+	var cname: String = str(CData.REGIONS[r]["city"])
+	var what := "Blockade %s" % cname if kind == "blockade" else ("Land at %s's shore" % cname if kind == "land" else "Dock at %s" % cname)
+	var p := CFleet.plan(ps, f, id, int(vy[0]), int(vy[1]))
+	var when := _plan_when(p) if not p.has("why") else "this turn"
+	if kind == "blockade" and not p.has("why") and (p["path"] as Array).is_empty():
+		when = "on station"
+	return {"kind": kind, "r": r, "label": "%s, arrives %s" % [what, when] if when != "on station" else "%s, on station" % what}
+
+
+## Why fleet fl cannot be ordered to blockade region r's port ("" when it can). Words for the player.
+func blockade_why(fl: Dictionary, r: int) -> String:
+	var city: String = str(CData.REGIONS[r]["city"]) if r >= 0 and r < CData.region_count() else "that port"
+	if fl.is_empty() or int(fl["f"]) != f:
+		return "Not our fleet."
+	if fl.has("flota") or fl.has("sto"):
+		return "This fleet sails by orders of its own."
+	if r < 0 or CFleet.harbour(r) < 0:
+		return "%s has no harbour to blockade." % city
+	var o := CState.owner(ps, r)
+	if o < 0:
+		return "%s has no owner to blockade." % city
+	if o == f or CState.friendly(ps, f, o):
+		return "%s is a friendly port: tap it to dock." % city
+	if not CState.at_war(ps, f, o):
+		return "You are at peace with %s: declare war to blockade %s." % [CData.faction_name(o), city]
+	if CSea.blockade_station(ps, f, fl, r) < 0:
+		return "No station off %s: no open sea within %d cells of its harbour that the fleet may use." % [city, CSea.k("BLOCKADE_CELLS", 3)]
+	var w := CSea.station_check(ps, f, {"t": "fblockade", "fleet": int(fl["id"]), "r": r})
+	if w != "":
+		return w.substr(0, 1).to_upper() + w.substr(1) + "."
+	return ""
+
+
+## The hover / long-press words of a port while fleet fl is selected ("" nothing to say): blockade or dock, the turns
+## away and the rules' own numbers (CSea.blockade_loss / blockade_take: what the port's lanes pay now).
+func port_voyage_text(fl: Dictionary, r: int) -> String:
+	if fl.is_empty() or int(fl["f"]) != f or r < 0 or fl.has("flota") or fl.has("sto") or not CFleet.on(ps):
+		return ""
+	var city: String = str(CData.REGIONS[r]["city"])
+	if CFleet.can_dock(ps, f, r):
+		var dk := CFleet.dock(r)
+		var rt := CFleet.reach(ps, fl, 10)
+		var tn := int(rt[dk]) if dk >= 0 and dk < rt.size() else -1
+		return "Dock at %s: %s. Sheltered from storms and fights, repaired by the yard." % [city,
+			"here already" if CFleet.cell(fl) == dk else ("this turn" if tn == 0 else ("%d turns away" % (tn + 1) if tn > 0 else "no way there by sea"))]
+	var o := CState.owner(ps, r)
+	if CFleet.harbour(r) < 0 or o < 0:
+		return ""
+	var why := blockade_why(fl, r)
+	if why != "":
+		return why
+	var stn := CSea.blockade_station(ps, f, fl, r)
+	var rt2 := CFleet.reach(ps, fl, 10)
+	var tn2 := int(rt2[stn]) if stn < rt2.size() else -1
+	var away := "on station already" if stn == CFleet.cell(fl) else ("within this turn's sail" if tn2 == 0 else ("%d turns away" % (tn2 + 1) if tn2 > 0 else "no way there by sea"))
+	var lanes := CSea.sea_trade(ps, r) * CSea.k("BLOCKADE_CUT_PCT", 75) / 100
+	var take := lanes * CSea.k("BLOCKADE_TAKE_PCT", 40) / 100
+	return "Blockade %s: %s. Cuts its sea and lane income (%d a turn, you take %d) and its supply in a siege." % [city, away, lanes, take]
+
+
+## The port marks for the selected fleet: [{r, kind "blockade" / "dock", turns (1 = within this turn's sail), cell}], an
+## anchor over each enemy port it could blockade, a dock mark over our own ports it could dock in. A loaded fleet shows
+## the marks of its pending Blockade / Dock button only (its tap on a port is a landing).
+func port_marks_of(fl: Dictionary) -> Array:
+	var out: Array = []
+	if fl.is_empty() or int(fl["f"]) != f or fl.has("flota") or fl.has("sto") or not CFleet.on(ps) or int(fl.get("moved", 0)) != 0:
+		return out
+	var id := int(fl["id"])
+	var empty := (fl["carry"] as Array).is_empty()
+	var rt := CFleet.reach(ps, fl, 10)
+	for r in CData.region_count():
+		var o := CState.owner(ps, r)
+		if o < 0:
+			continue
+		if CFleet.can_dock(ps, f, r):
+			if not (empty or dock_mode == id):
+				continue
+			var dk := CFleet.dock(r)
+			if dk < 0 or rt[dk] < 0:
+				continue
+			out.append({"r": r, "kind": "dock", "turns": int(rt[dk]) + 1})
+		elif CFleet.harbour(r) >= 0 and CState.at_war(ps, f, o):
+			if not (empty or blockade_mode == id):
+				continue
+			var stn := CSea.blockade_station(ps, f, fl, r)
+			if stn < 0 or rt[stn] < 0:
+				continue
+			out.append({"r": r, "kind": "blockade", "turns": int(rt[stn]) + 1})
+	return out
+
+
+## The arrival action's order for fleet ids ("blockade" / "dock" at region r, "land" at cell c): ONE helper for the
+## three, one order per fleet (set_station / set_fmove), a toast naming each fleet's arrival. Fleets that cannot take it
+## are named with the reason. The same target again takes the order back (set_station / set_fmove's rule).
+func order_voyage(ids: Array, kind: String, r: int, c: int = -1) -> void:
+	var city: String = str(CData.REGIONS[r]["city"]) if r >= 0 else ""
+	var ok: Array = []
+	var bad: Array = []
+	var cancel := true
+	for id in ids:
+		var fl := CFleet.fleet(ps, int(id))
+		var why := ""
+		var cur := voyage_intent(int(id))
+		var same: bool = str(cur.get("kind", "")) == kind and (int(cur.get("r", -2)) == r or kind == "land" and planned_voyage(int(id))[0] == c)
+		if not same:
+			cancel = false
+		if kind == "blockade":
+			why = blockade_why(fl, r)
+			if why == "":
+				set_station(int(id), -1, r)
+		elif kind == "dock":
+			set_station(int(id), -1, r, true)
+		else:
+			set_fmove(int(id), c)
+		if why != "":
+			bad.append("fleet %d (%s)" % [int(id), why.trim_suffix(".")])
+		else:
+			ok.append(int(id))
+	if kind != "land":
+		blockade_mode = -1
+		dock_mode = -1
+	var words: Array = []
+	for id in ok:
+		var iy := voyage_intent(int(id))
+		if str(iy.get("kind", "")) == kind:
+			words.append("fleet %d %s" % [int(id), str(iy["label"]).get_slice(", ", 1)])
+	var text := ""
+	if cancel and not ok.is_empty() and words.is_empty():
+		text = "%s taken back." % _plural(ok.size(), "voyage", "voyages")
+	elif not words.is_empty():
+		text = "%s %s: %s." % ["Blockade" if kind == "blockade" else ("Dock at" if kind == "dock" else "Land at"), city, "; ".join(words)]
+		if kind == "blockade" and words.size() > 1:
+			text += " Their power adds at the port: one blockader a port, the strongest side at war with it."
+	if not bad.is_empty():
+		text += (" " if text != "" else "") + "Cannot: %s." % ", ".join(bad)
+	if text != "":
+		show_toast(text)
+	_t("campaign_input", {"what": "voyage_%s" % kind, "ok": ok.size(), "failed": bad.size()})
 
 
 ## Our fleet id joins our fleet into: within a cell now, an immediate merge
@@ -3799,6 +4019,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _mouse_pan:
 			offset += mm.relative
 			_clamp_view()
+		else:
+			_port_hover(mm.position)
 	elif event is InputEventMagnifyGesture:
 		_zoom_at(event.position, event.factor)
 	elif event is InputEventPanGesture:
@@ -3819,6 +4041,27 @@ func _unhandled_input(event: InputEvent) -> void:
 				_zoom_at(_vp() * 0.5, 0.8)
 			"map_next_army":
 				_cycle_army()
+
+
+## (Sail and blockade) Mouse over a port with one of our fleets selected: the hint bar says what the port order would do.
+var _hover_port := -1
+
+
+func _port_hover(p: Vector2) -> void:
+	if f < 0 or sel_fleet < 0 or not _g() or not CFleet.on(ps):
+		if _hover_port >= 0:
+			_hover_port = -1
+			_update_hint()
+		return
+	var r := overlay.settlement_at(p)
+	if r == _hover_port:
+		return
+	_hover_port = r
+	var t := port_voyage_text(CFleet.fleet(ps, sel_fleet), r) if r >= 0 else ""
+	if t != "":
+		hint.text = t
+	else:
+		_update_hint()
 
 
 ## Keyboard panning (held keys).
@@ -4191,6 +4434,11 @@ func _tap_fleets(p: Vector2) -> bool:
 	var fid := overlay.fleet_at(p)
 	var sf := CFleet.fleet(ps, sel_fleet) if sel_fleet >= 0 else {}
 	var mine_f := not sf.is_empty() and int(sf["f"]) == f
+	if fid < 0 and sel_army >= 0 and sel_fleet < 0 and overlay.army_at(p) < 0:
+		fid = _own_fleet_beside(MapOverlay.cell_of_point(_map_point(p)))   # (Sail and land) a sea cell next to our fleet: that fleet
+		var sa0 := CState.army(ps, sel_army)
+		if sa0.is_empty() or int(sa0["f"]) != f:
+			fid = -1
 	if fid >= 0:
 		var fl := CFleet.fleet(ps, fid)
 		if fid == sel_fleet:
@@ -4217,14 +4465,21 @@ func _tap_fleets(p: Vector2) -> bool:
 		var tsr := overlay.settlement_at(p)
 		# (Sea lanes) an enemy harbour with no troops aboard: blockade it; a lane we could raid: raid it.
 		# (Docking) one of our (or an ally's) port cities: dock there (an empty fleet at once, a loaded one after the Dock button).
-		if tsr >= 0 and not sf.has("flota") and CFleet.can_dock(ps, f, tsr) and ((sf["carry"] as Array).is_empty() or dock_mode == sel_fleet):
-			dock_mode = -1
-			set_station(sel_fleet, -1, tsr, true)
+		var empty := (sf["carry"] as Array).is_empty()
+		if tsr >= 0 and not sf.has("flota") and CFleet.can_dock(ps, f, tsr) and (empty or dock_mode == sel_fleet):
+			order_voyage([sel_fleet], "dock", tsr)
 			_after_station()
 			return true
-		if tsr >= 0 and (sf["carry"] as Array).is_empty() and CFleet.harbour(tsr) >= 0 and CState.owner(ps, tsr) >= 0 \
-				and CState.at_war(ps, f, CState.owner(ps, tsr)) and not sf.has("flota"):
-			set_station(sel_fleet, -1, tsr)
+		if tsr >= 0 and not sf.has("flota") and not sf.has("sto") and CFleet.harbour(tsr) >= 0 and CState.owner(ps, tsr) >= 0 \
+				and (empty or blockade_mode == sel_fleet) and not CFleet.can_dock(ps, f, tsr):
+			# (Sail and blockade) a port of a nation we are at war with: sail to its station, the blockade stands on arriving
+			var why := blockade_why(sf, tsr)
+			if why != "":
+				blockade_mode = -1
+				AudioFx.play("refused", 0.9, 0.0, "ui")
+				show_toast(why)
+				return true
+			order_voyage([sel_fleet], "blockade", tsr)
 			_after_station()
 			return true
 		if tsr < 0 and not sf.has("flota"):
@@ -4235,12 +4490,47 @@ func _tap_fleets(p: Vector2) -> bool:
 				return true
 		if tsr >= 0:
 			c = CGrid.site(tsr)   # anywhere on a town: its harbour
-		if c >= 0 and (CFleet.is_sea(c) or CGrid.passable(c)):
+		if c >= 0 and not CFleet.is_sea(c) and CGrid.passable(c):
+			# (Sail and land) land: the shore of the tapped region's land, an empty fleet told why
+			if empty:
+				AudioFx.play("refused", 0.9, 0.0, "ui")
+				_flash("No army aboard: board one first (tap the sea to sail empty).")
+				return true
+			c = shore_cell_for(c)
+			if c < 0:
+				_flash("That land has no shore to land on.")
+				return true
+			order_voyage([sel_fleet], "land", CGrid.region(c), c)
+			if sel_fleet >= 0 and not CFleet.fleet(ps, sel_fleet).is_empty():
+				show_side(func(box): panels.fleet_panel(box, sel_fleet))
+			return true
+		if c >= 0 and CFleet.is_sea(c):
 			set_fmove(sel_fleet, c)
 			if sel_fleet >= 0 and not CFleet.fleet(ps, sel_fleet).is_empty():
 				show_side(func(box): panels.fleet_panel(box, sel_fleet))
 			return true
 	return false
+
+
+## The land cell where fleet voyages to land at tapped land cell c: c itself when it lies on the coast, else the
+## beach of c's region (CFleet.beach: its coast cell nearest the town); -1 none.
+func shore_cell_for(c: int) -> int:
+	for k in 8:
+		var j := CGrid.at(CGrid.cx(c) + CGrid.DX[k], CGrid.cy(c) + CGrid.DY[k])
+		if j >= 0 and CFleet.is_sea(j):
+			return c
+	var r := CGrid.region(c)
+	return CFleet.beach(r) if r >= 0 else -1
+
+
+## One of our fleets within a cell of sea cell c, -1 none (lowest id).
+func _own_fleet_beside(c: int) -> int:
+	if c < 0 or not CFleet.is_sea(c):
+		return -1
+	for fl in CFleet.fleets_of(ps, f):
+		if CGrid.cheb(CFleet.cell(fl), c) <= 1:
+			return int(fl["id"])
+	return -1
 
 
 func _after_station() -> void:
@@ -4820,6 +5110,12 @@ func long_press_at(p: Vector2) -> bool:
 		overlay.set_drop(-1)
 		enter_add_mode("a", id)
 		return true
+	var psr := overlay.settlement_at(p) if fid < 0 and id < 0 else -1
+	if psr >= 0 and sel_fleet >= 0 and set_size() <= 1 and CFleet.on(ps):
+		var pt := port_voyage_text(CFleet.fleet(ps, sel_fleet), psr)
+		if pt != "":
+			show_toast(pt)   # (Sail and blockade) long press: what the port order would do
+			return true
 	if fid < 0 and id < 0 and overlay.settlement_at(p) < 0:
 		_lp_box = true
 		_box_from = p
@@ -5170,6 +5466,34 @@ func stance_group(sv: int) -> void:
 ## What a tap on screen point p orders for a set of more than one: armies to the spot (or after an enemy army), fleets
 ## to the sea cell or the coast to land on, our fleet with armies selected is Embark all, our other army with armies
 ## selected is Merge all. True when the tap was the set's.
+## (Sail and blockade, groups) A tap on port tsr with a set of fleets: our own or an ally's port docks the empty ones,
+## an enemy port at war blockades with the empty ones (every fleet of the set after the Blockade button), one order
+## each, the toast naming each arrival. True when it was the port order.
+func _group_port(fls: Array, tsr: int) -> bool:
+	var free: Array = []
+	var loaded := 0
+	for x in fls:
+		var fl := CFleet.fleet(ps, int(x))
+		if (fl["carry"] as Array).is_empty() or blockade_mode >= 0 or dock_mode >= 0:
+			free.append(int(x))
+		else:
+			loaded += 1
+	if CFleet.can_dock(ps, f, tsr):
+		if free.is_empty():
+			return false
+		order_voyage(free, "dock", tsr)
+		return true
+	if CFleet.harbour(tsr) < 0 or CState.owner(ps, tsr) < 0 or free.is_empty():
+		return false
+	if not CState.at_war(ps, f, CState.owner(ps, tsr)):
+		show_toast(blockade_why(CFleet.fleet(ps, int(free[0])), tsr))
+		return true
+	order_voyage(free, "blockade", tsr)
+	if loaded > 0:
+		show_toast(_toast_text() + " %s with troops aboard keep their orders." % _plural(loaded, "fleet", "fleets"))
+	return true
+
+
 func _tap_set(p: Vector2) -> bool:
 	var arm := _free_set_armies()
 	var fls := set_fleets()
@@ -5237,6 +5561,8 @@ func _tap_set(p: Vector2) -> bool:
 		fc = CGrid.site(tsr)
 	var tg := _target_at(p)
 	var did := false
+	if tsr >= 0 and not fls.is_empty() and arm.is_empty() and _group_port(fls, tsr):
+		return true
 	if not fls.is_empty() and fc >= 0 and (CFleet.is_sea(fc) or CGrid.passable(fc)):
 		fmove_group(fls, fc)
 		did = true

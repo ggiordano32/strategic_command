@@ -1215,8 +1215,8 @@ func _build_fleet(id: int) -> void:
 				func(): s.toggle_shore(id), "", "shore"))
 		var bp: int = s.best_blockade(fl)
 		if bp >= 0 and (fl["carry"] as Array).is_empty():
-			acts.append(_action("siege", "Blockade", "Blockade %s: lie off its harbour, stronger than its own fleets there, and its sea trade and lanes pay nothing; a siege by land starves it sooner. Tap an enemy harbour to choose another." % CData.REGIONS[bp]["city"],
-				func(): s.set_station(id, -1, bp), "", "blockade"))
+			acts.append(_action("siege", "Blockade", "Sail to an enemy port and blockade it: lie off its harbour, stronger than its own fleets there, and its sea trade and lanes pay nothing; a siege by land starves it sooner. Tap an enemy port (or right-click it) to choose; the blockade stands on arriving, however many turns away.",
+				func(): s.start_blockade(id), "", "blockade"))
 		for a in CState.armies_of(ps, s.f):
 			if CFleet.near_fleet(a, fl):
 				var aid := int(a["id"])

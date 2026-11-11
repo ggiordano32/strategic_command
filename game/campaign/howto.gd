@@ -39,7 +39,7 @@ const T := {
 	# 7. The sea
 	"sea_1": "A fleet carries armies over the water. Walk an army to a lit beach beside your fleet, or into a port, and it boards.",
 	"sea_2": "Select the fleet and tap the sea to sail: the shaded water is how far it gets this turn, and the wind matters. Tap a lit beach to land the troops aboard.",
-	"sea_3": "Enemy fleets can fight yours at sea, and a fleet that lies off an enemy harbour blockades its trade.",
+	"sea_3": "Enemy fleets can fight yours at sea, and a fleet that lies off an enemy harbour blockades its trade. With a fleet selected, right-click (or tap) an enemy port to sail there and blockade it, your own port to sail in and dock, a shore to land the troops aboard: the order holds for as many turns as the voyage takes, and an anchor or dock mark over each port says how far it is.",
 	"sea_4": "In a sea battle tap a ship to command it and a double tap takes the whole fleet. Shift or Ctrl click adds a ship; on a touch screen press and hold a ship, then tap more and press Done. Shift and drag (or hold on open water, then drag) draws a box. With several ships selected pick Line abreast, Line ahead or As they are, then tap the sea.",
 	# 8. Diplomacy and goals
 	"dip_1": "Open Diplomacy to see every nation. You can propose trade or an alliance, give a gift, or declare war. The answer comes when the turn ends. A sea lane between your port and another nation's pays, and carries ships, only while you trade with that nation or are allied.",

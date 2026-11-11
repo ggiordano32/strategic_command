@@ -168,6 +168,14 @@ selecting or ordering anything.
   ground is a box, a double click takes a region's armies; touch: a long press on a marker is add mode (the
   capsule, Done), a long press on empty ground then a drag is the box, a double tap takes the region; one tap or
   right click then orders the whole set (see "Multi-select on the campaign map").
+- Campaign map, fleets (2026-11-11, view only; docs/design/sea.md "Sail and blockade (as built, 2026-11-11, view only)"): with
+  one of our fleets selected a right-click (desktop) or a tap (touch, no preview for fleets) on an enemy port at war orders
+  sail-and-blockade (at peace the tap says "declare war to blockade X"), on our or an ally's port sail-and-dock, on land
+  sail-and-land (an empty fleet: "No army aboard"); with an army selected a tap on the sea beside our fleet boards it. The
+  command bar's Blockade button asks "Tap an enemy port" and takes the next port tap, Raid stays for lanes. Ports show an
+  anchor (blockade) or a quay (dock) while a fleet is selected, bright within this turn's sail, dim with the turns; hover or
+  long press says "Blockade X: 2 turns away. Cuts its sea and lane income...". A set of fleets: one order each, a toast naming
+  each arrival. Group Raid, Blockade and Dock are no longer open (Raid for several fleets still is).
 - Campaign map, real mouse (2026-10-22, the Total War scheme as on the battle
   field; touch unchanged): a real left click is an emulated touch with
   `device == DEVICE_ID_EMULATION` (`_press_mouse`). Left click only selects

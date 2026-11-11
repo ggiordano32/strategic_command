@@ -134,6 +134,9 @@ var _tips: Array = []  # intents to draw over the banners: [point, kind, colour,
 ## ([{fleet, path [cells], t [turn per cell], land, attack}]).
 var selected_fleet := -1
 var fleet_paths: Array = []
+## (Sail and blockade) Marks over the ports the selected fleet could blockade (an anchor) or dock in (a quay): [{r, kind,
+## turns}]; bright when the station lies within this turn's sail (turns 1), else dim with the turn count.
+var port_marks: Array = []
 ## (Sea lanes, 2026-10-22) The lane ids the selected fleet of ours can raid (drawn thicker: a tap on one orders the raid).
 var raid_lanes: Array = []
 var _raider_ids := {}   # fleet ids raiding a lane now (the pennant's red "raider" tag)
@@ -1085,6 +1088,8 @@ func _fleets_body() -> void:
 		if not prof_off.has("lanes"):
 			_draw_storms(mk())
 			_flota_course(fpos)
+		for pm in port_marks:
+			_port_mark(pm)
 		for fp in fleet_paths:
 			_fleet_path(fp, fpos)
 		if _raid_epoch != _epoch:
@@ -1970,9 +1975,61 @@ func _fleet_path(fp: Dictionary, fpos: Dictionary) -> void:
 		draw_intent(_ci, prev, "attack", col, m)
 	elif int(fp.get("join", 0)) != 0:
 		draw_merge_glyph(_ci, prev, 0, m)
+	elif str(fp.get("intent", "")) == "blockade":
+		draw_anchor(_ci, prev, m, Color(1.0, 0.82, 0.4))
+	elif str(fp.get("intent", "")) == "dock":
+		draw_dock_mark(_ci, prev, m, Color(0.75, 0.95, 1.0))
 	elif int(fp["land"]) != 0:
 		_ci.draw_circle(prev, 7.0 * m, Color(0, 0, 0, 0.7))
 		_ci.draw_circle(prev, 5.0 * m, Color(0.95, 0.85, 0.4))
+	var lab := str(fp.get("label", ""))
+	if lab != "":
+		var lfs := int(round(12 * maxf(m, 0.8)))
+		var lw := text_w(lab, lfs)
+		var lp := prev + Vector2(-lw * 0.5, -12.0 * m - 6.0)
+		_ci.draw_rect(Rect2(lp + Vector2(-4, -lfs), Vector2(lw + 8, lfs + 6)), Color(0.1, 0.07, 0.04, 0.85))
+		put(_ci, lp, lab, lfs, Color(1.0, 0.93, 0.75))
+
+
+## (Sail and blockade) The mark over a port the selected fleet could blockade / dock in.
+func _port_mark(pm: Dictionary) -> void:
+	var r := int(pm["r"])
+	var hb := CFleet.harbour(r)
+	if hb < 0:
+		return
+	var m := mk()
+	var near := int(pm["turns"]) <= 1
+	var col := Color(1.0, 0.82, 0.4) if str(pm["kind"]) == "blockade" else Color(0.75, 0.95, 1.0)
+	col.a = 1.0 if near else 0.55
+	var p := to_screen(cell_point(hb)) + Vector2(12.0 * m, -12.0 * m)
+	if str(pm["kind"]) == "blockade":
+		draw_anchor(_ci, p, 0.8 * m, col)
+	else:
+		draw_dock_mark(_ci, p, 0.8 * m, col)
+	if not near:
+		var t := str(int(pm["turns"]))
+		var fs := int(round(11 * maxf(m, 0.8)))
+		put(_ci, p + Vector2(7.0 * m, 3.0 * m + fs * 0.4), t, fs, col, 3, Color(0, 0, 0, 0.9))
+
+
+## An anchor glyph (a ring, a shank, a stock, the flukes) on a dark disc.
+static func draw_anchor(ci, p: Vector2, m: float, col: Color) -> void:
+	var s := 7.0 * m
+	ci.draw_circle(p, s * 1.6, Color(0, 0, 0, 0.55))
+	ci.draw_arc(p + Vector2(0, -s * 0.95), s * 0.28, 0.0, TAU, 10, col, 1.6 * m, true)
+	ci.draw_line(p + Vector2(0, -s * 0.65), p + Vector2(0, s * 0.85), col, 2.0 * m, true)
+	ci.draw_line(p + Vector2(-s * 0.55, -s * 0.3), p + Vector2(s * 0.55, -s * 0.3), col, 2.0 * m, true)
+	ci.draw_arc(p + Vector2(0, s * 0.1), s * 0.75, 0.15 * PI, 0.85 * PI, 12, col, 2.0 * m, true)
+
+
+## A dock glyph (a quay with two posts) on a dark disc.
+static func draw_dock_mark(ci, p: Vector2, m: float, col: Color) -> void:
+	var s := 7.0 * m
+	ci.draw_circle(p, s * 1.6, Color(0, 0, 0, 0.55))
+	ci.draw_rect(Rect2(p + Vector2(-s * 0.9, -s * 0.2), Vector2(s * 1.8, s * 0.4)), col)
+	ci.draw_line(p + Vector2(-s * 0.7, s * 0.2), p + Vector2(-s * 0.7, s * 0.9), col, 2.0 * m, true)
+	ci.draw_line(p + Vector2(s * 0.7, s * 0.2), p + Vector2(s * 0.7, s * 0.9), col, 2.0 * m, true)
+	ci.draw_line(p + Vector2(0, -s * 0.2), p + Vector2(0, -s * 0.9), col, 2.0 * m, true)
 
 
 ## A fleet: a ship in the faction's colour riding the waves (it bobs and

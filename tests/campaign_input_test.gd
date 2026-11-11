@@ -147,7 +147,7 @@ func _initialize() -> void:
 		_gf_dip, _gf_money, _gf_money_check, _gf_buy, _gf_buy_check, _gf_deal_cancel, _gf_deal_cancel_check,
 		_gf_offer, _gf_accept, _gf_accept_check, _gf_accept_undo, _gf_done,
 		_n_open, _n_tap_rome, _n_tap_carthage, _n_tap_greeks, _n_idle, _n_picks, _n_one_team, _n_idle, _n_one_team_check, _n_dropdown, _n_dropdown_check, _n_start, _n_idle, _n_idle, _n_idle, _n_check,
-		_t_setup, _t_dip, _t_stance, _t_propose, _n_idle, _t_incoming, _t_tap_accept, _n_idle, _t_accept, _t_leave, _n_idle, _t_leave_dialog, _n_idle, _t_leave_planned, _t_notice, _t_text, _t_done, _f_fog, _f_fog2, _c3_bar, _j_setup, _j_adjacent, _j_far, _jm_run, _j_lanes, _j_dock, _j_barfit, _j_ship, _j_board, _c3_fleet, _dp_run, _so_run, _ms_step, _j_done, _s_done,
+		_t_setup, _t_dip, _t_stance, _t_propose, _n_idle, _t_incoming, _t_tap_accept, _n_idle, _t_accept, _t_leave, _n_idle, _t_leave_dialog, _n_idle, _t_leave_planned, _t_notice, _t_text, _t_done, _f_fog, _f_fog2, _c3_bar, _j_setup, _j_adjacent, _j_far, _jm_run, _j_lanes, _j_sail_arrive, _j_dock, _j_barfit, _j_ship, _j_board, _c3_fleet, _dp_run, _so_run, _ms_step, _j_done, _s_done,
 	]
 
 
@@ -2400,7 +2400,7 @@ func _j_board() -> void:
 	var bcells := CFleet.boarding_cells(cs.ps, CFleet.fleet(cs.ps, fid))
 	_check(int(o.get("fleet", -1)) == fid and bcells.has(CGrid.at(int(o["x"]), int(o["y"]))) and int(o["persist"]) == 1,
 		"boarding: the tap queued a move with fleet %d to a boarding cell" % fid)
-	_check(cs._toast != null and "Marching to board the fleet" in str(cs._toast.find_children("*", "Label", true, false)[0].text),
+	_check(cs._toast != null and "March to board fleet" in str(cs._toast.find_children("*", "Label", true, false)[0].text),
 		"boarding: the toast says it marches to board")
 	var bar_txt := ""
 	for l in cs.cmd_bar.find_children("leader_status", "Label", true, false):
@@ -4793,3 +4793,130 @@ func _r_raise_check() -> void:
 func _r_raise_x() -> void:
 	_check(_recruit_orders().is_empty() and cs.dialog_box.find_child("raise_planned", true, false) == null, "its X cancels the new army")
 	cs.close_dialog()
+
+
+## Sail and blockade / dock (2026-11-11): with an English fleet selected, a right-click or a tap on an enemy port orders the
+## voyage to its station (fblockade) with an anchor and a label "Blockade Havana, arrives ..." at the path's end; at peace the
+## tap explains; the Blockade button asks "Tap an enemy port" and takes the next port tap; anchors mark the ports in reach; an
+## own port orders fdock; hovering says how far.
+func _j_sail_arrive() -> void:
+	hold = true
+	cs.no_bar = true
+	cs.details_on_select = false
+	cs.close_side()
+	cs.orders = []
+	cs._replan()
+	cs.select_fleet(900)
+	await process_frame
+	await process_frame
+	var hr := CData.region_index("havana")
+	var hp: Vector2 = cs.overlay.site_point(hr)
+	cs.zoom = 1.1
+	cs.offset = cs._vp() * 0.5 - hp * cs.zoom
+	cs._refresh_map()
+	await process_frame
+	await process_frame
+	var sf: Dictionary = CFleetS.fleet(cs.ps, 900)
+	var marks: Array = cs.overlay.port_marks
+	var anchors := 0
+	for m in marks:
+		if str(m["kind"]) == "blockade":
+			anchors += 1
+	_check(anchors > 0 and anchors == cs.port_marks_of(sf).size() - (marks.size() - anchors) and anchors <= CData.region_count(),
+		"sail and blockade: %d anchor marks over the enemy ports a selected English fleet could blockade" % anchors)
+	var hav_mark := false
+	for m in marks:
+		if int(m["r"]) == hr and str(m["kind"]) == "blockade":
+			hav_mark = true
+	_check(hav_mark, "sail and blockade: Havana carries an anchor")
+	var txt: String = cs.port_voyage_text(sf, hr)
+	_check(txt.begins_with("Blockade La Habana:") and txt.contains("Cuts its sea and lane income"), "sail and blockade: the hover words: " + txt.substr(0, 80))
+	# Right click on the port.
+	cs._right_order(cs.overlay.to_screen(hp))
+	await process_frame
+	await process_frame
+	var bo: Dictionary = {}
+	for q in cs.orders:
+		if str(q["t"]) == "fblockade":
+			bo = q
+	_check(not bo.is_empty() and int(bo["fleet"]) == 900 and int(bo["r"]) == hr, "sail and blockade: a right-click on Havana orders the blockade (fblockade)")
+	var lab := ""
+	var intent := ""
+	for fp in cs.overlay.fleet_paths:
+		if int(fp["fleet"]) == 900:
+			lab = str(fp.get("label", ""))
+			intent = str(fp.get("intent", ""))
+	_check(intent == "blockade" and lab.begins_with("Blockade La Habana, arrives"), "sail and blockade: the path ends in the anchor, labelled '%s'" % lab)
+	cs.undo()
+	await process_frame
+	# The touch flow: a tap does the same (after the double-tap window of the right click).
+	await create_timer(0.6).timeout
+	cs.tap(cs.overlay.to_screen(hp))   # (the touch path's tap: the engine-delivered first touch does not always reach the screen in the full run)
+	await process_frame
+	await process_frame
+	var bt := false
+	for q in cs.orders:
+		if str(q["t"]) == "fblockade" and int(q["r"]) == hr:
+			bt = true
+	_check(bt, "sail and blockade: a tap on Havana orders the blockade too (touch)")
+	cs.undo()
+	await process_frame
+	# At peace the tap explains and orders nothing.
+	var ns := CData.faction_index("new_spain")
+	var eng := CData.faction_index("england")
+	CState.set_dip(cs.ps, eng, ns, CState.PEACE)
+	cs._right_order(cs.overlay.to_screen(hp))
+	await process_frame
+	var ptxt := cs._toast_text()
+	var any := false
+	for q in cs.orders:
+		if str(q["t"]) == "fblockade":
+			any = true
+	_check(not any and ptxt.contains("at peace with") and ptxt.contains("declare war to blockade La Habana"), "sail and blockade: at peace: " + ptxt.substr(0, 90))
+	CState.set_dip(cs.ps, eng, ns, CState.WAR)
+	# The Blockade button asks for a port, the next tap takes it.
+	var bb := _bar_btn("act_blockade")
+	_check(bb != null, "sail and blockade: the fleet's bar has Blockade")
+	if bb != null:
+		bb.pressed.emit()
+		await process_frame
+		_check(cs.blockade_mode == 900 and cs._toast_text().begins_with("Tap an enemy port"), "sail and blockade: the button asks 'Tap an enemy port'")
+		_bar_done()
+		cs.no_bar = true
+		cs._right_order(cs.overlay.to_screen(hp))
+		await process_frame
+		var bb2 := false
+		for q in cs.orders:
+			if str(q["t"]) == "fblockade" and int(q["r"]) == hr:
+				bb2 = true
+		_check(bb2 and cs.blockade_mode < 0, "sail and blockade: the next port tap takes the order")
+		cs.undo()
+		await process_frame
+	# Our own port: dock.
+	var pr := CData.region_index("port_royal")
+	var pp: Vector2 = cs.overlay.site_point(pr)
+	cs.offset = cs._vp() * 0.5 - pp * cs.zoom
+	cs._refresh_map()
+	await process_frame
+	await process_frame
+	var docks := 0
+	for m in cs.overlay.port_marks:
+		if str(m["kind"]) == "dock":
+			docks += 1
+	_check(docks > 0, "sail and dock: %d dock marks over our ports" % docks)
+	cs._right_order(cs.overlay.to_screen(pp))
+	await process_frame
+	await process_frame
+	var dord := false
+	for q in cs.orders:
+		if str(q["t"]) == "fdock" and int(q["r"]) == pr:
+			dord = true
+	var dlab := ""
+	for fp in cs.overlay.fleet_paths:
+		if int(fp["fleet"]) == 900:
+			dlab = str(fp.get("label", ""))
+	_check(dord and dlab.begins_with("Dock at"), "sail and dock: a right-click on our port orders fdock, '%s'" % dlab)
+	cs.undo()
+	await process_frame
+	cs.deselect_all()
+	hold = false
