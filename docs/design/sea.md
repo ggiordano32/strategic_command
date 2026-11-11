@@ -1032,7 +1032,7 @@ round-trips at 0.0003 px for 4 yaws x 3 tilts and agrees with Camera3D.unproject
 table turned in quarter turns so the player's fleet is nearest the viewer, the lamp at that yaw, both fleets fitted into the free part of
 the screen (`safe_rect()`: not under the top bar, the cards or the orders bar: `SeaBattle.hud_insets()`). Zoom by wheel and pinch, one
 finger pans, two-finger twist past 8 degrees turns, three fingers with nothing selected turn and tilt, right drag turns and tilts, Q / E
-and Home / End, 0.35 s of inertia; the map camera (N, a compass chit: yaw 0, tilt 85, the field; again restores exactly; a turn or a tilt
+and Home / End, no inertia (2026-11-11: the camera stays where a drag or twist is let go); the map camera (N, a compass chit: yaw 0, tilt 85, the field; again restores exactly; a turn or a tilt
 down leaves it), follow (a chit; a double tap on a ship's card; a drag lets go).
 
 **Orders and HUD on a turned camera.** One ImmediateMesh of ribbons on the water, 0.4 m over it, depth-tested so a ship's hull and sails

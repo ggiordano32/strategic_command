@@ -1792,8 +1792,9 @@ docs/design/art_pipeline.md "The 3D battle view, step one" has the view itself; 
   deletes the flat views. (Before: Options > Looks > Battle view had a third capsule, 3D, beside Top and Oblique, default Oblique.)
   Graphics High turns the lamp's shadows on, Low off.
 - **The camera** is the oblique view's (the same zoom levels, the fit, the clamp, the dive, the pinch and pans) plus a free turn in
-  yaw and a tilt from 25 to 60 degrees (40 the start). The battle opens facing the player's side. A turn keeps a little inertia
-  when let go (decays in 0.35 s); there is no snapping (the men's sheet directions step every 45 degrees as they do when the men
+  yaw and a tilt from 25 to 60 degrees (40 the start). The battle opens facing the player's side. A turn has no inertia
+  (2026-11-11: a right drag, a twist or a three-finger turn goes 1:1 and the camera stays where it is let go; Q / E and Home / End
+  stop on release); there is no snapping (the men's sheet directions step every 45 degrees as they do when the men
   turn; the houses swap renders every 90).
 - **Touch.** A two-finger twist turns the table about the fingers' midpoint once it passes a dead zone of 8 degrees (so a
   pinch or a pan does not turn it; the dead zone's turn is then applied at once), while the pan and the pinch go on as in the other
@@ -2136,7 +2137,7 @@ yaw, tilt, the view's height in metres) in `game/sea_view3d.gd`, never `BoardVie
 and `_process`: one finger pans (the sea follows the finger; a pan lets a follow go), two fingers pinch (60 m to the field and its
 margin) and, past 8 degrees of twist, turn the table about their midpoint; three fingers with nothing selected turn (across) and tilt (up
 and down, 25-60 degrees); the right mouse button drags to turn and tilt; Q / E turn and Home / End tilt (the land's key bindings
-`group_rotate_left / right`, `camera_tilt_up / down`); the wheel zooms; the turn keeps 0.35 s of inertia. A long press and drag draws the
+`group_rotate_left / right`, `camera_tilt_up / down`); the wheel zooms; the turn has no inertia (it stays where the drag or the fingers leave it). A long press and drag draws the
 selection box (a screen rectangle over the ships' projected centres), a tap picks by projected distance (22 px or the hull) or orders a
 course to the tapped point of the sea plane. Chits in the top bar between the speed capsule and Ships (46 x 34): the compass (the map
 camera: N, yaw 0, tilt 85 over the whole field, pressed while in it, again goes back exactly, a turn or a tilt down leaves it at tilt 60)

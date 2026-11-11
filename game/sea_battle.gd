@@ -76,7 +76,6 @@ const LONG_PRESS := 0.35
 const V3_TWIST_DEAD := 0.14       # radians (8 degrees) of two-finger twist before it turns the table (3D view)
 const V3_KEY_TURN := 1.4          # radians a second (Q / E held)
 const V3_KEY_TILT := 30.0         # degrees a second (Home / End held)
-const V3_INERTIA_SEC := 0.35      # a turn's inertia decays with this time constant
 const DOUBLE_TAP := 0.35
 const GunSmoke := preload("res://game/gun_smoke.gd")
 const BattleLook := preload("res://game/battle_look.gd")
@@ -112,7 +111,6 @@ var v3: SeaView3D = null
 var _marks: Control = null         # (3D) the health bars over the ships and the selection box, drawn on the HUD from projected points
 var _map_btn: Button = null
 var _follow_btn: Button = null
-var _yaw_vel := 0.0                # (3D) radians a second still turning after a twist or a drag
 var _turning := false
 var _twist_acc := 0.0
 var _twist_on := false
@@ -1976,12 +1974,10 @@ func _v3_turn(dyaw: float, dtilt: float, pivot: Vector2) -> void:
 
 func _v3_drag_turn(dyaw: float, dtilt: float, pivot: Vector2) -> void:
 	_turning = true
-	var dt := maxf(get_process_delta_time(), 1.0 / 240.0)
-	_yaw_vel = lerpf(_yaw_vel, dyaw / dt, 0.5)
 	_v3_turn(dyaw, dtilt, pivot)
 
 
-## Held keys (Q / E turn, Home / End tilt), the inertia of a turn and the two-finger twist, every frame.
+## Held keys (Q / E turn, Home / End tilt), the two-finger twist (no inertia), every frame.
 func _v3_process(delta: float) -> void:
 	_v3_twist_step()
 	var c := get_viewport_rect().size * 0.5
@@ -1997,13 +1993,7 @@ func _v3_process(delta: float) -> void:
 		if Controls.held("camera_tilt_down"):
 			tilt -= V3_KEY_TILT * delta
 	if turn != 0.0 or tilt != 0.0:
-		_yaw_vel = 0.0
 		_v3_turn(turn, tilt, c)
-	elif not _turning and absf(_yaw_vel) > 0.02:
-		_v3_turn(_yaw_vel * delta, 0.0, c)
-		_yaw_vel *= exp(-delta / V3_INERTIA_SEC)
-	elif not _turning:
-		_yaw_vel = 0.0
 	_sync_chits()
 
 
@@ -2045,7 +2035,6 @@ func _map_toggle() -> void:
 	if v3 == null:
 		return
 	v3.map_set(not v3.map_view)
-	_yaw_vel = 0.0
 	_sync_chits()
 
 

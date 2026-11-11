@@ -175,8 +175,7 @@ var probe_last := {}            # the last soldier probe's result (the diag over
 var _look_t := 0.0               # frames and seconds of the battle_view event's window (telemetry)
 var _look_n := 0
 var _look_sent := false
-var _v3d_yaw_vel := 0.0       # radians a second still turning after a twist or a drag (inertia)
-var _v3d_turning := false     # a twist or a turning drag is under way (no inertia meanwhile)
+var _v3d_turning := false     # a twist or a turning drag is under way
 var _v3d_acc_ang := 0.0       # the twist so far in this two-finger gesture (until its dead zone)
 var _v3d_twist := false       # the twist passed its dead zone in this gesture
 var _v3d_c3 := Vector2(-1e9, -1e9)   # three fingers: their centroid at the last step
@@ -4366,7 +4365,6 @@ const V3D_MAP_TILT := 85.0       # the map camera: nearly straight down (north u
 const V3D_FLAT_TILT := 75.0      # (soldiers3d.gdshaderinc flat_top, sin 75 = 0.966: from this tilt the men lie on the board as the top-down frames)
 const V3D_KEY_TURN := 1.4        # radians a second (Q / E held)
 const V3D_KEY_TILT := 30.0       # degrees a second (Home / End held)
-const V3D_INERTIA_SEC := 0.35    # the turn's inertia decays with this time constant
 const V3D_TWIST_DEAD := 0.14     # radians (8 degrees) of two-finger twist before it turns the table
 
 
@@ -4403,7 +4401,6 @@ func _map_set(on: bool) -> void:
 	if on:
 		_map_prev = {"yaw": BoardView.yaw, "elev": BoardView.elev_deg, "zoom": camera.zoom.x, "pos": camera.position}
 		_map_view = true
-		_v3d_yaw_vel = 0.0
 		BoardView.set_view(0.0, V3D_MAP_TILT)
 		camera.force_update_scroll()
 		_fit_camera(true)
@@ -4440,7 +4437,7 @@ func _map_leave(restore: bool) -> void:
 	_count("map_camera_off")
 
 
-## Held keys and the inertia of a turn (every frame, 3D only).
+## Held keys and the twist step (every frame, 3D only). Nothing carries on after a release: no inertia.
 func _v3d_process(delta: float) -> void:
 	_v3d_twist_step()
 	var c := get_viewport_rect().size * 0.5
@@ -4456,21 +4453,12 @@ func _v3d_process(delta: float) -> void:
 		if Controls.held("camera_tilt_down"):
 			tilt -= V3D_KEY_TILT * delta
 		if turn != 0.0 or tilt != 0.0:
-			_v3d_yaw_vel = 0.0
 			_v3d_turn(turn, tilt, c)
-			return
-	if not _v3d_turning and absf(_v3d_yaw_vel) > 0.02:
-		_v3d_turn(_v3d_yaw_vel * delta, 0.0, c)
-		_v3d_yaw_vel *= exp(-delta / V3D_INERTIA_SEC)
-	elif not _v3d_turning:
-		_v3d_yaw_vel = 0.0
 
 
-## A turning step of a gesture: turn now and keep its rate for the inertia.
+## A turning step of a gesture: turn now, 1:1, and nothing carried (the camera stays where the fingers or the mouse leave it).
 func _v3d_drag_turn(dyaw: float, dtilt: float, pivot: Vector2) -> void:
 	_v3d_turning = true
-	var dt := maxf(get_process_delta_time(), 1.0 / 240.0)
-	_v3d_yaw_vel = lerpf(_v3d_yaw_vel, dyaw / dt, 0.5)
 	_v3d_turn(dyaw, dtilt, pivot)
 
 
@@ -4948,7 +4936,7 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 		if _touches.size() >= 2:
 			_start_pinch()
 		else:
-			_v3d_turning = false   # (3D: a twist let go keeps turning a little: the inertia)
+			_v3d_turning = false
 		if _touches.is_empty():
 			_gesture_multi = false
 			_primary = -1
@@ -5265,7 +5253,6 @@ func _start_pinch() -> void:
 	_v3d_acc_ang = 0.0
 	_v3d_twist = false
 	_v3d_twist_prev = 1e9
-	_v3d_yaw_vel = 0.0
 	_v3d_c3 = Vector2(-1e9, -1e9)
 
 

@@ -940,7 +940,7 @@ func _track_cases() -> void:
 		seen += 1
 	_check(seen == pr.count and pr.total >= pr.count and stand == 0, "prints: the unit left standing made none (%d of %d in its lane)" % [stand, pr.count])
 	_check(pr.window_stamps > 0, "prints: the detail window was stamped (%d batches, %d full re-stamps)" % [pr.window_stamps, pr.restamps])
-	if pr.vp != null:
+	if pr.vp != null and not BoardView.vtf_off:   # (the compatible path, e.g. a saved soldiers=cpu, has no prints to re-stamp)
 		pr._look = pr._look + Vector2(150.0, 0.0)
 		var r0: int = pr.restamps
 		pr._have_win = true

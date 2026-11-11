@@ -160,6 +160,30 @@ func _part_camera() -> void:
 	_check(v.map_view and v.tilt == 85.0, "a tilt up does nothing in the map camera")
 	sb._v3_turn(0.3, 0.0, vp * 0.5)
 	_check(not v.map_view and v.tilt == 60.0 and absf(v.yaw - 0.3) < 0.001, "a turn leaves the map camera (tilt 60, yaw kept)")
+	# 2026-11-11: no inertia. A right drag turns 1:1 and stops dead on release, also after a pause (nothing coasts).
+	sb.selection.clear()
+	v.map_leave(false)
+	for pause in [0, 10]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_RIGHT
+		ev.pressed = true
+		sb._unhandled_input(ev)
+		for i in 12:
+			var mm := InputEventMouseMotion.new()
+			mm.relative = Vector2(9, 3)
+			sb._unhandled_input(mm)
+			sb._v3_process(1.0 / 60.0)
+		for i in pause:
+			sb._v3_process(1.0 / 60.0)
+		ev = InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_RIGHT
+		ev.pressed = false
+		sb._unhandled_input(ev)
+		var y0: float = v.yaw
+		var t0: float = v.tilt
+		for i in 30:
+			sb._v3_process(1.0 / 60.0)
+		_check(absf(v.yaw - y0) < 0.001 and absf(v.tilt - t0) < 0.001, "no inertia: after a right drag (pause %d frames) yaw and tilt stay (%.5f -> %.5f)" % [pause, y0, v.yaw])
 	# Follow: the chit and the camera.
 	var mine := _live_side(sb, 0)
 	sb.selection = [mine[0]]

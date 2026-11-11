@@ -310,6 +310,7 @@ func _run() -> void:
 	await _check_ghost()
 	# --- 12 the map camera (2026-11-09)
 	await _check_map()
+	await _check_no_inertia()
 	# --- 10 stage A (2026-11-09): Graphics going Low mid-battle reaches the 3D view (terrain_layer's Auto measurement runs while that
 	# layer is hidden), the compatible path draws no footprints, and the battle_view telemetry event carries the view's facts
 	Quality.session_low = false
@@ -791,3 +792,62 @@ func _tap(p: Vector2) -> void:
 	r.position = p
 	r.pressed = false
 	Input.parse_input_event(r)
+
+
+func _rmb_event(p: Vector2, pressed: bool) -> InputEventMouseButton:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_RIGHT
+	e.pressed = pressed
+	e.position = p
+	e.global_position = p
+	return e
+
+
+func _rmb_move(p: Vector2, rel: Vector2) -> void:
+	var e := InputEventMouseMotion.new()
+	e.position = p
+	e.global_position = p
+	e.relative = rel
+	e.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	battle._unhandled_input(e)
+
+
+## 2026-11-11: the right-drag turn stops dead on release (no inertia), also after a pause; the keys stop within 0.15 s.
+func _check_no_inertia() -> void:
+	battle._map_set(false)
+	battle._select(-1)
+	await _f(2)
+	var vp := battle.get_viewport_rect().size
+	for pause in [0, 10]:
+		var p := vp * 0.5
+		battle._unhandled_input(_rmb_event(p, true))
+		for i in 12:
+			p += Vector2(9, 3)
+			_rmb_move(p, Vector2(9, 3))
+			await _f(1)
+		for i in pause:
+			await _f(1)
+		battle._unhandled_input(_rmb_event(p, false))
+		var y0 := BoardView.yaw
+		var e0 := BoardView.elev_deg
+		await _f(30)
+		_check(absf(BoardView.yaw - y0) < 0.001 and absf(BoardView.elev_deg - e0) < 0.001,
+			"no inertia: after a right drag (pause %d frames) the camera stays (yaw %.5f -> %.5f, tilt %.4f -> %.4f)" % [pause, y0, BoardView.yaw, e0, BoardView.elev_deg])
+	var yb := BoardView.yaw
+	var k := InputEventKey.new()
+	k.keycode = KEY_Q
+	k.physical_keycode = KEY_Q
+	k.pressed = true
+	Input.parse_input_event(k)
+	await _f(10)
+	var yk := BoardView.yaw
+	k = InputEventKey.new()
+	k.keycode = KEY_Q
+	k.physical_keycode = KEY_Q
+	k.pressed = false
+	Input.parse_input_event(k)
+	await _f(2)
+	var yr := BoardView.yaw
+	await _f(10)
+	_check(absf(wrapf(yk - yb, -PI, PI)) > 0.01, "keys: Q turns the camera while held (%.3f rad)" % (yk - yb))
+	_check(absf(BoardView.yaw - yr) < 0.001, "keys: the turn stops within 0.15 s of release (yaw %.4f -> %.4f)" % [yr, BoardView.yaw])
