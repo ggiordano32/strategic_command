@@ -107,6 +107,18 @@ const FILE_SPACING := 1126  # default, kept for callers that do not pass a type
 const RANK_SPACING := 1331
 const MIN_FILES := 4
 const REFORM_IN_PLACE_DIST := 12 * M  # shorter moves snap the anchor
+# Units file through openings (docs/design/battle_sim.md "Units file through openings (as built, 2026-11-11)"):
+# a unit on the go narrows to a gap (walls, houses or rocks on both sides: a gate, a breach, a street mouth)
+# on its route ahead before it gets there, and keeps that width until its last man is through.
+const FILE_ON := 1
+const FILE_AHEAD := 16 * M       # the route looked at ahead of the anchor (+ half the unit's frontage) ...
+const FILE_AHEAD_MAX := 40 * M   # ... at most
+const FILE_BACK_MAX := 60 * M    # the route looked at behind it: the column's depth + FILE_STEP, at most this
+const FILE_STEP := 2 * M         # sampled this often along the route
+const FILE_TK := 40              # the anchor's track kept while filing: this many points ...
+const FILE_TK_STEP := 2 * M      # ... this far apart (80 m)
+const FILE_RANKS := 24           # a filing column is at most this many ranks deep (more files, a little wider than the gap)
+const FILE_SPARE := 0            # the column this much narrower than the gap
 
 # Combat geometry.
 const CONTACT_MARGIN := 12 * M   # unit bboxes closer than this are "in contact"
@@ -1934,6 +1946,16 @@ var stat_sep_men: int = 0            # man-steps the separation moved (not hashe
 var rt_used: int = 0                 # some unit planned round the enemy (u_rtd and, on a plain map, the paths hashed)
 var rt_human: int = RT_DETOUR_HUMAN  # a player's units' detour % (scenario "rt_human"; static)
 var u_rtd := PackedInt32Array()      # per unit: 1 its path goes round the enemy (no shortcuts past its waypoints)
+var fil_used: int = 0                # some unit filed through a gap (u_gp* hashed; units file through openings, 2026-11-11)
+var u_gpx := PackedInt32Array()      # per unit: the gap it is filing through (-1 none), its point ...
+var u_gpy := PackedInt32Array()
+var u_gpc := PackedInt32Array()      # ... the way's direction there (cos, sin; TRIG_ONE scale) ...
+var u_gps := PackedInt32Array()
+var u_gpw := PackedInt32Array()      # ... and its free width
+var u_tkn := PackedInt32Array()      # per unit: points in its track (the anchor's way while filing; 0 none) ...
+var u_tkh := PackedInt32Array()      # ... the newest's index (a ring of FILE_TK)
+var tk_x := PackedInt32Array()       # u * FILE_TK + k
+var tk_y := PackedInt32Array()
 var rz := PackedInt32Array()         # scratch: the enemy zones of the plan being made, RZ_N ints each (_rt_zones)
 var rz_n: int = 0
 var rz_act := PackedInt32Array()     # scratch: the offsets of the zones _rt_cost looks at (_rz_sel)
@@ -2604,6 +2626,25 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	rt_used = 0
 	u_rtd.resize(n_units)
 	u_rtd.fill(0)
+	fil_used = 0
+	u_gpx.resize(n_units)
+	u_gpx.fill(-1)
+	u_gpy.resize(n_units)
+	u_gpy.fill(0)
+	u_gpc.resize(n_units)
+	u_gpc.fill(0)
+	u_gps.resize(n_units)
+	u_gps.fill(0)
+	u_gpw.resize(n_units)
+	u_gpw.fill(0)
+	u_tkn.resize(n_units)
+	u_tkn.fill(0)
+	u_tkh.resize(n_units)
+	u_tkh.fill(0)
+	tk_x.resize(n_units * FILE_TK)
+	tk_x.fill(0)
+	tk_y.resize(n_units * FILE_TK)
+	tk_y.fill(0)
 	_supp_setup()
 	u_vet.resize(n_units)
 	u_vet.fill(0)
@@ -7295,7 +7336,16 @@ func _squeeze(u: int) -> void:
 		if sq >= want:
 			sq = 0
 	elif u_sq[u] > 0 and width < want * fsp + 2 * M:
-		sq = u_sq[u]  # not quite room yet
+		# Not quite room yet: it keeps its files, but no fewer than the width less 2 m takes (units file through
+		# openings, 2026-11-11: a column out of a street arriving at a square a little wider than its line kept the
+		# street's 6 files there for good).
+		sq = maxi(u_sq[u], (width - 2 * M) / fsp)
+		if sq >= want:
+			sq = 0
+	if FILE_ON != 0 and hf == 0 and not hold and u_stair[u] == 0:
+		var rs := _file_files(u, want, fsp, half)
+		if rs > 0 and (sq == 0 or rs < sq):
+			sq = rs
 	if sq > 0 and u_sq[u] > 0 and absi(sq - u_sq[u]) == 1 and u_contact[u] != 0 and hf == 0:
 		sq = u_sq[u]  # (in a fight: a file more or less is not worth laying its places out again; fight jitter pass)
 	if sq != u_sq[u]:
@@ -7319,6 +7369,202 @@ func _squeeze(u: int) -> void:
 		var sh := clampi((fr - fl) / 2, -M, M)
 		u_ax[u] = clampi(ax - s * sh / FM.TRIG_ONE, 0, field_w)
 		u_ay[u] = clampi(ay + c * sh / FM.TRIG_ONE, 0, field_h)
+
+
+## Units file through openings (2026-11-11): the files unit u takes for a gap on its way (0: none). On the go
+## and not in a fight, the narrowest gap on its path within FILE_AHEAD + half its frontage ahead of its anchor
+## (_route_gap) narrower than its frontage is its gap (u_gpx..u_gpw; a narrower one ahead takes its place while
+## its anchor is short of it), kept until every one of its men is a metre past it along the way (or its anchor
+## FILE_BACK_MAX off it); the call that lets it go takes the next gap ahead at once (a street stays one column).
+## It takes the files that fit the narrower of that and any gap ahead (once its anchor is through, that gap's
+## alone), at least 1 and at most FILE_RANKS ranks deep, so it narrows before it gets there, files through
+## (_file_bend: along its track) and opens out to its ordered files once its last man is through and the way ahead
+## is wide. Its order done (it got where it was going) it opens out there at once. In a fight the existing rules
+## (the squeeze at its anchor) apply; the gap is kept for after.
+func _file_files(u: int, want: int, fsp: int, half: int) -> int:
+	var need := want * fsp
+	if u_carry[u] >= 0:
+		# (A party carrying a siege piece keeps its carry pattern (EQ_CARRY_F): a ram's carriers filed to the
+		# fort's gate never struck it, determinism_test's "fort storm".)
+		if u_gpx[u] >= 0:
+			u_gpx[u] = -1
+		return 0
+	if u_order[u] == O_NONE:
+		# (Got where it was going: it opens out there at once, its last men coming up along its trail; the gap is
+		# kept, not narrowing it, while men are still short of it (a new order on finds it), then let go. A rule
+		# sending those men straight for the gap was tried and dropped: it kept a citadel's gate full of men, so
+		# the gate was never shut, determinism_test's "shut inner gate".)
+		if u_gpx[u] >= 0 and not _file_short(u):
+			u_gpx[u] = -1
+		return 0
+	if u_contact[u] != 0:
+		return 0
+	var wa := _route_gap(u, need, half)
+	var w := wa
+	if u_gpx[u] >= 0:
+		if not _file_short(u):
+			u_gpx[u] = -1  # (all through: let go; it opens out unless another gap is ahead, below)
+		elif (u_ax[u] - u_gpx[u]) * u_gpc[u] + (u_ay[u] - u_gpy[u]) * u_gps[u] > 0:
+			# (Its anchor through: the gaps beyond do not narrow it further while its men file through this one;
+			# going from 4 files to 2 for a lane beyond a postern doubled the column back out of the postern and
+			# its men walked back to it. The squeeze at its anchor still applies.)
+			w = u_gpw[u]
+		else:
+			w = mini(wa, u_gpw[u])
+	# A gap ahead becomes its gap when it has none (also in the call that let the last one go: along a street, a
+	# gate then a street, it stays in column instead of opening out and narrowing again), or when narrower than
+	# the one it has while its anchor is still short of that (a column through a wider throat before a narrow
+	# gate laid itself back to the throat, across the wall).
+	if wa < need and (u_gpx[u] < 0 or (wa < u_gpw[u] \
+			and (u_ax[u] - u_gpx[u]) * u_gpc[u] + (u_ay[u] - u_gpy[u]) * u_gps[u] <= 0)):
+		u_gpx[u] = _gs_x
+		u_gpy[u] = _gs_y
+		u_gpc[u] = _gs_c
+		u_gps[u] = _gs_s
+		u_gpw[u] = wa
+		fil_used = 1
+		w = mini(w, wa)
+	if w >= need:
+		return 0
+	# (At most FILE_RANKS ranks deep: a 60-horse unit in one file through a 3 m alley was a 120 m string whose tail
+	# lost the way among the houses; a little wider than the gap, its men flow through it as before.)
+	var f := clampi(maxi((w - FILE_SPARE) / fsp, (u_alive[u] + FILE_RANKS - 1) / FILE_RANKS), 1, want)
+	return f if f < want else 0
+
+
+## Unit u has a man short of its gap (not a metre past it along the way), its anchor within FILE_BACK_MAX of it.
+func _file_short(u: int) -> bool:
+	var px := u_gpx[u]
+	var py := u_gpy[u]
+	if FM.approx_len(u_ax[u] - px, u_ay[u] - py) > FILE_BACK_MAX:
+		return false
+	var c := u_gpc[u]
+	var s := u_gps[u]
+	var mb := u_slot_base[u]
+	for k in u_alive[u]:
+		var i := slot_soldier[mb + k]
+		if (pos_x[i] - px) * c + (pos_y[i] - py) * s < M * FM.TRIG_ONE:
+			return true
+	return false
+
+
+## The narrowest gap (_gap_at, narrower than `need`) on unit u's path within FILE_AHEAD + `need` / 2 ahead of its
+## anchor (its waypoints from the next, its goal last), sampled every FILE_STEP: its width (1 << 30: none), its
+## point and the way's direction there in _gs_x, _gs_y, _gs_c, _gs_s.
+func _route_gap(u: int, need: int, half: int) -> int:
+	var best := 1 << 30
+	if u_pn[u] <= 0 or u_pk[u] >= u_pn[u]:
+		return best
+	var left := mini(FILE_AHEAD + need / 2, FILE_AHEAD_MAX)
+	var px := u_ax[u]
+	var py := u_ay[u]
+	var base := u * PATH_MAX
+	var k := u_pk[u]
+	var carry := 0
+	while left > 0 and k < u_pn[u]:
+		var qx := pth_x[base + k]
+		var qy := pth_y[base + k]
+		var r := _gap_seg(px, py, qx, qy, left, carry, mini(need, best), half)
+		if r.x < best:
+			best = r.x
+		left -= r.y
+		carry = r.z
+		px = qx
+		py = qy
+		k += 1
+	return best
+
+
+var _gs_x: int = 0  # scratch: _gap_seg's narrowest point and the way's direction there
+var _gs_y: int = 0
+var _gs_c: int = 0
+var _gs_s: int = 0
+
+
+## _route_gap along one leg from (x0, y0) toward (x1, y1), at most `left` of it, the first sample `carry` into
+## it: Vector3i(the narrowest gap's width there or 1 << 30, the length walked, the carry into the next leg);
+## the narrowest point in _gs_x / _gs_y.
+func _gap_seg(x0: int, y0: int, x1: int, y1: int, left: int, carry: int, need: int, half: int) -> Vector3i:
+	var dx := x1 - x0
+	var dy := y1 - y0
+	var ln := FM.approx_len(dx, dy)
+	if ln <= 0:
+		return Vector3i(1 << 30, 0, carry)
+	var c := dx * FM.TRIG_ONE / ln
+	var s := dy * FM.TRIG_ONE / ln
+	var walk := mini(ln, left)
+	var best := 1 << 30
+	var t := carry
+	while t <= walk:
+		var x := x0 + dx * t / ln
+		var y := y0 + dy * t / ln
+		var w := _gap_at(x, y, c, s, half)
+		if w < best and w < need:
+			best = w
+			_gs_x = x
+			_gs_y = y
+			_gs_c = c
+			_gs_s = s
+		t += FILE_STEP
+	return Vector3i(best, walk, t - walk)
+
+
+## The free width (sim units) of a gap across a way of direction (c, s) (TRIG_ONE scale) at (x, y): the widest of
+## the widths measured square to the way and 30 degrees either side of square (_gap_dir), so a house corner on
+## each side of a bend (a pinch square to the way, open slantwise) is no gap; 1 << 30 when any of them finds none.
+func _gap_at(x: int, y: int, c: int, s: int, half: int) -> int:
+	if x < 0 or y < 0 or (x >> 11) >= ob_w or (y >> 11) >= ob_h:
+		return 1 << 30
+	if (nav[(y >> 11) * ob_w + (x >> 11)] & MapGen.NAV_GROUND) == 0:
+		return 1 << 30
+	var w := _gap_dir(x, y, c, s, half)
+	if w >= 1 << 30:
+		return w
+	w = maxi(w, _gap_dir(x, y, (c * 866 - s * 500) / 1000, (s * 866 + c * 500) / 1000, half))
+	if w >= 1 << 30:
+		return w
+	return maxi(w, _gap_dir(x, y, (c * 866 + s * 500) / 1000, (s * 866 - c * 500) / 1000, half))
+
+
+## The free width square to a way of direction (c, s) at (x, y), measured out to `half` either side 2 m at a time
+## over ground as _squeeze measures it, then a metre more where that is open; 1 << 30 unless both sides meet
+## something (a wall, a shut gate, a house, a rock: a gap).
+func _gap_dir(x: int, y: int, c: int, s: int, half: int) -> int:
+	if x < 0 or y < 0 or (x >> 11) >= ob_w or (y >> 11) >= ob_h:
+		return 1 << 30
+	if (nav[(y >> 11) * ob_w + (x >> 11)] & MapGen.NAV_GROUND) == 0:
+		return 1 << 30
+	var stp := 2 * M
+	var fl := 0
+	while fl < half:
+		var qx := x + s * (fl + stp) / FM.TRIG_ONE
+		var qy := y - c * (fl + stp) / FM.TRIG_ONE
+		if qx < 0 or qy < 0 or (qx >> 11) >= ob_w or (qy >> 11) >= ob_h \
+				or (nav[(qy >> 11) * ob_w + (qx >> 11)] & MapGen.NAV_GROUND) == 0:
+			break
+		fl += stp
+	if fl >= half:
+		return 1 << 30
+	fl += _gap_half(x + s * (fl + M) / FM.TRIG_ONE, y - c * (fl + M) / FM.TRIG_ONE)
+	var fr := 0
+	while fr < half:
+		var qx := x - s * (fr + stp) / FM.TRIG_ONE
+		var qy := y + c * (fr + stp) / FM.TRIG_ONE
+		if qx < 0 or qy < 0 or (qx >> 11) >= ob_w or (qy >> 11) >= ob_h \
+				or (nav[(qy >> 11) * ob_w + (qx >> 11)] & MapGen.NAV_GROUND) == 0:
+			break
+		fr += stp
+	if fr >= half:
+		return 1 << 30
+	fr += _gap_half(x - s * (fr + M) / FM.TRIG_ONE, y + c * (fr + M) / FM.TRIG_ONE)
+	return fl + fr + M
+
+
+## _gap_at's last metre: M if (x, y) is open ground (the 2 m steps found the next 2 m blocked), else 0.
+func _gap_half(x: int, y: int) -> int:
+	if x < 0 or y < 0 or (x >> 11) >= ob_w or (y >> 11) >= ob_h:
+		return 0
+	return M if (nav[(y >> 11) * ob_w + (x >> 11)] & MapGen.NAV_GROUND) != 0 else 0
 
 
 ## Walls (how a unit stands on one, where a move onto one goes). Static
@@ -11744,6 +11990,8 @@ func _compute_offsets(u: int) -> void:
 		return
 	_fill_offsets(off_x, u_slot_base[u], alive, files, u_face[u], false, off_y,
 		t_fsp[ty], t_rsp[ty])
+	if u_gpx[u] >= 0 and u_sq[u] > 0:
+		_file_bend(u, files)  # (filing through a gap: the column's ranks along its way through it)
 	if flow:
 		_flow_slots(u)
 	elif obs_on != 0:
@@ -11759,6 +12007,85 @@ func _compute_offsets(u: int) -> void:
 	if skd_on != 0 and u_skc[u] != 0 and u_cvb[u] < 0:
 		_skd_places(u)  # (skirmishers into the trees: roles step 2)
 	u_dirty[u] = 0
+
+
+## Units file through openings (2026-11-11): unit u filing (it has a gap, u_gpx..) lays its column (`files` files,
+## ranks rank_sp apart in slot order) back along the way its anchor came (its track: a point every FILE_TK_STEP,
+## the last FILE_TK; beyond the oldest, straight on back), each rank square to its leg. Its men's places then lie
+## along the street and through the gap, round every corner it turned, never across a house or the wall (a
+## column laid straight back from a turn put its tail behind the houses on the corner, its men pressed into them;
+## the waypoints of its trail cut the corners and did no better).
+func _file_bend(u: int, files: int) -> void:
+	var tn := u_tkn[u]
+	if tn <= 0:
+		return
+	var ax := u_ax[u]
+	var ay := u_ay[u]
+	var ty := u_type[u]
+	var fsp := t_fsp[ty]
+	var rsp := t_rsp[ty]
+	var base := u_slot_base[u]
+	var count := u_alive[u]
+	files = maxi(files, 1)
+	var full_ranks := count / files
+	var last := count - full_ranks * files
+	var tb := u * FILE_TK
+	# The legs: from the anchor to the newest point, then to each older one.
+	var k := 0          # (the leg's far end: the k-th newest point)
+	var px := ax        # (the leg's near end)
+	var py := ay
+	var qx := tk_x[tb + u_tkh[u]]
+	var qy := tk_y[tb + u_tkh[u]]
+	var ll := FM.approx_len(qx - px, qy - py)
+	var leg0 := 0
+	var rc := FM.cos_a(u_face[u])
+	var rs := FM.sin_a(u_face[u])
+	if ll > 0:
+		rc = (px - qx) * FM.TRIG_ONE / ll
+		rs = (py - qy) * FM.TRIG_ONE / ll
+	for slot in count:
+		var rank := slot / files
+		var file := slot - rank * files
+		var kk := files if rank < full_ranks else last
+		var lat := ((2 * file - (kk - 1)) * fsp) / 2
+		var back := rank * rsp
+		while back > leg0 + ll and k + 1 < tn:
+			leg0 += ll
+			k += 1
+			px = qx
+			py = qy
+			var ix := (u_tkh[u] - k + FILE_TK) % FILE_TK
+			qx = tk_x[tb + ix]
+			qy = tk_y[tb + ix]
+			ll = FM.approx_len(qx - px, qy - py)
+			if ll > 0:
+				rc = (px - qx) * FM.TRIG_ONE / ll
+				rs = (py - qy) * FM.TRIG_ONE / ll
+		var bx := px - rc * (back - leg0) / FM.TRIG_ONE
+		var by := py - rs * (back - leg0) / FM.TRIG_ONE
+		off_x[base + slot] = bx - rs * lat / FM.TRIG_ONE - ax
+		off_y[base + slot] = by + rc * lat / FM.TRIG_ONE - ay
+
+
+## Units file through openings: unit u's track gains its anchor's place once it is FILE_TK_STEP from the newest
+## point (the oldest drops off a full ring); the first point when it starts.
+func _track_push(u: int) -> void:
+	var tb := u * FILE_TK
+	var tn := u_tkn[u]
+	if tn > 0:
+		var h := u_tkh[u]
+		if FM.approx_len(u_ax[u] - tk_x[tb + h], u_ay[u] - tk_y[tb + h]) < FILE_TK_STEP:
+			return
+		h = (h + 1) % FILE_TK
+		u_tkh[u] = h
+		tk_x[tb + h] = u_ax[u]
+		tk_y[tb + h] = u_ay[u]
+		u_tkn[u] = mini(tn + 1, FILE_TK)
+	else:
+		u_tkh[u] = 0
+		tk_x[tb] = u_ax[u]
+		tk_y[tb] = u_ay[u]
+		u_tkn[u] = 1
 
 
 ## No man's place inside an enemy unit's footprint: such places move back
@@ -13558,6 +13885,14 @@ func _update_units() -> void:
 			u_dirty[u] = 1  # on a wall in contact: its line packs behind an enemy's front ahead of it (_wall_offsets)
 		if oon and _u_obs[u] != 0 and u_wall[u] == 0 and not art and (u + tick) % 3 == 0:
 			_squeeze(u)
+		if u_gpx[u] >= 0 and u_carry[u] >= 0:
+			u_gpx[u] = -1  # (a party that took up a siege piece keeps its carry pattern: no gap)
+		if oon and u_gpx[u] >= 0:
+			_track_push(u)  # (filing: the anchor's way, for its column's places)
+		elif u_tkn[u] != 0:
+			u_tkn[u] = 0
+		if oon and u_gpx[u] >= 0 and u_sq[u] > 0 and (tick + u) % FLOW_EVERY == 0:
+			u_dirty[u] = 1  # (filing through a gap: its column laid again along its way as the anchor goes on)
 		if oon and u_sq[u] > 0 and u_fighting[u] > 0 and u_order[u] == O_NONE and u_wall[u] == 0 \
 				and (u + tick) % SHOVE_T == 0 and (veg_bits(u_ax[u], u_ay[u]) & MapGen.V_URBAN) != 0:
 			_shove(u)  # (the press in a lane: C5)
@@ -22570,6 +22905,10 @@ func state_hash() -> int:
 	if sup_used != 0:
 		# Suppression (2026-11-06): only once a unit gained some.
 		for arr in [u_sup, u_sus, u_sut, u_suc, u_sct, u_sfb, u_suh, u_spv, u_sst]:
+			ctx.update((arr as PackedInt32Array).to_byte_array())
+	if fil_used != 0:
+		# Units file through openings (2026-11-11): only once a unit filed through a gap.
+		for arr in [u_gpx, u_gpy, u_gpc, u_gps, u_gpw, u_tkn, u_tkh, tk_x, tk_y]:
 			ctx.update((arr as PackedInt32Array).to_byte_array())
 	if rt_used != 0:
 		# Paths clear of the enemy (2026-11-06): only once a unit planned round the enemy.

@@ -5201,3 +5201,24 @@ Open (not changed here): the target is the best-regarded neighbour even when it 
 (12 seeds x 24 turns: 27 of 70 opportunity faction-turns picked a refuser on the combined code); with every regard 0
 early that is the lowest index. Picking by the alliance score (regard plus `COMMON_ENEMY`) would raise the rate; a
 balance question for a later pass.
+
+## 79. Units file through openings: the AI's assaults at walls 1 (2026-11-11)
+
+No AI rule or knob changed: the battle and siege AI give the same orders; the sim now files any unit wider than a
+gate, a breach or a street on its way through it (docs/design/battle_sim.md "Units file through openings (as built,
+2026-11-11)"), the AI's units as the player's. What it did to the assaults (measured, not tuned):
+
+- The storm pours through the openings in column. Rome walls-1 fair sieges (ring plan, ladders 3 + ram, both AI; 6
+  seeds; a scratch probe): 6-10 attacking units and 2-8 defending units a battle took a gap and filed through it; the
+  first 50 attackers inside the walls at 4.3-6.8 min (mean 5.2) against 4.3-6.1 (mean 5.0) before; the attackers won
+  3 of 6, 2 undecided at 10 min, against 5 of 6 (noise at 6 seeds; the harness below is the measure). Before, the same orders jammed their lines at the mouths and their men
+  came through by sliding along the wall. Right: an assault column through a gate is the period picture, and the
+  defenders' stack at the gate still meets it at the gate's width (in contact the existing rules apply: nothing is
+  re-laid while fighting).
+- The siege harness (96 battles a level; tools/balance, the `rome_walls` towns and six West towns (Havana,
+  Cartagena, Portobelo, San Juan, Veracruz, St Augustine) at walls 0-2, 16 seeds each): Rome walls 1 / 2 / 3 52 / 20 / 10 -> 60 / 20 / 10 %, West walls 0 / 1 / 2 62 / 48 / 18 -> 74 / 41 / 23 %; no pooled row beyond its interval; town cells beyond their own: Arverni walls 1 31 -> 62 %, Cartagena walls 1 31 -> 62 %, Havana walls 1 56 -> 19 %, Veracruz walls 0 44 -> 75 %. Rome's walls 1
+  rose (+8, easier entry, as expected), the West's walls 1 (the harbour fort) fell (-7) and its open towns rose
+  (+11), all within the pooled intervals; not retuned (the brief: report it, do not retune).
+- Open: the AI does not know that a narrow gate files slowly (it sends several units at one gate as before; they
+  queue behind each other as `BLK_QUEUE` always made them).
+

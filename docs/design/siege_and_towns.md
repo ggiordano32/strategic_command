@@ -3316,3 +3316,14 @@ no stat, map or campaign change.
   lockstep_test, custom_battle_test, roles_sim_test, harbour_test, tutorial_native_test, shore_test,
   battle_screen_test (three views), campaign_test, pack_test PASS (campaign/ untouched: the campaign pins cannot move); `tools/check_scripts.sh` clean. The
   campaign formula and `campaign/` unchanged (no refit run); the rules hash moves; no VERSION bump.
+
+### Units file through openings (as built, 2026-11-11)
+
+A unit wider than a gate, a sally port, a breach or a street on its way narrows to it 16-40 m before it gets there
+(at most 24 ranks deep), files through in slot order with its column laid back along the way its anchor came (never
+across the wall or a house), stays in column along a street and through a gate then a street, and opens out to its
+ordered line once the way ahead is as wide as its frontage and its last man is through. Batteries keep their own layout; in a fight the street rules above apply. The
+owner's reports: units "balled up at the opening" of a walls-1 palisade and the same in the towns' streets. Full
+rule and measurements (palisade openings, three town maps, the sieges): docs/design/battle_sim.md "Units file
+through openings (as built, 2026-11-11)". The sieges (96 a level, no AI change): Rome walls 1 / 2 / 3 52 / 20 / 10 -> 60 / 20 / 10 %, West walls 0 / 1 / 2 62 / 48 / 18 -> 74 / 41 / 23 %; no pooled row beyond its interval; town cells beyond their own: Arverni walls 1 31 -> 62 %, Cartagena walls 1 31 -> 62 %, Havana walls 1 56 -> 19 %, Veracruz walls 0 44 -> 75 %.
+

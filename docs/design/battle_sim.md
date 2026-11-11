@@ -3462,6 +3462,251 @@ the paths alone 52 -> 71), hence `RT_TOWN_PCT` 0; the crossing in towns, hence i
 Campaign pins match (battles settle by formula); the flat goldens skirmish, bench_2000 and test_stone_line
 re-recorded (test_cav_art unchanged).
 
+### Units file through openings (as built, 2026-11-11)
+
+The owner, from play: "Looks like the units have a very hard time getting through the level 1 palisade walls, even
+with the little openings, some units just won't go through it in the wrong formation. You have to force them to be
+narrow, then they can make it, but this is something the player shouldn't have to worry about", and "They do try,
+they just get balled up at the opening and don't go through." Code: `sim/battle_sim.gd`, "Units file through
+openings": `FILE_*`, `_file_files`, `_file_short`, `_route_gap`, `_gap_seg`, `_gap_at`, `_gap_dir`, `_gap_half`,
+`_file_bend`, `_track_push`, the hook in `_squeeze` and its "not quite room yet" floor; probe `tests/gap_probe.gd` (and
+`--town`); `tests/lockstep_test.gd --only=file`. The owner, later: "I think the narrow filing is also affecting
+ability to walk around the cities": the same rule covers streets (below).
+
+**The cause** (measured with `tests/gap_probe.gd` on HEAD b604c99, the full write-up in the session's
+`~/.cache/sc_gap/before.md`). The route was never the problem: the street graph's gate nodes pass every open or
+broken gate and every breach, and nothing treats an opening as shut for a wide unit. Three things in the formation:
+(1) `_squeeze` measured the free width only at the unit's anchor, square to its facing, so a line kept its full
+frontage until its anchor stood in the gate; its flank files met the wall face either side of the mouth first, slid
+along it to the gap and piled in there (the ball: every man of a 100-120 man line or pike unit within 10 m of an 8 m
+gate's middle at once, half of them still there a minute after the order), and the squeeze, held only while the
+width at the anchor stayed within 2 m of the frontage, laid the full line again as soon as the anchor was through,
+most of the men still outside; (2) `_flow_slots` counts a place as cut only on another reach region, and with the
+gate open the outside is the same region, so places laid straight back from an anchor that had turned beyond the
+opening stayed outside the wall: men stood at them or pressed into the wall face; (3) the squeeze's floor and the
+player's narrowest order are `MIN_FILES` 4, wider than a 4 m sally port for horse or pikes, so there the owner's
+workaround failed outright. There was no filing rule at gates to reuse: gates and breaches were plain ground.
+
+**The rule.** For any unit on the ground (foot and horse; not batteries, which keep their own engine layout; not a
+party carrying a siege piece, which keeps its carry pattern (a ram's carriers filed to the West fort's gate never
+struck it: determinism_test's "fort storm"); not on a wall, a stair or in a building):
+- *A gap ahead.* On the go (a move or an attack still closing) and not in a fight (`u_contact` 0), every 3 ticks
+  with the squeeze, its path is sampled every `FILE_STEP` 2 m for `FILE_AHEAD` 16 m + half its frontage (at most
+  `FILE_AHEAD_MAX` 40 m) ahead of its anchor (`_route_gap`, `_gap_seg`). At each sample on open ground the free width
+  is measured 2 m at a time out to half its frontage either side, then a metre more (`_gap_dir`, `_gap_half`),
+  square to the way and 30 degrees either side of square, and the widest of the three taken (`_gap_at`: a house
+  corner on each side of a bend pinches square to the way but not slantwise; without this a 60-horse unit read a
+  3 m "gap" at a street corner and went in one file). It is a gap only with something on both sides (a wall, a shut
+  gate, a house, a rock; a wall on one side is not). The narrowest gap narrower than the frontage becomes the unit's
+  gap: its point, the way's direction there and its width (`u_gpx`, `u_gpy`, `u_gpc`, `u_gps`, `u_gpw`); a narrower
+  one ahead replaces it while the anchor is short of it (a fort's 13 m throat before its 4 m sally port).
+- *Narrow before it gets there.* While it has a gap the unit takes the files that fit it (`(width - FILE_SPARE) /
+  file spacing`, `FILE_SPARE` 0, at least 1: below `MIN_FILES` where the gap needs it) but never more than
+  `FILE_RANKS` 24 ranks deep (more files, a little wider than the gap: its men flow through it as before) through
+  `u_sq`, the squeeze's own files, so it forms a column 16-40 m before the mouth instead of meeting the wall or the
+  houses in line. Once its anchor is through, gaps beyond do not narrow it further while its men file through this
+  one (going from 4 files to 2 for a lane beyond a sally port doubled the column back out of the port and its men
+  walked back to it); the squeeze at the anchor still applies.
+- *A street is one long gap.* The gap is let go when every man is a metre past its point (`_file_short`); in the
+  same call a narrow stretch within the look-ahead becomes its gap at once, so along a street, or a gate then a
+  street then another, the unit stays in column instead of opening out and narrowing again at each (the hysteresis:
+  it re-forms only when the way ahead for 16-40 m is as wide as its ordered frontage). The squeeze's own "not quite
+  room yet" hold keeps no fewer files than the width less 2 m takes (a column out of a street arriving at a square a
+  little wider than its line kept the street's 6 files there for good).
+- *The men file in order, along the way.* The column's places are its slots in order (front rank first), laid back
+  along the way its anchor came (`_file_bend`): while it has a gap the anchor's track is kept (`_track_push`: a
+  point every `FILE_TK_STEP` 2 m, the last `FILE_TK` 40, `tk_x`, `tk_y`, `u_tkn`, `u_tkh`), and each rank stands
+  square to its leg of it, rank_sp apart; beyond the oldest point straight on back. So every place lies along the
+  street, through the opening and round every corner the unit turned, never across a house or the wall. (Tried and
+  dropped: a column laid straight back from the anchor put its tail behind the houses on a corner, its men pressed
+  into them: the fort town's riders 4 -> 0 of 4; laid back through the gap's point, the same at a bend beyond it;
+  laid along the trail's waypoints, which cut the corners: slower at the fort's sally port.) It is laid again every
+  `FLOW_EVERY` ticks as the anchor goes on.
+- *Re-form beyond, or stop in the street.* With its gap let go and nothing narrow ahead the unit opens out to its
+  ordered files and facing (the squeeze's usual re-layout). If it gets where it was going first (order done) it
+  opens out there at once as far as the ground allows (a goal in a street: it stands there in the street's files,
+  facing as ordered, the squeeze at its anchor; the probe's "stop" rows), its last men coming up along its trail as
+  before. The gap is let go when its anchor is `FILE_BACK_MAX` 60 m off it. (Tried and dropped: men short of the gap
+  whose way was blocked making straight for it. It helped skirmishers' stragglers in the fort town, but it kept a
+  citadel's gate full of men so the gate was never shut (determinism_test's "shut inner gate"), and its step put men
+  into a river at a ford ("crossing ford").)
+- *Under fire or in melee* (`u_contact`): the existing rules (the squeeze at the anchor, the press in a lane, the
+  flow, the street fight's hold and shove) apply; no new gap is taken and nothing is re-laid by this rule; a gap kept
+  from before applies again once out of contact. (`determinism_test --only=flow`'s street fight: every `--only=flow` probe line (the four-units-through-one-gate set piece, the street fight, the corner, the ladders) identical before and after.)
+- *Guns and wagons.* Batteries are not filed: their engines and crews keep `_art_offsets`, the engines' own paths
+  and the squeeze has never applied to them (`not art`). An 8 m gate and a 4 m sally port both take a light gun or a
+  bolt thrower (the probe: batteries reach their point through every opening at 1.3-1.8 x the straight-line time,
+  4-7 crewmen still finding their places at 120 s, unchanged by this build; in the towns they are as slow as before);
+  a gap narrower than an engine is not refused by this rule (none on these maps: a breach is a whole stretch of
+  rubble).
+
+**State and determinism.** Integers only, no RNG, the men's order is the slot order. The gap record `u_gp*` and the
+track `u_tkn`, `u_tkh`, `tk_x`, `tk_y` are hashed sim state, in `state_hash()` only once some unit took a gap
+(`fil_used`, as veterancy and weather enter the hash only when set), so field battles and every flat golden hash as
+before; they survive `snapshot()` / `restore()` (script variables); the scratch `_gs_*` is overwritten before every
+use. No order, input or view change.
+
+**Did streets need a separate fix?** Yes, in part. The palisade rule (a gap ahead, narrow before it, keep it until
+the last man is through, lay the column back through the gap) made gates and breaches work but in the towns it
+(a) let a street's gap go as soon as the men were past its narrowest sample and narrowed again a few metres on
+(fixed: the next gap taken in the same call), (b) read house corners at bends as 2-3 m gaps (fixed: the widest of
+three angles), (c) laid the column straight back from the gap's point, through the houses at a bend (fixed: the
+anchor's track), and (d) went to one file and 60-120 m deep for horse (fixed: `FILE_RANKS`). The town rows below are
+on the final code.
+
+
+**Measured: the palisade openings** (`tests/gap_probe.gd -- --seeds=4`, before -> after, the default formation; seeds
+0 and 2 head-on, 1 and 3 slanted from 35 m along the wall; time = mean of the arrivals; x straight = against the
+straight-line march time; ball = the most men within 10 m of the opening's middle at once):
+
+| map | opening (m) | unit | arrived | time s | x straight | x narrow (after) | off 5 m @120 s | ball |
+|---|---|---|---|---|---|---|---|---|
+| rome1 | gate 0 (8) | line heavy | 4/4 -> 4/4 | 98.8 -> 83.6 | 1.37 -> 1.16 | 1.04 | 0.0 -> 0.0 | 105 -> 119 |
+| rome1 | gate 0 (8) | pikes pike | 4/4 -> 4/4 | 106.0 -> 88.0 | 1.36 -> 1.13 | 1.01 | 0.0 -> 0.0 | 119 -> 120 |
+| rome1 | gate 0 (8) | horse cav | 4/4 -> 4/4 | 57.8 -> 52.2 | 1.30 -> 1.17 | 0.94 | 0.0 -> 0.0 | 46 -> 34 |
+| rome1 | gate 0 (8) | skirm javelin | 4/4 -> 4/4 | 85.0 -> 68.4 | 1.51 -> 1.22 | 0.95 | 0.0 -> 0.0 | 63 -> 60 |
+| rome1 | gate 0 (8) | guns bolt | 1/4 -> 1/4 | 172.7 -> 172.7 | 1.48 -> 1.48 | 1.00 | 7.5 -> 7.5 | 12 -> 12 |
+| rome1 | gate 1 (8) | line heavy | 4/4 -> 4/4 | 79.6 -> 81.1 | 1.10 -> 1.12 | 0.96 | 0.0 -> 0.0 | 119 -> 120 |
+| rome1 | gate 1 (8) | pikes pike | 4/4 -> 4/4 | 87.6 -> 84.7 | 1.12 -> 1.09 | 0.92 | 0.0 -> 0.0 | 120 -> 120 |
+| rome1 | gate 1 (8) | horse cav | 4/4 -> 4/4 | 48.3 -> 48.8 | 1.08 -> 1.09 | 0.84 | 0.0 -> 0.0 | 40 -> 34 |
+| rome1 | gate 1 (8) | skirm javelin | 2/4 -> 4/4 | 78.6 -> 71.9 | 1.39 -> 1.27 | 1.02 | 2.5 -> 0.0 | 49 -> 57 |
+| rome1 | gate 1 (8) | guns bolt | 4/4 -> 4/4 | 151.4 -> 151.4 | 1.29 -> 1.29 | 1.00 | 2.0 -> 2.0 | 16 -> 16 |
+| rome1 | gate 2 (8) | line heavy | 4/4 -> 4/4 | 91.2 -> 78.4 | 1.45 -> 1.25 | 1.10 | 0.0 -> 0.0 | 119 -> 120 |
+| rome1 | gate 2 (8) | pikes pike | 4/4 -> 4/4 | 82.2 -> 82.2 | 1.21 -> 1.21 | 1.06 | 0.0 -> 0.0 | 120 -> 120 |
+| rome1 | gate 2 (8) | horse cav | 4/4 -> 4/4 | 50.7 -> 46.1 | 1.31 -> 1.19 | 1.02 | 0.0 -> 0.0 | 49 -> 43 |
+| rome1 | gate 2 (8) | skirm javelin | 4/4 -> 4/4 | 76.3 -> 62.9 | 1.56 -> 1.28 | 1.07 | 0.0 -> 0.0 | 61 -> 64 |
+| rome1 | gate 2 (8) | guns bolt | 4/4 -> 4/4 | 142.8 -> 142.8 | 1.40 -> 1.40 | 1.00 | 5.0 -> 5.0 | 16 -> 16 |
+| rome1 | breach 4 (58) | line heavy | 4/4 -> 4/4 | 100.8 -> 100.8 | 1.36 -> 1.36 | 1.00 | 0.0 -> 0.0 | 81 -> 81 |
+| rome1 | breach 4 (58) | pikes pike | 4/4 -> 4/4 | 108.7 -> 108.7 | 1.35 -> 1.35 | 1.00 | 0.0 -> 0.0 | 93 -> 93 |
+| rome1 | breach 4 (58) | horse cav | 4/4 -> 4/4 | 61.6 -> 61.6 | 1.34 -> 1.34 | 1.00 | 0.0 -> 0.0 | 39 -> 39 |
+| rome1 | breach 4 (58) | skirm javelin | 3/4 -> 3/4 | 76.6 -> 86.9 | 1.32 -> 1.49 | 1.00 | 1.2 -> 1.2 | 39 -> 39 |
+| rome1 | breach 4 (58) | guns bolt | 0/4 -> 0/4 | - -> - | - -> - | - | 1.0 -> 1.0 | 12 -> 12 |
+| rome0 | gate 0 (8) | line heavy | 4/4 -> 4/4 | 82.2 -> 77.6 | 1.32 -> 1.24 | 0.92 | 0.0 -> 0.0 | 109 -> 112 |
+| rome0 | gate 0 (8) | pikes pike | 4/4 -> 4/4 | 86.9 -> 81.9 | 1.29 -> 1.21 | 0.93 | 0.0 -> 0.0 | 120 -> 120 |
+| rome0 | gate 0 (8) | horse cav | 4/4 -> 4/4 | 51.4 -> 47.8 | 1.33 -> 1.24 | 0.92 | 0.0 -> 0.0 | 38 -> 31 |
+| rome0 | gate 0 (8) | skirm javelin | 2/4 -> 2/4 | 58.9 -> 57.3 | 1.20 -> 1.17 | 0.83 | 3.8 -> 5.0 | 54 -> 44 |
+| rome0 | gate 0 (8) | guns bolt | 0/4 -> 0/4 | - -> - | - -> - | - | 7.5 -> 7.5 | 16 -> 16 |
+| rome0 | gate 1 (8) | line heavy | 4/4 -> 4/4 | 87.4 -> 78.3 | 1.32 -> 1.18 | 1.05 | 0.0 -> 0.0 | 120 -> 119 |
+| rome0 | gate 1 (8) | pikes pike | 4/4 -> 4/4 | 94.9 -> 81.0 | 1.32 -> 1.13 | 0.99 | 0.0 -> 0.0 | 120 -> 120 |
+| rome0 | gate 1 (8) | horse cav | 4/4 -> 4/4 | 54.0 -> 49.4 | 1.32 -> 1.20 | 1.08 | 0.0 -> 0.0 | 45 -> 33 |
+| rome0 | gate 1 (8) | skirm javelin | 4/4 -> 4/4 | 75.3 -> 64.9 | 1.45 -> 1.25 | 1.18 | 0.0 -> 0.0 | 54 -> 58 |
+| rome0 | gate 1 (8) | guns bolt | 4/4 -> 4/4 | 152.8 -> 152.8 | 1.42 -> 1.42 | 1.00 | 7.5 -> 7.5 | 16 -> 16 |
+| rome0 | breach 2 (37) | line heavy | 4/4 -> 4/4 | 93.5 -> 93.7 | 1.17 -> 1.17 | 1.00 | 0.0 -> 0.0 | 73 -> 73 |
+| rome0 | breach 2 (37) | pikes pike | 4/4 -> 4/4 | 98.4 -> 98.4 | 1.13 -> 1.13 | 1.00 | 0.0 -> 0.0 | 86 -> 86 |
+| rome0 | breach 2 (37) | horse cav | 4/4 -> 4/4 | 57.2 -> 57.2 | 1.15 -> 1.15 | 1.00 | 0.0 -> 0.0 | 38 -> 38 |
+| rome0 | breach 2 (37) | skirm javelin | 0/4 -> 1/4 | - -> 87.7 | - -> 1.40 | 1.21 | 11.5 -> 8.2 | 48 -> 51 |
+| rome0 | breach 2 (37) | guns bolt | 2/4 -> 2/4 | 149.4 -> 149.4 | 1.15 -> 1.15 | 1.00 | 1.5 -> 1.5 | 12 -> 12 |
+| native | gate 0 (8) | line musketeers | 4/4 -> 4/4 | 103.1 -> 86.9 | 1.42 -> 1.20 | 1.02 | 0.0 -> 0.0 | 100 -> 100 |
+| native | gate 0 (8) | pikes w_pikemen | 4/4 -> 4/4 | 109.8 -> 98.4 | 1.33 -> 1.19 | 0.99 | 0.0 -> 0.0 | 120 -> 120 |
+| native | gate 0 (8) | horse lancers | 4/4 -> 4/4 | 63.1 -> 58.6 | 1.37 -> 1.27 | 1.07 | 0.0 -> 0.0 | 51 -> 38 |
+| native | gate 0 (8) | skirm buccaneers | 4/4 -> 4/4 | 100.8 -> 78.0 | 1.59 -> 1.23 | 1.05 | 0.0 -> 0.0 | 58 -> 59 |
+| native | gate 0 (8) | guns light_gun | 3/4 -> 3/4 | 151.9 -> 151.9 | 1.50 -> 1.50 | 1.00 | 5.0 -> 5.0 | 12 -> 12 |
+| native | gate 1 (8) | line musketeers | 4/4 -> 4/4 | 97.2 -> 86.1 | 1.28 -> 1.13 | 1.02 | 0.0 -> 0.0 | 100 -> 100 |
+| native | gate 1 (8) | pikes w_pikemen | 3/4 -> 4/4 | 104.1 -> 96.3 | 1.20 -> 1.11 | 1.01 | 1.2 -> 0.0 | 120 -> 120 |
+| native | gate 1 (8) | horse lancers | 4/4 -> 4/4 | 58.2 -> 54.8 | 1.20 -> 1.13 | 1.00 | 0.0 -> 0.0 | 46 -> 34 |
+| native | gate 1 (8) | skirm buccaneers | 3/4 -> 3/4 | 86.9 -> 78.0 | 1.30 -> 1.17 | 1.07 | 1.2 -> 1.0 | 59 -> 55 |
+| native | gate 1 (8) | guns light_gun | 4/4 -> 4/4 | 167.2 -> 167.2 | 1.57 -> 1.57 | 1.00 | 5.2 -> 5.2 | 12 -> 12 |
+| westfort | postern 1 (4) | line musketeers | 4/4 -> 4/4 | 96.6 -> 95.6 | 1.53 -> 1.52 | - | 0.0 -> 0.0 | 100 -> 95 |
+| westfort | postern 1 (4) | pikes w_pikemen | 4/4 -> 4/4 | 115.8 -> 115.7 | 1.61 -> 1.61 | - | 2.5 -> 2.8 | 120 -> 120 |
+| westfort | postern 1 (4) | horse lancers | 3/4 -> 4/4 | 80.6 -> 70.3 | 2.01 -> 1.75 | 1.05 | 0.5 -> 0.0 | 58 -> 28 |
+| westfort | postern 1 (4) | skirm buccaneers | 3/4 -> 3/4 | 60.7 -> 60.3 | 1.10 -> 1.09 | - | 1.0 -> 1.0 | 60 -> 36 |
+| westfort | postern 1 (4) | guns light_gun | 4/4 -> 4/4 | 154.0 -> 154.0 | 1.74 -> 1.74 | 1.00 | 4.0 -> 4.0 | 12 -> 12 |
+
+At the 7 gates of the three palisade maps the line, pike, horse and skirmisher units arrive in 109 of 112 runs
+(106 before; the 3 misses are skirmishers whose loose order leaves 4-6 men more than 5 m off their places, as
+before), at 1.09-1.28 x the straight-line time (1.08-1.59 before) and 0.83-1.18 x the forced-narrow time (0.83-1.36
+before); `gap_probe --check` pins the line, pike and horse rows. The ball barely moves as a count (a 100-120 man
+column passing an 8 m gate is within 10 m of it as a matter of course); what changed is that it moves: the time
+through dropped 10-25 % for the wide lines (heavy 98.8 -> 83.6 s at rome1 gate 0, the native lesson's musketeers
+103.1 -> 86.9 s) and every skirmisher run at rome1 gate 1 arrives (2 -> 4 of 4). The breaches (37-58 m, wider than
+every line) did not move. The fort's 4 m sally port: horse 3 -> 4 of 4 (80.6 -> 70.3 s), the rest as before. The
+forced-narrow rows (the owner's workaround) are unchanged where their 4-6 files already fit.
+
+**Measured: the towns** (`tests/gap_probe.gd -- --town --seeds=4`, before -> after; `wtown` a West open town,
+`polis` a Rome walled polis's inside, `ftown` the West port with its harbour fort: across = 100 m west of the town's
+middle to 100 m east through the streets, street = from the square into a street narrower than 12 m and round at
+least two corners, stop = the same way ending in the street's narrowest point facing along it, fort = from the
+square into the fort through its town gate; x way = against the way's length at march speed; left behind = men more
+than 20 m from their places at 120 s; end files by seed):
+
+| map | case | way m (waypoints, narrowest m) | unit | arrived | time s | x way | left behind @120 s | ball | end files |
+|---|---|---|---|---|---|---|---|---|---|
+| wtown | street | 235 (9, 5) | line musketeers | 4/4 -> 4/4 | 213.9 -> 187.4 | 1.25 -> 1.09 | 13.0 -> 3.0 | 37 -> 27 | 25 25 25 25 -> 25 25 25 25 |
+| wtown | street | 235 (9, 5) | pikes w_pikemen | 4/4 -> 4/4 | 243.1 -> 244.9 | 1.24 -> 1.25 | 2.0 -> 0.0 | 26 -> 23 | 20 20 20 20 -> 20 20 20 20 |
+| wtown | street | 235 (9, 5) | horse lancers | 4/4 -> 4/4 | 216.1 -> 121.5 | 1.98 -> 1.11 | 23.0 -> 3.0 | 36 -> 34 | 15 15 15 15 -> 15 15 15 15 |
+| wtown | street | 235 (9, 5) | skirm buccaneers | 4/4 -> 4/4 | 280.4 -> 160.7 | 1.86 -> 1.07 | 25.0 -> 0.0 | 42 -> 45 | 15 15 15 15 -> 15 15 15 15 |
+| wtown | street | 235 (9, 5) | guns light_gun | 0/4 -> 0/4 | - -> - | - -> - | 3.0 -> 3.0 | 3 -> 3 | 4 4 4 4 -> 4 4 4 4 |
+| wtown | stop | 163 (6, 8) | line musketeers | 4/4 -> 4/4 | 165.8 -> 142.0 | 1.39 -> 1.19 | 16.0 -> 3.0 | 36 -> 27 | 5 5 5 5 -> 5 5 5 5 |
+| wtown | stop | 163 (6, 8) | pikes w_pikemen | 4/4 -> 4/4 | 169.8 -> 168.1 | 1.25 -> 1.24 | 2.0 -> 0.0 | 27 -> 24 | 6 6 6 6 -> 6 6 6 6 |
+| wtown | stop | 163 (6, 8) | horse lancers | 0/4 -> 4/4 | - -> 118.1 | - -> 1.56 | 5.0 -> 0.0 | 36 -> 34 | 4 4 4 4 -> 4 4 4 4 |
+| wtown | stop | 163 (6, 8) | skirm buccaneers | 0/4 -> 4/4 | - -> 121.5 | - -> 1.16 | 20.0 -> 0.0 | 25 -> 26 | 4 4 4 4 -> 4 4 4 4 |
+| wtown | stop | 163 (6, 8) | guns light_gun | 0/4 -> 0/4 | - -> - | - -> - | 3.0 -> 3.0 | 3 -> 3 | 4 4 4 4 -> 4 4 4 4 |
+| polis | across | 220 (8, 7) | line heavy | 0/4 -> 4/4 | - -> 188.4 | - -> 1.11 | 9.0 -> 5.0 | 88 -> 12 | 9 9 9 9 -> 26 26 26 26 |
+| polis | across | 220 (8, 7) | pikes pike | 0/4 -> 4/4 | - -> 272.9 | - -> 1.49 | 7.0 -> 7.0 | 85 -> 11 | 9 9 9 9 -> 24 24 24 24 |
+| polis | across | 220 (8, 7) | horse cav | 0/4 -> 0/4 | - -> - | - -> - | 12.0 -> 12.0 | 22 -> 20 | 15 15 15 15 -> 15 15 15 15 |
+| polis | across | 220 (8, 7) | skirm javelin | 0/4 -> 0/4 | - -> - | - -> - | 19.0 -> 21.0 | 51 -> 73 | 6 6 6 6 -> 10 10 10 10 |
+| polis | across | 220 (8, 7) | guns bolt | 0/4 -> 0/4 | - -> - | - -> - | 1.0 -> 1.0 | 4 -> 4 | 4 4 4 4 -> 4 4 4 4 |
+| polis | street | 143 (5, 5) | line heavy | 0/4 -> 4/4 | - -> 86.2 | - -> 0.78 | 3.0 -> 0.0 | 17 -> 2 | 4 4 4 4 -> 4 4 4 4 |
+| polis | street | 143 (5, 5) | pikes pike | 4/4 -> 4/4 | 157.0 -> 140.7 | 1.32 -> 1.18 | 2.0 -> 8.0 | 78 -> 74 | 22 22 22 22 -> 6 6 6 6 |
+| polis | street | 143 (5, 5) | horse cav | 4/4 -> 4/4 | 103.2 -> 94.1 | 1.52 -> 1.38 | 0.0 -> 0.0 | 33 -> 27 | 14 14 14 14 -> 14 14 14 14 |
+| polis | street | 143 (5, 5) | skirm javelin | 0/4 -> 4/4 | - -> 120.7 | - -> 1.40 | 9.0 -> 1.0 | 40 -> 46 | 4 4 4 4 -> 20 20 20 20 |
+| polis | street | 143 (5, 5) | guns bolt | 0/4 -> 0/4 | - -> - | - -> - | 4.0 -> 4.0 | 4 -> 4 | 4 4 4 4 -> 4 4 4 4 |
+| polis | stop | 87 (2, 10) | line heavy | 4/4 -> 4/4 | 104.9 -> 83.7 | 1.57 -> 1.25 | 0.0 -> 0.0 | 17 -> 2 | 4 4 4 4 -> 4 4 4 4 |
+| polis | stop | 87 (2, 10) | pikes pike | 4/4 -> 4/4 | 90.1 -> 89.9 | 1.24 -> 1.24 | 0.0 -> 0.0 | 2 -> 0 | 5 5 5 5 -> 5 5 5 5 |
+| polis | stop | 87 (2, 10) | horse cav | 4/4 -> 4/4 | 64.6 -> 54.4 | 1.56 -> 1.31 | 0.0 -> 0.0 | 32 -> 22 | 4 4 4 4 -> 4 4 4 4 |
+| polis | stop | 87 (2, 10) | skirm javelin | 0/4 -> 4/4 | - -> 63.7 | - -> 1.22 | 5.0 -> 0.0 | 39 -> 23 | 4 4 4 4 -> 4 4 4 4 |
+| polis | stop | 87 (2, 10) | guns bolt | 0/4 -> 0/4 | - -> - | - -> - | 4.0 -> 4.0 | 4 -> 4 | 4 4 4 4 -> 4 4 4 4 |
+| ftown | across | 364 (16, 8) | line musketeers | 0/4 -> 3/4 | - -> 338.7 | - -> 1.27 | 15.8 -> 2.8 | 25 -> 20 | 16 20 5 20 -> 25 23 23 23 |
+| ftown | across | 364 (16, 8) | pikes w_pikemen | 4/4 -> 4/4 | 361.8 -> 361.0 | 1.19 -> 1.19 | 0.0 -> 0.0 | 11 -> 6 | 20 20 20 20 -> 20 20 9 20 |
+| ftown | across | 364 (16, 8) | horse lancers | 4/4 -> 4/4 | 205.6 -> 206.5 | 1.21 -> 1.22 | 7.0 -> 3.8 | 24 -> 28 | 13 13 13 13 -> 13 13 13 13 |
+| ftown | across | 364 (16, 8) | skirm buccaneers | 2/4 -> 1/4 | 349.1 -> 353.9 | 1.50 -> 1.52 | 5.0 -> 5.0 | 24 -> 27 | 14 14 14 14 -> 15 4 10 14 |
+| ftown | across | 364 (16, 8) | guns light_gun | 4/4 -> 4/4 | 284.6 -> 284.6 | 0.76 -> 0.76 | 0.8 -> 0.8 | 3 -> 3 | 4 4 3 4 -> 4 4 3 4 |
+| ftown | fort | 236 (8, 9) | line musketeers | 0/4 -> 4/4 | - -> 238.0 | - -> 1.38 | 15.0 -> 16.0 | 8 -> 0 | 25 23 9 20 -> 25 9 9 25 |
+| ftown | fort | 236 (8, 9) | pikes w_pikemen | 4/4 -> 4/4 | 222.7 -> 223.4 | 1.13 -> 1.14 | 1.0 -> 1.0 | 2 -> 70 | 20 20 20 20 -> 20 20 20 20 |
+| ftown | fort | 236 (8, 9) | horse lancers | 4/4 -> 4/4 | 127.2 -> 131.3 | 1.16 -> 1.20 | 6.5 -> 5.0 | 0 -> 0 | 15 15 15 15 -> 15 15 15 15 |
+| ftown | fort | 236 (8, 9) | skirm buccaneers | 3/4 -> 0/4 | 194.8 -> - | 1.29 -> - | 6.8 -> 19.2 | 40 -> 31 | 5 5 5 15 -> 15 9 15 10 |
+| ftown | fort | 236 (8, 9) | guns light_gun | 3/4 -> 3/4 | 333.0 -> 333.0 | 1.38 -> 1.38 | 1.0 -> 1.0 | 4 -> 4 | 4 4 4 4 -> 4 4 4 4 |
+| ftown | street | 270 (14, 11) | line musketeers | 4/4 -> 4/4 | 211.3 -> 211.6 | 1.07 -> 1.07 | 0.5 -> 0.0 | 8 -> 5 | 23 23 23 23 -> 23 23 23 23 |
+| ftown | street | 270 (14, 11) | pikes w_pikemen | 4/4 -> 4/4 | 240.6 -> 243.2 | 1.07 -> 1.08 | 0.0 -> 0.0 | 0 -> 0 | 20 20 20 20 -> 20 20 20 20 |
+| ftown | street | 270 (14, 11) | horse lancers | 4/4 -> 4/4 | 134.4 -> 134.4 | 1.07 -> 1.07 | 1.0 -> 0.8 | 31 -> 25 | 13 13 13 13 -> 13 13 13 13 |
+| ftown | street | 270 (14, 11) | skirm buccaneers | 0/4 -> 3/4 | - -> 181.7 | - -> 1.05 | 1.0 -> 1.0 | 16 -> 6 | 14 14 14 14 -> 14 10 10 14 |
+| ftown | street | 270 (14, 11) | guns light_gun | 0/4 -> 0/4 | - -> - | - -> - | 3.2 -> 3.2 | 0 -> 0 | 4 4 4 4 -> 4 4 4 4 |
+| ftown | stop | 127 (6, 14) | line musketeers | 4/4 -> 4/4 | 95.1 -> 95.2 | 1.02 -> 1.03 | 0.0 -> 0.0 | 8 -> 5 | 8 8 8 8 -> 8 8 8 8 |
+| ftown | stop | 127 (6, 14) | pikes w_pikemen | 4/4 -> 4/4 | 110.6 -> 110.5 | 1.05 -> 1.05 | 0.0 -> 0.0 | 0 -> 0 | 9 9 9 9 -> 9 9 9 9 |
+| ftown | stop | 127 (6, 14) | horse lancers | 4/4 -> 4/4 | 63.1 -> 62.9 | 1.07 -> 1.06 | 0.0 -> 0.0 | 31 -> 25 | 4 4 4 4 -> 4 4 4 4 |
+| ftown | stop | 127 (6, 14) | skirm buccaneers | 4/4 -> 4/4 | 82.8 -> 82.9 | 1.02 -> 1.02 | 0.0 -> 0.0 | 17 -> 7 | 5 5 5 5 -> 5 5 5 5 |
+| ftown | stop | 127 (6, 14) | guns light_gun | 0/4 -> 0/4 | - -> - | - -> - | 1.0 -> 1.0 | 0 -> 0 | 4 4 4 4 -> 4 4 4 4 |
+
+Arrivals over the foot and horse rows 93 -> 127 of 152: the wide lines and pikes that used to stall in the polis
+(across 0 -> 4 of 4 each, the line's street 0 -> 4) and the fort town (the line across 0 -> 3, into the fort 0 -> 4)
+now get through; skirmishers 0 -> 4 in four rows; horse no longer trails a 23-man tail through the West town's
+streets (216 -> 122 s) and its stop row arrives (0 -> 4). Units stopped in a street stand in column in it (the
+"stop" rows: 4-9 files, as many as the street takes) facing along it as ordered, and those arriving at a square
+re-form to their ordered files (the across rows: 23-26 files). Still failing, before and after: horse across the
+polis (an alley the street graph's 3 m line takes, 12 riders lost behind), skirmishers across the polis and the West
+port (stragglers of their loose order), and the batteries in the towns (unchanged code; slow round the houses).
+Worse: the fort town's skirmishers into the fort 3 -> 0 of 4 (19 men more than 20 m back at 120 s: stragglers of
+the loose order caught behind the houses on the way, which the dropped straggler rule had brought in) and across 2
+-> 1, and the polis street's pikes leave 8 men more than 20 m back at 120 s (2 before) though all arrive sooner
+(157 -> 141 s).
+
+**Side effects** (no AI rule changed; docs/AI.md 79). The siege harness, 96 battles a level (`tools/balance`: the
+`rome_walls` towns at walls 1-3 and six West towns (Havana, Cartagena, Portobelo, San Juan, Veracruz, St Augustine)
+at walls 0-2, 16 seeds each), attackers' wins pooled before -> after: Rome walls 1 / 2 / 3 52 / 20 / 10 -> 60 / 20 / 10 %, West walls 0 / 1 / 2 62 / 48 / 18 -> 74 / 41 / 23 %; no pooled row beyond its interval; town cells beyond their own: Arverni walls 1 31 -> 62 %, Cartagena walls 1 31 -> 62 %, Havana walls 1 56 -> 19 %, Veracruz walls 0 44 -> 75 %. The AI's storms at Rome walls 1 (6
+fair sieges, ring plan, ladders 3 + ram; a scratch probe): 6-10 attacking units and 2-8 defending units a battle
+take a gap and file, the first 50 attackers inside the walls at a mean 5.2 min (5.0 before; 4.3-6.8 against
+4.3-6.1), the attackers won 3 of 6 with 2 undecided at 10 min (5 of 6 before; noise at 6 seeds). Tick cost (`tests/benchmark.gd`, 6,000 ticks, both builds side by side): bench_2000 2.15 -> 2.16 ms a tick (field, no obstacles: the rule never runs); bench_4000_city (a 3,900-man walled-town battle) 6.52 -> 6.57 ms a tick over 6,000 ticks, its engaged ticks 7.46 -> 7.90 ms (+6 %, the battle runs a different course: 2,798 -> 2,736 engaged ticks). Tests:
+determinism_test RESULT: PASS (235 PASS, 0 FAIL; the four flat goldens unmoved; every `--only=flow` probe line identical to HEAD); lockstep_test PASS with the new `--only=file` case (a sally through a gate two peers order, a third peer
+joining mid-file, a plain sim restored mid-file); custom_battle_test, tutorial_native_test, tutorial_test,
+battle_screen_test, v3d_test --quality=high (windowed), campaign_test, pack_test PASS; `gap_probe --check` PASS;
+scripts clean. Campaign pins: unmoved (the campaign_sim 6 x 60 hashes match `pins.json` for both packs; the
+auto-resolve and the campaign AI do not run the battle sim); the flat goldens unmoved.
+
+**Known / open.** Batteries are not filed; horse in the polis's alleys and skirmishers' stragglers (above); the gap
+is measured along the path's straight legs, so a unit whose path shortcuts diagonally through a gate sees it a
+little wider than square across it; a column whose track is shorter than its depth lays its last ranks straight
+back from the oldest point; the AI does not know that a narrow gate files slowly (docs/AI.md 79).
+
 ## The Caribbean roster, batch 1 (plan, agreed 2026-10-23)
 
 The owner, 2026-10-23: "The different units for different armies is exactly where I want to go with it. They

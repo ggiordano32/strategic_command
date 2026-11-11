@@ -116,6 +116,7 @@ const UT := preload("res://sim/unit_types.gd")
 const AIProfile := preload("res://sim/ai_profile.gd")
 const MapGen := preload("res://sim/mapgen.gd")
 const FM := preload("res://sim/fixed_math.gd")
+const Terrain := preload("res://sim/terrain.gd")
 const SeaChecks := preload("res://tests/sea_checks.gd")
 
 var _ok := true
@@ -129,6 +130,11 @@ func _init() -> void:
 		_test_deploy("h2h")
 		_test_deploy("h2h_drop")
 		_test_deploy_unlimited()
+		print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
+		quit(0 if _ok else 1)
+		return
+	if OS.get_cmdline_user_args().has("--only=file"):
+		_test_file()
 		print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
 		quit(0 if _ok else 1)
 		return
@@ -224,6 +230,7 @@ func _init() -> void:
 	_test_sea()
 	_test_vet()
 	_test_wx()
+	_test_file()
 	print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
 	quit(0 if _ok else 1)
 
@@ -355,6 +362,143 @@ func _test_wx() -> void:
 		print("PASS wx lockstep: downpour,wet, %d frames A/B and %d A/C equal (sim tick %d)" % [n_ab, n_ac, pa.ls.sim.tick])
 	if SeaChecks.weather() > 0:
 		_ok = false
+
+
+## 18. Units file through openings (2026-11-11; "--only=file"; docs/design/battle_sim.md "Units file through
+## openings (as built, 2026-11-11)"): a Rome walls-1 ring town defended by two peers (side 0; the attackers under
+## the AI, far off yet), the main gate opened by player 0 (ORDER_GATE through the lockstep) and two of their foot
+## units sent out through it 40 m beyond (a sally): each narrows to the gate, files through and opens out
+## (u_gp* set: fil_used on both); every frame equal on A and B; a third peer restored from A's snapshot while a
+## unit is filing follows every later frame; and a plain sim restored from a snapshot mid-file runs on hash-equal.
+func _test_file() -> void:
+	var scen: Dictionary = Scenarios.siege_test(11, 1, 1, MapGen.PAL_DRY, Terrain.K_FLAT, 0)
+	scen["ai_sides"] = [1]
+	scen["deploy_time"] = 0
+	scen["equip"] = []
+	# (The attackers: one small unit in a far corner, so the sally files out unopposed.)
+	var keep: Array = []
+	var one := false
+	for ud in scen["units"]:
+		if int(ud["side"]) == 0:
+			keep.append(ud)
+		elif not one:
+			one = true
+			ud["count"] = 10
+			ud["x_m"] = 15
+			ud["y_m"] = 15
+			keep.append(ud)
+	scen["units"] = keep
+	var probe := BattleSim.new()
+	probe.setup(scen.duplicate(true), 4242)
+	var home := _home_split(probe)
+	var g := 0
+	var movers: Array = []  # [unit, player]: of each player the foot unit inside the town nearest the gate
+	var rin: int = probe.reach_at(probe.g_ix[g], probe.g_iy[g])
+	for pl in 2:
+		var best := -1
+		var best_d := 1 << 40
+		for u in probe.n_units:
+			if probe.u_side[u] != 0 or int(home[u]) != pl or probe.u_wall[u] != 0 or probe.u_cls[u] == UT.CLS_ART \
+					or probe.u_cls[u] == UT.CLS_CAV or probe.u_alive[u] < 40 or probe.reach_at(probe.u_ax[u], probe.u_ay[u]) != rin:
+				continue
+			var d := FM.approx_len(probe.u_ax[u] - probe.g_x[g], probe.u_ay[u] - probe.g_y[g])
+			if d < best_d:
+				best_d = d
+				best = u
+		if best >= 0:
+			movers.append([best, pl])
+	if movers.size() < 2:
+		_fail("file: no two foot units of the two players")
+		return
+	var c := FM.cos_a(probe.g_dir[g])
+	var s := FM.sin_a(probe.g_dir[g])
+	var dx: int = probe.g_x[g] + c * 40 * 1024 / FM.TRIG_ONE
+	var dy: int = probe.g_y[g] + s * 40 * 1024 / FM.TRIG_ONE
+	var relay := Relay.new()
+	var pa := _new_peer(scen, home, 0, "A", [0, 1])
+	var pb := _new_peer(scen, home, 1, "B", [0, 1])
+	pa.latency = 1
+	pb.latency = 3
+	pb.d = 4
+	var peers: Array[Peer] = [pa, pb]
+	var total := 900 if quick else 1500
+	var pc: Peer = null
+	var c_join := -1
+	var now := 0
+	var filed := 0
+	var opened := 0
+	while now < total * 3 and mini(pa.ls.frame, pb.ls.frame) < total:
+		now += 1
+		if now == 2:
+			pa.issue({"type": BattleSim.ORDER_GATE, "unit": int(movers[0][0] if int(movers[0][1]) == 0 else movers[1][0]), "gate": g, "on": 0})
+		if now == 12:
+			for mv in movers:
+				var q: Peer = pa if int(mv[1]) == 0 else pb
+				q.issue({"type": BattleSim.ORDER_MOVE, "unit": int(mv[0]), "x": dx, "y": dy, "facing": probe.g_dir[g],
+					"width": 30 * 1024, "run": 0})
+		for q in peers:
+			q.flush(relay, now)
+			q.deliver(relay, now)
+			q.run(q.rng.randi() % 3, true)
+		if pc != null:
+			pc.flush(relay, now)
+			pc.deliver(relay, now)
+			pc.run(4, true)
+		var sa = pa.ls.sim
+		if sa.g_state[g] == BattleSim.GATE_OPEN:
+			opened = 1
+		var any := false
+		for mv in movers:
+			if sa.u_gpx[int(mv[0])] >= 0:
+				any = true
+		if any:
+			filed += 1
+		if pc == null and any and filed == 20:
+			c_join = now
+			pc = _new_peer(scen, home, 1, "C", [0, 1])
+			pc.online = true
+			pc.latency = 2
+			if not pc.ls.restore(pa.ls.snapshot()):
+				_fail("file lockstep: C could not restore A's snapshot")
+				return
+			pc.hashes[pc.ls.frame] = pc.ls.state_hash()
+			pc.cursor = 0
+			while pc.cursor < relay.items.size() and int(relay.items[pc.cursor]["s"]) <= pc.ls.last_s:
+				pc.cursor += 1
+			pc.sent_k = 1 << 30
+			# (and a plain sim from A's sim's snapshot, mid-file, runs on hash-equal)
+			var a2 := BattleSim.new()
+			a2.setup(scen.duplicate(true), 4242)
+			var a1 := BattleSim.new()
+			a1.setup(scen.duplicate(true), 4242)
+			if not a1.restore(sa.snapshot()) or not a2.restore(sa.snapshot()) or a2.state_hash() != sa.state_hash():
+				_fail("file: a plain sim did not restore A's snapshot mid-file")
+				return
+			var bad := 0
+			for t in 200:
+				a1.step()
+				a2.step()
+				if a1.state_hash() != a2.state_hash():
+					bad += 1
+			if bad > 0 or a1.fil_used != 1:
+				_fail("file: copies restored mid-file diverged (%d of 200 ticks, fil_used %d)" % [bad, a1.fil_used])
+				return
+	var n_ab := _compare(pa, pb, 0, "file A/B")
+	var n_ac := _compare(pa, pc, 0, "file A/C") if pc != null else 0
+	var sa2 = pa.ls.sim
+	var sb2 = pb.ls.sim
+	var outside := 0
+	for mv in movers:
+		var u: int = int(mv[0])
+		if (sa2.u_cx[u] - sa2.g_x[g]) * c + (sa2.u_cy[u] - sa2.g_y[g]) * s > 10 * 1024 * FM.TRIG_ONE:
+			outside += 1
+	if pc == null or n_ab < total / 2 or n_ac < 100 or sa2.fil_used != 1 or sb2.fil_used != 1 or opened == 0 \
+			or outside < 2:
+		_fail("file lockstep: too few frames (A/B %d, A/C %d), no filing (fil_used %d / %d), the gate never opened (%d) or units not out (%d)" % [
+			n_ab, n_ac, sa2.fil_used, sb2.fil_used, opened, outside])
+	elif n_ab > 0 and n_ac > 0:
+		print("PASS file lockstep: the gate opened and %d of 2 units filed out through it (%d men a unit), %d frames A/B and %d A/C (C joined mid-file at step %d) equal, a plain sim restored mid-file ran 200 ticks equal" % [
+			outside, sa2.u_alive[int(movers[0][0])], n_ab, n_ac, c_join])
 
 
 ## 15. Sea battles (N3a; "--only=sea"; tests/sea_checks.gd): two peers
