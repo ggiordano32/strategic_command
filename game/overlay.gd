@@ -2672,7 +2672,10 @@ func _draw_blocked(u: int, t: int, w: float) -> bool:
 		_dd(spx, b, Color(COL_FIRE, 0.6), w, 4.0 / zoom)
 	# (Second pass, 2026-11-06: on a dark plate at a readable size, at least 12 CSS px; from the kept spot, steady.)
 	var fs := maxi(_font_size(12.0), label_fs(12.0))
-	_plate_str(crest + Vector2(s * 1.4, -s * 0.6), "NO LINE OF FIRE: MOVING AROUND" if sp.z != 0 else "NO LINE OF FIRE",
+	# (Attacking a held building, 2026-11-12: the sim's own reason, attack_note, when it has one: "No line of fire to
+	# the men inside", a battery "...: firing at the building".)
+	var note: String = sim.attack_note(u).to_upper() if sim.u_order[u] == BattleSim.O_ATTACK and sim.u_target[u] == t else ""
+	_plate_str(crest + Vector2(s * 1.4, -s * 0.6), (note if note != "" else "NO LINE OF FIRE") + (": MOVING AROUND" if sp.z != 0 else ""),
 		fs, Color(1.0, 0.45, 0.38))
 	return true
 

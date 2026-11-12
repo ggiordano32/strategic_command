@@ -3833,6 +3833,7 @@ static func _works_cell(k: int) -> bool:
 
 ## Unit-level line of fire for a flat weapon of unit u at unit t (centroid
 ## to centroid), or true for weapons that arc over everything.
+static var OCC_LOF_MARKS := 1  # 1: a held building is judged by its men at the firing places facing the shooter (_occ_marks; 2026-11-12); 0 at its middle (before)
 const LOF_MEN := 4  # lof_units: men of a unit tried when its middle has no line of fire (at cover spots; third pass: every unit)
 static var LOF_MEN_ALL := 1    # third pass (2026-11-06): 1 every unit's men tried (its front rank, a garrison's windows), 0 only cover spots (before)
 static var LOF_CACHE_ON := 1   # lof_units' answers kept per unit pair (0: every call traced)
@@ -3900,6 +3901,213 @@ func _lof_age() -> void:
 	_lofv_n = vn
 	_lofr = r
 
+## Attacking a held building (2026-11-12; docs/design/siege_and_towns.md "Attacking a held building (as built,
+## 2026-11-12)"): the men of unit t, holding a building, a shooter at (x, y) can aim at: those at firing places whose
+## face looks toward (x, y) (the window's or the parapet's outward facing within a right angle of the way to him), at
+## most `want_n`, spread through them in slot order (soldier indices). None: no man of it can be shot from there (the door's
+## men and those inside are never; a face away from him hides its men behind the building).
+func _occ_marks(t: int, x: int, y: int, want_n: int = LOF_MEN) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var b := u_occ[t] - 1
+	var alive := u_alive[t]
+	var dn := mini(OCC_DOOR_N, alive)
+	var nw := mini(ob_sn[b], alive - dn)
+	if nw <= 0:
+		return out
+	var base := u_slot_base[t]
+	var s0 := ob_s0[b]
+	var fit := PackedInt32Array()
+	for k in nw:
+		var j := slot_soldier[base + dn + k]
+		var f := sp_f[s0 + k]
+		if (x - pos_x[j]) * FM.cos_a(f) + (y - pos_y[j]) * FM.sin_a(f) > 0:
+			fit.append(j)
+	var m := fit.size()
+	if m <= want_n:
+		return fit
+	for k in want_n:
+		out.append(fit[(m - 1) * k / maxi(want_n - 1, 1)])
+	return out
+
+
+## A flat or arcing shot of unit u (type ty) from (sx, sy) at building b's aim point (ob_aim): within the
+## height-adjusted range (at rp %) and, for a flat weapon, the first thing it meets on the way is b itself (its own
+## walls are what it is fired at) or nothing (2026-11-12; before, the building's own walls more than LOF_SKIP short of
+## its middle stopped the shot: a battery ordered at a deep house stood silent).
+func _bld_line(sx: int, sy: int, ty: int, u: int, b: int, rp: int = 100) -> bool:
+	var wa := ob_aim(b)
+	var dist := FM.approx_len(wa.x - sx, wa.y - sy)
+	if dist <= 0:
+		return false
+	var hs := elev_at(sx, sy) if obs_on != 0 else gh_at(sx, sy)
+	var ha := elev_at(wa.x, wa.y) if obs_on != 0 else gh_at(wa.x, wa.y)
+	if dist > range_h(ty, hs, ha, rp):
+		return false
+	if t_m_arc[ty] != 0:
+		return true
+	var blk := lof_block(sx, sy, hs + LOF_EYE, wa.x, wa.y, ha + LOF_BODY, dist * t_m_apex[ty] / 100, 0, LOF_STEP,
+		_skip0(u), LOF_SKIP)
+	if blk < 0:
+		return true
+	# (The sample that met it, and a metre on: lof_block reports the sample at or before the face.)
+	for a in [blk, blk + M]:
+		if _ob_cell_at(sx + (wa.x - sx) * a / dist, sy + (wa.y - sy) * a / dist) == b:
+			return true
+	return false
+
+
+## Battery u's attack order is at a unit holding a building it has no line to (lof_units: none of the men at the
+## firing places facing it): the building, which it then fires at as at the building order (2026-11-12), -1 none
+## (another order; the building fallen; the line there after all).
+func _art_occ_bld(u: int) -> int:
+	if occ_on == 0 or OCC_LOF_MARKS == 0 or u_order[u] != O_ATTACK or u_gtarget[u] != -1:
+		return -1
+	var t := u_target[u]
+	if t < 0 or t >= n_units or u_state[t] >= U_DESTROYED or u_alive[t] <= 0 or u_occ[t] <= 0:
+		return -1
+	var b := u_occ[t] - 1
+	if b >= ob_state.size() or ob_state[b] != WS_STANDING or ob_hp0[b] <= 0:
+		return -1
+	if lof_units(u, t):
+		return -1
+	return b
+
+
+## Batteries re-sited for a held building (2026-11-12): a battery with an attack order at a unit holding a building, or
+## the building order, with no line from where it stands to the men at the windows facing it nor to the building
+## (_bld_line) looks, every LOF_SPOT_RETRY, for the nearest spot within LOF_WALK of its anchor (rings LOF_SPOT_STEP
+## apart, the bearing of the building first, then alternately either side; open ground of its own piece, the field's
+## 5 m margin, beyond its minimum range) with a line to the building, and goes there (a move through the order rules:
+## it packs up, moves, sets up) with the attack as its final waypoint (WP_ATTACK; the building order's building in the
+## waypoint's y + 1). None found: it stands, and attack_note says why. Batteries never closed on a target before: one
+## ordered at a house behind another house stood silent for good.
+static var ART_RELINE := 1
+const ART_RELINE_BUDGET := 240     # traces a search makes at most
+var stat_art_reline: int = 0       # batteries sent to a spot with a line to a held building
+var stat_art_reline_none: int = 0  # ... searches that found none
+
+func _art_reline_pass() -> void:
+	if ART_RELINE == 0 or occ_on == 0 or obs_on == 0 or OCC_LOF_MARKS == 0:
+		return
+	for u in n_units:
+		if u_order[u] != O_ATTACK or u_neng[u] <= 0 or u_state[u] != U_READY or u_alive[u] <= 0 \
+				or (tick + u) % LOF_SPOT_RETRY != 0 or u_rprog[u] > 0 or u_wall[u] != 0 or u_wpn[u] != 0:
+			continue
+		var ty := u_type[u]
+		if t_fixed[ty] != 0 or t_m_arc[ty] != 0 or u_cls[u] != UT.CLS_ART:
+			continue
+		var b := -1
+		var t := -1
+		var gt := u_gtarget[u]
+		if gt <= BLD_TGT:
+			b = bld_tgt(u)
+		elif gt == -1:
+			t = u_target[u]
+			if t >= 0 and t < n_units and u_state[t] < U_DESTROYED and u_alive[t] > 0 and u_occ[t] > 0:
+				b = u_occ[t] - 1
+				if b >= ob_state.size() or ob_state[b] != WS_STANDING:
+					b = -1
+				elif lof_units(u, t):
+					continue
+		if b < 0 or _art_bld_seen(u, b):
+			continue
+		var sp := _art_spot(u, b)
+		if sp.z == 0:
+			stat_art_reline_none += 1
+			continue
+		stat_art_reline += 1
+		var wa := ob_aim(b)
+		var o := {"tick": tick, "type": ORDER_MOVE, "unit": u, "x": sp.x, "y": sp.y,
+			"facing": FM.atan2_a(wa.y - sp.y, wa.x - sp.x), "width": 0, "run": 0, "player": 0, "seq": 0}
+		_apply_unit(u, o, true)
+		if u_order[u] == O_MOVE or u_order[u] == O_NONE:
+			_wp_set(u, PackedInt32Array([t if t >= 0 else -1, b + 1 if t < 0 else 0, 0, 0, WP_ATTACK]))
+
+
+## Battery u has a line to building b from one of its working engines (or its middle, packed with none set).
+func _art_bld_seen(u: int, b: int) -> bool:
+	var ty := u_type[u]
+	var any := false
+	for k in u_neng[u]:
+		var e := u_eng0[u] + k
+		if e_state[e] != E_OK:
+			continue
+		any = true
+		if _bld_line(e_x[e], e_y[e], ty, u, b):
+			return true
+	return not any and _bld_line(u_cx[u], u_cy[u], ty, u, b)
+
+
+## Battery u on its way to a spot with a line (_art_reline_pass): the building of its final waypoint's attack
+## (the building order's, or the held building of its attack's target), -1 none. For the AI: not an order to give again.
+func art_resiting(u: int) -> int:
+	if u < 0 or u >= n_units or u_order[u] != O_MOVE or u_wpn[u] != 1:
+		return -1
+	var k := u * WP_MAX * WP_K
+	if (wp_q[k + 4] & WP_ATTACK) == 0:
+		return -1
+	if wp_q[k + 1] > 0:
+		return wp_q[k + 1] - 1
+	var t := wp_q[k]
+	return u_occ[t] - 1 if t >= 0 and t < n_units and occ_on != 0 and u_occ[t] > 0 else -1
+
+
+## _art_reline_pass's spot for battery u at building b, farther than a short move (REFORM_IN_PLACE_DIST: the anchor
+## alone snaps there, the guns stay): (x, y, 1), z 0 none.
+func _art_spot(u: int, b: int) -> Vector3i:
+	var ty := u_type[u]
+	var x0 := u_ax[u]
+	var y0 := u_ay[u]
+	var wa := ob_aim(b)
+	var b0 := FM.atan2_a(wa.y - y0, wa.x - x0)
+	var gm := _ground_mask(u)
+	var c0 := cmp_at(x0, y0)
+	var ntr := 0
+	var r := REFORM_IN_PLACE_DIST + LOF_SPOT_STEP
+	while r <= LOF_WALK and ntr < ART_RELINE_BUDGET:
+		var nr := 8 + r / (2 * M)
+		for k in nr:
+			var off := (k + 1) / 2 * FM.ANGLE_FULL / nr
+			var ang := (b0 + (off if k % 2 == 1 else -off)) & FM.ANGLE_MASK
+			var px := x0 + FM.cos_a(ang) * r / FM.TRIG_ONE
+			var py := y0 + FM.sin_a(ang) * r / FM.TRIG_ONE
+			if px < 5 * M or py < 5 * M or px > field_w - 5 * M or py > field_h - 5 * M:
+				continue
+			if (nav_at(px, py) & gm) == 0 or obs_kind(px, py) != MapGen.C_OPEN or (c0 >= 0 and cmp_at(px, py) != c0):
+				continue
+			if FM.approx_len(wa.x - px, wa.y - py) < t_m_min[ty] + 4 * M:
+				continue
+			ntr += 1
+			if _bld_line(px, py, ty, u, b):
+				return Vector3i(px, py, 1)
+			if ntr >= ART_RELINE_BUDGET:
+				break
+		r += LOF_SPOT_STEP
+	return Vector3i.ZERO
+
+
+## Why unit u, ordered to attack, is not shooting at its target (the view's line under the unit and on its order
+## line; 2026-11-12): "" when it is, or none of these holds. Changes nothing.
+func attack_note(u: int) -> String:
+	if u < 0 or u >= n_units or u_order[u] != O_ATTACK or u_state[u] != U_READY:
+		return ""
+	if u_gtarget[u] <= BLD_TGT and u_neng[u] > 0:
+		var bb := bld_tgt(u)
+		return "No line of fire to the building" if bb >= 0 and not _art_bld_seen(u, bb) else ""
+	var t := u_target[u]
+	if t < 0 or t >= n_units or u_state[t] >= U_DESTROYED or occ_on == 0 or u_occ[t] <= 0:
+		return ""
+	var ty := u_type[u]
+	if u_cls[u] == UT.CLS_ART:
+		if _art_occ_bld(u) >= 0:
+			return "No line of fire to the men inside: firing at the building" \
+				if _art_bld_seen(u, u_occ[t] - 1) else "No line of fire to the building"
+		return ""
+	if u_cls[u] != UT.CLS_MISSILE or u_ammo[u] <= 0 or t_m_arc[ty] != 0:
+		return ""
+	return "" if lof_units(u, t) else "No line of fire to the men inside"
+
+
 func lof_units(u: int, t: int) -> bool:
 	if ter_on == 0 and map_on == 0:
 		return true
@@ -3929,12 +4137,32 @@ func lof_units(u: int, t: int) -> bool:
 			return (cv & 1) != 0
 		if _lofc_w != 0 and stamp > 0:
 			ck = u * n_units + t
-	var blk := lof_block(x0, y0, u_h[u] + LOF_EYE, x1, y1, u_h[t] + LOF_BODY,
-		d * t_m_apex[ty] / 100, 0, stride, maxi(_skip0(u), pk.y), _skip1(t), pk.x)
-	var ok := blk < 0
+	# (Attacking a held building, 2026-11-12: a unit holding a building is judged by its men at the firing places that
+	# face the shooter, each traced with the plain LOF_SKIP; its middle, inside the building, never. Judged at its
+	# middle the line ran through the house to men inside and the shooters stood where no man of theirs could shoot.)
+	var tgx := PackedInt32Array([x1])
+	var tgy := PackedInt32Array([y1])
+	var sk1 := _skip1(t)
+	if occ_on != 0 and u_occ[t] > 0 and OCC_LOF_MARKS != 0:
+		var mk := _occ_marks(t, x0, y0)
+		tgx.resize(mk.size())
+		tgy.resize(mk.size())
+		for k in mk.size():
+			tgx[k] = pos_x[mk[k]]
+			tgy[k] = pos_y[mk[k]]
+		sk1 = LOF_SKIP
+	var ok := false
 	stat_lofu += 1
-	stat_lofu_tr += 1
-	if not ok and u_alive[u] > 0 and (u_cvb[u] >= 0 or LOF_MEN_ALL != 0):
+	for q in tgx.size():
+		x1 = tgx[q]
+		y1 = tgy[q]
+		d = FM.approx_len(x1 - x0, y1 - y0)
+		stat_lofu_tr += 1
+		if lof_block(x0, y0, u_h[u] + LOF_EYE, x1, y1, u_h[t] + LOF_BODY,
+				d * t_m_apex[ty] / 100, 0, stride, maxi(_skip0(u), pk.y), sk1, pk.x) < 0:
+			ok = true
+			break
+	if not ok and u_alive[u] > 0 and (u_cvb[u] >= 0 or LOF_MEN_ALL != 0) and not tgx.is_empty():
 		# Men at cover spots (phase C0) stand round the corners, not at their
 		# middle: the unit has a line of fire if one of LOF_MEN of them, spread
 		# through its slots, has (balance T: a strongpoint whose middle was
@@ -3953,24 +4181,29 @@ func lof_units(u: int, t: int) -> bool:
 				sn = nal - s0
 			else:
 				sn = mini(maxi(files_of(u), 1), nal)
-		if u_cvb[u] >= 0 and u_stance[u] == STANCE_LINE:
-			# (A line fighting from cover, fourth pass: its anchor, where its fire spot was judged, first; its men
-			# at the corners lean out to shoot.)
-			stat_lofu_tr += 1
-			var da := FM.approx_len(x1 - u_ax[u], y1 - u_ay[u])
-			if lof_block(u_ax[u], u_ay[u], u_h[u] + LOF_EYE, x1, y1, u_h[t] + LOF_BODY,
-					da * t_m_apex[ty] / 100, 0, stride, maxi(_skip0(u), pk.y), _skip1(t), pk.x) < 0:
-				ok = true
-		for k in (0 if ok else LOF_MEN):
-			var i := slot_soldier[base + s0 + (sn - 1) * k / maxi(LOF_MEN - 1, 1)]
-			var sx := pos_x[i]
-			var sy := pos_y[i]
-			var dm := FM.approx_len(x1 - sx, y1 - sy)
-			stat_lofu_tr += 1
-			if lof_block(sx, sy, u_h[u] + LOF_EYE, x1, y1, u_h[t] + LOF_BODY,
-					dm * t_m_apex[ty] / 100, 0, stride, maxi(_skip0(u), pk.y), _skip1(t), pk.x) < 0:
-				ok = true
+		for q in tgx.size():
+			if ok:
 				break
+			x1 = tgx[q]
+			y1 = tgy[q]
+			if u_cvb[u] >= 0 and u_stance[u] == STANCE_LINE:
+				# (A line fighting from cover, fourth pass: its anchor, where its fire spot was judged, first; its men
+				# at the corners lean out to shoot.)
+				stat_lofu_tr += 1
+				var da := FM.approx_len(x1 - u_ax[u], y1 - u_ay[u])
+				if lof_block(u_ax[u], u_ay[u], u_h[u] + LOF_EYE, x1, y1, u_h[t] + LOF_BODY,
+						da * t_m_apex[ty] / 100, 0, stride, maxi(_skip0(u), pk.y), sk1, pk.x) < 0:
+					ok = true
+			for k in (0 if ok else LOF_MEN):
+				var i := slot_soldier[base + s0 + (sn - 1) * k / maxi(LOF_MEN - 1, 1)]
+				var sx := pos_x[i]
+				var sy := pos_y[i]
+				var dm := FM.approx_len(x1 - sx, y1 - sy)
+				stat_lofu_tr += 1
+				if lof_block(sx, sy, u_h[u] + LOF_EYE, x1, y1, u_h[t] + LOF_BODY,
+						dm * t_m_apex[ty] / 100, 0, stride, maxi(_skip0(u), pk.y), sk1, pk.x) < 0:
+					ok = true
+					break
 	if ck >= 0:
 		_lofc[ck] = (stamp << 1) | (1 if ok else 0)
 	return ok
@@ -4555,6 +4788,19 @@ func _spot_lit(u: int, t: int, px: int, py: int, reach: int, gm: int, ntr: Packe
 	var hw := (fl - 1) * t_fsp[u_type[u]] / 2
 	var ap := dd * t_m_apex[u_type[u]] / 100
 	var sk1 := _skip1(t)
+	# (Attacking a held building, 2026-11-12: the spot's line is to the men at the firing places facing it, as lof_units.)
+	var tgx := PackedInt32Array([tx])
+	var tgy := PackedInt32Array([ty])
+	if occ_on != 0 and u_occ[t] > 0 and OCC_LOF_MARKS != 0:
+		var mk := _occ_marks(t, px, py)
+		if mk.is_empty():
+			return 0
+		tgx.resize(mk.size())
+		tgy.resize(mk.size())
+		for q in mk.size():
+			tgx[q] = pos_x[mk[q]]
+			tgy[q] = pos_y[mk[q]]
+		sk1 = LOF_SKIP
 	var lit := 0
 	for k in LOF_FRONT_N:
 		if lit + (LOF_FRONT_N - k) < need:
@@ -4575,8 +4821,13 @@ func _spot_lit(u: int, t: int, px: int, py: int, reach: int, gm: int, ntr: Packe
 			if k == 0 and LOF_MEN_ALL == 0:
 				return 0
 			continue
-		ntr[0] += 1
-		if lof_block(cx, cy, elev_at(cx, cy) + LOF_EYE, tx, ty, u_h[t] + LOF_BODY, ap, 0, LOF_STEP, 0, sk1) < 0:
+		var seen := false
+		for q in tgx.size():
+			ntr[0] += 1
+			if lof_block(cx, cy, elev_at(cx, cy) + LOF_EYE, tgx[q], tgy[q], u_h[t] + LOF_BODY, ap, 0, LOF_STEP, 0, sk1) < 0:
+				seen = true
+				break
+		if seen:
 			lit += 1
 		elif k == 0 and LOF_MEN_ALL == 0:
 			return 0
@@ -11310,8 +11561,15 @@ func _wp_pass() -> void:
 			# order now; a target destroyed or gone by then: dropped, the
 			# unit holds where it is.
 			var t := wp_q[k]
+			var wb := wp_q[k + 1] - 1  # (a battery re-sited for the building order: its building, _art_reline_pass)
 			_wp_set(u, wp_q.slice(k + WP_K, k + u_wpn[u] * WP_K))
 			stat_wp_pop += 1
+			if t < 0 and wb >= 0:
+				var ob := {"tick": tick, "type": ORDER_ATTACK, "unit": u, "target": -1, "bld": wb, "run": 0,
+					"player": 0, "seq": 0}
+				stat_wp_atk += 1
+				_apply_unit(u, ob, true)
+				continue
 			if t < 0 or t >= n_units or u_state[t] >= U_DESTROYED:
 				continue
 			var oa := make_attack_order(tick, u, t, 1 if (fl & WP_RUN) != 0 else 0)
@@ -12413,6 +12671,8 @@ func step() -> void:
 	else:
 		BattleAI.think(self)
 	_apply_orders()  # AI orders are queued for this tick
+	if occ_on != 0:
+		_art_reline_pass()  # (batteries at a held building with no line: to a spot with one)
 	if wp_on != 0:
 		_wp_pass()
 	if ch_on != 0:
@@ -13710,7 +13970,8 @@ func _update_units() -> void:
 					# (Second pass, 2026-11-06: a yard wall or rock in the way too; with
 					# a line on its way to the spot it goes on to the spot unless the
 					# line where it stands is good: _fire_spot_on.)
-					if not mlof and lof_works_block(u, u_cx[u], u_cy[u], u_cx[t], u_cy[t], true) >= 0:
+					if not mlof and ((occ_on != 0 and u_occ[t] > 0 and OCC_LOF_MARKS != 0) \
+							or lof_works_block(u, u_cx[u], u_cy[u], u_cx[t], u_cy[t], true) >= 0):
 						fsp = _fire_spot_kept(u, t)
 					elif mlof:
 						fsp = _fire_spot_on(u, t)
@@ -17047,7 +17308,7 @@ func _fire(i: int, u: int, ft: int, ty: int, ak: int = -1, aim: int = -1) -> voi
 	var talive := u_alive[ft]
 	var j := aim if aim >= 0 else slot_soldier[u_slot_base[ft] + _rand() % talive]
 	if aim < 0 and occ_on != 0 and u_occ[ft] > 0:
-		j = _occ_aim(ft, j)  # (a unit in a building: at a man at a window)
+		j = _occ_aim(ft, j, pos_x[i], pos_y[i])  # (a unit in a building: at a man at a window facing him)
 	var sx := pos_x[i]
 	var sy := pos_y[i]
 	# Lead the target: aim where it will be after the flight, from its
@@ -17221,7 +17482,11 @@ func _land(p: int) -> void:
 	if best < 0 and tu >= 0 and (u_contact[tu] == 0 or (occ_on != 0 and u_occ[tu] > 0)) and u_alive[tu] > 0:
 		var j := -1
 		if u_state[tu] == U_READY and u_neng[tu] == 0 and u_wall[tu] == 0 and u_cvb[tu] < 0 and u_bnd[tu] == 0 \
-				and not (rt_on != 0 and cm_on != 0 and tick - u_cmk[tu] < CM_WALK_T):
+				and not (rt_on != 0 and cm_on != 0 and tick - u_cmk[tu] < CM_WALK_T) \
+				and not (occ_on != 0 and u_occ[tu] > 0 and OCC_LOF_MARKS != 0):
+			# (Attacking a held building, 2026-11-12: a garrison's men stand at their building's places, not on its
+			# formation's grid: the nearest man, below. Read off the grid, a ball landing on a man at a window found
+			# a slot metres away and struck nobody: 800 balls, 1 man.)
 			j = _slot_at(tu, x, y)  # (a line countermarching has men off their places: the nearest man, below)
 		else:
 			j = _nearest_in_unit(tu, x, y)
@@ -18197,6 +18462,8 @@ func _update_artillery() -> void:
 		var twg := twr_tgt(u) if gt <= TWR_TGT else -1
 		if gt <= -2:
 			gt = -1
+		if ft < 0 and gt == -1 and bsg < 0 and twg < 0 and wsg < 0:
+			bsg = _art_occ_bld(u)  # (attacking a held building: no line to its men, at its walls)
 		var aim := gt >= 0 or ft >= 0 or wsg >= 0 or bsg >= 0 or twg >= 0
 		var tx := 0
 		var tyy := 0
@@ -18318,7 +18585,7 @@ func _update_artillery() -> void:
 			elif wsg >= 0:
 				fired = _art_fire_wall(e, u, wsg, ty)
 			elif bsg >= 0:
-				fired = _art_fire_at(e, u, ob_aim(bsg), ty)
+				fired = _art_fire_at(e, u, ob_aim(bsg), ty, bsg)
 				if fired:
 					stat_bld_shots += 1
 			elif twg >= 0:
@@ -18825,7 +19092,7 @@ func _art_fire_wall(e: int, u: int, sg: int, ty: int) -> bool:
 
 ## Engine e of battery u shoots at the point wa (a stretch's aim point, a
 ## building's: the batter order); the shot does its work where it lands.
-func _art_fire_at(e: int, u: int, wa: Vector2i, ty: int) -> bool:
+func _art_fire_at(e: int, u: int, wa: Vector2i, ty: int, bld: int = -1) -> bool:
 	if pr_free < 0:
 		return false
 	var sx := e_x[e]
@@ -18835,7 +19102,12 @@ func _art_fire_at(e: int, u: int, wa: Vector2i, ty: int) -> bool:
 	var dist := FM.approx_len(dx, dy)
 	var k := _eng_kind(e, u)
 	var rp := t_k_range[k] if k >= 0 else 100
-	if dist < t_m_min[ty] or dist <= 0 or not _shot_ok(sx, sy, wa.x, wa.y, dist, ty, _skip0(u), LOF_SKIP, 0, rp):
+	if dist < t_m_min[ty] or dist <= 0:
+		return false
+	if bld >= 0 and OCC_LOF_MARKS != 0:
+		if not _bld_line(sx, sy, ty, u, bld, rp):
+			return false
+	elif not _shot_ok(sx, sy, wa.x, wa.y, dist, ty, _skip0(u), LOF_SKIP, 0, rp):
 		return false
 	var p := pr_free
 	pr_free = pr_next[p]
@@ -22776,12 +23048,31 @@ func _occ_stop(p: int, j: int) -> bool:
 
 ## A man of unit t at a firing place, for a shot with no man chosen (a
 ## volley at the unit): the slot under k among the firing places held.
-func _occ_aim(t: int, k: int) -> int:
+## Attacking a held building (2026-11-12): among the men whose face looks toward the shooter at (sx, sy) (_occ_marks'
+## rule), when any does (sx < 0: any).
+func _occ_aim(t: int, k: int, sx: int = -1, sy: int = 0) -> int:
 	var alive := u_alive[t]
 	var dn := mini(OCC_DOOR_N, alive)
-	var nw := mini(ob_sn[u_occ[t] - 1], alive - dn)
+	var b := u_occ[t] - 1
+	var nw := mini(ob_sn[b], alive - dn)
 	if nw <= 0:
 		return slot_soldier[u_slot_base[t] + k % maxi(alive, 1)]
+	if sx >= 0 and OCC_LOF_MARKS != 0:
+		var base := u_slot_base[t] + dn
+		var s0 := ob_s0[b]
+		var nf := 0
+		for q in nw:
+			var j := slot_soldier[base + q]
+			if (sx - pos_x[j]) * FM.cos_a(sp_f[s0 + q]) + (sy - pos_y[j]) * FM.sin_a(sp_f[s0 + q]) > 0:
+				nf += 1
+		if nf > 0:
+			var want := k % nf
+			for q in nw:
+				var j := slot_soldier[base + q]
+				if (sx - pos_x[j]) * FM.cos_a(sp_f[s0 + q]) + (sy - pos_y[j]) * FM.sin_a(sp_f[s0 + q]) > 0:
+					if want == 0:
+						return j
+					want -= 1
 	return slot_soldier[u_slot_base[t] + dn + k % nw]
 
 

@@ -8620,6 +8620,12 @@ func _fire_run(sd: int, check_rep: bool) -> Dictionary:
 		if r["catch_t"] < 0 and sim.ob_fire[bb] != 0:
 			r["catch_t"] = sim.tick
 			mor_in = sim.u_morale[d]
+			# (Attacking a held building, 2026-11-12: the arrows now strike the men at the windows facing them, and a
+			# company shot at with its own fire off routs out before the fire's rule is seen; the archers stop once
+			# the house has caught, so the run measures the fire alone.)
+			sim.queue_order(BattleSim.make_halt_order(sim.tick + 1, int(f[2])))
+			if twin != null:
+				twin.queue_order(BattleSim.make_halt_order(twin.tick + 1, int(f[2])))
 			if sim.u_occ[d] != bb + 1:
 				r["bad"] = "the company was not in the house when it caught (tick %d, in %d)" % [sim.tick, sim.u_occ[d]]
 				return r

@@ -5103,7 +5103,8 @@ static func _batter_bld(sim, u: int, kn: PackedInt32Array) -> bool:
 		if st == UT.AB_NOW:
 			BattleAI._ability(sim, u, UT.AB_BATTER, UT.AB_AUTO, -1)
 		return false
-	if st != UT.AB_NOW or sim.u_abt[u] != -2 - best or sim.bld_tgt(u) != best:
+	if st != UT.AB_NOW or sim.u_abt[u] != -2 - best or (sim.bld_tgt(u) != best and sim.art_resiting(u) != best):
+		# (Not again while it is on its way to a spot with a line to it, docs/AI.md 80.)
 		BattleAI._ability(sim, u, UT.AB_BATTER, UT.AB_NOW, -2 - best)
 		BattleAI._count(sim, side, AP.C_SIEGE)
 	return true

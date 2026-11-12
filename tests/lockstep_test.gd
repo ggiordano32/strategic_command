@@ -133,6 +133,11 @@ func _init() -> void:
 		print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
 		quit(0 if _ok else 1)
 		return
+	if OS.get_cmdline_user_args().has("--only=bld"):
+		_test_bld()
+		print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
+		quit(0 if _ok else 1)
+		return
 	if OS.get_cmdline_user_args().has("--only=file"):
 		_test_file()
 		print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
@@ -231,8 +236,136 @@ func _init() -> void:
 	_test_vet()
 	_test_wx()
 	_test_file()
+	_test_bld()
 	print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
 	quit(0 if _ok else 1)
+
+
+## 19. Attacking a held building (2026-11-12; "--only=bld"; docs/design/siege_and_towns.md "Attacking a held building
+## (as built, 2026-11-12)"): a West open town; 40 musketeers of side 1 (no AI) go into the pitched-roof house nearest
+## the middle by a scripted ORDER_OCCUPY; player 0's musketeers 45 m off its side face and player 1's light guns 60 m
+## off its back are ordered at it through the lockstep (an attack on the occupants; the building order). The
+## musketeers shoot at the men at the windows facing them (walking to a spot with a line when they have none), the
+## battery re-sites to a spot with a line to the building (_art_reline_pass) and fires; every frame equal on A and
+## B; a third peer restored from A's snapshot while the battery is on its way follows every later frame; a plain sim
+## restored mid-move runs on hash-equal.
+func _test_bld() -> void:
+	var scen: Dictionary = Scenarios.west_town(12, 1, 0, 0, Terrain.K_FLAT, MapGen.PAL_GREEN, MapGen.CUL_LATIN)
+	scen["ai_sides"] = []
+	scen["deploy_time"] = 0
+	scen["equip"] = []
+	var g := BattleSim.new()
+	g.setup(scen.duplicate(true), 4242)
+	var bb := -1
+	var bd := 1 << 40
+	for b in g.ob_ok.size():
+		if g.ob_ok[b] == 0 or g.ob_sn[b] < 10 or g.ob_flat[b] != 0:
+			continue
+		var d := FM.approx_len(g.ob_dx[b] - g.field_w / 2, g.ob_dy[b] - g.field_h / 2)
+		if d < bd:
+			bd = d
+			bb = b
+	if bb < 0:
+		_fail("bld: no house")
+		return
+	var oc := FM.cos_a(g.ob_face[bb])
+	var os := FM.sin_a(g.ob_face[bb])
+	var ps: Vector2i = BattleSim.open_snap(g, g.ob_ix[bb] - os * 45 * 1024 / FM.TRIG_ONE, g.ob_iy[bb] + oc * 45 * 1024 / FM.TRIG_ONE, MapGen.NAV_GROUND)
+	var pg: Vector2i = BattleSim.open_snap(g, g.ob_ix[bb] - oc * 60 * 1024 / FM.TRIG_ONE, g.ob_iy[bb] - os * 60 * 1024 / FM.TRIG_ONE, MapGen.NAV_GROUND)
+	var dp: Vector2i = BattleSim.open_snap(g, g.ob_dx[bb], g.ob_dy[bb], MapGen.NAV_GROUND)
+	scen["units"] = [Scenarios.unit(0, UT.index_of("musketeers"), 100, ps.x / 1024, ps.y / 1024, FM.atan2_a(dp.y - ps.y, dp.x - ps.x)),
+		Scenarios.unit(0, UT.index_of("light_gun"), 12, pg.x / 1024, pg.y / 1024, FM.atan2_a(dp.y - pg.y, dp.x - pg.x)),
+		Scenarios.unit(1, UT.index_of("musketeers"), 40, dp.x / 1024, dp.y / 1024, 0)]
+	scen["orders"] = [{"tick": 1, "type": BattleSim.ORDER_OCCUPY, "unit": 2, "building": bb},
+		BattleSim.make_fire_order(1, 0, 0), BattleSim.make_fire_order(1, 1, 0)]
+	var home: Array = [0, 1, -1]
+	var relay := Relay.new()
+	var pa := _new_peer(scen, home, 0, "A", [0, 1])
+	var pb := _new_peer(scen, home, 1, "B", [0, 1])
+	pa.latency = 1
+	pb.latency = 3
+	pb.d = 4
+	var peers: Array[Peer] = [pa, pb]
+	var total := 1300 if quick else 1700
+	var pc: Peer = null
+	var c_join := -1
+	var now := 0
+	var ordered := false
+	var a0 := Vector2i.ZERO
+	var g0 := Vector2i.ZERO
+	var al0 := 0
+	var am0 := 0
+	var ea0 := 0
+	while now < total * 3 and mini(pa.ls.frame, pb.ls.frame) < total:
+		now += 1
+		var sa = pa.ls.sim
+		if not ordered and sa.tick >= 420 and sa.u_occ[2] == bb + 1:
+			ordered = true
+			a0 = Vector2i(sa.u_ax[0], sa.u_ay[0])
+			g0 = Vector2i(sa.u_ax[1], sa.u_ay[1])
+			al0 = sa.u_alive[2]
+			am0 = sa.u_ammo[0]
+			ea0 = _eng_shot(sa, 1)
+			pa.issue({"type": BattleSim.ORDER_ATTACK, "unit": 0, "target": 2, "run": 0})
+			pb.issue({"type": BattleSim.ORDER_ATTACK, "unit": 1, "target": -1, "bld": bb, "run": 0})
+		for q in peers:
+			q.flush(relay, now)
+			q.deliver(relay, now)
+			q.run(q.rng.randi() % 3, true)
+		if pc != null:
+			pc.flush(relay, now)
+			pc.deliver(relay, now)
+			pc.run(4, true)
+		elif ordered and sa.u_order[1] == BattleSim.O_MOVE and sa.u_wpn[1] > 0 and sa.u_moved[1] > 0:
+			c_join = now
+			pc = _new_peer(scen, home, 1, "C", [0, 1])
+			pc.online = true
+			pc.latency = 2
+			if not pc.ls.restore(pa.ls.snapshot()):
+				_fail("bld lockstep: C could not restore A's snapshot")
+				return
+			pc.hashes[pc.ls.frame] = pc.ls.state_hash()
+			pc.cursor = 0
+			while pc.cursor < relay.items.size() and int(relay.items[pc.cursor]["s"]) <= pc.ls.last_s:
+				pc.cursor += 1
+			pc.sent_k = 1 << 30
+			var a1 := BattleSim.new()
+			a1.setup(scen.duplicate(true), 4242)
+			var a2 := BattleSim.new()
+			a2.setup(scen.duplicate(true), 4242)
+			if not a1.restore(sa.snapshot()) or not a2.restore(sa.snapshot()) or a2.state_hash() != sa.state_hash():
+				_fail("bld: a plain sim did not restore A's snapshot mid-move")
+				return
+			var bad := 0
+			for t in 200:
+				a1.step()
+				a2.step()
+				if a1.state_hash() != a2.state_hash():
+					bad += 1
+			if bad > 0:
+				_fail("bld: copies restored mid-move diverged (%d of 200 ticks)" % bad)
+				return
+	var n_ab := _compare(pa, pb, 0, "bld A/B")
+	var n_ac := _compare(pa, pc, c_join, "bld A/C") if pc != null else 0
+	var s2 = pa.ls.sim
+	var fired: int = am0 - s2.u_ammo[0]
+	var gfired: int = ea0 - _eng_shot(s2, 1)
+	var lost: int = al0 - s2.u_alive[2]
+	var gwalk: int = FM.approx_len(s2.u_ax[1] - g0.x, s2.u_ay[1] - g0.y) / 1024
+	if not ordered or pc == null or n_ab < total / 2 or n_ac < 100 or fired <= 0 or gfired <= 0 or lost <= 0 \
+			or s2.stat_art_reline < 1:
+		_fail("bld lockstep: ordered %s, frames A/B %d A/C %d (C joined %d), musket shots %d, gun shots %d, occupants lost %d, battery re-sited %d (walked %d m)" % [
+			ordered, n_ab, n_ac, c_join, fired, gfired, lost, s2.stat_art_reline, gwalk])
+	else:
+		print("PASS bld lockstep: musketeers fired %d (walked %d m), the battery re-sited %d time(s) (%d m) and fired %d, occupants lost %d; %d frames A/B and %d A/C (C joined mid-move at step %d) equal, a plain sim restored mid-move ran 200 ticks equal" % [
+			fired, FM.approx_len(s2.u_ax[0] - a0.x, s2.u_ay[0] - a0.y) / 1024, s2.stat_art_reline, gwalk, gfired, lost, n_ab, n_ac, c_join])
+
+
+func _eng_shot(sim, u: int) -> int:
+	var n := 0
+	for k in sim.u_neng[u]:
+		n += sim.e_ammo[sim.u_eng0[u] + k]
+	return n
 
 
 ## 16. Veterancy (2026-11-06; "--only=vet"): bench_2000 with side 0's units at levels 1-3 by index and side 1 fresh,

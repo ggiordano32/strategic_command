@@ -3327,3 +3327,103 @@ owner's reports: units "balled up at the opening" of a walls-1 palisade and the 
 rule and measurements (palisade openings, three town maps, the sieges): docs/design/battle_sim.md "Units file
 through openings (as built, 2026-11-11)". The sieges (96 a level, no AI change): Rome walls 1 / 2 / 3 52 / 20 / 10 -> 60 / 20 / 10 %, West walls 0 / 1 / 2 62 / 48 / 18 -> 74 / 41 / 23 %; no pooled row beyond its interval; town cells beyond their own: Arverni walls 1 31 -> 62 %, Cartagena walls 1 31 -> 62 %, Havana walls 1 56 -> 19 %, Veracruz walls 0 44 -> 75 %.
 
+### Attacking a held building (as built, 2026-11-12)
+
+The owner: "some units refuse to move and attack occupied buildings. They just stand there instead of moving to
+attack them." Code: `sim/battle_sim.gd`, "Attacking a held building": `OCC_LOF_MARKS`, `_occ_marks`, `lof_units`,
+`_spot_lit`, the attack branch's fire spot test, `_land` (the garrison's hit), `_occ_aim`, `_bld_line`,
+`_art_occ_bld`, `_art_reline_pass`, `_art_bld_seen`, `_art_spot`, `art_resiting`, `attack_note`, the waypoint pop's
+building attack; `sim/siege_ai.gd` (the batter order kept while re-siting, docs/AI.md 80); `game/overlay.gd` (the
+line-of-fire plate says the sim's reason); probe `tests/bld_probe.gd`; `tests/lockstep_test.gd --only=bld`.
+
+**The causes** (measured with `tests/bld_probe.gd` on HEAD b4f9ddd: three West buildings (a pitched-roof house and
+a flat-roofed house near an open town's middle, the holdable building nearest the West port's harbour fort; a fort's
+own buildings cannot be held), 40 musketeers inside, one attacker of each kind 45-60 m off its door's face, a side
+face or its back, ordered at the occupants (a battery also by the building order), 4 seeds, 120 s):
+
+- Melee foot, pikes and horse were never the problem: they go round to the door and storm it (all 40 killed on
+  every map, start and seed, before and after).
+- **Shooters stood and fired with no effect.** Musketeers and skirmishers stood 45-65 m off and spent 200-1,000
+  balls a run killing 0-1 men at the windows (the house's back aside). The balls that landed on a man at a window
+  struck nobody: a missile landing on a unit that is not in the soldier grid finds the man under the point from
+  its formation's grid (`_slot_at`), and a garrison's men stand at its building's places, not on that grid, so the
+  slot found was metres from the window and the ball was a miss (`_land`, battle_sim.gd, "The unit aimed at, if it
+  is not in the grid"). One run measured: 809 balls, 40 landing near a man, 1 kill.
+- **The line was judged at the wrong men.** `lof_units` traced to the occupants' middle (inside the building) and
+  then to it from some of the shooter's men; it said "a line" where no window faced the shooter (a house front at
+  60 m: 0 of 12 window men in sight from the unit's middle, `lof_units` true), so the unit stood ("held": in range
+  with a line), and the fire spot search (`_spot_lit`) aimed at the same middle, so it never walked round.
+- **Batteries never move for a line.** A battery ordered at a held building's unit with no line to its men shot
+  nothing for good (the fort building from the front: 0 shots in 4 of 4 runs), and the building order's own line
+  test traced to the building's middle, so its own walls more than 3 m short of the middle stopped the shot.
+
+**The rule.**
+
+- A unit holding a building is aimed at, and judged, by its men at the firing places whose face looks toward the
+  shooter (`_occ_marks`: the window's or the parapet's outward facing within a right angle of the way to him; at most
+  `LOF_MEN` of them, spread). `lof_units` traces to them with the plain `LOF_SKIP` (never the middle); the fire spot
+  search (`_spot_lit`) the same from each spot; with no line where it stands the shooter always searches a fire spot
+  (the attack branch: a held target needs no house between the middles to search) and walks there by the path
+  planner, as for any target behind a house. No man of the building faces it: no line.
+- A volley at a held building aims each man's ball at a window man facing him (`_occ_aim`; before: any window, most
+  of them behind the building, so most men held their fire).
+- A ball landing on a garrison finds the nearest man of it within his hit radius (`_nearest_in_unit`), as for a unit
+  out of formation; then the walls and the parapet stop it as before (`OCC_STOP` 70 %, 25 % just after his own shot;
+  arrows 75 / 25 %). No rate or stop changed.
+- A battery ordered at a held building's unit with no line to its men fires at the building instead (`_art_occ_bld`;
+  the building order's damage rule; roundshot strikes men where it lands as before). A battery's line to a
+  building (`_bld_line`, the building order too) is good when the first thing the shot meets is that building.
+- A battery at a held building (either order) with no line from any of its working engines to the building looks
+  every 3 s for the nearest spot 16-40 m off with one (`_art_reline_pass`, `_art_spot`: rings 4 m apart, the
+  building's bearing first, open ground of its own piece, beyond its minimum range, at most 240 traces) and moves
+  there (a move through the order rules: it packs up, moves and sets up) with the attack as its final waypoint (the
+  building order's building in the waypoint's y + 1). None found: it stands. (A short move would snap only its
+  anchor, so a spot is farther than `REFORM_IN_PLACE_DIST`.)
+- The reason, for the view: `attack_note(u)` (a pure query): "No line of fire to the men inside" (a shooter with no
+  line), "No line of fire to the men inside: firing at the building" / "No line of fire to the building" (a
+  battery). The line-of-fire plate on the order line (`game/overlay.gd` `_draw_blocked`) shows it ("...: MOVING
+  AROUND" while it walks to a spot).
+- Horse: unchanged. The rules already let riders fight at the door step (the door's two-man front), and they storm
+  it as foot do; "Horse cannot storm a building" was not built (it would take that away: the owner's call).
+- No new hashed state: the battery's re-siting is an ordinary move with a waypoint (`wp_q`, hashed once used), the
+  rest are queries. `OCC_LOF_MARKS` 0 restores every old path exactly (a static switch for probes).
+
+**Measured** (`tests/bld_probe.gd`, 4 seeds, 120 s; full tables in the row's `~/.cache/sc_bld/after.md`): shooters'
+kills at the held building (occupants lost of 40, mean), before -> after:
+
+| map, start | musketeers | bowmen | skirmishers | battery (at the men) | battery (building order) |
+|---|---|---|---|---|---|
+| house, front | 0 -> 8 | 0 -> 28 | 0 -> 6 | 23 -> 30 | 25 -> 19 |
+| house, side | 0 -> 22 | 0 -> 35 | 0 -> 15 | 16 -> 22 | 1 -> 14 |
+| house, back | 40 -> 40 | 40 -> 40 | 40 -> 40 | 37 -> 30 | 10 -> 30 |
+| flat roof, front | 1 -> 16 | 2 -> 40 | 0 -> 6 | 24 -> 31 | 24 -> 24 |
+| flat roof, side | 0 -> 11 | 2 -> 40 | 0 -> 9 | 9 -> 14 | 4 -> 5 |
+| flat roof, back | 1 -> 19 | 0 -> 29 | 0 -> 13 | 6 -> 25 | 5 -> 17 |
+| fort building, front | 0 -> 4 | 1 -> 11 | 0 -> 2 | 0 -> 17 | 0 -> 19 |
+| fort building, side | 0 -> 3 | 0 -> 22 | 0 -> 4 | 0 -> 3 | 0 -> 1 |
+| fort building, back | 0 -> 7 | 0 -> 14 | 0 -> 5 | 2 -> 3 | 0 -> 3 |
+
+Every shooter case now kills on every map (none did on the flat roof or the fort building before but the back of
+the house); the batteries that stood silent (the fort building from the front, the flat roof's back) fire; melee,
+pikes and horse unchanged. The probe's `--check`: every ordered shooter spends shot and every melee unit storms on
+every seed, the back musketeers and skirmishers kill on every seed (a battery shot down to under half its men
+before it fired is noted, not checked: twice at the fort building from its side, where the window men outshoot a
+battery 45 m off). The battle AI's own shooters (the probe's `ai_` rows, no order given) kill where they did not:
+musketeers at the house front 0 -> 19, the flat roof's side 2 -> 24, the fort building's front 4 -> 29, skirmishers
+0-1 -> 4-12; the rows that killed all 40 before still kill 34-40.
+
+**Side effects.** The siege harness (tools/balance, 96 battles a level, the `rome_walls` towns at walls 1 and six
+West towns (Havana, Cartagena, Portobelo, San Juan, Veracruz, St Augustine) at walls 0 and 1, 16 seeds each; not
+retuned): Rome walls 1 60 -> 60 % (every battle the same: Rome towns hold no buildings); West walls 0 74 -> 75 %,
+walls 1 41 -> 47 % (pooled, within the intervals); cells beyond their own interval: Havana walls 0 81 -> 50 %,
+Portobelo walls 0 50 -> 81 %. Tick cost bench_4000_city 6.99 / 6.83 -> 7.16 / 6.83 ms (two runs each, a loaded
+machine: noise; the new paths run only with a held building). The determinism goldens and the campaign pins did not
+move. The determinism test's fire set piece (archers' fire arrows at a held timber house, the company's own fire
+off) now halts the archers once the house has caught: their arrows strike the men at the windows now, and the
+company, shot at and not shooting back, routed out at 66-74 % of the house's hit points before the fire's own rule
+(out below 50 %) could be seen.
+
+**Open.** Shooters still stand where the line is thin: a musket line 60 m off the house front kills 8 of 40 in 2
+minutes and does not close (a window is a small target at 60 m, scatter 6 m; the closing rule stops at 85 % of range
+for any target with a line); skirmishers in the fort town kill 1-6. A battery re-sites only to open ground of its
+own piece within 40 m; one shot down by the windows before it fires stays where it is. Horse storm doors (above).

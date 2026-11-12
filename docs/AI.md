@@ -5222,3 +5222,15 @@ gate, a breach or a street on its way through it (docs/design/battle_sim.md "Uni
 - Open: the AI does not know that a narrow gate files slowly (it sends several units at one gate as before; they
   queue behind each other as `BLK_QUEUE` always made them).
 
+## 80. Attacking a held building: the AI's shooters and batteries (2026-11-12)
+
+The rule is the sim's (docs/design/siege_and_towns.md "Attacking a held building (as built, 2026-11-12)"): a unit
+holding a building is judged and aimed at by its men at the windows facing the shooter, a ball landing on them
+strikes the nearest of them, a battery with no line to the men fires at the building, a battery with no line to the
+building re-sites. The battle and siege AI pick their missile targets through the same `lof_units`, so their shooters
+now take a held house only where a window faces them (and kill there: the probe's `ai_` rows, musketeers at the house
+front 0 -> 19 of 40 in 2 minutes). One AI change: the siege AI's batter order at a held building (`SiegeAI._batter_bld`,
+AB_BATTER Use now) is not given again while the battery is on its way to a
+spot with a line to the same building (`BattleSim.art_resiting`): re-giving it every think would cancel the move each
+time. No knob changed. The harness (96 a level, not retuned): Rome walls 1 60 -> 60 %, West walls 0 74 -> 75 %,
+walls 1 41 -> 47 %; Havana walls 0 -31 and Portobelo walls 0 +31 beyond their own intervals.
