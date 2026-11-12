@@ -2484,3 +2484,58 @@ the holder change the mode); the resolver is dropped and `fight()` opens the bat
 the battle opens still pending). Open: the scenario build is one synchronous hitch (up to about 1 s on a siege) before the card appears; a cause names
 the gate or the wall only when it fell before the first rout; no "horse breaks their left" line (no flank readout); the ticker misses events inside one
 slice; no device check; a sea battle's card.
+
+### The grid meets the painted map (as built, 2026-11-12)
+
+The owner: a fleet standing on painted land east of Maracaibo's narrows (and another over the shore north of the town), and land at the head of
+the Gulf of Uraba (cells x 100, y 115-117) that the grid gave to Cartagena / Mompox while the painting has the gulf's water and the Darien shore
+there, so a retreat landed armies on it. Cause: `tools/campaign_grid.gd` took a cell as land when 2 of its 9 samples lay on a landmass polygon
+(22 %), a different test from the picture (the triangulated land meshes the view draws) and from where a marker stands (the cell centre): a coast
+cell was land with the painted water at its centre, a lake a few cells across, a narrows a cell wide and a gulf's head vanished or were bridged.
+The audit (`tools/grid_audit.gd`, `tools/grid_audit_run.gd`; `godot --headless --script res://tools/grid_audit_run.gd -- --pack=west|rome`)
+rasterises the painted land at 2 map px and compares it with the grid at every cell's centre.
+
+**The rule now.** The painting is the truth: a cell is land when the painted map is land at its centre (islands the polygons leave out, the
+decoration islands, are painted land too: unclaimed, impassable). The 3 x 3 samples only choose the landmass and the region, so the region
+borders did not move (the audit finds 0 land cells of the West more than a cell from their region's painted territory; Rome's 64 are the corridors
+below). Exceptions, all recorded in the grid data as `HELD` (cells where the grid differs from the painted centre on purpose): the cell holding a
+settlement (the baked town plans are laid round it; no SITE moved), every cell a road runs through (a road is on dry ground), the cells beside
+an authored river crossing (one; two for the Mississippi's four ferries), the shortest 4-connected chain that rejoins a region split in two
+(`_reconnect`: Coro's peninsula, the Mississippi's bird's foot), the Rome corridors between land routes (Venetia - Illyria 35 cells, Numidia -
+Mauretania 37: they cross painted water and stay, ROUTES asks for them), slivers (a land component under 4 cells is now unclaimed land, was sea).
+Ports: the port cell is a coast cell beside the open sea when the region has one (a gulf the painted coast turns into a lake no longer gets a
+port with no sea to sail: New Orleans, Aetolia, Achaea); the camp is chosen by steps over the region's own cells (a penalty past 3 steps, so a raider at it can be attacked from the town in a turn).
+Regenerate: `godot --headless --script res://tools/campaign_grid.gd [-- --pack=west]` (`--check` compares; `--dump=x0,y0,x1,y1` prints cells).
+
+**Numbers (centre mismatches, before -> after; hard = a cell at least 50 % the other class).** West 375 -> 38 (hard 297 -> 32), Rome 305 ->
+67 (hard 264 -> 64); the rest are `HELD`. Ports and lanes: no port lost its sea, no lane lost its route (West 43 lanes, Rome 14, all
+valid before and after); ports that moved are listed in the pass's summary (West: Tampico, Campeche, Maracaibo, Coro, New Orleans; Rome: Etruria,
+Bruttium, Massalia, Aetolia, Numidia; harbours and docks of 15 more shifted by a cell), lane routes changed in 20 of 43 (West) and 10 of 14 (Rome),
+the mean West lane 36.6 -> 36.2 cells, Rome 27 -> 23.2. The decoration islands now block ships. Maracaibo: the lake is sea but
+not open sea, the narrows' mouth is open sea, the town's cell is held as land (the narrows are narrower than a cell), the cells east are land as
+painted. Uraba: the head of the gulf is sea at x 100, y 115, and the thin tip of Cartagena's painted land at y 116-117 is unclaimed land.
+
+**Running campaigns (the repair).** `CRules.fix_positions` (start of `resolve_turn`, format 10, no RNG, no state key, no VERSION bump) first runs
+`_fix_grid_classes`: a fleet on a cell that is not open sea (land, a lake, a cell that became unclaimed) moves to the nearest open-sea cell (squared
+distance, ties by cell index); a docked fleet off its dock cell goes to the dock; a stored voyage to a cell the fleet could not sail to (not open sea,
+and no landing flag with a land cell) is dropped (and any voyage of a fleet that was moved); an army on a cell that is not passable and not coastal
+water (an amphibious army on a wet cell is afloat, as before) moves to the nearest land cell of its own region, failing that the nearest land, with its
+`r` set and its stored march dropped; a stored march to a cell that is not land is dropped. Chronicle: `fleet_fixed` ("The 2nd Fleet's position was
+corrected to the waters off Maracaibo", " (its voyage was dropped)"), `position_fixed` (armies, as before), `march_dropped`. On a campaign on the
+current grid it does nothing (tested: three turns, no line). A campaign saved or online under the old grid keeps playing: the grid is static data
+under `campaign/data/`, not in the state, so the state's meaning and `CState.VERSION` are unchanged; the new build repairs on its next turn, the same
+way on every client. An online campaign's clients must all run the new build: the rules hash (SHA-1 of `campaign/` and `campaign/data/` and `sim/`)
+changes, the server shows the mismatch as a warning and the determinism check would report an old client's divergence at the first turn; nothing on the
+server changes (it never runs rules; it stores states and compares the clients' hashes).
+
+**Pins.** Every campaign pin moved (STATUS "Pins before the grid met the painted map (2026-11-12)" in the archive): campaign_sim 6 x 60 formats 6, 8
+and 10 both packs, `ROME_20` and its V7 / V8, the AI goldens. Pacing, format 10, 24 x 60, both packs, before -> after: Rome eliminations a campaign 1.79 -> 2.00 and battles 58.4 -> 60.4, West eliminations 0.17 -> 0.42 (4 -> 10 over the 24) and battles 67.0 -> 60.9: the pacing moves a little on the West (a thinner coast, the islands as barriers), not on Rome; the turn time is within the noise of a loaded machine.
+
+Tests: `campaign_test` (`--only=grid`: the audit's mismatches are exactly `HELD`, `HELD` stays short, every port has open sea beside it, every lane runs
+over open sea, Maracaibo's lake and Uraba as painted, the repair of a fleet on land / on a lake, a voyage to land, an army on open sea and on unclaimed
+land, a march to the sea, deterministic, nothing repaired on a healthy campaign, and the new pins), `pack_test`, `sea_lanes_test`.
+Open: the owner's fleet "1" in the Maracaibo screenshot (a yellow halo on dry ground 2 cells east of the narrows) is not reproduced: no grid-sea cell
+lay on painted land within 10 cells of the town, and fleets and armies are drawn at their cell's centre (`tests/grid_anchor_probe.gd`: 963 coastal sea
+cells, 0 drawn off their centre); fleets in a port in the miniatures style are drawn at the town plan's water spot (a view value from the baked coast
+field, not the grid), where the "24" sat over the shore: not changed; the Venetia - Illyria and Numidia - Mauretania corridors cross painted water; an
+army put on a coastal sea cell by an old grid stays afloat (the state cannot tell it from a canoe army).

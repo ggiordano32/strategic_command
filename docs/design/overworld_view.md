@@ -640,3 +640,16 @@ as a faint fill and outline under `rt` (the intersection: the cells all reach, t
 second ring); `CampaignScreen._set_reach` builds both from `CRules.reach6` per free army (up to 12), the focus army's
 own reach first. A set of fleets shades the intersection of `CFleet.reach`. Gestures, bar and orders: ui.md "Multi-select
 on the campaign map (as built, 2026-11-09)".
+
+### The grid meets the painted map (as built, 2026-11-12)
+
+Rules side: campaign_rules.md "The grid meets the painted map (as built, 2026-11-12)". The painted land is what the audit measures: the triangulated
+`MapView.land_meshes` (mainland and decoration islands) rasterised at 2 map px (`tools/grid_audit.gd painted_mask`); a grid cell's class is the painted
+class at its centre, the point where `MapOverlay.cell_point` draws an army or a fleet marker. Marker anchoring, measured (`tests/grid_anchor_probe.gd`,
+a fleet on every coastal sea cell of the West, zoom 1): every marker is drawn at its cell's centre (0 of 963 off it), and 16 sea cells were painted land
+before the regeneration, none now but the held ones. The two exceptions to "a marker is at its cell's centre" are by design and unchanged: fleets and
+armies in a cell with another of the same kind stand side by side (a screen-pixel step, `FLEET_W + 4`), and in the miniatures style a fleet docked at a
+port stands at the town plan's water spot (`Minis.fleet_spot`, from the baked coast field, `town_plan.gd _find_water`), which can lie over a shore the
+painting draws; a marker's size also reaches over a coast cell's edge at low zoom. `tests/grid_shots.gd` (needs a window) draws the grid classes over the
+map: sea blue, a lake cyan, unclaimed grey, regions tinted, a mismatching cell outlined (red: sea on painted land, yellow: land on painted water; thick when
+at least half the other class). Shots before and after, the ten worst clusters, Maracaibo and Uraba: `~/.cache/sc_grid/shots/`.

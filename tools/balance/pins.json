@@ -1,36 +1,36 @@
 {
  "_note": "the pins in force; docs/STATUS.md 'Verification pins' is the source of truth, keep this file equal to it",
- "_moved": "2026-11-09: the lanes trade by agreement and the overland retreat, combined on main: the format 10 arrays (rome10, west10) regenerated on the combined code (they were the retreat branch's placeholders); the format 6 and format 8 arrays unchanged",
+ "_moved": "2026-11-12: the grid meets the painted map (campaign/data/grid_data.gd and west_grid_data.gd regenerated: a cell is land where the painting is land at its centre): every array moved (rome, west, rome10, west10)",
  "rome": [
-  "0f2285b3",
-  "06797ef3",
-  "3af070ea",
-  "acd8a20c",
-  "d2e44377",
-  "5b4d2ab0"
+  "3251651c",
+  "eb6e7624",
+  "be0545b8",
+  "339ea34b",
+  "b7fdbf02",
+  "86ebeab9"
  ],
  "west": [
-  "d7f2efcb",
-  "be88ca95",
-  "663cf2cf",
-  "0f05c18a",
-  "385f5c93",
-  "ae54a8ec"
+  "8277dae7",
+  "00284862",
+  "6611ca25",
+  "20ab8d1b",
+  "fda6bab2",
+  "27303571"
  ],
  "rome10": [
-  "dd25d623",
-  "dadda95a",
-  "f859d55d",
-  "4324b56a",
-  "dec794ba",
-  "fefbe896"
+  "760df8d2",
+  "a18f2425",
+  "a2c9ddd7",
+  "e4c6119d",
+  "f394d3a4",
+  "2b7a5a7d"
  ],
  "west10": [
-  "6e02e7b7",
-  "b85391a8",
-  "a3c972b8",
-  "ec344370",
-  "f99bc0da",
-  "6ca80838"
+  "ed6adda9",
+  "fac3aca8",
+  "20b816fe",
+  "218be80a",
+  "02377ee7",
+  "d7c4bec1"
  ]
 }

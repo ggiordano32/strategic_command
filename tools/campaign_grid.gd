@@ -47,8 +47,12 @@ extends SceneTree
 
 const Geo := preload("res://game/campaign/map_geo.gd")
 const CData := preload("res://campaign/cdata.gd")
+const Audit := preload("res://tools/grid_audit.gd")
 var Elev: GDScript
 var OUT := "res://campaign/data/grid_data.gd"
+## Crossings whose banks are further apart than one cell on the painted coast (the Mississippi's delta: its ferries
+## joins the bird's foot to the shore two cells off).
+const WIDE_CROSSINGS: Array[String] = ["Delta ferry", "Empire ferry", "Venice ferry", "Pilottown ferry"]
 const SEA := "."
 const WILD := ","
 var cell := 20
@@ -57,6 +61,11 @@ var w := 0
 var h := 0
 var reg: PackedInt32Array = []   # -1 sea, -2 wild, else region
 var mass: PackedInt32Array = []  # landmass of land cells, -1 sea
+var cand_mass: PackedInt32Array = []  # landmass of a cell that is painted water at its centre but has 2 of 9 land samples
+var cand_reg: PackedInt32Array = []   # ... and its region (the old rule's vote; -2 none)
+var _pm: Dictionary = {}          # the painted land mask (tools/grid_audit.gd)
+var _open_m := PackedByteArray()   # the open sea (_open_cells), built when the ports are chosen
+var joined: Array = []           # [cell, region] taken back as land by _reconnect (the audit's allow-list)
 var terr: PackedByteArray = []   # terrain override: 0 none, 1 hill, 2 ridge
 var road: PackedByteArray = []   # 1 road cell
 var rmask: PackedInt32Array = [] # per cell: bit k = the step in direction k crosses a river
@@ -69,6 +78,7 @@ const DY: Array[int] = [-1, -1, 0, 1, 1, 1, 0, -1]
 func _init() -> void:
 	var check := false
 	var png := ""
+	var dump := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--pack="):
 			pack = a.get_slice("=", 1)
@@ -76,6 +86,8 @@ func _init() -> void:
 			cell = int(a.get_slice("=", 1))
 		elif a == "--check":
 			check = true
+		elif a.begins_with("--dump="):
+			dump = a.get_slice("=", 1)
 		elif a.begins_with("--png="):
 			png = a.get_slice("=", 1)
 	if pack != "rome":
@@ -84,6 +96,8 @@ func _init() -> void:
 	Geo.use_pack(pack)
 	Elev = load("res://campaign/data/elev_data.gd" if pack == "rome" else "res://campaign/data/%s_elev_data.gd" % pack)
 	var text := build()
+	if dump != "":
+		_dump(dump)
 	if text == "":
 		if png != "" and rmask.size() == w * h:
 			_png(png)  # what was built so far, to see what failed
@@ -102,6 +116,22 @@ func _init() -> void:
 	if png != "":
 		_png(png)
 	quit(0)
+
+
+## --dump=x0,y0,x1,y1: the built grid's cells as text (. sea, , unclaimed, a letter the region, * the centre is
+## painted land), what was built even when a check failed.
+func _dump(spec: String) -> void:
+	var v := spec.split(",")
+	var pm := Audit.painted_mask()
+	for y in range(int(v[1]), int(v[3]) + 1):
+		var s := "%3d " % y
+		for x in range(int(v[0]), int(v[2]) + 1):
+			var i := _idx(x, y)
+			var ch := "." if reg[i] == -1 else ("," if reg[i] == -2 else char(65 + reg[i] % 26))
+			s += " %s%s%s" % [ch, "*" if Audit.land_at(pm, Vector2((x + 0.5) * cell, (y + 0.5) * cell)) else " ", ("%02x" % rmask[i]) if rmask.size() == w * h else ""]
+		print(s)
+	for cr in cross:
+		print("crossing ", cr, " cells ", [cr[0] % w, cr[0] / w], [cr[1] % w, cr[1] / w])
 
 
 ## --png=path: the grid as a picture (4 px a cell; sea blue, unclaimed grey,
@@ -172,11 +202,22 @@ func build() -> String:
 		for p in l:
 			bb = bb.expand(p)
 		land_bb.append(bb)
+	# The painting is the truth (2026-11-12): a cell is land when the PAINTED map (the land meshes the view draws,
+	# tools/grid_audit.gd painted_mask) is land at its centre, where a marker stands; so a fleet on a sea cell is on
+	# painted water and an army on a land cell on painted land. The 3 x 3 samples only choose the landmass and region.
+	var pmask := Audit.painted_mask()
+	_pm = pmask
+	cand_mass.resize(n)
+	cand_mass.fill(-1)
+	cand_reg.resize(n)
+	cand_reg.fill(-2)
 	for y in h:
 		for x in w:
 			var votes := {}
 			var mvotes := {}
 			var land_n := 0
+			var centre := Vector2((x + 0.5) * cell, (y + 0.5) * cell)
+			var centre_land := Audit.land_at(pmask, centre)
 			for sy in 3:
 				for sx in 3:
 					var p := Vector2((x + (sx + 0.5) / 3.0) * cell, (y + (sy + 0.5) / 3.0) * cell)
@@ -195,9 +236,21 @@ func build() -> String:
 							rr = int(pe[0])
 							break
 					votes[rr] = int(votes.get(rr, 0)) + 1
-			if land_n < 2:
-				continue
 			var i := _idx(x, y)
+			if not centre_land:
+				if land_n >= 2:   # (the old rule's land: a candidate for reconnect(), the cells that join a split region)
+					cand_mass[i] = _argmax(mvotes)
+					var cb := -2
+					var cbn := 0
+					for rk in votes:
+						if int(rk) >= 0 and (int(votes[rk]) > cbn or (int(votes[rk]) == cbn and int(rk) < cb)):
+							cb = int(rk)
+							cbn = int(votes[rk])
+					cand_reg[i] = cb if cb >= 0 and int(CData.REGIONS[cb]["land"]) == cand_mass[i] else -2
+				continue
+			if land_n == 0:
+				reg[i] = -2   # a decoration island (painted, in no landmass polygon): unclaimed, impassable
+				continue
 			mass[i] = _argmax(mvotes)
 			# A region needs at least one sample; wild only if no region sample.
 			var best := -2
@@ -219,11 +272,14 @@ func build() -> String:
 	var slivers := 0
 	for i in n:
 		if comp0[i] >= 0 and int(csize[comp0[i]]) < 4:
-			reg[i] = -1
-			mass[i] = -1
+			reg[i] = -2   # (painted land, so unclaimed and impassable, not sea: a ship does not sail over it; was sea before 2026-11-12)
 			slivers += 1
 	if slivers > 0:
-		print("dropped %d sliver cells (components under 4 cells)" % slivers)
+		print("%d sliver cells (components under 4 cells) made unclaimed land" % slivers)
+	_force_sites()
+	_force_roads()
+	_force_crossings()
+	_reconnect()
 	# Checks on the geography: every settlement lies on the landmass its region
 	# says, the elevation data is for this grid.
 	if Elev.W != w or Elev.H != h:
@@ -310,6 +366,157 @@ func build() -> String:
 	return _emit(sites, ports, camps)
 
 
+## The cell holding a settlement stays land (a town on a spit or a river mouth whose cell centre is painted water):
+## the baked town plans (campaign/data/town_sites_*.gd) are laid out round that cell. Recorded in `joined`.
+func _force_sites() -> void:
+	for r in CData.region_count():
+		var sp := Geo.site(r)
+		var sx := clampi(int(sp.x / cell), 0, w - 1)
+		var sy := clampi(int(sp.y / cell), 0, h - 1)
+		var land := int(CData.REGIONS[r]["land"])
+		# the settlement cell as the old rule took it: the region's cell nearest the cell holding the settlement,
+		# its near-land cells (painted water at the centre, region by the old vote) counted
+		var best := -1
+		var bd := 1 << 30
+		for i in w * h:
+			if reg[i] != r and not (reg[i] == -1 and cand_reg[i] == r and cand_mass[i] == land):
+				continue
+			var d := (i % w - sx) * (i % w - sx) + (i / w - sy) * (i / w - sy)
+			if d < bd:
+				bd = d
+				best = i
+		if best >= 0 and reg[best] == -1:
+			reg[best] = r
+			mass[best] = land
+			joined.append([best, r, "settlement of %s" % CData.REGIONS[r]["key"]])
+
+
+## Every cell a road line runs through is land (a road is drawn on dry ground): where the painted water is at the
+## cell's centre but 2 of its 9 samples are on land (the road on a neck, into a port on a spit), the cell is land
+## again, of the region the old rule gave it. Recorded in `joined`.
+func _force_roads() -> void:
+	var taken := 0
+	for ri in Geo.ROADS.size():
+		for c in Geo.line_cells(Geo.road_line(ri), float(cell), w, h):
+			if reg[c] == -1 and cand_mass[c] >= 0:
+				var r := cand_reg[c]
+				if r < 0:
+					# (no region by the vote: the region of the road's next land cell, by the 4 neighbours in order)
+					for d in range(0, 8, 2):
+						var q := _idx(clampi(c % w + DX[d], 0, w - 1), clampi(c / w + DY[d], 0, h - 1))
+						if reg[q] >= 0 and mass[q] == cand_mass[c]:
+							r = reg[q]
+							break
+				reg[c] = r if r >= 0 else -2
+				mass[c] = cand_mass[c]
+				joined.append([c, r, "road %s" % Geo.ROADS[ri][0]])
+				taken += 1
+	if taken > 0:
+		print("roads: %d near-land cells taken back as land" % taken)
+
+
+## The cells within one of an authored river crossing (two for WIDE_CROSSINGS) (a ferry on a delta, a bridge at a coast): near-land cells
+## there (painted water at the centre, 2 of 9 samples land) are land again, so the crossing keeps both its banks.
+func _force_crossings() -> void:
+	var taken := 0
+	for vi in Geo.RIVERS.size():
+		for cr in Geo.RIVERS[vi]["cross"]:
+			var p := Geo.project(float(cr[2]), float(cr[3]))
+			var cx := int(p.x / cell)
+			var cy := int(p.y / cell)
+			var rad := 2 if WIDE_CROSSINGS.has(str(cr[0])) else 1
+			for dy in range(-rad, rad + 1):
+				for dx in range(-rad, rad + 1):
+					var x := clampi(cx + dx, 0, w - 1)
+					var y := clampi(cy + dy, 0, h - 1)
+					var c := _idx(x, y)
+					if reg[c] != -1 or cand_mass[c] < 0:
+						continue
+					var r := cand_reg[c]
+					if r < 0:
+						for d in range(0, 8, 2):
+							var q := _idx(clampi(x + DX[d], 0, w - 1), clampi(y + DY[d], 0, h - 1))
+							if reg[q] >= 0 and mass[q] == cand_mass[c]:
+								r = reg[q]
+								break
+					reg[c] = r if r >= 0 else -2
+					mass[c] = cand_mass[c]
+					joined.append([c, r, "crossing %s" % cr[0]])
+					taken += 1
+	if taken > 0:
+		print("crossings: %d near-land cells taken back as land" % taken)
+
+
+## A region whose cells lie in two land components of its settlement's landmass (a thin isthmus, a river delta the
+## painted coast cuts at the cell centres): the cells of the shortest chain of near-land cells (painted water at the
+## centre, but 2 of 9 samples on the landmass) between the pieces are land again, of that region. They are the only
+## cells where the grid is land on painted water by design (`joined`).
+func _reconnect() -> void:
+	var nreg := CData.region_count()
+	for guard in 8:
+		var comp := _components()
+		var sites := _site_cells()
+		var changed := 0
+		for r in nreg:
+			var sc := comp[int(sites[r])]
+			if sc < 0:
+				continue
+			var stray := {}
+			for i in w * h:
+				if reg[i] == r and comp[i] != sc:
+					stray[comp[i]] = 1
+			if not stray.is_empty():
+				print("reconnect pass %d: %s has %d stray components" % [guard, CData.REGIONS[r]["key"], stray.size()])
+			var keys := stray.keys()
+			keys.sort()
+			for sk in keys:
+				var land := int(CData.REGIONS[r]["land"])
+				var prev := PackedInt32Array()
+				prev.resize(w * h)
+				prev.fill(-2)
+				var q: Array[int] = []
+				for i in w * h:
+					if reg[i] == r and comp[i] == int(sk):
+						prev[i] = -1
+						q.append(i)
+				var qi := 0
+				var goal := -1
+				while qi < q.size() and goal < 0:
+					var c := q[qi]
+					qi += 1
+					for d in range(0, 8, 2):   # (4-connected: a chain with no diagonal gaps)
+						var nx := c % w + DX[d]
+						var ny := c / w + DY[d]
+						if nx < 0 or ny < 0 or nx >= w or ny >= h:
+							continue
+						var j := _idx(nx, ny)
+						if prev[j] != -2:
+							continue
+						if reg[j] >= 0 and comp[j] == sc:
+							prev[j] = c
+							goal = j
+							break
+						if reg[j] == -1 and cand_mass[j] == land:
+							prev[j] = c
+							q.append(j)
+				if goal < 0:
+					printerr("reconnect: no chain for a piece of %s (%d cells, first %d,%d) to the settlement's component" % [CData.REGIONS[r]["key"], q.size(), q[0] % w, q[0] / w])
+					continue
+				var c2 := prev[goal]
+				while c2 >= 0 and prev[c2] != -1:
+					reg[c2] = r
+					mass[c2] = land
+					joined.append([c2, r, "reconnect"])
+					changed += 1
+					c2 = prev[c2]
+		if changed == 0:
+			break
+	if not joined.is_empty():
+		print("kept %d near-land cells as land (roads, crossings, reconnects)" % joined.size())
+		for jc in joined:
+			print("  joined %d,%d %s: %s" % [int(jc[0]) % w, int(jc[0]) / w, CData.REGIONS[int(jc[1])]["key"] if int(jc[1]) >= 0 else "wild", jc[2]])
+
+
 ## A landmass k split into several land components (pack other than Rome):
 ## fine when every region of k has all its cells in its settlement's
 ## component and every component holding region cells has a port on a sea
@@ -324,7 +531,7 @@ func _sea_split_ok(comp: PackedInt32Array, k: int, sites: Array, ncomp: int) -> 
 		var sc := comp[int(sites[r])]
 		for i in _cells_of(r):
 			if comp[i] != sc:
-				printerr("landmass %d: region %s has cells outside its settlement's land component" % [k, CData.REGIONS[r]["key"]])
+				printerr("landmass %d: region %s has cells outside its settlement's land component (settlement %d,%d, a cell outside at %d,%d)" % [k, CData.REGIONS[r]["key"], int(sites[r]) % w, int(sites[r]) / w, i % w, i / w])
 				return false
 		if CData.is_port(r):
 			has_port[sc] = 1
@@ -468,18 +675,69 @@ func _coastal(i: int) -> bool:
 	return false
 
 
+## The open sea as CLanes sees it (a 4-connected water of 300 cells or more; a lake or a lagoon is not).
+func _open_cells() -> PackedByteArray:
+	var n := w * h
+	var open := PackedByteArray()
+	open.resize(n)
+	var seen := PackedByteArray()
+	seen.resize(n)
+	for c0 in n:
+		if reg[c0] != -1 or seen[c0] != 0:
+			continue
+		var comp: Array = [c0]
+		seen[c0] = 1
+		var i := 0
+		while i < comp.size():
+			var u: int = comp[i]
+			i += 1
+			for k in range(0, 8, 2):
+				var nx: int = u % w + DX[k]
+				var ny: int = u / w + DY[k]
+				if nx < 0 or ny < 0 or nx >= w or ny >= h:
+					continue
+				var q := _idx(nx, ny)
+				if reg[q] == -1 and seen[q] == 0:
+					seen[q] = 1
+					comp.append(q)
+		if comp.size() >= 300:
+			for u in comp:
+				open[u] = 1
+	return open
+
+
+## A cell of the region beside the open sea (a lake or a lagoon beside it does not count), 8 neighbours.
+func _open_coast(i: int, open: PackedByteArray) -> bool:
+	for d in 8:
+		var nx := i % w + DX[d]
+		var ny := i / w + DY[d]
+		if nx >= 0 and ny >= 0 and nx < w and ny < h and open[_idx(nx, ny)] != 0:
+			return true
+	return false
+
+
+## The port cell of region r: the coastal cell nearest the settlement (not the settlement's own cell); since 2026-11-12
+## one beside the open sea when the region has any (the painted coast turns a gulf's cells into a lake that a thin
+## strait joins to the sea: a port there would have no sea to sail).
 func _port(r: int, s: int) -> int:
+	if _open_m.size() != w * h:
+		_open_m = _open_cells()
 	var best := -1
 	var bd := 1 << 30
-	for i in w * h:
-		if reg[i] != r or i == s or not _coastal(i):
-			continue
-		var dx := i % w - s % w
-		var dy := i / w - s / w
-		var d := dx * dx + dy * dy
-		if d < bd:
-			bd = d
-			best = i
+	for pass_open in [true, false]:
+		for i in w * h:
+			if reg[i] != r or i == s or not _coastal(i):
+				continue
+			if pass_open and not _open_coast(i, _open_m):
+				continue
+			var dx := i % w - s % w
+			var dy := i / w - s / w
+			var d := dx * dx + dy * dy
+			if d < bd:
+				bd = d
+				best = i
+		if best >= 0:
+			break
 	if best < 0:
 		best = s
 	return best
@@ -496,6 +754,26 @@ func _camp(r: int, s: int) -> int:
 			cnt += 1
 	var cxm := float(sx) / cnt
 	var cym := float(sy) / cnt
+	# Steps from the settlement over the region's own cells (8-connected, as an army walks): a camp is a field cell
+	# a few steps away by foot, not across an inlet that the painted coast cuts into the region (2026-11-12; was the
+	# Chebyshev distance, equal on open ground). Cells the walk does not reach keep the Chebyshev distance.
+	var steps := {}
+	steps[s] = 0
+	var q: Array[int] = [s]
+	var qi := 0
+	while qi < q.size():
+		var c := q[qi]
+		qi += 1
+		for d in 8:
+			var nx := c % w + DX[d]
+			var ny := c / w + DY[d]
+			if nx < 0 or ny < 0 or nx >= w or ny >= h:
+				continue
+			var j := _idx(nx, ny)
+			if reg[j] != r or steps.has(j) or not _step_ok(c, j):
+				continue
+			steps[j] = int(steps[c]) + 1
+			q.append(j)
 	for min_d in [3, 2, 1]:
 		var best := -1
 		var bd := 1e9
@@ -503,9 +781,10 @@ func _camp(r: int, s: int) -> int:
 			if reg[i] != r:
 				continue
 			var cheb := maxi(absi(i % w - s % w), absi(i / w - s / w))
-			if cheb < min_d:
+			var dist: int = int(steps[i]) if steps.has(i) else cheb
+			if dist < min_d:
 				continue
-			var d := (i % w - cxm) * (i % w - cxm) + (i / w - cym) * (i / w - cym) + cheb * 0.5
+			var d := (i % w - cxm) * (i % w - cxm) + (i / w - cym) * (i / w - cym) + dist * 0.5 + maxf(float(dist - 3), 0.0) * 1.5
 			if d < bd:
 				bd = d
 				best = i
@@ -538,6 +817,10 @@ func _emit(sites: Array, ports: Array, camps: Array) -> String:
 	lines.append("## E, SE, S, SW, W, NW) set when that step crosses a river. CROSS: [cell a,")
 	lines.append("## cell b, crossing id (map_geo.gd crossings()), kind (0 ford, 1 bridge)]")
 	lines.append("## per crossing: the river step a <-> b that may be taken.")
+	lines.append("## HELD: the cells where the grid is land on painted water or sea on painted land at the cell's")
+	lines.append("## centre on purpose (the painting is the rule: tools/grid_audit.gd): a road, a river crossing, a link that")
+	lines.append("## keeps a region in one piece, a corridor between land routes, a sliver dropped, a channel that keeps a")
+	lines.append("## port on the open sea. The campaign test holds the audit's mismatches to exactly this list.")
 	lines.append("")
 	lines.append("const CELL_PX := %d" % cell)
 	lines.append("const W := %d" % w)
@@ -546,6 +829,12 @@ func _emit(sites: Array, ports: Array, camps: Array) -> String:
 	lines.append("const PORT: Array[int] = %s" % str(ports))
 	lines.append("const CAMP: Array[int] = %s" % str(camps))
 	lines.append("const OVERRIDES: Array[int] = []")
+	var held: Array[int] = []
+	for i in w * h:
+		var cl := Audit.land_at(_pm, Vector2((i % w + 0.5) * cell, (i / w + 0.5) * cell))
+		if cl != (reg[i] != -1):
+			held.append(i)
+	lines.append("const HELD: Array[int] = %s" % str(held))
 	var rv: Array[String] = []
 	for i in w * h:
 		if rmask[i] != 0:

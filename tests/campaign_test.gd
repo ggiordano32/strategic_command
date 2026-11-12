@@ -78,6 +78,8 @@ const CSea := preload("res://campaign/csea.gd")
 const CAIFleet := preload("res://campaign/cai_fleet.gd")
 const CTown := preload("res://campaign/ctown.gd")
 const Panels := preload("res://game/campaign/campaign_panels.gd")
+const Geo := preload("res://game/campaign/map_geo.gd")
+const GridAudit := preload("res://tools/grid_audit.gd")
 const SeaScreen := preload("res://game/campaign/sea_screen.gd")
 const UiIcons := preload("res://game/ui_icons.gd")
 const CDip := preload("res://campaign/cdip.gd")
@@ -105,6 +107,12 @@ func _init() -> void:
 		# (2026-11-05) Support the shore and the contested landings alone.
 		_port_landing()
 		_shore_support()
+		print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
+		quit(0 if fails == 0 else 1)
+		return
+	if OS.get_cmdline_user_args().has("--only=grid"):
+		# (2026-11-12) The grid meets the painted map, alone.
+		_grid_painting()
 		print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
 		quit(0 if fails == 0 else 1)
 		return
@@ -217,6 +225,7 @@ func _init() -> void:
 	_sight()
 	_town_plan()
 	_overland_retreat()
+	_grid_painting()
 	print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
 	quit(0 if fails == 0 else 1)
 
@@ -4229,7 +4238,9 @@ func _ai_skilled() -> void:
 	# b4041bcf / 1610855359.)
 	# (2026-11-09, the lanes trade by agreement and the overland retreat combined: the regeneration on one code;
 	# were fa27f1f1 / 3934412497 and, Easy, 5a7dee1f / 3343726202.)
-	_check(CState.hash_text(CState.as_format(g, 7)) == "cf3c257f" and int(g["rng"]) == 1949347644,
+	# (2026-11-12, the grid meets the painted map: the grid data regenerated, a cell is land where the painting is land at
+	# its centre, the camps and ports moved with it; were cf3c257f / 1949347644 and, Easy, f31515c9 / 4165945036.)
+	_check(CState.hash_text(CState.as_format(g, 7)) == "9721c81f" and int(g["rng"]) == 1316599387,
 		"Average plays and draws the RNG exactly as before step 4 (%s, rng %d)" % [CState.hash_text(CState.as_format(g, 7)), int(g["rng"])])
 	var ge := CState.new_campaign("test", 4242, [])
 	ge["factions"][_f("macedon")]["ai_skill"] = CP.EASY
@@ -4244,7 +4255,7 @@ func _ai_skilled() -> void:
 	# rng 656603057.)
 	# (Moved 2026-11-09 with the weather rules: the battles' weather drawn from the RNG; was 7a712c82, rng 4015190316.)
 	# (Moved 2026-11-09 with the overland retreat; was b4041bcf, rng 1610855359.)
-	_check(CState.hash_text(CState.as_format(ge, 7)) == "f31515c9" and int(ge["rng"]) == 4165945036,
+	_check(CState.hash_text(CState.as_format(ge, 7)) == "e90eb693" and int(ge["rng"]) == 3749643915,
 		"an Easy faction plays exactly as before step 4 (%s, rng %d)" % [CState.hash_text(CState.as_format(ge, 7)), int(ge["rng"])])
 	CAI.no_beasts = false
 	CBattle.old_walls = false
@@ -5464,6 +5475,17 @@ func _ai_sea_garrison() -> void:
 		var j := CGrid.at(CGrid.cx(dk) + CGrid.DX[k], CGrid.cy(dk) + CGrid.DY[k])
 		if j >= 0 and not CFleet.is_sea(j) and CGrid.passable(j) and CGrid.cheb(j, CGrid.site(br)) > 1:
 			near = j
+	if near < 0:
+		# (a thin toe of land, as the painted coast has it: no land cell beside the dock is 2 from the town; the fleet
+		# lies beside the nearest such cell of Bruttium instead)
+		for j in CGrid.cells_of(br):
+			if CGrid.cheb(j, CGrid.site(br)) <= 1 or near >= 0:
+				continue
+			for k in 8:
+				var sk := CGrid.at(CGrid.cx(j) + CGrid.DX[k], CGrid.cy(j) + CGrid.DY[k])
+				if sk >= 0 and CFleet.is_sea(sk) and near < 0:
+					near = j
+					CFleet.place(pl, sk)
 	CState.place(ashore, near)
 	(sl["armies"] as Array).append(ashore)
 	var cl := CAI._context6(sl, syr)
@@ -9562,3 +9584,168 @@ func _sail_and_arrive() -> void:
 		_check(CFleet.plan(se, eng, int(lf["id"]), shore).has("why") and not empty_plan.has("why"), "sail and land: an empty fleet is refused (nobody aboard)")
 	else:
 		_check(false, "sail and land: a neutral shore a turn or more from Port Royal and a boarded army (%s)" % str(ok_b))
+
+
+# ----------------------------------------------- the grid meets the painted map ---
+
+## (2026-11-12) The rules grid against the painted map (tools/grid_audit.gd): a cell is land when the painting is land at
+## its centre, so a marker stands on the ground it is drawn on. The audit's mismatches are exactly the grid data's HELD
+## cells (roads, crossings, links, corridors, channels: tools/campaign_grid.gd), a short list; every port has open sea
+## beside it and a blockade station, every lane's route runs over open sea. The Maracaibo lake and the Uraba head are
+## as painted. The repair of an older campaign's positions (CRules.fix_positions) for a fleet and an army.
+func _grid_painting() -> void:
+	var held_cap := {"west": 60, "rome": 90}
+	for pack in ["west", "rome"]:
+		CData.use_pack(pack)
+		Geo.use_pack(pack)
+		var pm := GridAudit.painted_mask()
+		var mm := GridAudit.mismatches(GridAudit.cell_stats(pm))
+		var held: Array = CData.GRID.get_script_constant_map()["HELD"]
+		var got := {}
+		for m in mm:
+			got[int(m[0])] = 1
+		var stale := 0
+		for c in held:
+			if not got.has(int(c)):
+				stale += 1
+		_check(got.size() == held.size() and stale == 0,
+			"grid audit %s: the cells that disagree with the painting (%d) are exactly the grid's HELD list (%d, %d stale)" % [pack, got.size(), held.size(), stale])
+		_check(held.size() <= int(held_cap[pack]), "grid audit %s: HELD stays short (%d of at most %d)" % [pack, held.size(), int(held_cap[pack])])
+		var rm := GridAudit.region_mismatches()
+		_check(rm.size() <= (0 if pack == "west" else 70), "grid audit %s: land cells more than a cell from their region's painted territory (%d; Rome's are the corridors between land routes)" % [pack, rm.size()])
+		var pr := GridAudit.ports_report()
+		_check((pr["problems"] as Array).is_empty(), "grid audit %s: every port has open sea beside it and a blockade station, every lane runs over open sea (%s)" % [pack, str(pr["problems"])])
+		for row in pr["regions"]:
+			if int(row[1]) >= 0 and CData.is_port(CData.region_index(str(row[0]))):
+				_check(int(row[6]) > 0, "grid audit %s: %s's port cell has open sea beside it" % [pack, str(row[0])])
+		if pack == "west":
+			# Lake Maracaibo and its narrows as painted: the lake is sea but not open sea, the bay is open sea, the dry
+			# ground east of the narrows (where the owner saw a fleet) is land.
+			var lake := [CGrid.at(126, 105), CGrid.at(127, 106), CGrid.at(127, 107)]
+			var all_lake := true
+			for c in lake:
+				all_lake = all_lake and CGrid.region(c) == -1 and not CLanes.is_open(c)
+			_check(all_lake, "Maracaibo: the lake's cells are sea, not open sea")
+			_check(CGrid.region(CGrid.at(126, 103)) == -1 and CLanes.is_open(CGrid.at(126, 103)) and CGrid.region(CGrid.at(127, 102)) == -1,
+				"Maracaibo: the narrows' mouth is open sea")
+			var east_ok := true
+			for c in [CGrid.at(129, 105), CGrid.at(130, 105), CGrid.at(129, 104), CGrid.at(130, 106)]:
+				east_ok = east_ok and CGrid.region(c) >= 0 and GridAudit.land_at(pm, Vector2((CGrid.cx(c) + 0.5) * 20.0, (CGrid.cy(c) + 0.5) * 20.0))
+			_check(east_ok, "Maracaibo: the cells east of the narrows are land, as painted")
+			# The Gulf of Uraba's head: no cell of x 100, y 115-117 belongs to Cartagena or Mompox (the painting: water,
+			# and a thin tip of land the grid leaves unclaimed).
+			var car := CData.region_index("cartagena") if CData.region_index("cartagena") >= 0 else -9
+			var mom := CData.region_index("mompox") if CData.region_index("mompox") >= 0 else -9
+			var uraba_ok := true
+			for y in range(115, 118):
+				var rg := CGrid.region(CGrid.at(100, y))
+				uraba_ok = uraba_ok and rg != car and rg != mom and rg < 0
+			_check(uraba_ok, "Uraba: the head of the gulf (x 100, y 115-117) is sea or unclaimed, no region's land")
+	CData.use_pack("west")
+	Geo.use_pack("west")
+	_grid_repair()
+	CData.use_pack("rome")
+	Geo.use_pack("rome")
+
+
+## fix_positions on an older campaign's positions (West): a fleet on land, a fleet on a lake cell, a docked fleet off its
+## dock, a voyage to land, an army on open sea and on unclaimed land, a march to the sea; and nothing repaired on a
+## healthy state (no event, the same hash twice).
+func _grid_repair() -> void:
+	CData.use_pack("west")
+	var en := _f("england")
+	var st := _rt_state("west", en, _f("new_spain"), [_r("havana")])
+	var land := CGrid.at(129, 105)
+	var lake := CGrid.at(127, 106)
+	_check(CGrid.passable(land) and CGrid.region(lake) == -1 and not CFleet.is_sea(lake), "repair: the test cells are land and lake")
+	var f1 := _dk_fleet(st, en, land, ["frigate"])
+	var f2 := _dk_fleet(st, en, lake, ["frigate"])
+	var good := CGrid.at(100, 90)
+	var f3 := _dk_fleet(st, en, good, ["frigate"])
+	f3["dest_x"] = CGrid.cx(land)
+	f3["dest_y"] = CGrid.cy(land)
+	var f4 := _dk_fleet(st, en, CGrid.at(110, 90), ["frigate"])
+	f4["dest_x"] = CGrid.cx(CGrid.at(111, 90))
+	f4["dest_y"] = CGrid.cy(CGrid.at(111, 90))
+	var open_far := CGrid.at(100, 100)
+	var land_far := -1
+	for c in CGrid.cells_of(_r("havana")):
+		land_far = c
+		break
+	var wild := -1
+	for c in CGrid.count():
+		if CGrid.region(c) == -2:
+			wild = c
+			break
+	var a1 := _rt_put(st, en, CGrid.cells_of(_r("havana"))[CGrid.cells_of(_r("havana")).size() / 2], 4)
+	a1["dest_x"] = CGrid.cx(open_far)
+	a1["dest_y"] = CGrid.cy(open_far)
+	var sea_c := -1
+	for c in CGrid.disc(land_far, 14):
+		if CFleet.is_sea(c) and not CGrid.is_wet(c) and CGrid.cheb(c, land_far) >= 5:
+			sea_c = c
+			break
+	var a2 := _rt_put(st, en, land_far, 4)
+	CState.place(a2, sea_c)
+	var a3 := _rt_put(st, en, land_far, 4)
+	CState.place(a3, wild)
+	a3["r"] = _r("havana")
+	var s2 := CTurn.resolve_turn(st, [])
+	var fx: Array = []
+	var dropped := 0
+	var pos_fixed := 0
+	for e in s2["events"]:
+		match str(e["k"]):
+			"fleet_fixed":
+				fx.append(e)
+			"march_dropped":
+				dropped += 1
+			"position_fixed":
+				pos_fixed += 1
+	var g1 := CFleet.fleet(s2, int(f1["id"]))
+	var g2 := CFleet.fleet(s2, int(f2["id"]))
+	# the nearest open-sea cell, by squared distance then index
+	var want1 := -1
+	var bd := 1 << 30
+	for c in CGrid.count():
+		if CFleet.is_sea(c) and CGrid.d2(land, c) < bd:
+			bd = CGrid.d2(land, c)
+			want1 = c
+	_check(CFleet.cell(g1) == want1 and CFleet.is_sea(CFleet.cell(g2)), "repair: a fleet on land goes to the nearest open-sea cell (%d, wanted %d), one on a lake cell too" % [CFleet.cell(g1), want1])
+	_check(fx.size() == 3 and int(fx[0]["near"]) == _r("maracaibo") and int(fx[0]["nth"]) == 1 and int(fx[2]["dropped"]) == 1 and int(fx[0]["dropped"]) == 0,
+		"repair: a fleet_fixed event for the land fleet, the lake fleet and the one whose voyage was dropped (%d), the first off Maracaibo" % fx.size())
+	_check(Panels.new(null).event_text(fx[0], en) == "The 1st Fleet's position was corrected to the waters off Maracaibo.",
+		"repair: the chronicle line (%s)" % Panels.new(null).event_text(fx[0], en))
+	var in_ch := false
+	for e in s2.get("chronicle", []):
+		in_ch = in_ch or str(e["k"]) == "fleet_fixed"
+	_check(in_ch, "repair: the fleet's correction is in the chronicle")
+	var h3 := CFleet.fleet(s2, int(f3["id"]))
+	_check(not h3.has("dest_x") and CFleet.cell(h3) == good, "repair: a voyage to dry land is dropped, the fleet stays")
+	var h4_fixed := false
+	for e in fx:
+		h4_fixed = h4_fixed or int(e["fleet"]) == int(f4["id"])
+	_check(CFleet.is_sea(CGrid.at(111, 90)) and not h4_fixed, "repair: a fleet with a voyage to open sea is left alone")
+	var b2 := CState.army(s2, int(a2["id"]))
+	var b3 := CState.army(s2, int(a3["id"]))
+	_check(CGrid.passable(CState.cell(b2)) and CGrid.region(CState.cell(b2)) == _r("havana") and int(b2["r"]) == _r("havana"), "repair: an army on open sea goes to the nearest land of its own region")
+	_check(CGrid.passable(CState.cell(b3)) and CGrid.region(CState.cell(b3)) == _r("havana"), "repair: an army on unclaimed land goes to its own region's nearest land")
+	var b1 := CState.army(s2, int(a1["id"]))
+	_check(int(b1.get("dest_x", -1)) == -1 and dropped >= 1 and CGrid.region(CState.cell(b1)) == _r("havana"), "repair: a march to the sea is dropped (%d lines)" % dropped)
+	_check(pos_fixed == 2, "repair: a position_fixed line for each army moved (%d)" % pos_fixed)
+	var s3 := CTurn.resolve_turn(CState.copy(st), [])
+	_check(CState.hash_text(s3) == CState.hash_text(s2), "repair: deterministic (the same state twice)")
+	var s4 := CTurn.resolve_turn(s2, [])
+	var n_after := 0
+	for e in s4["events"]:
+		if int(e["turn"]) == int(s2["turn"]) and str(e["k"]) in ["fleet_fixed", "march_dropped", "position_fixed"]:
+			n_after += 1
+	_check(n_after == 0, "repair: nothing to repair the next turn, no new line")
+	# A healthy new campaign: no repair at all over three turns.
+	var h := CState.new_campaign("healthy", 5, [en], {}, [], "west")
+	for t in 3:
+		h = CTurn.resolve_turn(h, [])
+	var any := false
+	for e in h["events"]:
+		any = any or str(e["k"]) in ["fleet_fixed", "march_dropped"]
+	_check(not any, "repair: a campaign on the current grid is not touched (no fleet_fixed or march_dropped in 3 turns)")

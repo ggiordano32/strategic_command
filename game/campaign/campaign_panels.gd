@@ -3528,6 +3528,15 @@ func _event_text0(e: Dictionary, f: int) -> String:
 				return ""
 			return "A %s army's position was corrected to %s, where it stands (was %s)." % [CData.FACTIONS[int(e["f"])]["adj"],
 				CData.REGIONS[int(e["r"])]["name"], CData.REGIONS[maxi(int(e["was"]), 0)]["name"]]
+		"fleet_fixed":
+			if f >= 0 and int(e["f"]) != f:
+				return ""
+			return "The %s Fleet's position was corrected to the waters off %s%s." % [ordinal(int(e["nth"])), CData.REGIONS[int(e["near"])]["city"],
+				" (its voyage was dropped)" if int(e.get("dropped", 0)) != 0 else ""]
+		"march_dropped":
+			if f >= 0 and int(e["f"]) != f:
+				return ""
+			return "A %s army's march was dropped: its destination is no longer dry land." % CData.FACTIONS[int(e["f"])]["adj"]
 		"destroyed":
 			return "A %s army of %d men was destroyed at %s with nowhere to retreat." % [CData.FACTIONS[int(e["f"])]["adj"], int(e["men"]), city.call(e["r"])]
 		"war":

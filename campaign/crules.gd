@@ -3592,7 +3592,7 @@ const CHRONICLE_KINDS := ["battle", "captured", "destroyed", "eliminated", "war"
 	"char_captured", "char_wounded", "ransom", "sea_battle", "flota", "flota_arrived", "sack", "marque", "marque_end",
 	"blockade", "storm", "storm_hit", "storm_end", "captain_rise", "captain_fame", "captain_fate", "galleon_taken",
 	"galleon_lost", "flota_held", "lane_raided", "story", "fleet_taken",
-	"alliance", "alliance_notice", "alliance_left", "passage", "call_answered", "call_sat_out", "gold_gift", "position_fixed"]
+	"alliance", "alliance_notice", "alliance_left", "passage", "call_answered", "call_sat_out", "gold_gift", "position_fixed", "fleet_fixed", "march_dropped"]
 const CHRONICLE_TURNS := 60
 
 
@@ -4776,12 +4776,108 @@ static func _retreat_fleet(st: Dictionary, a: Dictionary) -> Dictionary:
 static func fix_positions(st: Dictionary) -> void:
 	if not CState.grid_on(st) or int(st.get("version", 0)) < 10:
 		return
+	_fix_grid_classes(st)
 	for a in st["armies"]:
 		var r := CGrid.region(CState.cell(a))
 		if r >= 0 and r != int(a["r"]):
 			var was := int(a["r"])
 			a["r"] = r
 			event(st, {"k": "position_fixed", "f": int(a["f"]), "army": int(a["id"]), "r": r, "was": was})
+
+
+## (2026-11-12) The grid data was regenerated to meet the painted map (tools/campaign_grid.gd: a cell is land when the
+## painting is land at its centre), so a campaign saved under the old grid can hold a fleet on a cell that is land
+## now (or a lake), an army on a cell that is sea or unclaimed now, a docked fleet whose dock cell moved, a voyage
+## or march to such a cell. Repaired at the start of every resolve_turn (a no-op when nothing stands wrong, so a
+## campaign on the current grid is untouched): a fleet to the nearest open-sea cell (squared distance, ties by cell
+## index), an army to the nearest land cell of its own region, else the nearest land (same rule); a docked fleet to
+## its dock; a stored voyage the fleet cannot sail from where it lies, and a stored march to a cell that is not land,
+## dropped. Events (chronicle): fleet_fixed {f, fleet, nth, near (region), dropped}, position_fixed (armies, as
+## above) and march_dropped {f, army, r}. Pure and without RNG; the cell scans run in index order.
+static func _fix_grid_classes(st: Dictionary) -> void:
+	if CFleet.on(st):
+		CFleet.ensure()
+		var nth := {}
+		for fl in CFleet.fleets(st):
+			var fo := int(fl["f"])
+			nth[fo] = int(nth.get(fo, 0)) + 1
+			var c := CFleet.cell(fl)
+			var dr := CFleet.docked(fl)
+			var moved := false
+			if dr >= 0:
+				var dk := CFleet.dock(dr)
+				if dk >= 0 and dk != c:
+					CFleet.place(fl, dk)
+					moved = true
+				elif dk < 0:
+					fl.erase("in")
+			elif not CFleet.is_sea(c):
+				var t := _nearest_cell(c, -1, true)
+				if t >= 0:
+					CFleet.place(fl, t)
+					moved = true
+			var dropped := 0
+			var dc := int(CFleet.voyage(fl)[0])
+			if dc >= 0 and (moved or not (CFleet.is_sea(dc) or (fl.has("land") and CGrid.passable(dc)))):
+				CFleet._drop_voyage(fl)
+				dropped = 1
+				moved = true
+			if moved:
+				event(st, {"k": "fleet_fixed", "f": fo, "fleet": int(fl["id"]), "nth": int(nth[fo]),
+					"near": _nearest_region(CFleet.cell(fl)), "dropped": dropped})
+	for a in st["armies"]:
+		var c2 := CState.cell(a)
+		if not CGrid.passable(c2) and not CGrid.is_wet(c2):
+			var t2 := _nearest_cell(c2, int(a["r"]), false)
+			if t2 < 0:
+				t2 = _nearest_cell(c2, -1, false)
+			if t2 >= 0:
+				var was := int(a["r"])
+				CState.place(a, t2)
+				var r2 := CGrid.region(t2)
+				a["r"] = r2
+				event(st, {"k": "position_fixed", "f": int(a["f"]), "army": int(a["id"]), "r": r2, "was": was})
+				_drop_stored_march(st, a)
+		if int(a.get("dest_x", -1)) >= 0 and not CGrid.passable(CGrid.at(int(a["dest_x"]), int(a["dest_y"]))) \
+				and not CGrid.is_wet(CGrid.at(int(a["dest_x"]), int(a["dest_y"]))):
+			_drop_stored_march(st, a)
+
+
+static func _drop_stored_march(st: Dictionary, a: Dictionary) -> void:
+	if int(a.get("dest_x", -1)) < 0:
+		return
+	_drop_march(a)
+	event(st, {"k": "march_dropped", "f": int(a["f"]), "army": int(a["id"]), "r": int(a["r"])})
+
+
+## The cell nearest to c (squared distance, ties by index) that is open sea (sea) or passable land of region r (r < 0:
+## any region), -1 none.
+static func _nearest_cell(c: int, r: int, sea: bool) -> int:
+	var best := -1
+	var bd := 1 << 30
+	for i in CGrid.count():
+		if sea:
+			if not CFleet.is_sea(i):
+				continue
+		elif not CGrid.passable(i) or (r >= 0 and CGrid.region(i) != r):
+			continue
+		var d := CGrid.d2(c, i)
+		if d < bd:
+			bd = d
+			best = i
+	return best
+
+
+## The region whose settlement lies nearest cell c (squared distance, ties by index).
+static func _nearest_region(c: int) -> int:
+	var best := 0
+	var bd := 1 << 30
+	for r in CData.region_count():
+		var d := CGrid.d2(c, CGrid.site(r))
+		if d < bd:
+			bd = d
+			best = r
+	return best
 
 
 ## Version 6 stance order: CData.ST_* (no points spent; a fortified army
