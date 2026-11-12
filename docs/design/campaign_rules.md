@@ -2539,3 +2539,88 @@ lay on painted land within 10 cells of the town, and fleets and armies are drawn
 cells, 0 drawn off their centre); fleets in a port in the miniatures style are drawn at the town plan's water spot (a view value from the baked coast
 field, not the grid), where the "24" sat over the shore: not changed; the Venetia - Illyria and Numidia - Mauretania corridors cross painted water; an
 army put on a coastal sea cell by an old grid stays afloat (the state cannot tell it from a canoe army).
+
+### Rout losses, shattered armies, landless armies (as built, 2026-11-12)
+
+The owner: "Once an army is sufficiently depleted, in Rome there is an animation that shows the commander being killed
+and the army is removed, even if there are a handful of units left, but they died on enemy territory. I'm not sure
+exactly how this is calculated in Rome, but it should be something we add, so you aren't constantly chasing down
+enemies that just retreat right at the beginning of a battle." and "Armies need to attrit if they no longer have any
+territory, then when they are gone it should announce that the army was eliminated".
+
+- **Why.** The overland retreat (2026-11-09) stopped the battle's own ring from destroying 4-7 beaten armies a
+  campaign; beaten armies lived and fought again: battles a campaign rose about 45 % and the Brethren's eliminations
+  14 -> 38 %. The measure before this pass (`campaign_sim --format=10` 72 x 60, both packs; ~/.cache/sc_rout/before.md)
+  found 19-24 chases a campaign (the same army beaten by the same enemy within 3 turns), many of them remnant armies
+  of one-man units the formula's integer losses never kill (a 4-man army beaten 12 turns running).
+- **The rules (state version 10 on the grid: `CRules.rout_on`; formats 6 and 8 keep their code and pins exactly).**
+  All in `campaign/crules.gd` ("rout losses, shattered armies, landless armies"); apply_outcome sends every beaten
+  army that would fall back through `_beaten10` (the retreat search split into `_retreat_plan10` / `_retreat_go10`,
+  the 2026-11-09 rule unchanged).
+  - (a) **Rout losses.** A beaten army that falls back loses `ROUT_BASE_PCT` 10 % of each unit's surviving men in the
+    pursuit, + `ROUT_HORSE_PCT` 5 when the winners have horse (cavalry at least `ROUT_HORSE_SHARE` 15 % of their men),
+    + `ROUT_FAR_PCT` 5 on the far fallback or holding its ground (no cell within reach), + `ROUT_EARLY_PCT` 10 after an
+    early withdrawal (d). A unit left under `ROUT_KEEP_PCT` 10 % of its full size or under `ROUT_KEEP_MEN` 5 men
+    disbands. Veterancy's bled-white rule applies as written: a unit the rout takes below a quarter of its full size
+    drops a level (its row in the battle event's `vet`). Reinforcements that stay, armies inside the walls and a drawn
+    battle take none.
+  - (b) **Shattered.** After the battle and the rout, an army under `SHATTER_PCT` 25 % of the men it started the
+    battle with, or under `SHATTER_MEN` 60 men, that stands in land not its own nor a friendly faction's
+    (`CState.friendly`: a team-mate, an ally) with no friendly region's cell within its retreat reach (the retreat's
+    own flood: land steps through cells its side may enter, within `RETREAT_R` 5) is destroyed instead of falling back.
+    An army that re-embarks on its own fleet escapes. As before, an army with no cell and no far fallback (an
+    assault's attackers, a relief beaten off) is destroyed, and one the rout leaves with no unit too.
+  - (c) **One retreat a turn.** A retreat stamps the army `fell` = the turn; beaten in a battle of the same turn (the
+    battle's `turn` equals the stamp) it cannot fall back and is destroyed. The turn is the one the player sees: a
+    battle the player fights in the battles phase after the turn's resolution and the moves the player then orders
+    are the same turn, so an enemy beaten in the field and caught again before the next turn's end is destroyed.
+    Stamps older than the turn are dropped at the start of `resolve_turn` (`clear_fell`).
+  - (d) **Early withdrawal.** A fought battle (or a player's auto-resolve; the formula never) whose loser lost under
+    `EARLY_LOSS_PCT` 10 % of its men (killed and the routed who do not return) and that was over within `EARLY_TICKS`
+    3,000 ticks (5 minutes of the 15-minute limit), or that the player left (`forfeit`), is an early withdrawal: its
+    rout takes the extra 10 %, and it counts as the army's retreat for the turn (c). The battle event carries `early`.
+    The battle AI learns the cost through the campaign: a side whose armies fell back once this turn already (half its
+    men or more) is told to stand (`CBattle._ai_profiles`, the scenario's `ai_stand`; the sim's `BattleAI._army_think`
+    skips both withdrawal tests for it), since withdrawing no longer saves it; the campaign knob `NO_RETREAT_STAND`
+    (Easy 0: it withdraws as before; docs/AI.md 81). Withdrawing early still saves an army that is not in that case
+    (it keeps about 70 % of its men), so nothing else changes.
+  - (e) **Landless armies.** A faction with no region is not eliminated while it has armies on the map
+    (`check_eliminations`; the pirates' ships keep them alive as before). At the end of every turn each of its armies
+    not in a battle loses `LANDLESS_PCT` 20 % of each unit's men (at least one), `LANDLESS_HOSTILE_PCT` 25 % in the land
+    of an enemy at war, an independent's or afloat; units under the keep line disband; no refill in friendly land; it
+    has nothing to recruit with. Retaking a town stops it. When its last army is gone (and, for a pirate faction, its
+    last ship) it is eliminated (`eliminated` with `how` `melted` when the last army melted away that turn). The AI
+    sends a landless faction's free armies to storm the nearest town it is at war with (`CAI._landless6`, knob
+    `LANDLESS_MARCH`).
+- **Events.** `shattered` {f, r, army, men, men0, why `floor` | `twice` | `rout`, by, x, y, gen (it had a general),
+  hero (his name)}; `destroyed` gains men0, why `nowhere`, by, gen, hero; `retreat` gains `rout` (men) and `disb`
+  (units); `attrition` {f, army, r, men, left}; `melted` {f, army, r, men, gen, hero}; `battle` gains `early`, `rout`
+  (the loser's men lost in the pursuit) and `shattered` (armies destroyed); `eliminated` gains `how` `melted`.
+  `shattered` and `melted` are chronicle kinds (others' are shown where the viewer's sight allows, as every chronicle
+  row). Lines: "A English army was destroyed at Cartagena de Indias by Tierra Firme: routed far from friendly ground,
+  132 of 720 men left; its general slain.", "... caught again after falling back once this turn", "A Roman army fell
+  back to Campania. It lost 48 men in the rout.", "Rome's last army has melted away: Rome is eliminated.", "A Pirate
+  army lost 40 men with no land left to hold (310 left): retake a town to stop it." The commander is the army's
+  general (its general unit, unnamed in the state); a hero riding with it follows the character rules as before
+  (`CChars.sweep`: the nearest city of his side, wounded, or taken), and names the army's line ("The army of ...").
+- **State.** One optional army key, `fell` (absent: it has not fallen back this turn); the new event keys above; no
+  `CState.VERSION` bump (absent means the old meaning; `as_format` below 10 drops `fell`). The rules hash moves.
+- **Measure** (`campaign_sim --format=10`, 72 seeds x 60 turns each pack; ~/.cache/sc_rout/after.md; before -> after):
+  battles a campaign West 59.9 -> 45.1, Rome 56.7 -> 43.4 (before the overland retreat 44.4 / 40.4, on the grid of
+  that day); chases a campaign 19.3 -> 3.7 (-81 %) and 23.7 -> 6.6 (-72 %); beaten armies shattered 3.9 and 8.1 a
+  campaign (the old ring destroyed 4.3 and 7.4); men lost in the rout 142 / 188 a campaign; eliminations within the
+  intervals of the level before the overland retreat: the Brethren 32 -> 14 % (14 before), Iberians 6 -> 22 % (17),
+  Rome 19 -> 11 % (17); landless factions other than the pirates linger at most 3 turns (Rome), 2 (West). A floor of
+  30 % was tried: within noise (West battles 47.4, Rome 44.0), kept 25.
+- **AI** (docs/AI.md 81): `NO_RETREAT_STAND` 0 / 1 / 1, `LANDLESS_MARCH` 1 / 1 / 1.
+- **View.** The battle card warns before a battle ("No retreat: your army fell back once this turn; beaten again, it is
+  destroyed.", "Far from friendly ground: beaten badly (under 25% of its men left), your army is shattered, not
+  withdrawn."); the result card has the rout line and a fallen card (game/campaign/fallen_card.gd) for each army of the
+  battle destroyed after it; the turn summary shows up to three fallen cards (ours lost, the enemy's we destroyed);
+  docs/design/ui.md "The fallen card".
+- Tests: campaign_test `_rout_rules` (`-- --only=rout`), battle_screen_test (the rout line and the fallen card),
+  pack_test (a pirate faction with no ship lives while it has armies).
+- Open: the formula (AI against AI) never withdraws, so (d) acts only in a player's battles; the animation of the
+  commander's fall is a hook only (`FallenCard.ANIMATION`); the battle AI does not weigh shattering when it decides to
+  withdraw (it withdraws early, which saves the army from the floor); an army aboard a fleet of a landless faction does
+  not attrit (it does not keep the faction alive either).

@@ -42,6 +42,8 @@ func _init() -> void:
 		_fit()
 	if only == "fitvet":
 		_fit_vet_fought()
+	if only == "early":
+		_early()
 	CData.use_pack("rome")
 	quit(0)
 
@@ -87,7 +89,8 @@ func _run(st: Dictionary, scale: int = 100) -> Dictionary:
 	sim.setup(built["scenario"], int(built["seed"]))
 	while sim.ended == 0 and sim.tick < 12000:
 		sim.step()
-	return {"ms": Time.get_ticks_msec() - t0, "ticks": sim.tick, "soldiers": sim.n, "res": sim.result(), "built": built}
+	return {"ms": Time.get_ticks_msec() - t0, "ticks": sim.tick, "soldiers": sim.n, "res": sim.result(), "built": built,
+		"wd": int(sim.stat_ai[8])}
 
 
 func _timing() -> void:
@@ -269,6 +272,38 @@ func _fit_native_state(fk: String, r: int, walls: int) -> Dictionary:
 	st["battles"] = [{"id": 1, "r": r, "turn": int(st["turn"]), "att": [1], "def": [2], "att_f": fa, "def_f": fd,
 		"reinf": [], "settlement": 1, "kind": "assault"}]
 	return st
+
+
+## early (2026-11-12, rout losses): fought field battles AI v AI (the fit's mixes, the attackers' men at 50 / 100 / 200
+## / 300 % of the defenders', --n seeds a cell over the four field regions; --pack=rome|west): per battle the
+## winner, the loser's men lost (killed and the routed who do not return, % of its men), the battle's ticks and the
+## army withdrawals the battle AI ordered. One line "EARLY_JSON" per battle.
+func _early() -> void:
+	var pk := "rome"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--pack="):
+			pk = a.get_slice("=", 1)
+	CData.use_pack(pk)
+	var regions: Array = FIT_VET_REGIONS if pk == "west" else ["campania", "samnium", "apulia", "thessalia"]
+	var seeds := n if n != 40 else 8
+	for ratio in [50, 100, 200, 300]:
+		for i in seeds:
+			var st := _fit_state(pk, CData.region_index(str(regions[i % regions.size()])), ratio, -1, true, 0)
+			st["seed"] = 300 + i
+			var out := _run(st)
+			var o := CBattle.outcome_from_result(out["built"], out["res"], "auto")
+			var w := int(o["winner"])
+			var men := [0, 0]
+			var lost := [0, 0]
+			for u in o["units"]:
+				var sd := 0 if int(u["army"]) == 1 else 1
+				var m := int(u["killed"]) + int(u["routed"]) + int(u["withdrawn"]) + int(u["remaining"])
+				men[sd] += m
+				lost[sd] += int(u["killed"]) + int(u["routed"]) - int(u["routed"]) * CData.ROUT_RETURN / 100
+			var l := 1 - w
+			print("EARLY_JSON " + JSON.stringify({"pack": pk, "ratio": ratio, "seed": i, "winner": w, "draw": int(o.get("draw", 0)),
+				"lpct": lost[l] * 100 / maxi(men[l], 1), "wpct": lost[w] * 100 / maxi(men[w], 1), "ticks": int(out["ticks"]), "wd": int(out["wd"]),
+				"ms": int(out["ms"])}))
 
 
 ## A state for a formula cell: equal armies (the ratio in % for the attackers) in region r.

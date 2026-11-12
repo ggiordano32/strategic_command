@@ -1,6 +1,6 @@
 {
  "_note": "the pins in force; docs/STATUS.md 'Verification pins' is the source of truth, keep this file equal to it",
- "_moved": "2026-11-12: the grid meets the painted map (campaign/data/grid_data.gd and west_grid_data.gd regenerated: a cell is land where the painting is land at its centre): every array moved (rome, west, rome10, west10)",
+ "_moved": "2026-11-12: rout losses, shattered armies, landless armies (campaign/crules.gd: version 10 only): rome10 and west10 moved; rome and west (format 6) unchanged",
  "rome": [
   "3251651c",
   "eb6e7624",
@@ -18,19 +18,19 @@
   "27303571"
  ],
  "rome10": [
-  "760df8d2",
-  "a18f2425",
-  "a2c9ddd7",
-  "e4c6119d",
-  "f394d3a4",
-  "2b7a5a7d"
+  "7631218b",
+  "5bcccd94",
+  "27daadbd",
+  "90b72d12",
+  "71fcc032",
+  "b67dac1b"
  ],
  "west10": [
-  "ed6adda9",
-  "fac3aca8",
-  "20b816fe",
-  "218be80a",
-  "02377ee7",
-  "d7c4bec1"
+  "f8eebce3",
+  "47df2aec",
+  "5e54ea88",
+  "587f96cc",
+  "85986786",
+  "f9151e2e"
  ]
 }

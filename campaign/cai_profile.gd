@@ -272,7 +272,15 @@ const BU_FUND_SAFE_PCT := SK_SUPPORT + 70
 const LANE_TREATY_MIN := SK_SUPPORT + 71
 const LANE_TREATY_ASK := SK_SUPPORT + 72
 const LANE_TREATY_TRUST := SK_SUPPORT + 73
-const N_KNOBS := SK_SUPPORT + 74
+## (2026-11-12, docs/AI.md 80; campaign_rules.md "Rout losses, shattered armies, landless armies") NO_RETREAT_STAND 1:
+## in a fought battle (or a player's auto-resolve) a side of ours whose armies fell back once this turn already (beaten
+## again they are destroyed: CRules.no_retreat "fell") stands: the battle AI never orders its withdrawal (the scenario's
+## "ai_stand"), since withdrawing no longer saves the army; 0 (Easy) withdraws as before. LANDLESS_MARCH 1: a faction
+## with no region (its armies attrit, CRules._landless_attrition) sends every free army at the nearest town it is at
+## war with (CAI._landless6); 0: plans as before.
+const NO_RETREAT_STAND := SK_SUPPORT + 74
+const LANDLESS_MARCH := SK_SUPPORT + 75
+const N_KNOBS := SK_SUPPORT + 76
 
 # Deliberate mistakes (docs/AI.md 4, "Deliberate mistakes (campaign)"),
 # rolled with CState.rand at the decision point (cai.gd _mistake); each is a
@@ -466,6 +474,9 @@ const KNOBS: Array = [
 	[AMB_TARGET_PCT, 0, 100, 100],
 	[AMB_WAR_PCT, 0, 150, 150],
 	[AMB_SPEND_PCT, 0, 50, 50],
+	# Rout losses, shattered and landless armies (2026-11-12, docs/AI.md 80): Easy still withdraws when it cannot fall back.
+	[NO_RETREAT_STAND, 0, 1, 1],
+	[LANDLESS_MARCH, 1, 1, 1],
 	[SHORE_DEF, 0, 1, 1],
 	[SHORE_ATT, 0, 1, 1],
 	[VET_CARE, 0, 25, 50],

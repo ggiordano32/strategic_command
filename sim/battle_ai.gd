@@ -275,7 +275,8 @@ static func _army_think(sim, side: int) -> void:
 	var kn := AP.of(sim, side)
 	# Clearly lost: little left that can fight against a strong enemy, or a
 	# fifth of the army left and the enemy stronger.
-	if sim.tick > kn[AP.WD_MIN_TICK] and (own * 100 < foe * kn[AP.WD_FOE_PCT] \
+	var stand: bool = sim.ai_stand[side] != 0  # (the campaign: beaten it is destroyed anyway; it never withdraws)
+	if not stand and sim.tick > kn[AP.WD_MIN_TICK] and (own * 100 < foe * kn[AP.WD_FOE_PCT] \
 			or (own * 100 < _start_strength(sim, side) * kn[AP.WD_START_PCT] and own < foe)):
 		if kn[AP.SK_WD_COVER] > 0:
 			_wd_cover_start(sim, side)
@@ -288,7 +289,7 @@ static func _army_think(sim, side: int) -> void:
 		return
 	# Mistake: withdrawing while still in the fight (rolled once a battle,
 	# the first time the army is clearly the weaker).
-	if kn[AP.WD_EARLY_PCT] > 0 and sim.tick > kn[AP.WD_MIN_TICK] and own * 100 < foe * kn[AP.WD_EARLY_PCT] \
+	if not stand and kn[AP.WD_EARLY_PCT] > 0 and sim.tick > kn[AP.WD_MIN_TICK] and own * 100 < foe * kn[AP.WD_EARLY_PCT] \
 			and _mistake_once(sim, side, AP.M_EARLY_WD, kn):
 		withdraw_all(sim, side, 9000)
 		return

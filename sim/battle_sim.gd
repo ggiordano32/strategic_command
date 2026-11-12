@@ -1026,6 +1026,10 @@ var ai_style: PackedInt32Array = PackedInt32Array([1, 1])
 ## per side (Plays.P_* bits; scenario "ai_plays"; Plays.ALL, every bit, when
 ## absent). Hashed when not ALL on both sides.
 var ai_plays: PackedInt32Array = PackedInt32Array([-1, -1])
+## (2026-11-12, the campaign's rule "one retreat a turn": docs/design/campaign_rules.md "Rout losses, shattered armies,
+## landless armies") 1 = the side's AI stands: it never orders the army's withdrawal (BattleAI._army_think), since
+## beaten it is destroyed whether it withdraws or not (scenario "ai_stand"; 0 both when absent). Hashed when not 0.
+var ai_stand: PackedInt32Array = PackedInt32Array([0, 0])
 var winner: int = -1  # -1 undecided, else winning side (2 = draw)
 var decided_tick: int = -1
 var ended: int = 0    # 1 once the result is final (pursuit over)
@@ -2378,6 +2382,7 @@ var stat_clr: int = 0             # diagnostics (not hashed): men pushed off a h
 ##     profiles (sim/ai_profile.gd; default AVERAGE / BALANCED),
 ##   "ai_plays": [side 0, side 1]   # optional: the plays each AI side may run
 ##     (sim/plays.gd bits; default Plays.ALL = -1, every bit),
+##   "ai_stand": [side 0, side 1]   # optional: 1 = that AI side never withdraws (the campaign: beaten it is destroyed anyway)
 ##   "units": [{"side", "type", "count", "x_m", "y_m", "facing", "files", optional
 ##     "wall", "morale_pct" (starts with that % of its morale)}, ...],
 ##   "orders": [order, ...]   # optional scripted orders (test scenarios)
@@ -2411,6 +2416,10 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	var pl: Array = scenario.get("ai_plays", [])
 	for s in mini(pl.size(), 2):
 		ai_plays[s] = int(pl[s])
+	ai_stand = PackedInt32Array([0, 0])
+	var sd: Array = scenario.get("ai_stand", [])
+	for s in mini(sd.size(), 2):
+		ai_stand[s] = 1 if int(sd[s]) != 0 else 0
 	stat_aic = PackedInt32Array()
 	stat_aic.resize(2 * AIProfile.N_COUNTERS)
 	stat_aic.fill(0)
@@ -23184,6 +23193,8 @@ func state_hash() -> int:
 		ctx.update(ai_mem.to_byte_array())  # (the default profile keeps memory only for a play: sim/plays.gd)
 	if ai_plays[0] != Plays.ALL or ai_plays[1] != Plays.ALL:
 		ctx.update(ai_plays.to_byte_array())
+	if ai_stand[0] != 0 or ai_stand[1] != 0:
+		ctx.update(ai_stand.to_byte_array())
 	if strk_used != 0:
 		# Shots strike the walls they cross (2026-11-06): only once a stone has struck one.
 		ctx.update(pr_wh.to_byte_array())

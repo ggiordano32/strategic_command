@@ -333,6 +333,25 @@ func _check_kills_cards() -> void:
 	var dead1 := int(t1.get_slice("(", 1).get_slice(" ", 0))
 	_check(dead1 > 0 and t0.ends_with("Kills: %d." % dead1), "the per-side kills footer stays (the enemy's dead): " + t0)
 	res.free()
+	# (2026-11-12, rout losses and shattered armies) The result card's rout line and the fallen card: the battle's event
+	# carries the rout (and an early withdrawal), an army of the battle was shattered after it.
+	var st2: Dictionary = CState.copy(cs.st)
+	var aid := -1
+	for g in _snap["sides"][0]:
+		if int(g["army"]) >= 0 and aid < 0:
+			aid = int(g["army"])
+	(st2["events"] as Array).append({"k": "battle", "battle": int(_snap["bid"]), "r": target, "att": [rome], "def": [], "winner": 1,
+		"mode": "fought", "early": 1, "rout": 140, "shattered": 1, "turn": int(st2["turn"])})
+	(st2["events"] as Array).append({"k": "shattered", "f": rome, "r": target, "army": aid, "men": 80, "men0": 640, "why": "floor",
+		"by": CState.owner(st2, target), "gen": 1, "x": 0, "y": 0, "turn": int(st2["turn"])})
+	var res2: Control = BattleScreen.result(cs, _snap, out, st2, [])
+	var rl := _label(res2, "result_rout")
+	var fc := res2.find_child("fallen_card", true, false)
+	var fl := _label(res2, "fallen_line")
+	_check(rl.contains("withdrew before real fighting") and rl.contains("140 more men lost in the pursuit"), "the result card's rout line: " + rl)
+	_check(fc != null and _label(res2, "fallen_title") == "Shattered: the army is destroyed" and fl.contains("its general slain"),
+		"the result card's fallen card (the commander's death): " + fl)
+	res2.free()
 
 
 func _process(_d: float) -> bool:

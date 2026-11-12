@@ -116,6 +116,12 @@ func _init() -> void:
 		print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
 		quit(0 if fails == 0 else 1)
 		return
+	if OS.get_cmdline_user_args().has("--only=rout"):
+		# (2026-11-12) Rout losses, shattered armies, landless armies alone.
+		_rout_rules()
+		print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
+		quit(0 if fails == 0 else 1)
+		return
 	if OS.get_cmdline_user_args().has("--only=retreat"):
 		# (2026-11-09) The overland retreat alone.
 		_overland_retreat()
@@ -225,6 +231,7 @@ func _init() -> void:
 	_sight()
 	_town_plan()
 	_overland_retreat()
+	_rout_rules()
 	_grid_painting()
 	print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
 	quit(0 if fails == 0 else 1)
@@ -4240,7 +4247,10 @@ func _ai_skilled() -> void:
 	# were fa27f1f1 / 3934412497 and, Easy, 5a7dee1f / 3343726202.)
 	# (2026-11-12, the grid meets the painted map: the grid data regenerated, a cell is land where the painting is land at
 	# its centre, the camps and ports moved with it; were cf3c257f / 1949347644 and, Easy, f31515c9 / 4165945036.)
-	_check(CState.hash_text(CState.as_format(g, 7)) == "9721c81f" and int(g["rng"]) == 1316599387,
+	# (2026-11-12, rout losses, shattered armies, landless armies: a version 10 beaten army loses a share in the pursuit
+	# and is destroyed when shattered far from friendly ground, a faction with no region lives on its melting armies;
+	# were 9721c81f / 1316599387 and, Easy, e90eb693 / 3749643915.)
+	_check(CState.hash_text(CState.as_format(g, 7)) == "925e2ebe" and int(g["rng"]) == 3450009709,
 		"Average plays and draws the RNG exactly as before step 4 (%s, rng %d)" % [CState.hash_text(CState.as_format(g, 7)), int(g["rng"])])
 	var ge := CState.new_campaign("test", 4242, [])
 	ge["factions"][_f("macedon")]["ai_skill"] = CP.EASY
@@ -4255,7 +4265,8 @@ func _ai_skilled() -> void:
 	# rng 656603057.)
 	# (Moved 2026-11-09 with the weather rules: the battles' weather drawn from the RNG; was 7a712c82, rng 4015190316.)
 	# (Moved 2026-11-09 with the overland retreat; was b4041bcf, rng 1610855359.)
-	_check(CState.hash_text(CState.as_format(ge, 7)) == "e90eb693" and int(ge["rng"]) == 3749643915,
+	# (Moved 2026-11-12 with rout losses, shattered and landless armies; was e90eb693, rng 3749643915.)
+	_check(CState.hash_text(CState.as_format(ge, 7)) == "040e489f" and int(ge["rng"]) == 3514527295,
 		"an Easy faction plays exactly as before step 4 (%s, rng %d)" % [CState.hash_text(CState.as_format(ge, 7)), int(ge["rng"])])
 	CAI.no_beasts = false
 	CBattle.old_walls = false
@@ -9440,6 +9451,241 @@ func _overland_retreat() -> void:
 		and _rt_land(int(prR[0]))[CState.cell(aR)] != 0,
 		"overland retreat (Rome): beaten on Sicily with no friendly land there, the army stays on Sicily (the old fallback named %s on the mainland; now %s)" % [
 		CData.REGIONS[oldR]["key"] if oldR >= 0 else "none", str(_rt_retreat_ev(sR, int(pR["id"])).get("how", ""))])
+	CData.use_pack("rome")
+
+
+## Army p attacks army e (a field battle at e's cell, the battle's turn the state's) and the outcome is applied: the
+## loser's units lose kill_pct % killed (the winner's none); `extra` merges into the outcome (mode, ticks, forfeit).
+func _ro_fight(st_in: Dictionary, p_in: Dictionary, e_in: Dictionary, winner: int, kill_pct: int, extra: Dictionary = {}) -> Dictionary:
+	var st := CState.copy(st_in)
+	var p := CState.army(st, int(p_in["id"]))
+	var e := CState.army(st, int(e_in["id"]))
+	var b := CRules.start_field_battle(st, int(e["r"]), [p], [e])
+	b["x"] = int(e["x"])
+	b["y"] = int(e["y"])
+	b["app"] = CGrid.sector(CState.cell(e), CState.cell(p))
+	b.erase("new")
+	var units: Array = []
+	var lo: Dictionary = p if winner == 1 else e
+	for k in CState.unit_count(lo):
+		var n := int(lo["units"][k]["n"])
+		var kd := n * kill_pct / 100
+		units.append({"army": int(lo["id"]), "unit": k, "killed": kd, "routed": 0, "withdrawn": 0, "remaining": n - kd})
+	var out := {"mode": "fought", "winner": winner, "units": units}
+	out.merge(extra, true)
+	return CTurn.apply_battle(st, int(b["id"]), out)
+
+
+func _ro_ev(st: Dictionary, k: String, id: int) -> Dictionary:
+	for e in st["events"]:
+		if str(e["k"]) == k and int(e.get("army", -1)) == id:
+			return e
+	return {}
+
+
+## (2026-11-12) Rout losses, shattered armies, landless armies (campaign_rules.md "Rout losses, shattered armies,
+## landless armies (as built, 2026-11-12)"; -- --only=rout).
+func _rout_rules() -> void:
+	var BS: GDScript = load("res://game/campaign/battle_screen.gd")
+	var FC: GDScript = load("res://game/campaign/fallen_card.gd")
+	CData.use_pack("west")
+	CGrid.ensure()
+	CFleet.ensure()
+	var en := _f("england")
+	var tf := _f("tierra_firme")
+	var dar := _r("darien")
+	var car := _r("cartagena")
+	var pr: Array = _rt_pair(car, 3, false)
+	# A. Rout losses: beaten at Cartagena (enemy land), 30 % killed: every unit loses the rout's share of its survivors,
+	#    once (the event's rout is the sum), the army falls back and is stamped; the same inputs give the same state.
+	var st := _rt_state("west", en, tf, [dar])
+	var p := _rt_put(st, en, int(pr[0]), 6)
+	var e := _rt_put(st, tf, int(pr[1]), 6)
+	var pid := int(p["id"])
+	var n1: Array = []
+	for u in p["units"]:
+		n1.append(int(u["n"]) - int(u["n"]) * 30 / 100)
+	var horse := CRules._horse([e])
+	var s2 := _ro_fight(st, p, e, 1, 30)
+	var s2b := _ro_fight(st, p, e, 1, 30)
+	var a2 := CState.army(s2, pid)
+	var ev := _ro_ev(s2, "retreat", pid)
+	var pct := CRules.ROUT_BASE_PCT + (CRules.ROUT_HORSE_PCT if horse else 0) + (CRules.ROUT_FAR_PCT if str(ev.get("how", "")) in ["far", "held"] else 0)
+	var exact := not a2.is_empty() and CState.unit_count(a2) == n1.size()
+	var sum := 0
+	for k in n1.size():
+		var want := int(n1[k]) - int(n1[k]) * pct / 100
+		sum += int(n1[k]) - want
+		if not exact or int(a2["units"][k]["n"]) != want:
+			exact = false
+	var bev := {}
+	for x in s2["events"]:
+		if str(x["k"]) == "battle":
+			bev = x
+	_check(exact and int(ev.get("rout", -1)) == sum and int(bev.get("rout", -1)) == sum and int(a2.get("fell", -1)) == int(s2["turn"]),
+		"rout: a beaten army loses %d %% of each unit's survivors in the pursuit, once (rout %d men = %d), and is stamped as fallen back this turn" % [
+		pct, int(ev.get("rout", -1)), sum])
+	_check(CState.state_hash(s2) == CState.state_hash(s2b), "rout: the same battle and outcome give the same state (deterministic)")
+	_check(Panels.new(null).event_text(ev, en).contains("in the rout"), "rout: the report says the men lost in the rout (%s)" % Panels.new(null).event_text(ev, en))
+	# A JSON round trip keeps the new keys.
+	var back := CState.from_json(CState.to_json(s2))
+	_check(not back.is_empty() and CState.state_hash(back) == CState.state_hash(s2) and int(CState.army(back, pid).get("fell", -1)) == int(s2["turn"]),
+		"rout: a JSON round trip keeps the fallen-back stamp and the rout's events")
+	# B. Shattered: beaten in enemy land with no friendly region within reach, 80 % killed: destroyed, with its line.
+	st = _rt_state("west", en, tf, [dar])
+	p = _rt_put(st, en, int(pr[0]), 6)
+	e = _rt_put(st, tf, int(pr[1]), 6)
+	pid = int(p["id"])
+	_check(CRules.no_retreat(st, {"x": int(e["x"]), "y": int(e["y"])}, p) == "shatter", "shattered: the card's test sees no friendly ground within reach at Cartagena")
+	var s3 := _ro_fight(st, p, e, 1, 80)
+	var sh := _ro_ev(s3, "shattered", pid)
+	var in_ch := false
+	for x in s3.get("chronicle", []):
+		in_ch = in_ch or (str(x["k"]) == "shattered" and int(x["army"]) == pid)
+	_check(CState.army(s3, pid).is_empty() and str(sh.get("why", "")) == "floor" and int(sh.get("by", -9)) == tf and in_ch,
+		"shattered: beaten below the floor in enemy land with no friendly region in reach, the army is destroyed (why %s), in the chronicle" % str(sh.get("why", "")))
+	var line := Panels.new(null).event_text(sh, en)
+	_check(line.begins_with("A English army was destroyed at ") and line.contains("routed far from friendly ground"),
+		"shattered: the line (%s)" % line)
+	var card: Control = FC.call("make", sh)
+	_check(card != null and card.name == "fallen_card" and str((card.find_child("fallen_title", true, false) as Label).text) == "Shattered: the army is destroyed",
+		"shattered: the fallen card (a still panel: the faction's mark, the title, the line)")
+	card.free()
+	# ... not at home: the same losses in its own land, it falls back.
+	st = _rt_state("west", en, tf, [dar, car])
+	var prh: Array = _rt_pair(car, 3, false)
+	p = _rt_put(st, en, int(prh[0]), 6)
+	e = _rt_put(st, tf, int(prh[1]), 6)
+	pid = int(p["id"])
+	var s4 := _ro_fight(st, p, e, 1, 80)
+	_check(not CState.army(s4, pid).is_empty() and _ro_ev(s4, "shattered", pid).is_empty() and not _ro_ev(s4, "retreat", pid).is_empty(),
+		"shattered: not at home (beaten as badly in its own land, the army falls back)")
+	# C. One retreat a turn: beaten again in the same turn, it cannot fall back: destroyed (why twice).
+	var s5 := CState.copy(s2)
+	var a5 := CState.army(s5, int(a2["id"]))
+	var nb := -1
+	for k in 8:
+		var c := CGrid.at(CGrid.cx(CState.cell(a5)) + CGrid.DX[k], CGrid.cy(CState.cell(a5)) + CGrid.DY[k])
+		var empty := true
+		for x in s5["armies"]:
+			empty = empty and CState.cell(x) != c
+		if c >= 0 and CGrid.passable(c) and CGrid.region(c) >= 0 and CGrid.site_region(c) < 0 and empty and CGrid.step_cost(CState.cell(a5), c) > 0:
+			nb = c
+			break
+	var e5 := _rt_put(s5, tf, nb, 6)
+	_check(CRules.no_retreat(s5, {"turn": int(s5["turn"])}, a5) == "fell", "one retreat a turn: an army that fell back this turn has no retreat")
+	var bs5 := CRules.start_field_battle(s5, int(a5["r"]), [e5], [a5])
+	bs5["x"] = int(a5["x"])
+	bs5["y"] = int(a5["y"])
+	var lines: Array = BS.call("retreat_lines", s5, bs5, en)
+	_check(not lines.is_empty() and str(lines[0]).begins_with("No retreat: your army fell back once this turn"),
+		"one retreat a turn: the battle card warns (%s)" % (str(lines[0]) if not lines.is_empty() else "none"))
+	bs5.erase("new")
+	var s6 := CTurn.apply_battle(s5, int(bs5["id"]), {"mode": "fought", "winner": 0, "units": []})
+	var tw := _ro_ev(s6, "shattered", int(a2["id"]))
+	_check(CState.army(s6, int(a2["id"])).is_empty() and str(tw.get("why", "")) == "twice",
+		"one retreat a turn: beaten again the same turn, the army is destroyed (why %s)" % str(tw.get("why", "")))
+	var s7 := CState.copy(s2)
+	s7["turn"] = int(s7["turn"]) + 1
+	CRules.clear_fell(s7)
+	_check(not CState.army(s7, int(a2["id"])).has("fell"), "one retreat a turn: the stamp is cleared at the next turn's start")
+	# ... the battle AI of a side that cannot fall back stands (the scenario's ai_stand), Easy withdraws as before.
+	var s8 := _rt_state("west", en, tf, [dar])
+	var pa := _rt_put(s8, en, int(pr[0]), 6)
+	var ea := _rt_put(s8, tf, int(pr[1]), 6)
+	ea["fell"] = int(s8["turn"])
+	var b8 := CRules.start_field_battle(s8, int(ea["r"]), [pa], [ea])
+	b8["x"] = int(ea["x"])
+	b8["y"] = int(ea["y"])
+	var sc8: Dictionary = CBattle.build(s8, b8, en)["scenario"]
+	s8["factions"][tf]["ai_skill"] = CP.EASY
+	var sc8e: Dictionary = CBattle.build(s8, b8, en)["scenario"]
+	_check(sc8.has("ai_stand") and (sc8["ai_stand"] as Array).has(1) and not sc8e.has("ai_stand"),
+		"one retreat a turn: the AI side that fell back this turn stands in the battle (ai_stand %s); Easy withdraws as before" % str(sc8.get("ai_stand", [])))
+	# D. An early withdrawal: a fought battle left within EARLY_TICKS with under 10 % lost costs ROUT_EARLY_PCT more and
+	#    counts as the turn's retreat; a forfeit too; a long battle with few losses is not early.
+	for case in [["ticks", 1200, true], ["forfeit", 6000, true], ["late", 6000, false]]:
+		var sd := _rt_state("west", en, tf, [dar])
+		var pd := _rt_put(sd, en, int(pr[0]), 6)
+		var ed := _rt_put(sd, tf, int(pr[1]), 6)
+		var hd := CRules._horse([ed])
+		var ex := {"ticks": int(case[1])}
+		if str(case[0]) == "forfeit":
+			ex["forfeit"] = 1
+		var nd := int(pd["units"][0]["n"]) - int(pd["units"][0]["n"]) * 5 / 100
+		var s9 := _ro_fight(sd, pd, ed, 1, 5, ex)
+		var a9 := CState.army(s9, int(pd["id"]))
+		var ev9 := _ro_ev(s9, "retreat", int(pd["id"]))
+		var p9 := CRules.ROUT_BASE_PCT + (CRules.ROUT_HORSE_PCT if hd else 0) + (CRules.ROUT_FAR_PCT if str(ev9.get("how", "")) in ["far", "held"] else 0) \
+			+ (CRules.ROUT_EARLY_PCT if bool(case[2]) else 0)
+		var b9 := {}
+		for x in s9["events"]:
+			if str(x["k"]) == "battle":
+				b9 = x
+		_check(not a9.is_empty() and int(a9["units"][0]["n"]) == nd - nd * p9 / 100 and (int(b9.get("early", 0)) != 0) == bool(case[2])
+			and int(a9.get("fell", -1)) == int(s9["turn"]),
+			"early withdrawal (%s): %s, the rout %d %%, counted as its retreat this turn" % [str(case[0]), "early" if bool(case[2]) else "not early", p9])
+	# E. Landless: Rome holds nothing; its armies keep it alive, attrit each turn (more in enemy land), stop when it
+	#    retakes a town; the last army melting away ends it with the chronicle line.
+	CData.use_pack("rome")
+	var rome := _f("rome")
+	var syr := _f("syracuse")
+	var sl := _rt_state("rome", rome, syr, [])
+	sl["humans"] = []
+	var cr: Array = _rt_pair(_r("campania"), 3, false)
+	var la := _rt_put(sl, rome, int(cr[0]), 4)
+	CRules.check_eliminations(sl)
+	_check(CState.alive(sl, rome) and CRules.landless(sl, rome), "landless: a faction with no region but an army in the field is not eliminated")
+	var lm0 := int(la["units"][0]["n"])
+	var lf := CRules._landless_attrition(sl)
+	var la2 := CState.army(sl, int(la["id"]))
+	var at := _ro_ev(sl, "attrition", int(la["id"]))
+	_check(lf.has(rome) and int(la2["units"][0]["n"]) == lm0 - lm0 * CRules.LANDLESS_HOSTILE_PCT / 100 and int(at.get("men", 0)) > 0,
+		"landless: its army in enemy land loses %d %% of each unit (%d -> %d)" % [CRules.LANDLESS_HOSTILE_PCT, lm0, int(la2["units"][0]["n"])])
+	var moves: Array = []
+	CAI.act(sl, rome, moves)
+	var mv_ok := false
+	for m in moves:
+		if int(m[0]) == int(la["id"]) and int(m[3]) == CData.MODE_ASSAULT and CGrid.site_region(int(m[1])) >= 0 \
+				and CState.at_war(sl, rome, CState.owner(sl, CGrid.site_region(int(m[1])))):
+			mv_ok = true
+	_check(mv_ok, "landless: the AI sends the army to storm the nearest town it is at war with")
+	var sr2 := CState.copy(sl)
+	sr2["regions"][_r("campania")]["owner"] = rome
+	var lm1 := int(CState.army(sr2, int(la["id"]))["units"][0]["n"])
+	CRules._landless_attrition(sr2)
+	_check(int(CState.army(sr2, int(la["id"]))["units"][0]["n"]) == lm1 and not CRules.landless(sr2, rome), "landless: a retaken town stops the attrition")
+	for u in la2["units"]:
+		u["n"] = 6
+	CRules._landless_attrition(sl)
+	CRules._drop_empty_armies(sl)
+	CRules.check_eliminations(sl)
+	var el := {}
+	for x in sl["events"]:
+		if str(x["k"]) == "eliminated" and int(x["f"]) == rome:
+			el = x
+	var mel := _ro_ev(sl, "melted", int(la["id"]))
+	_check(not CState.alive(sl, rome) and str(el.get("how", "")) == "melted" and not mel.is_empty(),
+		"landless: the last army melts away and the faction is eliminated")
+	_check(Panels.new(null).event_text(el, -1) == "Rome's last army has melted away: Rome is eliminated.",
+		"landless: the chronicle line (%s)" % Panels.new(null).event_text(el, -1))
+	# F. Older formats untouched: as format 8 the same beaten army takes no rout and is not shattered; a landless
+	#    faction is eliminated at once.
+	CData.use_pack("west")
+	var s0 := _rt_state("west", en, tf, [dar])
+	var p0 := _rt_put(s0, en, int(pr[0]), 6)
+	var e0 := _rt_put(s0, tf, int(pr[1]), 6)
+	var v8 := CState.as_format(s0, 8)
+	var s10 := _ro_fight(v8, CState.army(v8, int(p0["id"])), CState.army(v8, int(e0["id"])), 1, 80)
+	var a10 := CState.army(s10, int(p0["id"]))
+	var n80 := int(p0["units"][0]["n"]) - int(p0["units"][0]["n"]) * 80 / 100
+	_check(not a10.is_empty() and int(a10["units"][0]["n"]) == n80 and not a10.has("fell") and _ro_ev(s10, "shattered", int(p0["id"])).is_empty(),
+		"older formats: as format 8 a beaten army takes no rout losses, has no stamp and is never shattered")
+	CData.use_pack("rome")
+	var l8 := CState.as_format(_rt_state("rome", rome, syr, []), 8)
+	_rt_put(l8, rome, int(cr[0]), 4)
+	CRules.check_eliminations(l8)
+	_check(not CState.alive(l8, rome), "older formats: as format 8 a faction with no region is eliminated at once (its armies with it)")
 	CData.use_pack("rome")
 
 

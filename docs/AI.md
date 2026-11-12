@@ -5222,6 +5222,41 @@ gate, a breach or a street on its way through it (docs/design/battle_sim.md "Uni
 - Open: the AI does not know that a narrow gate files slowly (it sends several units at one gate as before; they
   queue behind each other as `BLK_QUEUE` always made them).
 
+
+## 81. Rout losses, shattered and landless armies: when to stand, where the landless go (2026-11-12)
+
+The campaign rules of docs/design/campaign_rules.md "Rout losses, shattered armies, landless armies (as built,
+2026-11-12)" (version 10): a beaten army loses a further share in the pursuit, is destroyed when shattered far from
+friendly ground or caught twice in a turn, pays more for an early withdrawal, and a faction with no region lives on
+its armies while they melt away. Two AI changes, two knobs (`campaign/cai_profile.gd`, ids after the last):
+
+- **Standing when withdrawal no longer saves the army** (`NO_RETREAT_STAND`, Easy 0, Average 1, Skilled 1). The
+  battle AI (sim/battle_ai.gd `_army_think`) withdraws the army in good order once it is clearly beaten (after 60 s,
+  strength under 30 % of the enemy's at Average, `WD_FOE_PCT`; or under 20 % of its start and weaker). Measured
+  (tests/campaign_battles.gd `--only=early`, the fit's mixes as field battles, AI v AI, 8 seeds a cell): at 3 to 1 the
+  defenders withdraw and lose only 7-34 % (West 7-23 %), the battle over in 150-250 s; at 2 to 1 they lose 41-84 %;
+  2 of 64 battles ended with the loser under 10 % lost. The rout now costs that army 20-30 % of what it saved and the
+  turn's retreat, but withdrawing still leaves it about 70 % of its men, against nothing if it fights on; so the AI
+  keeps withdrawing, except when it cannot fall back at all: a side whose armies fell back once this turn already
+  (half its men or more; `CRules.no_retreat` "fell") is told to stand (`CBattle._ai_profiles` sets the scenario's
+  `ai_stand`; the sim skips both withdrawal tests, the clear defeat and Easy's early-withdrawal mistake, for that
+  side; hashed only when set, so every determinism golden and the lockstep pins stay). This is the owner's chase:
+  the enemy beaten in a battle of the battles phase and caught again in the same turn fights to the end, and if
+  beaten is destroyed. Easy withdraws as before (it should be catchable). Not done: weighing the shatter floor in the
+  withdrawal (it would only make the AI fight on where withdrawing saves it).
+- **The landless march** (`LANDLESS_MARCH`, 1 at every level). A faction with no region (rule e) sends every free
+  army not in a siege at the nearest town of a faction it is at war with or an independent's (`CAI._landless6`, before
+  the sieges and the hunt: the fewest turns by the march estimates, then the lower defence, then the lower index; a
+  town besieged by a third party or in a battle is skipped, one besieged by its own side joined), storming on arrival,
+  odds not weighed (its men melt away every turn it holds nothing). Measured: Rome's landless factions linger at most 3
+  turns (1.4 faction-turns a campaign), the West's other than the Brethren at most 2.
+- **Measure** (campaign_sim `--format=10` 72 x 60 each pack, ~/.cache/sc_rout/after.md): battles a campaign West
+  59.9 -> 45.1, Rome 56.7 -> 43.4; chases 19.3 -> 3.7, 23.7 -> 6.6; shattered 3.9 / 8.1 a campaign; eliminations in
+  the intervals of the level before the overland retreat (the Brethren 32 -> 14 %). The AI-only measure has no fought
+  battle, so `NO_RETREAT_STAND` is never used there (no army fights twice in one AI-only turn); it is checked by
+  campaign_test `_rout_rules` (the scenario's `ai_stand`, Easy without).
+- Open: the formula never withdraws early, so the AI's armies pay the early-withdrawal cost only in a player's
+  battles; the campaign AI does not yet keep a beaten army out of reach for the rest of the turn.
 ## 80. Attacking a held building: the AI's shooters and batteries (2026-11-12)
 
 The rule is the sim's (docs/design/siege_and_towns.md "Attacking a held building (as built, 2026-11-12)"): a unit

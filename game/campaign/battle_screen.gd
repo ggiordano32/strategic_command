@@ -37,6 +37,7 @@ const CityPreview := preload("res://game/campaign/city_preview.gd")
 const GroundPalette := preload("res://game/ground_palette.gd")
 const SeaScreen := preload("res://game/campaign/sea_screen.gd")
 const Weather := preload("res://game/weather.gd")
+const FallenCard := preload("res://game/campaign/fallen_card.gd")
 const CSeaShore := preload("res://campaign/cfleet.gd")  # (support the shore: the ships in the battle)
 
 const WIDE := 640.0       # logical px: sides side by side from this dialog width
@@ -383,6 +384,12 @@ static func pre(s, st: Dictionary, b: Dictionary) -> Control:
 		var jlab := Kit.label(jl, Kit.FONT_SMALL, Color.WHITE, true)
 		jlab.name = "battle_joiners"
 		info.add_child(jlab)
+	var nr := retreat_lines(st, b, int(s.f))
+	for i in nr.size():
+		# (2026-11-12) No retreat for an army that fell back once this turn; shattered if beaten far from friendly ground.
+		var nlab := Kit.label(str(nr[i]), Kit.FONT_SMALL, Kit.COL_BAD, true)
+		nlab.name = "no_retreat_%d" % i
+		info.add_child(nlab)
 	if not (b["reinf"] as Array).is_empty():
 		if b.has("edge"):
 			info.add_child(Kit.label("Reinforcements within a turn's march join%s." % (
@@ -408,6 +415,66 @@ static func pre(s, st: Dictionary, b: Dictionary) -> Control:
 	info.add_child(h)
 	v.add_child(_sides(snap, {}, wide))
 	return p
+
+
+## (2026-11-12, rout losses and shattered armies) The warnings before battle b (version 10), the viewer's side first:
+## "No retreat: your army fell back once this turn; beaten again, it is destroyed." / "Far from friendly ground: beaten
+## badly (under a quarter of its men), your army is shattered." and the same of the enemy. [] none.
+static func retreat_lines(st: Dictionary, b: Dictionary, viewer: int) -> Array:
+	var out: Array = []
+	if not CRules.rout_on(st) or b.has("sea"):
+		return out
+	var arm := CRules.battle_armies(st, b)
+	var mine := CRules.battle_side_of(st, b, viewer)
+	for k in 2:
+		var sd := k if mine < 0 else (mine if k == 0 else 1 - mine)
+		var fell := false
+		var shat := false
+		for a in arm[sd]:
+			if (b["reinf"] as Array).has(int(a["id"])):
+				continue
+			var why := CRules.no_retreat(st, b, a)
+			fell = fell or why == "fell"
+			shat = shat or why == "shatter"
+		var who := "the enemy"
+		if sd == mine:
+			who = "your army"
+		elif mine < 0:
+			who = "the attackers" if sd == 0 else "the defenders"
+		if fell:
+			out.append("No retreat: %s fell back once this turn; beaten again, it is destroyed." % who)
+		elif shat:
+			out.append("Far from friendly ground: beaten badly (under %d%% of its men left), %s is shattered, not withdrawn." % [CRules.SHATTER_PCT, who])
+	return out
+
+
+## (2026-11-12) The rout of battle snap["bid"] (its battle event): "The beaten withdrew before real fighting. The rout:
+## 140 more men lost in the pursuit." ("" none).
+static func rout_line(snap: Dictionary, st: Dictionary) -> String:
+	var be := {}
+	for e in st.get("events", []):
+		if str(e.get("k", "")) == "battle" and int(e.get("battle", -1)) == int(snap.get("bid", -2)):
+			be = e
+	var out: Array[String] = []
+	if int(be.get("early", 0)) != 0:
+		out.append("The beaten side withdrew before real fighting: the pursuit cost it more.")
+	if int(be.get("rout", 0)) > 0:
+		out.append("The rout: %d more men lost in the pursuit." % int(be["rout"]))
+	return " ".join(out)
+
+
+## (2026-11-12) The armies of the battle (snap's sides) destroyed after it: their fallen-card events, in order.
+static func fallen_events(snap: Dictionary, st: Dictionary) -> Array:
+	var ids := {}
+	for sd in 2:
+		for g in snap["sides"][sd]:
+			if int(g["army"]) >= 0:
+				ids[int(g["army"])] = 1
+	var out: Array = []
+	for e in st.get("events", []):
+		if FallenCard.is_fall(e) and ids.has(int(e.get("army", -1))) and int(e["turn"]) == int(st["turn"]):
+			out.append(e)
+	return out
 
 
 ## Several humans in the campaign: who may fight battle b live ("Players:
@@ -640,6 +707,14 @@ static func result(s, snap: Dictionary, outcome: Dictionary, st: Dictionary, eve
 	v.add_child(ol)
 	if int(outcome.get("scale", 100)) < 100:
 		v.add_child(Kit.label("(Big battle: auto-resolved at half unit size, results scaled up.)", Kit.FONT_SMALL, Kit.COL_DIM, true))
+	var rl := rout_line(snap, st)
+	if rl != "":
+		var rlab := Kit.label(rl, Kit.FONT_SMALL, Kit.COL_BAD, true)
+		rlab.name = "result_rout"
+		rlab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(rlab)
+	for fe in fallen_events(snap, st):
+		v.add_child(FallenCard.make(fe))
 	var vt := vet_line(snap, st)
 	if vt != "":
 		# Veterancy (2026-11-06): the stars this battle gave and took, the viewer's side's units.

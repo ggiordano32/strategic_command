@@ -15,6 +15,7 @@ const FogView := preload("res://game/campaign/fog_view.gd")
 const CBattle := preload("res://campaign/cbattle.gd")
 const UT := preload("res://sim/unit_types.gd")
 const Terrain := preload("res://sim/terrain.gd")
+const FallenCard := preload("res://game/campaign/fallen_card.gd")
 const Kit := preload("res://game/campaign/ui_kit.gd")
 const Traits := preload("res://game/unit_traits.gd")
 const UiIcons := preload("res://game/ui_icons.gd")
@@ -3193,6 +3194,12 @@ func show_summary(seen: int, then: Callable = Callable()) -> void:
 	if ch.get_child_count() == 0:
 		ch.add_child(Kit.label("A quiet season for you.", Kit.FONT, Color.WHITE))
 	box.add_child(ch)
+	var falls := 0
+	for e in st["events"]:
+		# (2026-11-12) The fallen cards: our armies lost after a battle or melted away, and the enemy armies we destroyed.
+		if falls < 3 and int(e["turn"]) > seen and FallenCard.is_fall(e) and (int(e["f"]) == f or int(e.get("by", -2)) == f):
+			box.add_child(FallenCard.make(e))
+			falls += 1
 	var nb := CTurn.pending_for(st, f).size()
 	var rl := raids_on(st, f)
 	for rd in rl:
@@ -3380,6 +3387,8 @@ func _event_color(e: Dictionary, f: int) -> Color:
 			return Kit.COL_BAD if int(e["f"]) == f else (Kit.COL_GOOD if int(e.get("by", -1)) == f else Kit.COL_GOLD)
 		"army_sunk", "fmove_failed", "canoes_sunk":
 			return Kit.COL_BAD
+		"shattered", "melted", "attrition":
+			return Kit.COL_BAD if int(e["f"]) == f else (Kit.COL_GOOD if int(e.get("by", -2)) == f else Kit.COL_GOLD)
 		"war", "destroyed", "debt", "eliminated", "defeat", "order_failed", "move_failed", "starving":
 			return Kit.COL_BAD
 		"team_notice", "team_left", "alliance_notice", "passage_end", "call", "call_sat_out":
@@ -3446,6 +3455,36 @@ static func ordinal(n: int) -> String:
 	return Traits.ordinal(n)
 
 
+## (2026-11-12, rout losses) " It lost 140 men in the rout." for a retreat event with "rout" (and the units it disbanded);
+## "" without.
+static func rout_words(e: Dictionary) -> String:
+	var n := int(e.get("rout", 0))
+	var d := int(e.get("disb", 0))
+	if n <= 0:
+		return ""
+	return " It lost %d men in the rout%s." % [n, "; %d %s too weak to stand disbanded" % [d, "unit" if d == 1 else "units"] if d > 0 else ""]
+
+
+## (2026-11-12) A battle event's rout words: " The beaten side withdrew before real fighting." " The rout cost them 140
+## men; 1 army was destroyed." ("" none).
+static func battle_rout_words(e: Dictionary) -> String:
+	var out := ""
+	if int(e.get("early", 0)) != 0:
+		out += " The beaten side withdrew before real fighting, and paid for it in the pursuit."
+	var n := int(e.get("rout", 0))
+	var k := int(e.get("shattered", 0))
+	if n > 0:
+		out += " The rout cost the beaten %d men." % n
+	if k > 0:
+		out += " %s destroyed." % ("1 army was" if k == 1 else "%d armies were" % k)
+	return out
+
+
+## (2026-11-12) The line of an army gone (event shattered, destroyed with "why", melted): game/campaign/fallen_card.gd.
+static func army_lost_text(e: Dictionary) -> String:
+	return FallenCard.army_lost_text(e)
+
+
 ## Veterancy (2026-11-06): faction f's levels gained and lost in battle event e (its "vet" rows [faction, army,
 ## unit key, nth of its type, level, was]): "The 2nd Musketeers earned a star: now Seasoned." "" none.
 func vet_lines(e: Dictionary, f: int) -> String:
@@ -3471,19 +3510,21 @@ func _event_text0(e: Dictionary, f: int) -> String:
 			var loss := _loss_text(e)
 			match str(e.get("kind", "")):
 				"assault":
-					return "Assault on %s: %s stormed the walls of %s; %s (%s). %s" % [city.call(e["r"]), _names(e["att"]), _names(e["def"]),
-						("the city was sacked" if int(e.get("sacked", 0)) != 0 else "the city fell") if int(e["winner"]) == 0 else "the walls held", how, loss]
+					return "Assault on %s: %s stormed the walls of %s; %s (%s). %s%s" % [city.call(e["r"]), _names(e["att"]), _names(e["def"]),
+						("the city was sacked" if int(e.get("sacked", 0)) != 0 else "the city fell") if int(e["winner"]) == 0 else "the walls held", how, loss,
+						battle_rout_words(e)]
 				"sally", "relief":
-					return "%s %s: %s against the besiegers, %s; %s (%s). %s" % ["Sally from" if str(e["kind"]) == "sally" else "Relief of",
+					return "%s %s: %s against the besiegers, %s; %s (%s). %s%s" % ["Sally from" if str(e["kind"]) == "sally" else "Relief of",
 						city.call(e["r"]), _names(e["def"]), _names(e["att"]),
-						"the siege goes on" if int(e["winner"]) == 0 else "the siege is broken", how, loss]
+						"the siege goes on" if int(e["winner"]) == 0 else "the siege is broken", how, loss, battle_rout_words(e)]
 				"field":
-					return "Field battle in %s: %s attacked %s in the open; %s (%s). %s" % [CData.REGIONS[int(e["r"])]["name"],
-						_names(e["att"]), _names(e["def"]), "the defenders fell back" if int(e["winner"]) == 0 else "the attackers fell back", how, loss]
+					return "Field battle in %s: %s attacked %s in the open; %s (%s). %s%s" % [CData.REGIONS[int(e["r"])]["name"],
+						_names(e["att"]), _names(e["def"]), "the defenders fell back" if int(e["winner"]) == 0 else "the attackers fell back", how, loss,
+						battle_rout_words(e)]
 			if int(e.get("sacked", 0)) != 0:
 				w = "the attackers won and sacked the town"
-			return "Battle of %s: %s attacked %s; %s (%s). %s" % [city.call(e["r"]),
-				_names(e["att"]), _names(e["def"]), w, how, loss]
+			return "Battle of %s: %s attacked %s; %s (%s). %s%s" % [city.call(e["r"]),
+				_names(e["att"]), _names(e["def"]), w, how, loss, battle_rout_words(e)]
 		"captured":
 			if str(e.get("how", "")) == "surrendered":
 				return "%s surrendered to %s (%s) after a siege." % [city.call(e["r"]), CData.faction_name(int(e["f"])), CData.faction_name(int(e["from"]))]
@@ -3512,14 +3553,15 @@ func _event_text0(e: Dictionary, f: int) -> String:
 			var rhow := str(e.get("how", ""))
 			var radj: String = CData.FACTIONS[int(e["f"])]["adj"]
 			var rname: String = CData.REGIONS[maxi(int(e["to"]), 0)]["name"]
+			var rrout := rout_words(e)
 			if rhow == "fleet":
-				return "A %s army re-embarked on its fleet off %s: no ground to fall back on overland." % [radj, rname]
+				return "A %s army re-embarked on its fleet off %s: no ground to fall back on overland.%s" % [radj, rname, rrout]
 			if rhow == "held":
-				return "A %s army held its ground in %s: nowhere to fall back overland." % [radj, rname]
+				return "A %s army held its ground in %s: nowhere to fall back overland.%s" % [radj, rname, rrout]
 			if rhow == "home":
 				return "A %s army left lands at peace and went home to %s." % [radj, rname]
 			if rhow != "":
-				return "A %s army fell back to %s." % [radj, rname]
+				return "A %s army fell back to %s.%s" % [radj, rname, rrout]
 			if e.has("x"):
 				return "A %s army fell back in %s." % [CData.FACTIONS[int(e["f"])]["adj"], CData.REGIONS[maxi(int(e["to"]), 0)]["name"]]
 			return "A %s army fell back from %s to %s." % [CData.FACTIONS[int(e["f"])]["adj"], city.call(e["r"]), city.call(e["to"])]
@@ -3538,7 +3580,16 @@ func _event_text0(e: Dictionary, f: int) -> String:
 				return ""
 			return "A %s army's march was dropped: its destination is no longer dry land." % CData.FACTIONS[int(e["f"])]["adj"]
 		"destroyed":
+			if e.has("why"):
+				return army_lost_text(e)  # (2026-11-12, version 10: its general named)
 			return "A %s army of %d men was destroyed at %s with nowhere to retreat." % [CData.FACTIONS[int(e["f"])]["adj"], int(e["men"]), city.call(e["r"])]
+		"shattered", "melted":
+			return army_lost_text(e)
+		"attrition":
+			if f >= 0 and int(e["f"]) != f:
+				return ""
+			return "A %s army lost %d men with no land left to hold (%d left): retake a town to stop it." % [CData.FACTIONS[int(e["f"])]["adj"],
+				int(e["men"]), int(e["left"])]
 		"war":
 			var wwhy := str(e.get("why", ""))
 			if wwhy == "trespass":
@@ -3657,6 +3708,8 @@ func _event_text0(e: Dictionary, f: int) -> String:
 				return ""
 			return "The treasury is empty (%d): men deserted." % int(e["treasury"])
 		"eliminated":
+			if str(e.get("how", "")) == "melted":
+				return "%s's last army has melted away: %s is eliminated." % [CData.faction_name(int(e["f"])), CData.faction_name(int(e["f"]))]
 			return "%s has been destroyed." % CData.faction_name(int(e["f"]))
 		"order_failed":
 			if int(e["f"]) != f:

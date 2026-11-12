@@ -525,6 +525,8 @@ static func as_format(st_in: Dictionary, v: int) -> Dictionary:
 		(c["settings"] as Dictionary).erase("vet")  # (veterancy: version 10 only)
 		for b in c["battles"]:
 			(b as Dictionary).erase("weather")  # (the battles' weather, 2026-11-09: version 10 only)
+		for a in c["armies"]:
+			(a as Dictionary).erase("fell")  # (one retreat a turn, 2026-11-12: version 10 only)
 	if v < 9:
 		for rs in c["regions"]:
 			(rs as Dictionary).erase("breach")

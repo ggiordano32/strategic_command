@@ -2810,6 +2810,8 @@ static func _move_grid(st: Dictionary, f: int, out: Array, cx_in: Dictionary = {
 				if int(CData.REGIONS[r]["land"]) != land:
 					t[r] = CRules.INF
 	var used := {}
+	if kn[CP.LANDLESS_MARCH] != 0 and CRules.landless(st, f):
+		_landless6(st, f, free, etas, used, out)
 	_sieges_grid(st, f, free, etas, used, out, cx)
 	_hunt(st, f, free, used, out, cx)
 	# Attack plans.
@@ -2923,6 +2925,36 @@ static func _move_grid(st: Dictionary, f: int, out: Array, cx_in: Dictionary = {
 		var id := int(a["id"])
 		if CState.army_index(st, id) >= 0 and int(a["busy"]) == 0 and CState.stance(a) != int(want[id]):
 			CRules.apply_order(st, f, {"t": "stance", "a": id, "s": int(want[id])})
+
+
+## (2026-11-12, docs/AI.md 80; rule e) A faction with no region: every free army not in a siege storms the nearest
+## town of a faction it is at war with (or an independent's) it can reach (turns by etas, then the lower defence, then
+## the lower index), no odds weighed: its men melt away every turn it holds nothing. A town besieged by a third party
+## or in a battle is skipped; one besieged by our side is joined.
+static func _landless6(st: Dictionary, f: int, free: Array, etas: Dictionary, used: Dictionary, out: Array) -> void:
+	for a in free:
+		var id := int(a["id"])
+		if used.has(id) or CRules.siege_role(st, a) != 0 or CRules.afloat(a):
+			continue
+		var et: Array = etas[id]["t"]
+		var best := -1
+		var best_k := 0
+		for t in CData.region_count():
+			var o := CState.owner(st, t)
+			if o == f or not CState.at_war(st, f, o) or int(et[t]) >= CRules.INF or not CState.battle_at(st, t).is_empty():
+				continue
+			var sg := CState.siege_at(st, t)
+			if not sg.is_empty() and not CState.friendly(st, f, int(sg["f"])):
+				continue
+			var k := int(et[t]) * 1000000 + mini(target_defence(st, f, t), 999999)
+			if best < 0 or k < best_k:
+				best = t
+				best_k = k
+		if best >= 0:
+			used[id] = 1
+			if CP.log_on:
+				CP.note(st, {"k": "landless", "f": f, "t": best, "go": 1})
+			_go(out, a, CGrid.site(best), f, CData.MODE_ASSAULT)
 
 
 ## A copy-free view of army a at the default stance (for its full points).

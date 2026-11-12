@@ -343,6 +343,8 @@ static func _build0(st: Dictionary, b: Dictionary, human_f: int = -1, scale_pct:
 		"ai_style": prof[1], "units": units, "terrain": terrain}
 	if prof[2] != [CData.PLAYS_ALL, CData.PLAYS_ALL]:
 		scn["ai_plays"] = prof[2]
+	if prof[3] != [0, 0]:
+		scn["ai_stand"] = prof[3]
 	var cross := river_crossing(st, b)
 	if cross >= 0:
 		# The sim ignores this key for now (the crossing map is the next
@@ -724,14 +726,19 @@ static func _equipment_text(st: Dictionary, r: int) -> String:
 	return "Siege equipment: none yet (artillery only); ladders next turn, a ram and mantlets in %d turns." % RAM_TURNS
 
 
-## [ai_skill per sim side, ai_style per sim side, ai_plays per sim side] for
+## [ai_skill per sim side, ai_style per sim side, ai_plays per sim side, ai_stand per sim side] for
 ## battle b: an AI side its lead faction's (attacker / defender; its plays
 ## CData.plays_of), the players' sides Average / Balanced / every play (the
-## key is left out of the scenario when every side has every play).
+## key is left out of the scenario when every side has every play); ai_stand
+## 1 for an AI side whose faction's campaign knob NO_RETREAT_STAND is on and
+## whose armies fell back once this turn already (half its men or more:
+## CRules.no_retreat "fell"; 2026-11-12), else 0 (left out when both 0).
 static func _ai_profiles(st: Dictionary, b: Dictionary, sim_side: Array, ai: Array) -> Array:
 	var sk := [CP.AVERAGE, CP.AVERAGE]
 	var sy := [CP.BALANCED, CP.BALANCED]
 	var pl := [CData.PLAYS_ALL, CData.PLAYS_ALL]
+	var sd := [0, 0]
+	var arm: Array = CRules.battle_armies(st, b) if CRules.rout_on(st) else [[], []]
 	for cs in 2:
 		var ss := int(sim_side[cs])
 		if not ai.has(ss):
@@ -742,7 +749,16 @@ static func _ai_profiles(st: Dictionary, b: Dictionary, sim_side: Array, ai: Arr
 		sk[ss] = CP.battle_skill(st, f)
 		sy[ss] = CP.style(st, f)
 		pl[ss] = CData.plays_of(f)
-	return [sk, sy, pl]
+		if f >= 0 and CP.of(st, f)[CP.NO_RETREAT_STAND] != 0:
+			var men := 0
+			var fell := 0
+			for a in arm[cs]:
+				men += CState.men(a)
+				if CRules.fell_this_turn(st, a, b):
+					fell += CState.men(a)
+			if men > 0 and fell * 2 >= men:
+				sd[ss] = 1
+	return [sk, sy, pl, sd]
 
 
 ## Reinforcing armies with an edge (b["edge"], version 5) taken out of
@@ -1019,6 +1035,8 @@ static func _build_settlement(st: Dictionary, b: Dictionary, human_f: int, scale
 	res["scenario"]["ai_style"] = prof[1]
 	if prof[2] != [CData.PLAYS_ALL, CData.PLAYS_ALL]:
 		res["scenario"]["ai_plays"] = prof[2]
+	if prof[3] != [0, 0]:
+		res["scenario"]["ai_stand"] = prof[3]
 	_deployment(st, res["scenario"], human_f)
 	_time_limit(st, res["scenario"])
 	var map: Array = []

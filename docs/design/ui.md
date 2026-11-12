@@ -2180,6 +2180,34 @@ The owner: "it would be nice to see which units are poisoned, which are losing v
 - **The tide rule** (no sim state; `StatusMarks.update`, once a sim second): per unit a ring of the last `WIN_SEC` = 8 s of men lost (`u_alive` differences) and of the men its melee opponents lost (enemy units whose box is within `CONTACT_MARGIN` of its box, for units in contact), and the morale (less fright) 8 s ago. Score in men = opponents' losses - own losses - max(0, morale lost - 60) / 25 (a fast fall counts against it). With margin = max(4 men, a quarter of the men fallen on both sides): losing at score <= -margin, winning at >= +margin; a state is kept while the score stays beyond half the margin (hysteresis); any change waits at least `HOLD_SEC` = 3 s after the last; out of melee (`u_fighting`) for 3 s clears it. Seconds skipped at a fast speed are empty slots; a restored snapshot or another battle resets it.
 - **Cost**: one pass over the units a sim second (the opponents' scan for units in contact only, a bounding-box test), no per-soldier work; the drawing a handful of polygons. battle_2000 in 3D, 1280 x 720, 240 frames x 3 alternating rounds: 5.80 ms with the marks off, 5.82 ms on (noise); a full sample 33 us on 26 units.
 - **Tests**: `tests/status_marks_test.gd` (a window, `-- --shots=DIR --tag=NAME`, `--bench`): poisoned units of both sides carry the drop and our card too, the plate's sentence, the winning and losing marks within 10 s of contact on a strong-against-weak pair of melees (8 s), the flame, the zoom rule, the fog rule, the mark row's hit test, a 60 s even melee with at most one change per 3 s, a run with the tracker sampled hashing like one without; `hud_fit_test` `_status_marks_check` (the card's marks inside the card and clear of the stars, the marker's row on screen, at the six sizes); `battle_screen_test` `_marks_cases`. Shots (844 x 390 and 1280 x 720): `~/.cache/sc_status/shots/status_marks_*`.
+- **Known**: the tide counts any casualty of a unit in contact (a missile death too) against the unit, and the opponents' losses are those of every enemy box in contact, so a flank melee with two foes shares their losses between both marks; the mark row is not checked on a device; the long press on a row is touch and mouse hold, no hover plate on a desktop; the icons are drawn by `StatusMarks.draw_mark`, not in the icon gallery.
+
+### The fallen card, the rout line, the no-retreat warnings (as built, 2026-11-12)
+
+The view of campaign_rules.md "Rout losses, shattered armies, landless armies (as built, 2026-11-12)"; it only reads
+the state and its events.
+
+- **Before a battle** (`BattleScreen.pre`, `retreat_lines`; red small lines under the joiners, named `no_retreat_N`),
+  the viewer's side first, then the enemy's: "No retreat: your army fell back once this turn; beaten again, it is
+  destroyed." / "Far from friendly ground: beaten badly (under 25% of its men left), your army is shattered, not
+  withdrawn." and the same of "the enemy" (`CRules.no_retreat`: "fell" or "shatter").
+- **The result card** (`BattleScreen.result`): under the outcome line a red centred line `result_rout` from the
+  battle's event ("The beaten side withdrew before real fighting: the pursuit cost it more. The rout: 140 more men lost
+  in the pursuit."), then a **fallen card** for each army of the battle destroyed after it (`fallen_events`).
+- **The fallen card** (`game/campaign/fallen_card.gd`): a dark red panel, the faction's mark at 64 px (its painted crest
+  or drawn emblem, `Kit.faction_mark`), the title ("Shattered: the army is destroyed", "The army is destroyed", "Melted
+  away") and the line ("A Roman army was destroyed at Capua by Carthage: routed far from friendly ground, 80 of 640 men
+  left; its general slain."). A still panel; the hook for the animation the owner described (Rome 2's commander being
+  killed) is `FallenCard.ANIMATION`: a scene path whose root has `play(event)` replaces the mark when set (empty today).
+- **The turn summary** (`show_summary`): after the chronicle, up to three fallen cards for the turns since last seen:
+  the viewer's armies lost and the enemy armies the viewer destroyed (the event's `by`).
+- **The chronicle and the reports**: `shattered` and `melted` are chronicle rows (an enemy's where the viewer's sight
+  allows); a retreat says what the rout cost ("It lost 48 men in the rout; 1 unit too weak to stand disbanded."); a
+  battle row adds the early withdrawal and the rout; the player's own armies' attrition with no land ("A Pirate army
+  lost 40 men with no land left to hold (310 left): retake a town to stop it."); "Rome's last army has melted away:
+  Rome is eliminated."
+- Tests: battle_screen_test (the rout line and the fallen card on the result card), campaign_test `_rout_rules` (the
+  warning, the lines, the card's title). No device check.
 - **Known**: the tide counts any casualty of a unit in contact (a missile death too) against the unit, and the opponents' losses are those of every enemy box in contact, so a flank melee with two foes shares their losses between both marks; the mark row is not checked on a device; the long press on a row is touch and mouse hold (the desktop hover and the fire marks came 2026-11-12, below; the tide there counts melee deaths only and the icons are in the gallery).
 
 #### Fire and melee apart, hover (as built, 2026-11-12)

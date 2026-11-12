@@ -88,6 +88,9 @@ var ai_alliances := -1
 var vetm := {}               # this seed's veterancy tallies (the --json line's "vet"): units by level per faction at turns 30 and 60, retrains; and its end ("end": eliminated turn per faction, battles, field)
 var bldm := {}               # (2026-11-09, docs/AI.md 76) this seed's build order and roster (the --json line's "bld"): best chain levels per faction at turns 20 / 40 / 60, recruits per unit row, the first turn each roster row's buildings stood in a region of the faction, retrains, the siege-guns counters
 var rtm := {}                # (2026-11-09, the overland retreat) this seed's retreats in the --json line "rt": by how (land, far, fleet, held; "sea" an old-rule retreat that changed landmass), destroyed, army-turns with the cell outside the region ("mismatch"), army-turns on a landmass where the faction owns nothing and no own fleet is beside ("stranded"), the longest such run
+var routm := {}              # (2026-11-12, rout losses and shattered armies) this seed's beaten armies (the --json line's "rout"; CRules.tap rows): battles, beaten armies by the share of their starting men left after the battle ("size": wiped, under 10 %, 10-25, 25-50, 50+), where they stood ("where"), their fates ("fate"), the men the rout took ("rout_men"), battles the loser left having lost under 10 % ("early": by attacker / defender, fought or formula), chases (the same army beaten by the same enemy again within 3 turns), retreats an army made in one turn after a beaten battle ("per_turn"), landless factions (alive with no region: faction-turns, army-turns, the longest run, by faction), eliminations by turn ("elim") and how ("elim_how": "melted", its last army melted away)
+var _rout_seen := {}          # "army:winner faction" -> the last turn it was beaten by that faction (chases)
+var _landless_run := {}       # faction -> consecutive turns alive with no region
 var dipm := {}               # this seed's diplomacy tallies (wars, calls, alliances, trust gains), in the --json line
 var lanem := {}              # (2026-11-09, lanes trade by agreement) this seed's lane trade (the --json line's "lane"): per faction key [lane income, total income, turns alive, lane income from ports of another owner at peace without a treaty (paid), its potential (the halves), paying lanes] summed over the turns; trade agreements and alliances standing at turns 20 / 40 / 60; trade agreements made and ended; the AI's trade proposals and acceptances (CP counters)
 var _tr_allies: Array = []   # trace: the traced faction's allies at the end of the last turn
@@ -167,7 +170,7 @@ func _init() -> void:
 	for sd in range(seed0, seed0 + seeds):
 		var h1 := _run(sd, true)
 		if jf != null:
-			jf.store_line(JSON.stringify({"probe": "campaign_sim", "pack": pack, "seed": 1000 + sd * 77, "hash": h1, "fmt": fmt, "dip": dipm, "vet": vetm, "bld": bldm, "lane": lanem, "rt": rtm}))
+			jf.store_line(JSON.stringify({"probe": "campaign_sim", "pack": pack, "seed": 1000 + sd * 77, "hash": h1, "fmt": fmt, "dip": dipm, "vet": vetm, "bld": bldm, "lane": lanem, "rt": rtm, "rout": routm}))
 			jf.flush()
 		if twice and _run(sd, false) != h1:
 			print("NOT DETERMINISTIC: seed %d" % (1000 + sd * 77))
@@ -420,10 +423,17 @@ func _run(sd: int, verbose: bool) -> String:
 			"alliances_left": 0, "kept_faith": 0, "town_gain": 0, "battle_gain": 0}
 		rtm = {"land": 0, "far": 0, "fleet": 0, "held": 0, "sea": 0, "destroyed": 0, "mismatch": 0, "stranded": 0, "stranded_run": 0, "position_fixed": 0}
 		var strand_run := {}
+		routm = {"battles": 0, "beaten": 0, "size": {}, "where": {}, "fate": {}, "rout_men": 0, "early": {}, "chases": 0,
+			"per_turn": {}, "landless": {}, "landless_turns": 0, "landless_armies": 0, "landless_run": 0, "elim": {}, "elim_how": {},
+			"shattered": 0, "attrit_men": 0, "melted": 0}
+		_rout_seen = {}
+		_landless_run = {}
+		CRules.tap = []
 		for t in turns:
 			var t0 := Time.get_ticks_usec()
 			st = CTurn.resolve_turn(st, [])
 			_retreat_tally(st, t, strand_run)
+			_rout_tally(st, t)
 			for e in st["events"]:
 				if int(e["turn"]) != t:
 					continue
@@ -784,6 +794,87 @@ func _retreat_tally(st: Dictionary, t: int, run: Dictionary) -> void:
 	run.clear()
 	for id in now:
 		run[id] = now[id]
+
+
+## (2026-11-12, rout losses and shattered armies) The beaten armies of turn t (CRules.tap rows; routm). A summary,
+## never state.
+func _rout_tally(st: Dictionary, t: int) -> void:
+	var per := {}  # army id -> retreats after a beaten battle this turn
+	for row in CRules.tap:
+		routm["battles"] += 1
+		if int(row["draw"]) != 0:
+			continue
+		var lm := 0
+		var l0 := 0
+		for ar in row["armies"]:
+			l0 += int(ar[2])
+			lm += int(ar[2]) - int(ar[3])
+		if l0 > 0 and lm * 100 < l0 * 10:
+			var ek := "%s_%s" % ["att" if int(row["w"]) == 1 else "def", "formula" if str(row["mode"]) == "formula" else "fought"]
+			routm["early"][ek] = int(routm["early"].get(ek, 0)) + 1
+		for ar in row["armies"]:
+			var fate := str(ar[5])
+			routm["fate"][fate] = int(routm["fate"].get(fate, 0)) + 1
+			if fate == "reinf":
+				continue
+			routm["beaten"] += 1
+			var m0 := maxi(int(ar[2]), 1)
+			var m2 := int(ar[6])
+			var sk := "wiped"
+			if fate == "wiped" or fate == "destroyed" or fate == "shattered":
+				sk = "wiped" if fate == "wiped" else ("destroyed" if fate == "destroyed" else "shattered")
+			elif m2 * 100 < m0 * 10:
+				sk = "lt10"
+			elif m2 * 100 < m0 * 25:
+				sk = "10_25"
+			elif m2 * 100 < m0 * 50:
+				sk = "25_50"
+			else:
+				sk = "50up"
+			routm["size"][sk] = int(routm["size"].get(sk, 0)) + 1
+			if str(ar[4]) != "":
+				routm["where"][str(ar[4])] = int(routm["where"].get(str(ar[4]), 0)) + 1
+			if fate != "wiped" and fate != "destroyed" and fate != "shattered":
+				routm["rout_men"] = int(routm["rout_men"]) + maxi(int(ar[3]) - m2, 0)
+			if fate == "land" or fate == "far" or fate == "fleet" or fate == "held":
+				per[int(ar[0])] = int(per.get(int(ar[0]), 0)) + 1
+			var ck := "%d:%d" % [int(ar[0]), int(row["wf"])]
+			if _rout_seen.has(ck) and int(row["t"]) - int(_rout_seen[ck]) <= 3:
+				routm["chases"] += 1
+			_rout_seen[ck] = int(row["t"])
+	(CRules.tap as Array).clear()
+	for e in st["events"]:
+		if int(e["turn"]) != t:
+			continue
+		match str(e["k"]):
+			"shattered":
+				routm["shattered"] += 1
+			"attrition":
+				routm["attrit_men"] = int(routm["attrit_men"]) + int(e.get("men", 0))
+			"melted":
+				routm["melted"] += 1
+			"eliminated":
+				routm["elim"][str(CData.FACTIONS[int(e["f"])]["key"])] = t + 1
+				if str(e.get("how", "")) != "":
+					routm["elim_how"][str(CData.FACTIONS[int(e["f"])]["key"])] = str(e["how"])
+	for id in per:
+		var pk := str(per[id])
+		routm["per_turn"][pk] = int(routm["per_turn"].get(pk, 0)) + 1
+	for f in CState.nf():
+		var fk := str(CData.FACTIONS[f]["key"])
+		if not CState.alive(st, f) or not CState.regions_of(st, f).is_empty():
+			_landless_run.erase(f)
+			continue
+		_landless_run[f] = int(_landless_run.get(f, 0)) + 1
+		routm["landless_turns"] += 1
+		var na := CState.armies_of(st, f).size()
+		routm["landless_armies"] = int(routm["landless_armies"]) + na
+		routm["landless_run"] = maxi(int(routm["landless_run"]), int(_landless_run[f]))
+		var lr: Array = routm["landless"].get(fk, [0, 0, 0])
+		lr[0] = int(lr[0]) + 1
+		lr[1] = int(lr[1]) + na
+		lr[2] = maxi(int(lr[2]), int(_landless_run[f]))
+		routm["landless"][fk] = lr
 
 
 func _army_lands(st: Dictionary) -> Dictionary:

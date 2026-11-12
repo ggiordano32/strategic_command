@@ -2125,6 +2125,13 @@ static func _garrison_type(f: int, kind: String, tier: int) -> String:
 # -------------------------------------------------------- battle outcome ---
 
 ## Apply a battle's outcome (see the header) and remove the battle.
+## Test aid (tests/campaign_sim.gd, the --json "rout" summary): when an Array, apply_outcome appends one row per land
+## battle {t, mode, kind, w (winner side), wf / lf (the sides' lead factions), ticks, lpct (the loser's men lost, %),
+## early, armies [[id, f, men at the start, after the losses, where it stood, its fate, after the rout]]}. Never read
+## by the rules; not state.
+static var tap = null
+
+
 static func apply_outcome(st: Dictionary, bid: int, outcome: Dictionary) -> void:
 	var b := CState.battle(st, bid)
 	if b.is_empty():
@@ -2162,9 +2169,16 @@ static func apply_outcome(st: Dictionary, bid: int, outcome: Dictionary) -> void
 	var lost := [0, 0]
 	var before := [0, 0]
 	var arm := battle_armies(st, b)
+	var tap_men := {}  # (tap) army id -> [side, faction, men at the start]
+	var men0 := {}  # (version 10, rout losses) army id -> men at the start of the battle
+	var rout := rout_on(st)
 	for s in 2:
 		for a in arm[s]:
 			before[s] += CState.men(a)
+			if rout:
+				men0[int(a["id"])] = CState.men(a)
+			if tap != null:
+				tap_men[int(a["id"])] = [s, int(a["f"]), CState.men(a)]
 	# Veterancy (settings.vet): who fought, each side's strength, men and kills before the losses.
 	var vet := vet_on(st)
 	var vrows: Array = []  # [unit entry, campaign side, men before, outcome row, army id, nth of its type]
@@ -2244,29 +2258,43 @@ static func apply_outcome(st: Dictionary, bid: int, outcome: Dictionary) -> void
 	# (2026-11-09, version 10 on the grid) A draw moves nobody: both sides stay where they fought (it used to count as
 	# the defender's win, so the attacker fell back; a drawn sortie already left the besiegers in place).
 	var drawn := int(outcome.get("draw", 0)) != 0 and CState.grid_on(st) and int(st.get("version", 0)) >= 10
+	var rc := {}  # (version 10) the rout context of _beaten10 (rules a-d); empty: the retreat as before
+	if rout and not drawn:
+		var omode := str(outcome.get("mode", "formula"))
+		var early := omode != "formula" and int(before[loser]) > 0 and int(lost[loser]) * 100 < int(before[loser]) * EARLY_LOSS_PCT \
+			and (int(outcome.get("forfeit", 0)) != 0 or int(outcome.get("ticks", 1 << 30)) <= EARLY_TICKS)
+		rc = {"turn": int(b.get("turn", st["turn"])), "early": early, "horse": _horse(arm[winner]), "men0": men0,
+			"by": int(b["att_f"]) if winner == 0 else int(b["def_f"]), "vet": vet_ev, "rout": 0, "lost": 0}
+	var tap_ev := (st["events"] as Array).size()
+	var tap_at := {}  # (tap) army id -> [men after the losses, where it stood]
+	if tap != null:
+		for a in arm[loser]:
+			tap_at[int(a["id"])] = [CState.men(a), _tap_where(st, a)]
 	for a in arm[loser]:
 		a["busy"] = 0
 		if (b["reinf"] as Array).has(int(a["id"])) or drawn:
 			continue
 		if CState.grid_on(st) and not open_field and not field and loser == 1 and not inside(st, a):
 			# Version 6: the owner's field armies beaten at the walls fall back.
-			_retreat(st, a, -1, true, bc, app)
+			_lose(st, a, -1, true, bc, app, rc)
 			continue
 		if open_field:
 			# Back along the way it came, else the nearest friendly region.
-			_retreat(st, a, _origin(st, b, a), true, bc, app)
+			_lose(st, a, _origin(st, b, a), true, bc, app, rc)
 			continue
 		if field:
 			if loser == 0:
 				# The siege is broken: the besiegers fall back to where they
 				# came from, else to the nearest friendly region.
-				_retreat(st, a, _origin(st, b, a), true, bc, app)
+				_lose(st, a, _origin(st, b, a), true, bc, app, rc)
 			elif _arrived(b, a) or (CState.grid_on(st) and not inside(st, a)):
-				_retreat(st, a, _origin(st, b, a), false, bc, app)  # the relief is beaten off
+				_lose(st, a, _origin(st, b, a), false, bc, app, rc)  # the relief is beaten off
 			continue  # the armies inside stay behind their walls
-		_retreat(st, a, _origin(st, b, a) if loser == 0 else -1, false, bc, app)
+		_lose(st, a, _origin(st, b, a) if loser == 0 else -1, false, bc, app, rc)
 	for a in arm[winner]:
 		a["busy"] = 0
+	if tap != null:
+		_tap_row(st, b, outcome, winner, before, lost, tap_men, tap_at, tap_ev, drawn)
 	var new_owner := -1
 	var sacked := -1
 	if open_field:
@@ -2319,6 +2347,14 @@ static func apply_outcome(st: Dictionary, bid: int, outcome: Dictionary) -> void
 		ev["sacked"] = 1
 	if int(outcome.get("fort_holds", 0)) != 0 and winner == 0 and new_owner < 0 and sacked < 0:
 		ev["fort_holds"] = 1
+	if not rc.is_empty():
+		# (version 10, rout losses) the loser's rout and armies destroyed; a withdrawal before real fighting
+		if bool(rc["early"]):
+			ev["early"] = 1
+		if int(rc["rout"]) > 0:
+			ev["rout"] = int(rc["rout"])
+		if int(rc["lost"]) > 0:
+			ev["shattered"] = int(rc["lost"])
 	if not vet_ev.is_empty():
 		ev["vet"] = vet_ev  # (veterancy) levels gained and lost: [faction, army id, unit key, nth of its type, level, was]
 	event(st, ev)
@@ -2574,6 +2610,71 @@ static func _capture(st: Dictionary, r: int, f: int, how: String = "") -> void:
 		for a in olds:
 			if int(a["busy"]) == 0 and not CState.friendly(st, int(a["f"]), f):
 				_retreat(st, a, -1, false, CGrid.site(r) if CState.grid_on(st) else -1)
+
+
+## A beaten army falls back: version 10 (rc not empty) by rules (a)-(c) (_beaten10), else _retreat as before.
+static func _lose(st: Dictionary, a: Dictionary, prefer: int, far: bool, bc: int, app: int, rc: Dictionary) -> void:
+	if rc.is_empty():
+		_retreat(st, a, prefer, far, bc, app)
+	else:
+		_beaten10(st, a, far, bc, app, rc)
+
+
+## (tap) Where army a stands: "own", "friend" (CState.friendly), "peace" (a faction not at war), "hostile" (at war),
+## "indep" (an independent region), "sea" (afloat or no region).
+static func _tap_where(st: Dictionary, a: Dictionary) -> String:
+	var r := CGrid.region(CState.cell(a)) if CState.grid_on(st) else int(a["r"])
+	if r < 0:
+		return "sea"
+	var o := CState.owner(st, r)
+	var f := int(a["f"])
+	if o == f:
+		return "own"
+	if o < 0:
+		return "indep"
+	if CState.friendly(st, f, o):
+		return "friend"
+	return "hostile" if CState.dip(st, f, o) == CState.WAR else "peace"
+
+
+## (tap) The row of a land battle just applied (see `tap`).
+static func _tap_row(st: Dictionary, b: Dictionary, outcome: Dictionary, winner: int, before: Array, lost: Array,
+		men: Dictionary, at: Dictionary, ev0: int, drawn: bool) -> void:
+	var loser := 1 - winner
+	var rows: Array = []
+	var ids: Array = men.keys()
+	ids.sort()
+	var evs: Array = st["events"]
+	for id in ids:
+		var m: Array = men[id]
+		if int(m[0]) != loser:
+			continue
+		var fate := "stay"
+		var after := 0
+		var where := ""
+		if not at.has(id):
+			fate = "wiped"
+		else:
+			after = int(at[id][0])
+			where = str(at[id][1])
+			if (b["reinf"] as Array).has(int(id)):
+				fate = "reinf"
+			for i in range(ev0, evs.size()):
+				var e: Dictionary = evs[i]
+				if int(e.get("army", -2)) != int(id):
+					continue
+				if str(e["k"]) == "retreat":
+					fate = str(e.get("how", "land"))
+				elif str(e["k"]) == "destroyed" or str(e["k"]) == "shattered":
+					fate = str(e["k"])
+		var now := CState.army(st, int(id))
+		var men2 := CState.men(now) if not now.is_empty() else (0 if fate != "fleet" else after)
+		rows.append([int(id), int(m[1]), int(m[2]), after, where, fate, men2])
+	var lpct := int(lost[loser]) * 100 / maxi(int(before[loser]), 1)
+	(tap as Array).append({"t": int(st["turn"]), "mode": str(outcome.get("mode", "formula")), "kind": str(b.get("kind", "")),
+		"w": winner, "draw": 1 if drawn else 0, "wf": int(b["att_f"]) if winner == 0 else int(b["def_f"]),
+		"lf": int(b["att_f"]) if loser == 0 else int(b["def_f"]), "ticks": int(outcome.get("ticks", -1)),
+		"forfeit": int(outcome.get("forfeit", 0)), "lpct": lpct, "armies": rows})
 
 
 ## Move a beaten army to a neighbouring friendly region (its origin if
@@ -3271,6 +3372,7 @@ static func end_of_turn(st: Dictionary) -> void:
 						unit["n"] = maxi(int(unit["n"]) - maxi(int(unit["n"]) * CData.DEBT_DESERTION / 100, 1), 0)
 			event(st, {"k": "debt", "f": f, "treasury": int(fs["treasury"])})
 	_mend_walls(st)
+	var landless_f := _landless_attrition(st)  # (version 10, rule e) a faction with no region: its armies attrit
 	for a in st["armies"]:
 		var keep: Array = []
 		for unit in a["units"]:
@@ -3287,7 +3389,7 @@ static func end_of_turn(st: Dictionary) -> void:
 		var r := int(a["r"])
 		if int(a["busy"]) != 0 or int(st["factions"][f]["treasury"]) < 0 or siege_role(st, a) != 0:
 			continue
-		if not CState.friendly(st, f, CState.owner(st, r)):
+		if not CState.friendly(st, f, CState.owner(st, r)) or landless_f.has(f):
 			continue
 		for unit in a["units"]:
 			var ty := CState.unit_type(unit)
@@ -3452,6 +3554,8 @@ static func check_eliminations(st: Dictionary) -> void:
 			continue
 		if not CState.regions_of(st, f).is_empty() or CSea.afloat(st, f):
 			continue  # (N2: pirates live on while they have a ship)
+		if rout_on(st) and not CState.armies_of(st, f).is_empty():
+			continue  # (version 10, rule e) landless, it lives while it has armies in the field (they attrit)
 		if st.has("story") and (load("res://campaign/cstory.gd") as GDScript).call("spared", st, f):
 			continue  # (a story campaign: the captain is fished out of the surf at the end of the turn)
 		fs["alive"] = 0
@@ -3466,7 +3570,12 @@ static func check_eliminations(st: Dictionary) -> void:
 			if int(p["from"]) != f and int(p["to"]) != f:
 				kp.append(p)
 		st["proposals"] = kp
-		event(st, {"k": "eliminated", "f": f})
+		var ee := {"k": "eliminated", "f": f}
+		if rout_on(st):
+			for e in st["events"]:
+				if str(e["k"]) == "melted" and int(e["f"]) == f and int(e["turn"]) == int(st["turn"]):
+					ee["how"] = "melted"  # (rule e) its last army melted away
+		event(st, ee)
 	# Battles whose attackers are all gone end: the defenders hold.
 	var keepb: Array = []
 	for b in st["battles"]:
@@ -3592,7 +3701,8 @@ const CHRONICLE_KINDS := ["battle", "captured", "destroyed", "eliminated", "war"
 	"char_captured", "char_wounded", "ransom", "sea_battle", "flota", "flota_arrived", "sack", "marque", "marque_end",
 	"blockade", "storm", "storm_hit", "storm_end", "captain_rise", "captain_fame", "captain_fate", "galleon_taken",
 	"galleon_lost", "flota_held", "lane_raided", "story", "fleet_taken",
-	"alliance", "alliance_notice", "alliance_left", "passage", "call_answered", "call_sat_out", "gold_gift", "position_fixed", "fleet_fixed", "march_dropped"]
+	"alliance", "alliance_notice", "alliance_left", "passage", "call_answered", "call_sat_out", "gold_gift", "position_fixed", "fleet_fixed", "march_dropped",
+	"shattered", "melted"]
 const CHRONICLE_TURNS := 60
 
 
@@ -4631,6 +4741,14 @@ const RETREAT_R := 5
 
 
 static func _retreat10(st: Dictionary, a: Dictionary, battle_cell: int, app: int, far: bool) -> void:
+	_retreat_go10(st, a, _retreat_plan10(st, a, battle_cell, app, far))
+
+
+## (2026-11-12) The search of _retreat10, nothing moved: {"c": the cell (-1 none), "how": "land" | "far" | "fleet" |
+## "held" | "none" (destroyed: no cell and not far), "fleet": the fleet's id for "fleet" (else -1), "friend": 1 when a
+## cell of a friendly region (CState.friendly: its own, a team-mate's or an ally's) lies within its retreat reach (the
+## same flood: land steps through cells its side may enter, within RETREAT_R; the shattered test, rout losses)}.
+static func _retreat_plan10(st: Dictionary, a: Dictionary, battle_cell: int, app: int, far: bool) -> Dictionary:
 	var f := int(a["f"])
 	var start := CState.cell(a)
 	var bc := battle_cell if battle_cell >= 0 else start
@@ -4638,6 +4756,7 @@ static func _retreat10(st: Dictionary, a: Dictionary, battle_cell: int, app: int
 	var zm := zone_mask(st, f)
 	var best := -1
 	var best_s := -(1 << 30)
+	var friend := 0
 	var seen := PackedByteArray()
 	seen.resize(CGrid.count())
 	seen.fill(0)
@@ -4653,48 +4772,300 @@ static func _retreat10(st: Dictionary, a: Dictionary, battle_cell: int, app: int
 				continue
 			seen[v] = 1
 			q.append(v)
+			var fr := CState.friendly(st, f, CState.owner(st, CGrid.region(v)))
+			if fr:
+				friend = 1
 			if zm[v] != 0 or CGrid.cheb(v, bc) < 2 or CGrid.site_region(v) >= 0 or not _line_dry(start, v):
 				continue
 			var sc := CGrid.d2(v, bc) * 4
-			if CState.friendly(st, f, CState.owner(st, CGrid.region(v))):
+			if fr:
 				sc += 40
 			if app >= 0 and CGrid.sector(bc, v) == app:
 				sc += 20
 			if sc > best_s:
 				best_s = sc
 				best = v
-	var from := int(a["r"])
 	var how := "land"
 	if best < 0 and far:
-		best = _nearest_friendly_overland(st, f, start, from, blk)
+		best = _nearest_friendly_overland(st, f, start, int(a["r"]), blk)
 		how = "far"
 	if best < 0:
 		var fl := _retreat_fleet(st, a)
 		if not fl.is_empty():
-			var i := CState.army_index(st, int(a["id"]))
-			(st["armies"] as Array).remove_at(i)
-			_drop_march(a)
-			a["stance"] = CData.ST_DEFAULT
-			a["moved"] = 1
-			a["mp"] = 0
-			(fl["carry"] as Array).append(a)
-			event(st, {"k": "retreat", "f": f, "r": from, "to": from, "army": int(a["id"]), "x": int(a["x"]), "y": int(a["y"]),
-				"how": "fleet", "fleet": int(fl["id"])})
-			return
+			return {"c": -1, "how": "fleet", "fleet": int(fl["id"]), "friend": friend}
 		if not far:
-			event(st, {"k": "destroyed", "f": f, "r": from, "army": int(a["id"]), "men": CState.men(a)})
-			st["armies"].erase(a)
-			return
+			return {"c": -1, "how": "none", "fleet": -1, "friend": friend}
 		best = start
 		how = "held"
-	CState.place(a, best)
+	return {"c": best, "how": how, "fleet": -1, "friend": friend}
+
+
+## (2026-11-12) Carry out a retreat planned by _retreat_plan10 (the version 10 retreat as built 2026-11-09). `extra`
+## goes into the retreat event (the rout's "rout" men and "disb" units); version 10 with rout_on stamps the army "fell"
+## (the turn: one retreat a turn, rule (c)).
+static func _retreat_go10(st: Dictionary, a: Dictionary, p: Dictionary, extra: Dictionary = {}) -> void:
+	var f := int(a["f"])
+	var from := int(a["r"])
+	var how := str(p["how"])
+	if how == "fleet":
+		var fl := CFleet.fleet(st, int(p["fleet"]))
+		var i := CState.army_index(st, int(a["id"]))
+		(st["armies"] as Array).remove_at(i)
+		_drop_march(a)
+		a["stance"] = CData.ST_DEFAULT
+		a["moved"] = 1
+		a["mp"] = 0
+		if not extra.is_empty():
+			a["fell"] = int(st["turn"])
+		(fl["carry"] as Array).append(a)
+		var ef := {"k": "retreat", "f": f, "r": from, "to": from, "army": int(a["id"]), "x": int(a["x"]), "y": int(a["y"]),
+			"how": "fleet", "fleet": int(fl["id"])}
+		ef.merge(extra)
+		event(st, ef)
+		return
+	if how == "none":
+		event(st, {"k": "destroyed", "f": f, "r": from, "army": int(a["id"]), "men": CState.men(a)})
+		st["armies"].erase(a)
+		return
+	CState.place(a, int(p["c"]))
 	a["moved"] = 1
 	a["mp"] = 0
 	_drop_march(a)
 	if CState.stance(a) == CData.ST_FORTIFY:
 		a["stance"] = CData.ST_DEFAULT
-	event(st, {"k": "retreat", "f": f, "r": from, "to": int(a["r"]), "army": int(a["id"]), "x": int(a["x"]), "y": int(a["y"]),
-		"how": how})
+	if not extra.is_empty():
+		a["fell"] = int(st["turn"])
+	var e := {"k": "retreat", "f": f, "r": from, "to": int(a["r"]), "army": int(a["id"]), "x": int(a["x"]), "y": int(a["y"]),
+		"how": how}
+	e.merge(extra)
+	event(st, e)
+
+
+# ------------------------------------ rout losses, shattered armies, landless armies ---
+# (2026-11-12; docs/design/campaign_rules.md "Rout losses, shattered armies, landless armies (as built, 2026-11-12)")
+# Version 10 on the grid only (rout_on); formats 6 and 8 keep the rules before. A beaten army that falls back loses a
+# further share of every unit in the pursuit (rule a); one below a strength floor in land not its own or an ally's with
+# no friendly region within its retreat reach is destroyed (shattered, rule b); one that already fell back this turn
+# ("fell", the turn) cannot fall back again and is destroyed if beaten (rule c); a fought battle left before real
+# fighting costs more in the rout (rule d); a faction with no region lives while it has armies, which attrit every turn
+# (rule e). Events: shattered {f, r, army, men, men0, why "floor" | "twice" | "rout", by, x, y, gen 1 (it had a
+# general), hero (his name)}, destroyed (no cell; + men0, why "nowhere", by, gen, hero), retreat + rout (men lost in the
+# rout) and disb (units disbanded), attrition {f, army, r, men, left}, melted {f, army, r, men, gen, hero}, battle +
+# early 1, rout (the loser's men lost in the rout), shattered (armies destroyed); eliminated + how "melted".
+# State: an army's optional "fell" (absent: it has not fallen back; cleared once stale by clear_fell).
+const ROUT_BASE_PCT := 10       # (a) % of each unit's men a beaten army loses in the pursuit ...
+const ROUT_HORSE_PCT := 5       # ... + this when the winners have horse (ROUT_HORSE_SHARE % of their men or more) ...
+const ROUT_HORSE_SHARE := 15
+const ROUT_FAR_PCT := 5         # ... + this on the far fallback or holding its ground (no cell within reach) ...
+const ROUT_EARLY_PCT := 10      # ... + this when it left a fought battle before real fighting (rule d)
+const ROUT_KEEP_PCT := 10       # a beaten unit left under this % of its full size ...
+const ROUT_KEEP_MEN := 5        # ... or under this many men disbands
+const SHATTER_PCT := 25         # (b) under this % of the men it started the battle with ...
+const SHATTER_MEN := 60         # ... or under this many men in all, in land not its own or an ally's, no friendly region within reach
+const EARLY_LOSS_PCT := 10      # (d) a fought (or auto-resolved) battle's loser that lost under this % of its men ...
+const EARLY_TICKS := 3000       # ... and the battle over within this many ticks (5 minutes; or the player left it)
+const LANDLESS_PCT := 20        # (e) a landless faction's army loses this % of each unit's men a turn (at least 1) ...
+const LANDLESS_HOSTILE_PCT := 25  # ... in land of an enemy at war or an independent's (or afloat)
+
+
+static func rout_on(st: Dictionary) -> bool:
+	return CState.grid_on(st) and int(st.get("version", 0)) >= 10
+
+
+## Rule (c): army a fell back already in the turn of battle b (its "fell" stamp is the battle's turn; without b the
+## current turn).
+static func fell_this_turn(st: Dictionary, a: Dictionary, b: Dictionary = {}) -> bool:
+	return rout_on(st) and a.has("fell") and int(a["fell"]) == int(b.get("turn", st["turn"]))
+
+
+## Why army a, beaten in battle b, would not fall back as usual: "fell" (it fell back once this turn: destroyed if
+## beaten), "shatter" (it stands in land not its own or an ally's with no friendly region within its retreat reach:
+## beaten below SHATTER_PCT % of its men, or under SHATTER_MEN, it is destroyed), "" neither (or not version 10). The
+## battle card's warning and the campaign AI's stand (CBattle._ai_profiles).
+static func no_retreat(st: Dictionary, b: Dictionary, a: Dictionary) -> String:
+	if not rout_on(st) or a.is_empty():
+		return ""
+	if fell_this_turn(st, a, b):
+		return "fell"
+	if _where_ok(st, a):
+		return ""
+	var bc := CGrid.at(int(b["x"]), int(b["y"])) if b.has("x") else -1
+	return "" if int(_retreat_plan10(st, a, bc, -1, true)["friend"]) != 0 else "shatter"
+
+
+## Army a stands in land of its own or a friendly faction (CState.friendly).
+static func _where_ok(st: Dictionary, a: Dictionary) -> bool:
+	var r := CGrid.region(CState.cell(a))
+	return r >= 0 and CState.friendly(st, int(a["f"]), CState.owner(st, r))
+
+
+## The winners have horse: cavalry men at least ROUT_HORSE_SHARE % of their men.
+static func _horse(armies: Array) -> bool:
+	var cav := 0
+	var all := 0
+	for a in armies:
+		for u in a["units"]:
+			var ty := CState.unit_type(u)
+			all += int(u["n"])
+			if ty >= 0 and UT.cls(ty) == UT.CLS_CAV:
+				cav += int(u["n"])
+	return all > 0 and cav * 100 >= all * ROUT_HORSE_SHARE
+
+
+## Rules (a)-(c) for beaten army a of a version 10 battle (rc: apply_outcome's rout context {turn, early, horse, men0,
+## by, vet, rout, lost}): fell back once this turn already: destroyed; else the retreat planned, the rout losses taken,
+## and destroyed when nothing is left, when it has no cell and may not hold (an assault's attackers, as before), or when
+## shattered; else it falls back (its event carries the rout).
+static func _beaten10(st: Dictionary, a: Dictionary, far: bool, bc: int, app: int, rc: Dictionary) -> void:
+	var men0 := int((rc["men0"] as Dictionary).get(int(a["id"]), CState.men(a)))
+	if fell_this_turn(st, a, {"turn": int(rc["turn"])}):
+		_army_lost(st, a, "twice", men0, rc)
+		return
+	var where_ok := _where_ok(st, a)
+	var p := _retreat_plan10(st, a, bc, app, far)
+	var how := str(p["how"])
+	var pct := ROUT_BASE_PCT
+	if bool(rc["horse"]):
+		pct += ROUT_HORSE_PCT
+	if how == "far" or how == "held":
+		pct += ROUT_FAR_PCT
+	if bool(rc["early"]):
+		pct += ROUT_EARLY_PCT
+	var m1 := CState.men(a)
+	var cut := _rout_cut(st, a, pct, rc)
+	rc["rout"] = int(rc["rout"]) + int(cut[0])
+	if CState.unit_count(a) == 0:
+		_army_lost(st, a, "rout", men0, rc)
+		return
+	if how == "none":
+		_army_lost(st, a, "nowhere", men0, rc)
+		return
+	var m2 := CState.men(a)
+	if how != "fleet" and not where_ok and int(p["friend"]) == 0 and (m2 * 100 < men0 * SHATTER_PCT or m2 < SHATTER_MEN):
+		_army_lost(st, a, "floor", men0, rc)
+		return
+	_retreat_go10(st, a, p, {"rout": m1 - m2, "disb": int(cut[1])})
+
+
+## The rout losses: pct % of each unit's men (rounded down); a unit left under ROUT_KEEP_PCT % of its full size or
+## under ROUT_KEEP_MEN disbands; veterancy's bled-white rule as written (a unit the rout takes below VET_BLED_PCT % of its
+## full size drops a level; the row goes to the battle event's "vet"). Returns [men lost, units disbanded].
+static func _rout_cut(st: Dictionary, a: Dictionary, pct: int, rc: Dictionary) -> Array:
+	var lost := 0
+	var disb := 0
+	var keep: Array = []
+	var vet := vet_on(st)
+	var units: Array = a["units"]
+	for k in units.size():
+		var unit: Dictionary = units[k]
+		var n := int(unit["n"])
+		var full := maxi(UT.size_of(CState.unit_type(unit)), 1)
+		var n2 := n - n * pct / 100
+		if n2 < ROUT_KEEP_MEN or n2 * 100 < full * ROUT_KEEP_PCT:
+			lost += n
+			disb += 1
+			continue
+		lost += n - n2
+		unit["n"] = n2
+		if vet and unit.has("xp"):
+			var lv := CState.vet_level(unit)
+			if lv > 0 and n * 100 >= full * VET_BLED_PCT and n2 * 100 < full * VET_BLED_PCT:
+				unit["xp"] = CState.VET_XP[lv - 1]
+				var nth := 1
+				for k2 in k:
+					if str(units[k2]["t"]) == str(unit["t"]):
+						nth += 1
+				(rc["vet"] as Array).append([int(a["f"]), int(a["id"]), str(unit["t"]), nth, lv - 1, lv])
+		keep.append(unit)
+	a["units"] = keep
+	return [lost, disb]
+
+
+## Army a is destroyed after a battle (rule b, c, or no cell): its event (shattered, or destroyed for "nowhere") with
+## its general and hero named for the line; its characters follow CChars.sweep (a hero reaches the nearest city of
+## ours wounded, or is taken).
+static func _army_lost(st: Dictionary, a: Dictionary, why: String, men0: int, rc: Dictionary) -> void:
+	var e := _lost_event(st, a, "destroyed" if why == "nowhere" else "shattered")
+	e["men0"] = men0
+	e["why"] = why
+	e["by"] = int(rc["by"])
+	event(st, e)
+	rc["lost"] = int(rc["lost"]) + 1
+	st["armies"].erase(a)
+
+
+## The event row of army a gone (k shattered, destroyed or melted): f, r, army, men, x, y; gen 1 when it had a general;
+## hero: the name of its hero.
+static func _lost_event(st: Dictionary, a: Dictionary, k: String) -> Dictionary:
+	var e := {"k": k, "f": int(a["f"]), "r": int(a["r"]), "army": int(a["id"]), "men": CState.men(a),
+		"x": int(a.get("x", -1)), "y": int(a.get("y", -1))}
+	if CState.generals(a) > 0:
+		e["gen"] = 1
+	var hero := CChars.in_slot(st, int(a["id"]), CChars.SLOT_HERO)
+	if not hero.is_empty():
+		e["hero"] = str(hero.get("name", ""))
+	return e
+
+
+## Rule (c) bookkeeping: a "fell" stamp older than the current turn is dropped (armies ashore and aboard). Start of
+## resolve_turn, version 10.
+static func clear_fell(st: Dictionary) -> void:
+	if not rout_on(st):
+		return
+	var t := int(st["turn"])
+	var lists: Array = [st["armies"]]
+	if CFleet.on(st):
+		for fl in CFleet.fleets(st):
+			lists.append(fl.get("carry", []))
+	for l in lists:
+		for a in l:
+			if a.has("fell") and int(a["fell"]) < t:
+				a.erase("fell")
+
+
+## Rule (e): faction f is alive with no region (version 10).
+static func landless(st: Dictionary, f: int) -> bool:
+	return rout_on(st) and CState.alive(st, f) and CState.regions_of(st, f).is_empty()
+
+
+## Rule (e), end of turn: every army of a landless faction not in a battle loses LANDLESS_PCT % of each unit's men
+## (LANDLESS_HOSTILE_PCT in land of an enemy at war or an independent's, or afloat), at least one man; a unit left
+## under ROUT_KEEP_PCT % of its full size or ROUT_KEEP_MEN disbands; events attrition {f, army, r, men, left} and,
+## when nothing is left, melted. Returns the landless factions (index -> 1) for the refill's skip.
+static func _landless_attrition(st: Dictionary) -> Dictionary:
+	var out := {}
+	if not rout_on(st):
+		return out
+	for f in CState.nf():
+		if landless(st, f):
+			out[f] = 1
+	if out.is_empty():
+		return out
+	for a in st["armies"]:
+		var f := int(a["f"])
+		if not out.has(f) or int(a["busy"]) != 0 or CState.unit_count(a) == 0:
+			continue
+		var r := CGrid.region(CState.cell(a))
+		var o := CState.owner(st, r) if r >= 0 else -1
+		var pct := LANDLESS_PCT if r >= 0 and o >= 0 and not CState.at_war(st, f, o) else LANDLESS_HOSTILE_PCT
+		var m0 := CState.men(a)
+		var gone := _lost_event(st, a, "melted")
+		var keep: Array = []
+		for unit in a["units"]:
+			var n := int(unit["n"])
+			var full := maxi(UT.size_of(CState.unit_type(unit)), 1)
+			var n2 := n - maxi(n * pct / 100, 1)
+			if n2 < ROUT_KEEP_MEN or n2 * 100 < full * ROUT_KEEP_PCT:
+				continue
+			unit["n"] = n2
+			keep.append(unit)
+		a["units"] = keep
+		if keep.is_empty():
+			event(st, gone)
+		else:
+			event(st, {"k": "attrition", "f": f, "army": int(a["id"]), "r": int(a["r"]), "men": m0 - CState.men(a),
+				"left": CState.men(a)})
+	return out
 
 
 ## The straight line from cell a to cell b (Bresenham, integer) crosses no sea cell.
