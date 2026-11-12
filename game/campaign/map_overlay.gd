@@ -41,6 +41,7 @@ const CFleet := preload("res://campaign/cfleet.gd")
 const CSea := preload("res://campaign/csea.gd")
 const CStorm := preload("res://campaign/cstorm.gd")
 const CLanes := preload("res://campaign/clanes.gd")
+const SeaRead := preload("res://game/campaign/sea_read.gd")
 const CCaptain := preload("res://campaign/ccaptain.gd")
 const SeaWaves := preload("res://game/campaign/sea_waves.gd")
 const MapView := preload("res://game/campaign/map_view.gd")
@@ -150,6 +151,17 @@ var sea_reach_rt := PackedInt32Array()   # the reach those outlines are of
 var landing_cells := PackedInt32Array()   # the beaches a loaded fleet can land on this turn (lit), or where an army boards
 var _landing_segs := PackedVector2Array()   # ... their coast as segment pairs (map px)
 const COL_LANDING := Color(1.0, 0.92, 0.5)
+## (Reading the sea, 2026-11-12) The faint contours of what the selected fleet reaches in 2 and 3 turns (the shading and
+## its outline are turn 1): [[turns, [outline loops]]], with a small turn number on each ([map point, text]); the shores
+## a loaded fleet reaches on turns 2 and 3 (landing_dim cells, landing_dim_t their turns) tinted dim with the number.
+var sea_rings: Array = []
+var ring_labels: Array = []
+var landing_dim := PackedInt32Array()
+var landing_dim_t := PackedInt32Array()
+var _landing_dim_segs := {}   # turns -> segment pairs (map px)
+var _landing_dim_lab: Array = []   # [map point, turns]
+## (Reading the sea) The lanes of the Raid mode: SeaRead.raid_marks rows (a coin and "+18 a turn" on each lane).
+var raid_marks: Array = []
 var board_cells := PackedInt32Array()   # land cells where the selected army may stand to board one of our fleets (teal)
 var pickup_cells := PackedInt32Array()   # sea cells where our fleet may lie to take the armies of ours aboard (teal)
 const COL_BOARD := Color(0.25, 0.85, 0.8)
@@ -163,16 +175,60 @@ func set_sea_reach(rt: PackedInt32Array) -> void:
 	sea_reach_rt = rt
 	sea_reach = []
 	_sea_reach_fill = []
+	sea_rings = []
+	ring_labels = []
 	if rt.size() != CGrid.count():
 		return
 	var now := PackedByteArray()
 	now.resize(rt.size())
+	var any := false
 	for c in rt.size():
 		now[c] = 1 if rt[c] == 0 else 0
+		if rt[c] >= 0:
+			any = true
 	sea_reach = MapView.outline(now)
 	for lp in sea_reach:
 		if MapView._area(lp) > 0.0 and not Geometry2D.triangulate_polygon(lp).is_empty():
 			_sea_reach_fill.append(lp)
+	if not any:
+		return
+	# the rings: the cells reached within n turns (rt 0 .. n - 1), n = 1 (the shading's outline), 2, 3
+	for n in [1, 2, 3]:
+		var loops: Array = sea_reach
+		if n > 1:
+			var m := PackedByteArray()
+			m.resize(rt.size())
+			for c in rt.size():
+				m[c] = 1 if rt[c] >= 0 and rt[c] < n else 0
+			loops = MapView.outline(m)
+			sea_rings.append([n, loops])
+		_ring_labels(n, loops)
+
+
+## Two small turn numbers on ring n: at its outermost points up-right and down-left of the ring's centre.
+func _ring_labels(n: int, loops: Array) -> void:
+	var best: PackedVector2Array = PackedVector2Array()
+	var ba := 0.0
+	for lp in loops:
+		var a := absf(MapView._area(lp))
+		if a > ba:
+			ba = a
+			best = lp
+	if best.size() < 3:
+		return
+	var ctr := Vector2.ZERO
+	for q in best:
+		ctr += q
+	ctr /= float(best.size())
+	for d in [Vector2(0.7, -0.7), Vector2(-0.7, 0.7)]:
+		var bp: Vector2 = best[0]
+		var bv := -1e30
+		for q in best:
+			var v: float = (q - ctr).dot(d)
+			if v > bv:
+				bv = v
+				bp = q
+		ring_labels.append([bp, str(n)])
 
 
 ## Light the beaches of the selected fleet's landing reach: with one of our fleets selected that carries troops, the
@@ -180,17 +236,24 @@ func set_sea_reach(rt: PackedInt32Array) -> void:
 ## fleet of ours it may board (CFleet.embark_check), the beach it boards from. True when the lit set changed.
 func set_landing(st: Dictionary, f: int, fleet: Dictionary, army: Dictionary) -> bool:
 	var lit := PackedInt32Array()
+	var dim := PackedInt32Array()
+	var dim_t := PackedInt32Array()
 	if CFleet.on(st) and f >= 0:
 		if not fleet.is_empty() and int(fleet["f"]) == f and not (fleet["carry"] as Array).is_empty() \
 				and sea_reach_rt.size() == CGrid.count():
 			for c in MapView.beach_cells():
 				if not CFleet.land_ok(st, f, c):
 					continue
+				var bt := 99   # the fewest turns to a sea cell beside the beach (0 this turn)
 				for k in 8:
 					var j := CGrid.at(CGrid.cx(c) + CGrid.DX[k], CGrid.cy(c) + CGrid.DY[k])
-					if j >= 0 and sea_reach_rt[j] == 0:
-						lit.append(c)
-						break
+					if j >= 0 and sea_reach_rt[j] >= 0:
+						bt = mini(bt, sea_reach_rt[j])
+				if bt == 0:
+					lit.append(c)
+				elif bt <= 2:
+					dim.append(c)
+					dim_t.append(bt + 1)
 		elif fleet.is_empty() and not army.is_empty() and int(army["f"]) == f:
 			var ac := CState.cell(army)
 			var r := CGrid.site_region(ac)
@@ -229,8 +292,22 @@ func set_landing(st: Dictionary, f: int, fleet: Dictionary, army: Dictionary) ->
 	var board_changed := bc != board_cells or pc != pickup_cells
 	board_cells = bc
 	pickup_cells = pc
-	if lit == landing_cells:
+	if lit == landing_cells and dim == landing_dim and dim_t == landing_dim_t:
 		return board_changed
+	landing_dim = dim
+	landing_dim_t = dim_t
+	_landing_dim_segs = {2: PackedVector2Array(), 3: PackedVector2Array()}
+	_landing_dim_lab = []
+	for i in dim.size():
+		var dp := MapView.beach_points(dim[i])
+		var dsg: PackedVector2Array = _landing_dim_segs[dim_t[i]]
+		for q in dp.size() - 1:
+			if dp[q].distance_squared_to(dp[q + 1]) <= 36.0:
+				dsg.append(dp[q])
+				dsg.append(dp[q + 1])
+		_landing_dim_segs[dim_t[i]] = dsg
+		if dp.size() > 0 and i % 4 == 0:
+			_landing_dim_lab.append([dp[dp.size() / 2], dim_t[i]])
 	landing_cells = lit
 	_landing_segs = PackedVector2Array()
 	for c in lit:
@@ -1050,6 +1127,32 @@ func _reach_body() -> void:
 		cl.append(cl[0])
 		_ci.draw_polyline(cl, Color(0, 0, 0, 0.35), 3.0, true)
 		_ci.draw_polyline(cl, Color(1, 0.98, 0.85, 0.6), 1.5, true)
+	# (Reading the sea) the 2 and 3 turn contours and their numbers; the 1 turn number sits on the shading's outline
+	var rm := mk()
+	for rg in sea_rings:
+		var rn := int(rg[0])
+		for lp in (rg[1] as Array):
+			var rc: PackedVector2Array = xform * (lp as PackedVector2Array)
+			rc.append(rc[0])
+			_ci.draw_polyline(rc, Color(0, 0, 0, 0.3 if rn == 2 else 0.22), 3.0, true)
+			_ci.draw_polyline(rc, Color(1, 0.98, 0.85, 0.6 if rn == 2 else 0.42), 1.4, true)
+	for rl in ring_labels:
+		var rp: Vector2 = xform * (rl[0] as Vector2)
+		var rfs := int(round(11 * maxf(rm, 0.8)))
+		var rw := text_w(str(rl[1]), rfs)
+		_ci.draw_circle(rp, rfs * 0.62, Color(0.08, 0.07, 0.05, 0.7))
+		put(_ci, rp + Vector2(-rw * 0.5, rfs * 0.36), str(rl[1]), rfs, Color(1, 0.96, 0.8, 0.95))
+	# The shores reached on turns 2 and 3: a dim tint with the number
+	for tn in _landing_dim_segs:
+		var dsg2: PackedVector2Array = _landing_dim_segs[tn]
+		if dsg2.size() >= 2:
+			var dsp: PackedVector2Array = xform * dsg2
+			_ci.draw_multiline(dsp, Color(0, 0, 0, 0.25), 5.0, true)
+			_ci.draw_multiline(dsp, Color(COL_LANDING.r, COL_LANDING.g, COL_LANDING.b, 0.3 if int(tn) == 2 else 0.2), 3.6, true)
+	for dl in _landing_dim_lab:
+		var dpt: Vector2 = xform * (dl[0] as Vector2)
+		var dfs := int(round(10 * maxf(rm, 0.8)))
+		put(_ci, dpt + Vector2(-3.0, -5.0 * rm), str(dl[1]), dfs, Color(1.0, 0.94, 0.7, 0.85), 3, Color(0, 0, 0, 0.8))
 	# The beaches a landing can aim for: sand-gold, glowing, over the coast.
 	if _landing_segs.size() >= 2:
 		var sp: PackedVector2Array = xform * _landing_segs
@@ -1079,6 +1182,7 @@ func _sea_body() -> void:
 	if not prof_off.has("lanes"):
 		_draw_lanes(m)
 		_draw_wrecks(m)
+		_draw_plates(m)
 
 
 ## Fleets: storms, the flota's course, the planned voyages, then the ships.
@@ -1090,6 +1194,8 @@ func _fleets_body() -> void:
 			_flota_course(fpos)
 		for pm in port_marks:
 			_port_mark(pm)
+		for rmk in raid_marks:
+			_raid_mark(rmk)
 		for fp in fleet_paths:
 			_fleet_path(fp, fpos)
 		if _raid_epoch != _epoch:
@@ -1491,10 +1597,117 @@ func _draw_lanes(m: float) -> void:
 		if bool(ri["seen"]):
 			txt = "raided by %s" % str(CData.FACTIONS[int(ri["f"])]["adj"])
 			tcol = CData.faction_color(int(ri["f"])).lightened(0.55)
+			if player >= 0 and CState.same_team(state, player, int(ri["f"])):
+				txt = "your raid: +%d a turn" % int(SeaRead.lane_take(state, ri["fleet"], id)["take"])   # (the raider's income, CLanes.lane_state)
 		var tw := text_w(txt, fs)
 		_ci.draw_rect(Rect2(mid - Vector2(tw * 0.5 + 6.0, fs * 0.5 + 3.0), Vector2(tw + 12.0, fs + 6.0)), Color(0.08, 0.03, 0.03, 0.92))
 		_ci.draw_rect(Rect2(mid - Vector2(tw * 0.5 + 6.0, fs * 0.5 + 3.0), Vector2(tw + 12.0, fs + 6.0)), COL_RAID, false, 1.4)
 		put(_ci, mid + Vector2(-tw * 0.5, fs * 0.38), txt, fs, tcol)
+
+
+## (Reading the sea, 2026-11-12) The blockade plates: at the harbour of every port under blockade or with a fleet at war
+## with it on station (SeaRead.blockade_info: the rules' own sums), "Blockade: England" or "No blockade" over a pair of
+## bars, the attacker's power over the port's side's, each with its number. Zoomed out a chip "46 v 30"; plates of
+## harbours close together are shifted down until they do not overlap.
+const COL_PLATE_BG := Color(0.09, 0.07, 0.05, 0.9)
+var free_bottom := 1.0e9   # screen y below which the command bar covers the map (set by the screen): a plate that would run under it goes above its harbour
+
+
+func plates() -> Array:
+	var out: Array = []
+	if not state.has("fleets") or not CFleet.on(state):
+		return out
+	for r in CData.region_count():
+		if CFleet.harbour(r) < 0 or not FogView.region_seen(r):
+			continue
+		var bi := SeaRead.blockade_info(state, player, r)
+		if not bi.is_empty():
+			out.append(bi)
+	return out
+
+
+## The plates' layout: [{bi, rect (screen px), compact}] in region order, harbours close together shifted down until their
+## plates do not overlap (also read by the tests).
+func plate_layout() -> Array:
+	var out: Array = []
+	var rects: Array = []
+	var m := mk()
+	var compact := zoom < 0.5
+	for bi in plates():
+		var r := int(bi["r"])
+		var hp := to_screen(cell_point(CFleet.harbour(r)))
+		var fs := int(round(11 * maxf(m, 0.8)))
+		var bar_w := 54.0 * maxf(m, 0.8)
+		var bh := 6.0 * maxf(m, 0.8)
+		var nums := "%d v %d" % [int(bi["att_p"]), int(bi["own_p"])]
+		var w: float
+		var h: float
+		if compact:
+			w = text_w(nums, fs) + 10.0
+			h = fs + 6.0
+		else:
+			w = maxf(text_w(str(bi["title"]), fs), bar_w + text_w("000", fs) + 4.0) + 12.0
+			h = fs + 2.0 * (bh + 3.0) + 8.0
+		var tl := hp + Vector2(10.0 * m, 6.0 * m)
+		for k in 12:
+			var rc := Rect2(tl, Vector2(w, h))
+			var hit := false
+			for q in rects:
+				if (q as Rect2).grow(2.0).intersects(rc):
+					tl.y = (q as Rect2).end.y + 3.0
+					hit = true
+					break
+			if not hit:
+				break
+		var rect := Rect2(tl, Vector2(w, h))
+		if rect.end.y > free_bottom:
+			tl.y = hp.y - 8.0 * m - h   # (above the harbour, then up until it clears the others)
+			for k in 12:
+				var rc2 := Rect2(tl, Vector2(w, h))
+				var hit2 := false
+				for q in rects:
+					if (q as Rect2).grow(2.0).intersects(rc2):
+						tl.y = (q as Rect2).position.y - h - 3.0
+						hit2 = true
+						break
+				if not hit2:
+					break
+			rect = Rect2(tl, Vector2(w, h))
+		rects.append(rect)
+		out.append({"bi": bi, "rect": rect, "compact": compact})
+	return out
+
+
+func _draw_plates(m: float) -> void:
+	for pl in plate_layout():
+		var bi: Dictionary = pl["bi"]
+		var rect: Rect2 = pl["rect"]
+		var tl := rect.position
+		var fs := int(round(11 * maxf(m, 0.8)))
+		var bar_w := 54.0 * maxf(m, 0.8)
+		var bh := 6.0 * maxf(m, 0.8)
+		var att := int(bi["att"])
+		var ap := int(bi["att_p"])
+		var dp := int(bi["own_p"])
+		var live := int(bi["strong"]) == 1
+		var acol := CData.faction_color(att).lightened(0.35)
+		var ocol := CData.faction_color(CState.owner(state, int(bi["r"]))).lightened(0.2)
+		var tcol := acol if live else Color(0.85, 0.85, 0.8)
+		_ci.draw_rect(rect, COL_PLATE_BG)
+		_ci.draw_rect(rect, acol if live else Color(0.7, 0.7, 0.65, 0.8), false, 1.6)
+		if bool(pl["compact"]):
+			put(_ci, tl + Vector2(5.0, fs + 1.0), "%d v %d" % [ap, dp], fs, tcol)
+			continue
+		put(_ci, tl + Vector2(6.0, fs + 1.0), str(bi["title"]), fs, tcol)
+		var top := float(maxi(maxi(ap, dp), 1))
+		for row in 2:
+			var v := ap if row == 0 else dp
+			var by := tl.y + fs + 6.0 + row * (bh + 3.0)
+			var nw := text_w("000", fs)
+			put(_ci, Vector2(tl.x + 6.0, by + bh - 0.5), str(v), maxi(fs - 1, 8), Color(1, 1, 1, 0.95))
+			var bx := tl.x + 6.0 + nw + 4.0
+			_ci.draw_rect(Rect2(bx, by, bar_w, bh), Color(1, 1, 1, 0.12))
+			_ci.draw_rect(Rect2(bx, by, bar_w * float(v) / top, bh), acol if row == 0 else ocol)
 
 
 ## The dashes (screen px, cut as MapView cuts the pale ones) of a lane at war: dull dark red-brown, bolder than the pale.
@@ -1960,15 +2173,40 @@ func _fleet_path(fp: Dictionary, fpos: Dictionary) -> void:
 		return
 	var m := mk()
 	var col := COL_ATTACK if int(fp["attack"]) != 0 else Color(0.45, 0.85, 1.0)
+	if int(fp.get("risk", 0)) != 0:
+		col = Color(1.0, 0.55, 0.25)   # (armies aboard on a path that fights: a risk tint)
 	var prev: Vector2 = fpos[id]
+	# (Reading the sea) the direct way that crosses an enemy fleet's zone, faint red, under the way the planner takes round it
+	var dcells: Array = fp.get("direct", [])
+	if not dcells.is_empty():
+		var dpts := PackedVector2Array([fpos[id]])
+		for c in dcells:
+			dpts.append(to_screen(cell_point(int(c))))
+		_ci.draw_polyline(dpts, Color(0, 0, 0, 0.3), 5.0 * m, true)
+		_ci.draw_polyline(dpts, Color(1.0, 0.3, 0.25, 0.5), 2.4 * m, true)
 	var end_now := Vector2.INF
+	var warn_i := int(fp.get("warn", -1))
+	var storm_i := int(fp.get("storm", -1))
+	var warn_pt := Vector2.INF
+	var storm_pt := Vector2.INF
 	for i in cells.size():
 		var q := to_screen(cell_point(int(cells[i])))
 		var now := int(fp["t"][i]) == 0
 		draw_path_step(_ci, prev, q, col, now, m)
+		if warn_i >= 0 and i >= warn_i:
+			_ci.draw_line(prev, q, Color(0, 0, 0, 0.7), 7.0 * m, true)
+			_ci.draw_line(prev, q, Color(1.0, 0.25, 0.2), 4.2 * m, true)   # the warning segment
+		if i == warn_i:
+			warn_pt = q
+		if i == storm_i:
+			storm_pt = q
 		if now:
 			end_now = q
 		prev = q
+	if warn_pt != Vector2.INF:
+		draw_intent(_ci, warn_pt + Vector2(0, -14.0 * m), "trespass", Color(1.0, 0.3, 0.2), m)   # (a warning triangle)
+	if storm_pt != Vector2.INF:
+		draw_storm_flag(_ci, storm_pt + Vector2(0, -14.0 * m), m)
 	if end_now != Vector2.INF and end_now != prev:
 		draw_turn_end(_ci, end_now, col, m)
 	if int(fp["attack"]) != 0:
@@ -1979,14 +2217,27 @@ func _fleet_path(fp: Dictionary, fpos: Dictionary) -> void:
 		draw_anchor(_ci, prev, m, Color(1.0, 0.82, 0.4))
 	elif str(fp.get("intent", "")) == "dock":
 		draw_dock_mark(_ci, prev, m, Color(0.75, 0.95, 1.0))
+	elif str(fp.get("intent", "")) == "raid":
+		_ci.draw_circle(prev, 9.0 * m, Color(0, 0, 0, 0.7))
+		_ci.draw_circle(prev, 7.0 * m, Color(1.0, 0.82, 0.3))
+		_ci.draw_arc(prev, 4.2 * m, 0.0, TAU, 14, Color(0.45, 0.3, 0.05), 1.5 * m, true)
 	elif int(fp["land"]) != 0:
 		_ci.draw_circle(prev, 7.0 * m, Color(0, 0, 0, 0.7))
 		_ci.draw_circle(prev, 5.0 * m, Color(0.95, 0.85, 0.4))
 	var lab := str(fp.get("label", ""))
+	var wtxt := str(fp.get("warn_text", ""))
+	var lfs := int(round(12 * maxf(m, 0.8)))
+	var ly := -12.0 * m - 6.0
+	if wtxt != "":
+		var ww := text_w(wtxt, lfs)
+		var wp := prev + Vector2(-ww * 0.5, ly)
+		_ci.draw_rect(Rect2(wp + Vector2(-4, -lfs), Vector2(ww + 8, lfs + 6)), Color(0.22, 0.05, 0.04, 0.92))
+		_ci.draw_rect(Rect2(wp + Vector2(-4, -lfs), Vector2(ww + 8, lfs + 6)), Color(1.0, 0.3, 0.22, 0.9), false, 1.2)
+		put(_ci, wp, wtxt, lfs, Color(1.0, 0.82, 0.74))
+		ly -= lfs + 12.0
 	if lab != "":
-		var lfs := int(round(12 * maxf(m, 0.8)))
 		var lw := text_w(lab, lfs)
-		var lp := prev + Vector2(-lw * 0.5, -12.0 * m - 6.0)
+		var lp := prev + Vector2(-lw * 0.5, ly)
 		_ci.draw_rect(Rect2(lp + Vector2(-4, -lfs), Vector2(lw + 8, lfs + 6)), Color(0.1, 0.07, 0.04, 0.85))
 		put(_ci, lp, lab, lfs, Color(1.0, 0.93, 0.75))
 
@@ -2012,6 +2263,32 @@ func _port_mark(pm: Dictionary) -> void:
 		put(_ci, p + Vector2(7.0 * m, 3.0 * m + fs * 0.4), t, fs, col, 3, Color(0, 0, 0, 0.9))
 
 
+## (Reading the sea) The mark on a lane in the Raid mode: a coin and what the raid pays a turn ("+18 a turn", "+0: no trade",
+## "needs war"), bright within this turn's sail, dim with the turn count otherwise.
+func _raid_mark(rm: Dictionary) -> void:
+	var poly := MapView.lane_poly(int(rm["id"]))
+	if poly.size() < 2:
+		return
+	var m := mk()
+	var p: Vector2 = xform * poly[poly.size() / 3]   # (a third along: the raider's badge sits at the middle)
+	var war := str(rm["kind"]) == "war"
+	var near := int(rm["turns"]) <= 1 and int(rm["turns"]) >= 0
+	var col := Color(1.0, 0.82, 0.3) if not war else Color(0.7, 0.7, 0.68)
+	col.a = 1.0 if (near or war) else 0.6
+	_ci.draw_circle(p, 8.5 * m, Color(0, 0, 0, 0.7))
+	_ci.draw_circle(p, 6.5 * m, col)
+	_ci.draw_arc(p, 4.0 * m, 0.0, TAU, 14, Color(0.45, 0.3, 0.05, col.a), 1.4 * m, true)
+	var txt := "needs war" if war else ("+%d a turn" % int(rm["take"]) if not bool(rm["idle"]) else "+0: no trade")
+	if not war and int(rm["turns"]) > 1:
+		txt += ", %d turns" % int(rm["turns"])
+	var fs := int(round(11 * maxf(m, 0.8)))
+	var tw := text_w(txt, fs)
+	var rect := Rect2(p + Vector2(11.0 * m, -fs * 0.5 - 3.0), Vector2(tw + 10.0, fs + 6.0))
+	_ci.draw_rect(rect, Color(0.09, 0.07, 0.05, 0.88))
+	_ci.draw_rect(rect, Color(col.r, col.g, col.b, 0.8 * col.a), false, 1.2)
+	put(_ci, rect.position + Vector2(5.0, fs + 1.0), txt, fs, Color(1, 0.95, 0.8, col.a))
+
+
 ## An anchor glyph (a ring, a shank, a stock, the flukes) on a dark disc.
 static func draw_anchor(ci, p: Vector2, m: float, col: Color) -> void:
 	var s := 7.0 * m
@@ -2020,6 +2297,13 @@ static func draw_anchor(ci, p: Vector2, m: float, col: Color) -> void:
 	ci.draw_line(p + Vector2(0, -s * 0.65), p + Vector2(0, s * 0.85), col, 2.0 * m, true)
 	ci.draw_line(p + Vector2(-s * 0.55, -s * 0.3), p + Vector2(s * 0.55, -s * 0.3), col, 2.0 * m, true)
 	ci.draw_arc(p + Vector2(0, s * 0.1), s * 0.75, 0.15 * PI, 0.85 * PI, 12, col, 2.0 * m, true)
+
+
+## A storm flag: a small spiral on a dark disc (a path through a hurricane's cone).
+static func draw_storm_flag(ci, p: Vector2, m: float) -> void:
+	ci.draw_circle(p, 9.0 * m, Color(0, 0, 0, 0.7))
+	ci.draw_arc(p, 5.5 * m, 0.0, TAU * 0.8, 14, Color(0.8, 0.88, 1.0), 2.0 * m, true)
+	ci.draw_arc(p, 2.4 * m, 0.0, TAU * 0.8, 10, Color(0.8, 0.88, 1.0), 1.6 * m, true)
 
 
 ## A dock glyph (a quay with two posts) on a dark disc.

@@ -31,6 +31,7 @@ const CStorm := preload("res://campaign/cstorm.gd")
 const CCaptain := preload("res://campaign/ccaptain.gd")
 const CStory := preload("res://campaign/cstory.gd")
 const CLanes := preload("res://campaign/clanes.gd")
+const SeaRead := preload("res://game/campaign/sea_read.gd")
 
 var s  # the campaign screen
 ## Open / closed state of the collapsible card groups this session (never in
@@ -117,6 +118,7 @@ func region_panel(box: VBoxContainer, r: int) -> void:
 		Kit.label_icon(rl, "raid")
 		box.add_child(rl)
 	if CFleet.on(ps):
+		_blockade_note(box, r)
 		_sea_notes(box, r)
 	_lane_note(box, r)
 	if not CState.siege_at(ps, r).is_empty():
@@ -4207,7 +4209,38 @@ const STANCE_HELP := {
 	4: "Raiding: a slower pace; standing in enemy land it takes half that region's income for you.",
 }
 const STANCE_ORDER: Array[int] = [0, 2, 3, 4]
+
+
+## The stance a tap on the army's Stance button gives: the next in STANCE_ORDER, Raid skipped where it is not allowed
+## (SeaRead.raid_why: only in another faction's land at war).
+func next_stance(a: Dictionary) -> int:
+	var cur := CState.stance(a)
+	var i := STANCE_ORDER.find(cur)
+	for k in range(1, STANCE_ORDER.size() + 1):
+		var nx: int = STANCE_ORDER[(i + k) % STANCE_ORDER.size()]
+		if nx == CData.ST_RAID and SeaRead.raid_why(s.ps, s.f, a) != "":
+			continue
+		return nx
+	return cur
 const STANCE_ICONS := {0: "stance_default", 2: "forced_march", 3: "fortify", 4: "raid"}
+
+
+## (Reading the sea) The port's blockade in words under its card: the rules' sums, the rule, a second fleet that would tip it.
+func _blockade_note(box: VBoxContainer, r: int) -> void:
+	var bi := SeaRead.blockade_info(s.ps, s.f, r)
+	if bi.is_empty():
+		return
+	var l := Kit.label(str(bi["line"]) + ".", Kit.FONT, Kit.COL_BAD if (int(bi["held"]) == 1 and CState.owner(s.ps, r) == s.f) else Kit.COL_GOLD, true)
+	l.name = "blockade_note"
+	Kit.label_icon(l, "siege")
+	box.add_child(l)
+	var rl := Kit.label(str(bi["rule"]), Kit.FONT_SMALL, Kit.COL_DIM, true)
+	rl.name = "blockade_rule"
+	box.add_child(rl)
+	if str(bi["tip"]) != "":
+		var tl := Kit.label(str(bi["tip"]), Kit.FONT_SMALL, Kit.COL_GOOD, true)
+		tl.name = "blockade_tip"
+		box.add_child(tl)
 
 
 ## The siege the army stands round (its region), -1 if none.
@@ -4310,6 +4343,13 @@ func _movement_rows6(box: VBoxContainer, a: Dictionary) -> void:
 ## of the turn removes the order.
 func _set_stance6(id: int, sv: int, quiet: bool = false) -> void:
 	var base := CState.army(s.st, id)
+	if sv == CData.ST_RAID and not base.is_empty():
+		var rwhy := SeaRead.raid_why(s.ps, s.f, base)
+		if rwhy != "":
+			s._flash(rwhy + ".")   # (Reading the sea) the Raid stance is for another faction's land at war
+			if not quiet:
+				s.select_army(id)
+			return
 	var keep: Array = []
 	for o in s.orders:
 		if not (str(o["t"]) == "stance" and int(o.get("a", -1)) == id):
@@ -4510,6 +4550,21 @@ func fleet_panel(box: VBoxContainer, id: int) -> void:
 			Kit.FONT_SMALL, Kit.COL_DIM, true))
 	if CFleet.coastal(fl):
 		box.add_child(Kit.label("Canoes keep within %d cells of the shore." % int(CData.ship_const("COASTAL_CELLS", 2)), Kit.FONT_SMALL, Kit.COL_DIM, true))
+	if mine and not flota:
+		var tvy: Array = s.planned_voyage(id)
+		var tiy: Dictionary = s.voyage_intent(id)
+		var bi := SeaRead.fleet_blockade(ps, s.f, fl, int(tiy.get("r", -1)) if str(tiy.get("kind", "")) == "blockade" and (int(tvy[0]) >= 0) else -1)
+		if not bi.is_empty():
+			var bl := Kit.label(str(bi["line"]) + ".", Kit.FONT_SMALL, Kit.COL_GOLD, true)
+			bl.name = "fleet_blockade"
+			box.add_child(bl)
+			var brl := Kit.label(str(bi["rule"]), Kit.FONT_SMALL, Kit.COL_DIM, true)
+			brl.name = "fleet_blockade_rule"
+			box.add_child(brl)
+			if str(bi["tip"]) != "":
+				var btl := Kit.label(str(bi["tip"]), Kit.FONT_SMALL, Kit.COL_GOOD, true)
+				btl.name = "fleet_blockade_tip"
+				box.add_child(btl)
 	box.add_child(Kit.section("Ships", "ship"))
 	for k in ships.size():
 		var sh: Dictionary = ships[k]
@@ -4572,6 +4627,12 @@ func fleet_panel(box: VBoxContainer, id: int) -> void:
 		if _boarding_army(id) >= 0:
 			txt = "Waits this turn for the army to board, then sails. " + txt
 		box.add_child(Kit.label(txt, Kit.FONT, Kit.COL_GOOD, true))
+		if not p.has("why"):
+			var dg := SeaRead.path_danger(ps, s.f, fl, p)   # (Reading the sea) what the path risks
+			if not (dg["notes"] as Array).is_empty():
+				var dl := Kit.label(SeaRead.danger_text(dg), Kit.FONT_SMALL, Kit.COL_BAD if (int(dg["risk"]) != 0 or int(dg["zone"]) >= 0 or int(dg["storm"]) >= 0) else Kit.COL_GOLD, true)
+				dl.name = "fleet_danger"
+				box.add_child(dl)
 	else:
 		box.add_child(Kit.label("Tap the sea to sail, a lit beach to land the troops aboard, an enemy fleet to attack, your own fleet to join it.", Kit.FONT_SMALL, Kit.COL_DIM, true))
 	# (Cancel voyage, Board and Join are on the command bar.)

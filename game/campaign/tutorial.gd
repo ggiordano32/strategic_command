@@ -707,6 +707,17 @@ static func _chain(key: String) -> int:
 
 # ------------------------------------------------------------- the pointer ---
 
+## The screen point of the lane the Raid mode's tap should take (CampaignScreen.best_raid: the richest in reach), null none.
+func _raid_lane_pt(rf: Dictionary) -> Variant:
+	var lane: int = s.best_raid(rf)
+	if lane < 0 or s.overlay == null:
+		return null
+	var poly := MapView.lane_poly(lane)
+	if poly.size() < 2:
+		return null
+	return s.overlay.xform * poly[poly.size() / 2]
+
+
 func _map_pt(cell: int) -> Variant:
 	if cell < 0 or s.overlay == null:
 		return null
@@ -844,6 +855,10 @@ func _target() -> Variant:
 			if rf.is_empty():
 				return null
 			if s.sel_fleet == int(rf["id"]):
+				if s.raid_mode == int(rf["id"]):
+					var lp: Variant = _raid_lane_pt(rf)   # (the Raid button asks for a lane: the pointer goes to the richest)
+					if lp != null:
+						return lp
 				var rb: Variant = _cmd_button("act_raid")
 				return rb if rb != null else _fleet_pt()
 			return _fleet_pt()

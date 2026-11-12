@@ -393,7 +393,7 @@ func _ms_run() -> void:
 	cs.hold_group()
 	_check(_ms_orders("move").is_empty(), "Hold takes every planned march back")
 	var s0 := CState.stance(CState.army(cs.ps, _ms_a))
-	cs.stance_group(CData.ST_RAID if s0 != CData.ST_RAID else 0)
+	cs.stance_group(CData.ST_FORCED if s0 != CData.ST_FORCED else 0)   # (Raid is refused in our own land: SeaRead.raid_why)
 	await process_frame
 	_check(_ms_orders("stance").size() == 2 and cs.set_size() == 2, "Stance for all: one stance order each, the set kept")
 	# 6. Embark all: room for two of three

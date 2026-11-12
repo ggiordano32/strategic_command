@@ -176,6 +176,15 @@ selecting or ordering anything.
   anchor (blockade) or a quay (dock) while a fleet is selected, bright within this turn's sail, dim with the turns; hover or
   long press says "Blockade X: 2 turns away. Cuts its sea and lane income...". A set of fleets: one order each, a toast naming
   each arrival. Group Raid, Blockade and Dock are no longer open (Raid for several fleets still is).
+- Campaign map, reading the sea (2026-11-12, view only; docs/design/sea.md "Reading the sea: rings, blockade strength, warnings, raids
+  (as built, 2026-11-12)"): a selected fleet's reach has faint contours for 1, 2 and 3 turns with a numbered disc on each (the wind's real
+  shape) and dim shores with the turn count for a loaded fleet; every port under blockade or with a fleet on station wears a plate
+  (title and a pair of bars: the strongest side at war near the harbour against the port's own fleets, the rules' numbers) and the port's
+  and fleet's cards say the line and the one-sentence rule; a path that enters a known fleet's zone, crosses a storm, lands against
+  defenders or goes round a zone is warned (a red segment, the words, the order still goes), a loaded fleet's path is tinted with "Armies
+  aboard are at stake in a sea battle"; the Raid button asks "Tap a lane" and every raidable lane shows a coin and "+18 a turn"; the army's
+  Raid stance is skipped and refused in land where it earns nothing (the reason in the tooltip), and an army that walks home drops to the
+  default with a toast; every voyage label says when it arrives, one Cancel for every voyage, a toast when an order replaces a voyage.
 - Campaign map, real mouse (2026-10-22, the Total War scheme as on the battle
   field; touch unchanged): a real left click is an emulated touch with
   `device == DEVICE_ID_EMULATION` (`_press_mouse`). Left click only selects

@@ -39,8 +39,8 @@ const T := {
 	"battle_4": "Small marks float over a company when its men suffer: a green drop for poison, a flame for fire, a green up triangle when it is winning its melee and a red down triangle when it is losing (pulsing when it is about to break). Hold your finger on a mark to read why. Enemy companies you can see show them too.",
 	# 7. The sea
 	"sea_1": "A fleet carries armies over the water. Walk an army to a lit beach beside your fleet, or into a port, and it boards.",
-	"sea_2": "Select the fleet and tap the sea to sail: the shaded water is how far it gets this turn, and the wind matters. Tap a lit beach to land the troops aboard.",
-	"sea_3": "Enemy fleets can fight yours at sea, and a fleet that lies off an enemy harbour blockades its trade. With a fleet selected, right-click (or tap) an enemy port to sail there and blockade it, your own port to sail in and dock, a shore to land the troops aboard: the order holds for as many turns as the voyage takes, and an anchor or dock mark over each port says how far it is.",
+	"sea_2": "Select the fleet and tap the sea to sail: the shaded water is how far it gets this turn, the faint rings are two and three turns (a sailing fleet is slowed by the wind, a rowed one is not). Tap a lit beach to land the troops aboard; a dim beach is two or three turns away. An order that would meet an enemy fleet or a storm says so, and a fleet with armies aboard is told they are at stake.",
+	"sea_3": "Enemy fleets can fight yours at sea, and a fleet that lies off an enemy harbour blockades its trade. With a fleet selected, right-click (or tap) an enemy port to sail there and blockade it, your own port to sail in and dock, a shore to land the troops aboard: the order holds for as many turns as the voyage takes, and an anchor or dock mark over each port says how far it is. A plate at a harbour reads who holds the blockade and the two strengths: the strongest side at war within reach blockades it only if it beats the port's own fleets, and fleets of one nation add up. The Raid button asks you to tap a lane: each shows what the raid pays you a turn. An army can only Raid in the land of a faction you are at war with.",
 	"sea_4": "In a sea battle tap a ship to command it and a double tap takes the whole fleet. Shift or Ctrl click adds a ship; on a touch screen press and hold a ship, then tap more and press Done. Shift and drag (or hold on open water, then drag) draws a box. With several ships selected pick Line abreast, Line ahead or As they are, then tap the sea.",
 	# 8. Diplomacy and goals
 	"dip_1": "Open Diplomacy to see every nation. You can propose trade or an alliance, give a gift, or declare war. The answer comes when the turn ends. A sea lane between your port and another nation's pays, and carries ships, only while you trade with that nation or are allied.",
@@ -91,7 +91,7 @@ const T := {
 	"lesson_10_obj": "Land the army on the Santiago de Cuba coast",
 	"lesson_10_done": "Done. The fleet sails and the army lands when the turn ends. Press End turn.",
 	"lesson_11_title": "Raiding at sea",
-	"lesson_11": "A sea lane is a trade route between two ports. A fleet that lies on a lane of an enemy takes a cut of its trade every turn. Select the fleet and press Raid: it sails onto the richest lane in reach and holds it. Or tap a lane on the map to choose another.",
+	"lesson_11": "A sea lane is a trade route between two ports. A fleet that lies on a lane of an enemy takes a cut of its trade every turn. Select the fleet, press Raid and tap a lane: every lane shows what the raid pays you a turn, and the fleet sails onto it and holds it.",
 	"lesson_11_obj": "Put the fleet on a raid on a sea lane",
 	"lesson_12_title": "Raiding on land",
 	"lesson_12": "Your army stands on enemy soil. An army in an enemy region can raid it: tap the region and press Raid. It takes half of the region's income every turn, and the owner cannot ignore that. Fortify or march again to stop.",

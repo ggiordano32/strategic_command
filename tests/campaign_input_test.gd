@@ -147,12 +147,14 @@ func _initialize() -> void:
 		_gf_dip, _gf_money, _gf_money_check, _gf_buy, _gf_buy_check, _gf_deal_cancel, _gf_deal_cancel_check,
 		_gf_offer, _gf_accept, _gf_accept_check, _gf_accept_undo, _gf_done,
 		_n_open, _n_tap_rome, _n_tap_carthage, _n_tap_greeks, _n_idle, _n_picks, _n_one_team, _n_idle, _n_one_team_check, _n_dropdown, _n_dropdown_check, _n_start, _n_idle, _n_idle, _n_idle, _n_check,
-		_t_setup, _t_dip, _t_stance, _t_propose, _n_idle, _t_incoming, _t_tap_accept, _n_idle, _t_accept, _t_leave, _n_idle, _t_leave_dialog, _n_idle, _t_leave_planned, _t_notice, _t_text, _t_done, _f_fog, _f_fog2, _c3_bar, _j_setup, _j_adjacent, _j_far, _jm_run, _j_lanes, _j_sail_arrive, _j_dock, _j_barfit, _j_ship, _j_board, _c3_fleet, _dp_run, _so_run, _ms_step, _j_done, _s_done,
+		_t_setup, _t_dip, _t_stance, _t_propose, _n_idle, _t_incoming, _t_tap_accept, _n_idle, _t_accept, _t_leave, _n_idle, _t_leave_dialog, _n_idle, _t_leave_planned, _t_notice, _t_text, _t_done, _f_fog, _f_fog2, _c3_bar, _j_setup, _j_adjacent, _j_far, _jm_run, _j_lanes, _j_sail_arrive, _j_reading, _j_dock, _j_barfit, _j_ship, _j_board, _c3_fleet, _dp_run, _so_run, _ms_step, _j_done, _s_done,
 	]
 
 
 func _process(_d: float) -> bool:
 	frame += 1
+	if frame == 1 and OS.get_cmdline_user_args().has("--only=sea"):
+		steps = [_j_setup, _j_lanes, _j_sail_arrive, _j_reading, _j_done, _s_done]   # (the fleet steps alone: a quick run)
 	if frame < 8:
 		return false
 	if _battle_loading():
@@ -2034,9 +2036,11 @@ func _j_lanes() -> void:
 		for q in cs.orders:
 			if str(q["t"]) == "fraid":
 				got = true
-		_check(got, "lanes: Raid orders the richest lane in reach")
-		cs.undo()
-		await process_frame
+		_check(not got and cs.raid_mode == 900 and cs._toast_text().begins_with("Tap a lane"), "lanes: Raid asks 'Tap a lane' and orders nothing by itself")
+		cs.raid_mode = -1
+		if cs._toast != null:
+			cs._toast.queue_free()
+			cs._toast = null
 	_bar_done()
 	# A tap on an enemy harbour with an empty fleet: the blockade.
 	var hr := CData.region_index("havana")
@@ -2100,6 +2104,279 @@ func _j_lanes() -> void:
 ## Docking (2026-10-23): the Dock button at sea asks for a city (a toast), a tap on our port city orders fdock, the same city
 ## again cancels; at a dock the button docks at once; a docked fleet's card says "In port at ..." and Cast off orders fundock
 ## (the same button again, now Stay, takes it back).
+## Reading the sea (2026-11-12): the 1 / 2 / 3 turn rings and the dim shores, the blockade plates' numbers, the warned
+## paths, the Raid button's tap-a-lane mode with the lanes' take, the army Raid stance greyed at home, the small audit items.
+func _j_reading() -> void:
+	hold = true
+	const SeaReadT := preload("res://game/campaign/sea_read.gd")
+	const CLanesT := preload("res://campaign/clanes.gd")
+	const CSeaT := preload("res://campaign/csea.gd")
+	const CStormT := preload("res://campaign/cstorm.gd")
+	const MapViewT := preload("res://game/campaign/map_view.gd")
+	cs.no_bar = true
+	cs.details_on_select = false
+	cs.close_side()
+	cs.orders = []
+	cs._replan()
+	var eng := CData.faction_index("england")
+	var ns := CData.faction_index("new_spain")
+	FogView.all_seeing = true   # (the plates and zones of ports and fleets out of sight are not drawn: see them all here)
+	# --- Part 1: rings
+	cs.select_fleet(900)
+	await process_frame
+	await process_frame
+	var sf: Dictionary = CFleetS.fleet(cs.ps, 900)
+	var rt := CFleetS.reach(cs.ps, sf, 10)
+	_check(cs.overlay.sea_reach_rt == rt, "rings: the overlay's reach is CFleet.reach(10) (wind included for a sailing fleet: %s)" % str(CFleetS.sails(sf)))
+	var texts := {}
+	for rl in cs.overlay.ring_labels:
+		texts[str(rl[1])] = true
+	var n1 := 0
+	var n2 := 0
+	var n3 := 0
+	for v in rt:
+		if v == 0:
+			n1 += 1
+		if v >= 0 and v <= 1:
+			n2 += 1
+		if v >= 0 and v <= 2:
+			n3 += 1
+	_check(cs.overlay.sea_rings.size() == 2 and texts.has("1") and texts.has("2") and texts.has("3"), "rings: contours for 2 and 3 turns and a 1, 2, 3 on them: %s" % str(texts.keys()))
+	_check(n1 > 0 and n2 > n1 and n3 > n2, "rings: the reach grows turn by turn (%d, %d, %d cells)" % [n1, n2, n3])
+	# a loaded fleet: the dim shores of turns 2 and 3 (an overlay-level check: one beach beside a sea cell reached on turn 2)
+	var bch := -1
+	var bsea := -1
+	for c in MapViewT.beach_cells():
+		if CFleetS.land_ok(cs.ps, eng, c):
+			for k in 8:
+				var j := CGrid.at(CGrid.cx(c) + CGrid.DX[k], CGrid.cy(c) + CGrid.DY[k])
+				if j >= 0 and CFleetS.is_sea(j):
+					bch = c
+					bsea = j
+					break
+		if bch >= 0:
+			break
+	_check(bch >= 0, "rings: a landable beach with sea beside it exists")
+	if bch >= 0:
+		var loaded := sf.duplicate(true)
+		loaded["carry"] = [CState.armies_of(cs.ps, eng)[0].duplicate(true)]
+		var fake := PackedInt32Array()
+		fake.resize(CGrid.count())
+		fake.fill(-1)
+		fake[bsea] = 1
+		cs.overlay.set_sea_reach(fake)
+		cs.overlay.set_landing(cs.ps, eng, loaded, {})
+		_check(cs.overlay.landing_dim.has(bch) and cs.overlay.landing_dim_t[cs.overlay.landing_dim.find(bch)] == 2 and not cs.overlay.landing_cells.has(bch),
+			"rings: a shore reached on turn 2 is tinted dim with a 2, not lit")
+		fake[bsea] = 2
+		cs.overlay.set_sea_reach(fake)
+		cs.overlay.set_landing(cs.ps, eng, loaded, {})
+		_check(cs.overlay.landing_dim.has(bch) and cs.overlay.landing_dim_t[cs.overlay.landing_dim.find(bch)] == 3, "rings: a shore reached on turn 3 carries a 3")
+		fake[bsea] = 0
+		cs.overlay.set_sea_reach(fake)
+		cs.overlay.set_landing(cs.ps, eng, loaded, {})
+		_check(cs.overlay.landing_cells.has(bch) and not cs.overlay.landing_dim.has(bch), "rings: this turn's shore is lit, as before")
+		cs.overlay.set_sea_reach(PackedInt32Array())
+		cs.overlay.set_landing(cs.ps, eng, {}, {})
+	cs._refresh_map()
+	await process_frame
+	# --- Part 2: blockade plates
+	var hr := CData.region_index("havana")
+	var f900: Dictionary = CFleetS.fleet(cs.st, 900)
+	var stn := CSeaT.blockade_station(cs.ps, eng, f900, hr)
+	CFleetS.place(f900, stn)
+	cs._replan()
+	await process_frame
+	await process_frame
+	var pw := PackedInt32Array()
+	for fl in CFleetS.fleets(cs.ps):
+		pw.append(CFleetS.power(fl))
+	var sd: Array = CSeaT._blockade_sides(cs.ps, hr, pw)
+	var bi: Dictionary = SeaReadT.blockade_info(cs.ps, eng, hr)
+	_check(not bi.is_empty() and int(bi["att"]) == eng and int(bi["att_p"]) == int(sd[1]) and int(bi["own_p"]) == int(sd[2]) and int(sd[1]) > 0,
+		"blockade plate: numbers equal the rules' sums (%d against %d): %s" % [int(sd[1]), int(sd[2]), str(bi.get("line", ""))])
+	_check(str(bi["rule"]).begins_with("The strongest side at war within reach of the harbour blockades it"), "blockade plate: the one-sentence rule")
+	var lay: Array = cs.overlay.plate_layout()
+	var has_h := false
+	for pl in lay:
+		if int(pl["bi"]["r"]) == hr:
+			has_h = true
+	_check(has_h, "blockade plate: Havana carries a plate on the map without hovering (%d plates)" % lay.size())
+	# a crowded harbour: fleets of two other nations beside it, every plate clear of the others
+	var more: Array = []
+	for k in 3:
+		var nf := f900.duplicate(true)
+		nf["id"] = 950 + k
+		nf["f"] = (eng + 1 + k) % CData.FACTIONS.size()
+		more.append(nf)
+	cs.st["fleets"] = (cs.st["fleets"] as Array) + more
+	cs._replan()
+	await process_frame
+	await process_frame
+	var lay2: Array = cs.overlay.plate_layout()
+	var clear := true
+	for i in lay2.size():
+		for j in range(i + 1, lay2.size()):
+			if (lay2[i]["rect"] as Rect2).intersects(lay2[j]["rect"]):
+				clear = false
+	_check(clear, "blockade plate: %d plates of a crowded coast overlap nobody" % lay2.size())
+	cs.st["fleets"] = (cs.st["fleets"] as Array).slice(0, (cs.st["fleets"] as Array).size() - 3)
+	cs._replan()
+	cs.details_on_select = true
+	# the port's card: the same line, the rule, the second fleet that would tip it
+	cs.select_region(hr)
+	await process_frame
+	var note = cs.side.find_child("blockade_note", true, false)
+	var rule = cs.side.find_child("blockade_rule", true, false)
+	_check(note != null and rule != null and (note as Label).text.begins_with(str(SeaReadT.blockade_info(cs.ps, eng, hr)["line"])), "blockade plate: the port's card says the same line and the rule")
+	cs.select_fleet(900)
+	await process_frame
+	var fnote = cs.side.find_child("fleet_blockade", true, false)
+	_check(fnote != null and (fnote as Label).text.begins_with(str(bi["line"]).get_slice(":", 0)), "blockade plate: the fleet's card carries the line too")
+	CFleetS.place(f900, _j_cell(1))
+	cs.details_on_select = false
+	cs._replan()
+	# --- Part 3: danger on the path
+	var foe: Dictionary = CFleetS.fleet(cs.ps, 905)
+	var foe_f := int(foe["f"])
+	CState.set_dip(cs.st, eng, foe_f, CState.WAR)
+	CState.set_dip(cs.ps, eng, foe_f, CState.WAR)
+	var lf := CFleetS.fleet(cs.ps, 900)
+	CFleetS.place(lf, _j_cell(0))
+	var zc := CFleetS.cell(foe)
+	var zp := {"path": [zc], "t": [0], "tgt": -1, "land": 0, "goal": zc, "contest": 0}
+	var dz: Dictionary = SeaReadT.path_danger(cs.ps, eng, lf, zp)
+	_check(int(dz["zone"]) == 0 and str(SeaReadT.danger_text(dz)).contains("nters the") and str(SeaReadT.danger_text(dz)).contains("fleet's zone: battle"), "danger: a path into a known fleet's zone is warned: %s" % SeaReadT.danger_text(dz))
+	lf["carry"] = [CState.armies_of(cs.ps, eng)[0].duplicate(true)]
+	var dz2: Dictionary = SeaReadT.path_danger(cs.ps, eng, lf, zp)
+	_check(int(dz2["risk"]) == 1 and str(SeaReadT.danger_text(dz2)).contains("rmies aboard are at stake in a sea battle"), "danger: a loaded fleet gets the risk line: %s" % SeaReadT.danger_text(dz2))
+	lf["carry"] = []
+	# a storm over the path
+	var sc := _j_cell(3)
+	cs.ps["storms"] = [{"px": CGrid.cx(sc) * 100 + 50, "py": CGrid.cy(sc) * 100 + 50, "r": 3, "v": 200, "h": 4, "nm": "Test", "tr": []}]
+	var dz3: Dictionary = SeaReadT.path_danger(cs.ps, eng, lf, {"path": [_j_cell(2), sc], "t": [0, 0], "tgt": -1, "land": 0, "goal": sc, "contest": 0})
+	_check(CStormT.danger(cs.ps, sc) and int(dz3["storm"]) >= 0 and SeaReadT.danger_text(dz3).contains("rosses the storm: damage"), "danger: a path through a storm is flagged: %s" % SeaReadT.danger_text(dz3))
+	cs.ps.erase("storms")
+	# an ordered voyage past a known fleet: the planner's way round, the direct way drawn, the words
+	var mid := CFleetS.fleet(cs.st, 905)
+	CFleetS.place(mid, _j_cell(7))
+	CFleetS.place(CFleetS.fleet(cs.st, 900), _j_cell(0))
+	cs._replan()
+	cs.select_fleet(900)
+	cs.set_fmove(900, _j_cell(14))
+	await process_frame
+	await process_frame
+	var fpe: Dictionary = {}
+	for fp in cs.overlay.fleet_paths:
+		if int(fp["fleet"]) == 900:
+			fpe = fp
+	_check(not fpe.is_empty() and str(fpe.get("warn_text", "")).contains("oes round the") and not (fpe["direct"] as Array).is_empty(), "danger: the voyage goes round the zone and draws the direct way: '%s'" % str(fpe.get("warn_text", "")))
+	_check(str(fpe.get("label", "")).begins_with("Sail, arrives"), "audit: a plain sail says when it arrives: '%s'" % str(fpe.get("label", "")))
+	# the order goes: the toast carries the words; a second order replaces it and says so
+	cs.set_fmove(900, _j_cell(10))
+	await process_frame
+	_check(cs._toast_text().contains("replaced the voyage"), "audit: a new order says it replaced the voyage: %s" % cs._toast_text().substr(0, 70))
+	# one Cancel in the bar
+	var cb := _bar_btn("act_cancel_voyage")
+	_check(cb != null, "audit: the bar has Cancel for any voyage")
+	if cb != null:
+		cb.pressed.emit()
+		await process_frame
+		var left := false
+		for q in cs.orders:
+			if str(q["t"]) == "fmove":
+				left = true
+		_check(not left and cs._toast_text().begins_with("Voyage cancelled"), "audit: Cancel takes the voyage back with a toast")
+	_bar_done()
+	CFleetS.place(mid, _j_cell(-2))
+	cs._replan()
+	# --- Part 4: Raid by tapping a lane
+	cs.orders = []
+	cs._replan()
+	cs.select_fleet(900)
+	CState.set_dip(cs.ps, eng, ns, CState.WAR)
+	cs.start_raid(900)
+	await process_frame
+	await process_frame
+	var marks: Array = cs.overlay.raid_marks
+	var hv := CLanesT.lane_between(hr, CData.region_index("veracruz"))
+	var bad_own := false
+	var hv_mark := {}
+	for m in marks:
+		var e: Array = CLanesT.ends(int(m["id"]))
+		if CState.owner(cs.ps, int(e[0])) == eng and int(e[1]) >= 0 and CState.owner(cs.ps, int(e[1])) == eng:
+			bad_own = true
+		if int(m["id"]) == hv:
+			hv_mark = m
+	_check(not marks.is_empty() and not bad_own, "raid: %d lanes marked, none whose ends we own" % marks.size())
+	var f9 := CFleetS.fleet(cs.ps, 900)
+	var want := int(CLanesT.lane_state(cs.ps, hv, {hv: f9})["take"])
+	_check(not hv_mark.is_empty() and str(hv_mark["kind"]) == "raid" and int(hv_mark["take"]) == want, "raid: Havana - Veracruz is marked with the rules' take (+%d a turn)" % want)
+	CState.set_dip(cs.ps, eng, ns, CState.PEACE)
+	cs._rm_ps = null
+	cs.raid_mode = -1
+	cs.start_raid(900)
+	await process_frame
+	var warm := false
+	for m in cs.overlay.raid_marks:
+		if int(m["id"]) == hv and str(m["kind"]) == "war":
+			warm = true
+	_check(warm, "raid: a lane of a nation at peace is marked as needing war")
+	CState.set_dip(cs.ps, eng, ns, CState.WAR)
+	cs._rm_ps = null
+	cs.raid_mode = -1
+	cs.start_raid(900)
+	await process_frame
+	var poly := MapViewT.lane_poly(hv)
+	cs.zoom = 1.1
+	cs.offset = cs._vp() * 0.5 - poly[poly.size() / 2] * cs.zoom
+	cs._refresh_map()
+	await process_frame
+	await process_frame
+	cs.tap(cs.overlay.to_screen(poly[poly.size() / 2]))
+	await process_frame
+	await process_frame
+	var ro := false
+	for q in cs.orders:
+		if str(q["t"]) == "fraid" and int(q["lane"]) == hv:
+			ro = true
+	_check(ro and cs.raid_mode < 0 and cs._toast_text().contains("+%d a turn" % want), "raid: a tap on the lane orders the voyage and the toast says the take: %s" % cs._toast_text().substr(0, 90))
+	cs.undo()
+	await process_frame
+	# the raider's income line equals the rules' take
+	CFleetS.place(CFleetS.fleet(cs.ps, 900), CLanesT.sea_cells(hv)[0])
+	var rts := CLanesT.raiders(cs.ps)
+	var rline := SeaReadT.raider_line(cs.ps, CFleetS.fleet(cs.ps, 900), hv)
+	_check(rts.has(hv) and rline.begins_with("Raiding ") and rline.contains("+%d a turn" % int(CLanesT.lane_state(cs.ps, hv, rts)["take"])), "raid: a raider's line equals the rules' take: %s" % rline)
+	# --- Part 5: the army's Raid stance at home
+	var ar: Dictionary = CState.armies_of(cs.st, eng)[0]
+	var why: String = SeaReadT.raid_why(cs.ps, eng, CState.army(cs.ps, int(ar["id"])))
+	_check(why == "Raid: only in another faction's land" and CState.owner(cs.ps, int(ar["r"])) == eng, "raid stance: in our own land the reason is '%s'" % why)
+	ar["stance"] = CData.ST_FORTIFY
+	_check(cs.panels.next_stance(ar) == CData.ST_DEFAULT, "raid stance: the stance button skips Raid at home")
+	cs.panels._set_stance6(int(ar["id"]), CData.ST_RAID, true)
+	var so := false
+	for q in cs.orders:
+		if str(q["t"]) == "stance":
+			so = true
+	_check(not so, "raid stance: ordering Raid at home plans nothing")
+	ar["stance"] = CData.ST_RAID
+	cs._home_raid_turn = -1
+	cs._drop_home_raids()
+	await process_frame
+	var dropped := false
+	for q in cs.orders:
+		if str(q["t"]) == "stance" and int(q["a"]) == int(ar["id"]) and int(q["s"]) == CData.ST_DEFAULT:
+			dropped = true
+	_check(dropped and cs._toast_text().contains("default stance"), "raid stance: an army with Raid walking into our land drops to the default with a toast")
+	ar["stance"] = CData.ST_DEFAULT
+	cs.orders = []
+	cs._replan()
+	cs.deselect_all()
+	FogView.all_seeing = false
+	hold = false
+
+
 func _j_dock() -> void:
 	hold = true
 	const CFleetD := preload("res://campaign/cfleet.gd")
@@ -3332,7 +3609,7 @@ func _ms_run() -> void:
 	cs.hold_group()
 	_check(_ms_orders("move").is_empty(), "Hold takes every planned march back")
 	var s0 := CState.stance(CState.army(cs.ps, _ms_a))
-	cs.stance_group(CData.ST_RAID if s0 != CData.ST_RAID else 0)
+	cs.stance_group(CData.ST_FORCED if s0 != CData.ST_FORCED else 0)
 	await process_frame
 	_check(_ms_orders("stance").size() == 2 and cs.set_size() == 2, "Stance for all: one stance order each, the set kept")
 	# 6. Embark all: room for two of three
@@ -3859,7 +4136,7 @@ func _c3_fleet() -> void:
 	if rt.has(lane) and CLanes.lane_state(cs.ps, lane, rt)["rid"] == 910:
 		var take := int(CLanes.lane_state(cs.ps, lane, rt)["take"])
 		var w := "Raiding %s: +%d a turn" % [CLanes.lane_name(lane), take]
-		_check(text == w, "fleet status: a fleet on a hostile lane reads '%s' (got '%s')" % [w, text])
+		_check(text.begins_with(w), "fleet status: a fleet on a hostile lane reads '%s' (got '%s')" % [w, text])   # (then ', cutting <owner> <gold>')
 	else:
 		_check(false, "fleet status: the fleet is not raiding the lane the test put it on (%s)" % str(rt.keys()))
 	_check(_c3_label("leader_line").begins_with("1 ship"), "fleet status: the summary line counts the ships (%s)" % _c3_label("leader_line"))
@@ -4148,7 +4425,7 @@ func _g_stance_check() -> void:
 			n += 1
 	var a := CState.army(cs.ps, g0)
 	_check(n == 1 and CState.stance(a) == CData.ST_FORCED and CState.mp(a) > CData.MP6_FOOT, "forced march: the order, more points (%d)" % CState.mp(a))
-	for k in 3:  # Fortify, Raid, back to March
+	for k in 2:  # Fortify, back to March (Raid is skipped in our own land: SeaRead.raid_why)
 		_bar_press("act_stance", "Stance again")
 	await process_frame
 	await process_frame

@@ -508,6 +508,9 @@ func _run_lessons() -> void:
 		_check(rb != null and _ptr_at(rb), "lesson 11: the fleet selected, the pointer is on its Raid action")
 		_check(not tu.met(11), "lesson 11: nothing ordered yet")
 		rb.pressed.emit()
+		await _frames(6)
+		_check(cs.raid_mode == fid and _ptr_pt(tu._raid_lane_pt(CFleet.fleet(cs.ps, fid))), "lesson 11: Raid asks for a lane and the pointer moves to the richest")
+		cs.order_voyage([fid], "raid", cs.best_raid(CFleet.fleet(cs.ps, fid)))   # (the tap on that lane)
 		await _frames(3))
 	var raided := false
 	for o in cs.orders:

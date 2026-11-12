@@ -68,6 +68,7 @@ const PRIMARY := 3             # actions that stay on the bar when the rest fold
 const FOLD_CARDS := 4          # the strip must hold this many cards (at their narrowest) beside the actions, else fold
 const QUICK_MAX := 3           # quick recruit chips beside Recruit
 const COL_BG := Color(0.07, 0.085, 0.075, 0.95)
+const SeaRead := preload("res://game/campaign/sea_read.gd")
 const WARM_ACTIONS := ["assault", "build", "cancel", "close", "details", "disband", "embark", "exchange", "merge", "raid",
 	"raise", "recruit", "sally", "ship", "shipyard", "siege", "split", "view_map", "walls", "war", "withdraw", "more", "plus", "units", "deselect"]
 const WARM_STATS := ["coin", "forage", "income", "men", "move", "units", "walls"]
@@ -211,7 +212,7 @@ func _stat(icon: String, text: String, tip: String, col: Color = Color.WHITE) ->
 
 ## The card on the left: emblem, title and sub line, glyph + number pairs,
 ## a status line.
-func _leader(fac: int, title: String, sub: String, title_col: Color, stats: Array, status: String, status_col: Color, line: String = "") -> Control:
+func _leader(fac: int, title: String, sub: String, title_col: Color, stats: Array, status: String, status_col: Color, line: String = "", status_tip: String = "") -> Control:
 	var v := Kit.vbox(3)
 	v.name = "leader_card"
 	v.custom_minimum_size.x = LEADER_W_PHONE if phone else LEADER_W
@@ -241,7 +242,7 @@ func _leader(fac: int, title: String, sub: String, title_col: Color, stats: Arra
 		stl.name = "leader_status"
 		stl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		stl.custom_minimum_size.x = 40
-		stl.tooltip_text = status if line == "" else "%s\n%s" % [status, line]
+		stl.tooltip_text = status_tip if status_tip != "" else (status if line == "" else "%s\n%s" % [status, line])
 		stl.mouse_filter = Control.MOUSE_FILTER_STOP
 		v.add_child(stl)
 	if line != "" and not phone:
@@ -596,10 +597,11 @@ func _build_army(id: int) -> void:
 	var p6: Dictionary = s.plan6(id) if mine and not busy else {}
 	if mine and not busy:
 		if role != 2:
-			var i := Panels.STANCE_ORDER.find(cur)
-			var nxt: int = Panels.STANCE_ORDER[(i + 1) % Panels.STANCE_ORDER.size()]
+			var nxt: int = s.panels.next_stance(a)
+			var rwhy: String = SeaRead.raid_why(ps, s.f, a)
 			acts.append(_action(str(Panels.STANCE_ICONS[cur]), str(STANCE_SHORT.get(cur, "March")),
-				"Stance: %s. %s\nTap for %s." % [CData.STANCE_NAMES[cur], str(Panels.STANCE_HELP.get(cur, "")), CData.STANCE_NAMES[nxt]],
+				"Stance: %s. %s\nTap for %s.%s" % [CData.STANCE_NAMES[cur], str(Panels.STANCE_HELP.get(cur, "")), CData.STANCE_NAMES[nxt],
+					"\n" + rwhy + " (Raid is not offered here)." if rwhy != "" else ""],
 				func(): s.panels._set_stance6(id, nxt), "", "stance"))
 		if not p6.is_empty():
 			var kind: String = s.move_kind(id)
@@ -814,6 +816,8 @@ func _build_region(r: int) -> void:
 	stats.append(_stat("men", "%d" % gmen, "Garrison: %d men at %d%% strength" % [gmen, int(rs["gar"])]))
 	var status := "Level %d of %d" % [lvl + 1, CData.LEVEL_NAMES.size()]
 	var scol := Kit.COL_DIM
+	var rbi: Dictionary = SeaRead.blockade_info(ps, f, r)
+	var rtip := ""
 	if not sg.is_empty():
 		var tn := int(ps["turn"]) - int(sg["turn"])
 		status = "Besieged by %s, turn %d: %s" % [CData.faction_name(int(sg["f"])), tn, _stores(r)]
@@ -825,6 +829,10 @@ func _build_region(r: int) -> void:
 	elif CRules.raider(ps, r) >= 0:
 		status = "Raided by %s" % CData.faction_name(CRules.raider(ps, r))
 		scol = Kit.COL_BAD
+	elif not rbi.is_empty():
+		status = str(rbi["short"])   # (Reading the sea) the blockade's numbers; the tooltip adds the rule
+		scol = Kit.COL_BAD if int(rbi["held"]) == 1 and o == f else Kit.COL_GOLD
+		rtip = "%s\n%s%s" % [str(rbi["line"]), str(rbi["rule"]), ("\n" + str(rbi["tip"])) if str(rbi["tip"]) != "" else ""]
 	elif o != f and o >= 0 and f >= 0:
 		match CState.dip(ps, f, o):
 			CState.WAR:
@@ -835,7 +843,7 @@ func _build_region(r: int) -> void:
 				scol = Kit.COL_GOOD
 			_:
 				status = "At peace with you"
-	var leader := _leader(o, str(rd["city"]), "%s of %s" % [CData.LEVEL_NAMES[lvl], oname], CData.faction_color(o).lightened(0.45) if o >= 0 else Kit.COL_DIM, stats, status, scol)
+	var leader := _leader(o, str(rd["city"]), "%s of %s" % [CData.LEVEL_NAMES[lvl], oname], CData.faction_color(o).lightened(0.45) if o >= 0 else Kit.COL_DIM, stats, status, scol, "", rtip)
 	# Actions.
 	var acts: Array = []
 	var grid := CState.grid_on(ps)
@@ -895,8 +903,9 @@ func _build_region(r: int) -> void:
 		if raider >= 0:
 			var rid := raider
 			var ra := CState.army(ps, rid)
+			var rwhy2: String = SeaRead.raid_why(ps, f, ra)
 			acts.append(_action("raid", "Raid", "Put the army standing here on a raid: it takes part of the income",
-				func(): s.panels._set_stance6(rid, 4), "Already raiding" if CState.stance(ra) == 4 else "", "raid", CState.stance(ra) == 4))
+				func(): s.panels._set_stance6(rid, 4), "Already raiding" if CState.stance(ra) == 4 else rwhy2, "raid", CState.stance(ra) == 4))
 	acts.append(_details_action())
 	# Cards: the garrison, then the building chips.
 	var cw := _card_w(gar.size(), acts.size())
@@ -1077,8 +1086,7 @@ func _build_set() -> void:
 	if not arm.is_empty():
 		var fa := CState.army(ps, int(arm[0]))
 		var cur := CState.stance(fa)
-		var i := Panels.STANCE_ORDER.find(cur)
-		var nxt: int = Panels.STANCE_ORDER[(i + 1) % Panels.STANCE_ORDER.size()]
+		var nxt: int = s.panels.next_stance(fa)
 		acts.append(_action(str(Panels.STANCE_ICONS[cur]), str(STANCE_SHORT.get(cur, "March")),
 			"Stance of every selected army: %s (the first one's). Tap for %s for all of them." % [CData.STANCE_NAMES[cur], CData.STANCE_NAMES[nxt]],
 			func(): s.stance_group(nxt), "", "stance"))
@@ -1138,7 +1146,7 @@ func _station(fl: Dictionary) -> String:
 		var rt := CLanes.raiders(ps)
 		for lane in CLanes.count():
 			if rt.has(lane) and int((rt[lane] as Dictionary)["id"]) == fid:
-				return "Raiding %s: +%d a turn" % [CLanes.lane_name(lane), int(CLanes.lane_state(ps, lane, rt)["take"])]
+				return SeaRead.raider_line(ps, fl, lane)   # "Raiding Havana - Veracruz: +18 a turn, cutting Spain 24"
 	var rad := CSea.k("BLOCKADE_CELLS", 3)
 	for r in CData.region_count():
 		if CSea.blockader(ps, r) == int(fl["f"]) and CFleet.harbour(r) >= 0 and CGrid.cheb(CFleet.cell(fl), CFleet.harbour(r)) <= rad:
@@ -1183,7 +1191,23 @@ func _build_fleet(id: int) -> void:
 	var station := _station(fl)
 	if station != "" and not planned:
 		status = station
-	var leader := _leader(ff, "The flota" if flota else "%s fleet" % CData.FACTIONS[ff]["adj"], place, CData.faction_color(ff).lightened(0.45), stats, status, Kit.COL_GOOD if planned else (Kit.COL_GOLD if station != "" else Kit.COL_DIM), _fleet_line(fl))
+	# (Reading the sea) off an enemy port (or bound for one): the blockade's numbers and the rule
+	var bi: Dictionary = {} if flota else SeaRead.fleet_blockade(ps, s.f, fl, int(s.voyage_intent(id).get("r", -1)) if (mine and str(s.voyage_intent(id).get("kind", "")) == "blockade") else -1)
+	var stip := ""
+	var bcol := Kit.COL_GOOD if planned else (Kit.COL_GOLD if station != "" else Kit.COL_DIM)
+	if not bi.is_empty() and (station == "" or station.begins_with("Blockading")):
+		if station == "" and not planned:
+			status = str(bi["short"])
+			bcol = Kit.COL_GOLD
+		stip = "%s\n%s%s" % [str(bi["line"]), str(bi["rule"]), ("\n" + str(bi["tip"])) if str(bi["tip"]) != "" else ""]
+	var raid_danger := ""
+	if mine and not flota and not (fl["carry"] as Array).is_empty() and (int(vy[0]) >= 0 or int(vy[1]) >= 0):
+		var dgc := SeaRead.path_danger(ps, s.f, fl, CFleet.plan(ps, s.f, id, int(vy[0]), int(vy[1])))
+		if int(dgc["risk"]) != 0:
+			raid_danger = "Armies aboard are at stake in a sea battle"
+			status = raid_danger
+			bcol = Kit.COL_BAD
+	var leader := _leader(ff, "The flota" if flota else "%s fleet" % CData.FACTIONS[ff]["adj"], place, CData.faction_color(ff).lightened(0.45), stats, status, bcol, _fleet_line(fl), stip)
 	var acts: Array = []
 	if mine and not flota and int(fl.get("moved", 0)) == 0:
 		# (Docking) a fleet lying in port casts off (the same tap again takes the order back); one at sea docks.
@@ -1194,17 +1218,15 @@ func _build_fleet(id: int) -> void:
 		elif not fl.has("sto") and dko < 0 and dkr < 0:
 			acts.append(_action("ship", "Dock", "Dock in a port city of yours or an ally's: sheltered from storms and fights, repaired by the yard. At a dock it docks at once, elsewhere tap the city to sail in.", func(): s.start_dock(id), "", "dock"))
 		if int(vy[0]) >= 0 or int(vy[1]) >= 0:
-			acts.append(_action("cancel", "Cancel", "Cancel the voyage", func(): s.set_fmove(id, int(vy[0]), int(vy[1])), "", "cancel_voyage"))
+			acts.append(_action("cancel", "Cancel", "Cancel the voyage (whatever it was for: sail, blockade, raid, dock, landing)", func(): s.cancel_voyage(id), "", "cancel_voyage"))
 		else:
 			acts.append(_action("move", "Sail", "Tap the sea on the map to sail there, a lit beach to land the troops, an enemy fleet to attack it, your own fleet to join it", func():
 				s.show_toast("Tap the sea to sail, a lit beach to land the troops aboard, an enemy fleet to attack, your own fleet to join it."), "", "sail"))
 		# (Sea lanes) raid the richest enemy lane / blockade the richest enemy port in reach; a tap on a lane or a harbour
 		# chooses one.
-		var rl: int = s.best_raid(fl)
-		if rl >= 0:
-			var rls := CLanes.lane_state(ps, rl, {})
-			acts.append(_action("raid", "Raid", "Raid the %s lane (it pays %d a turn): sail onto it and hold it; at the turn's end the lane pays %d%% less and you take %d%% of the cut. Tap a lane on the map to choose another." % [
-				CLanes.lane_name(rl), int(rls["pa"]) + int(rls["pb"]), CData.LANE_RAID_PCT, CData.LANE_RAID_TAKE], func(): s.set_station(id, rl, -1), "", "raid"))
+		if not s.raid_lanes_of(fl).is_empty():
+			acts.append(_action("raid", "Raid", "Raid a lane: tap it on the map. Each lane shows what the raid pays you a turn (the fleet sails onto it and holds it; at the turn's end the lane pays %d%% less and you take %d%% of the cut); lanes of a faction you are not at war with say so." % [
+				CData.LANE_RAID_PCT, CData.LANE_RAID_TAKE], func(): s.start_raid(id), "", "raid", s.raid_mode == id))
 		# (2026-11-05) Support the shore: lie off the port town for the battle there (this turn and next).
 		if shr >= 0:
 			acts.append(_action("cancel", "Leave", "Stop supporting the shore at %s: the fleet keeps out of the battle there" % CData.REGIONS[shr]["city"],
