@@ -14,6 +14,7 @@ const COL_HULL := Color(0.42, 0.27, 0.16)
 const COL_DECK := Color(0.68, 0.55, 0.37)
 const COL_MAST := Color(0.25, 0.17, 0.10)
 const COL_PORT := Color(0.08, 0.06, 0.05)
+const COL_ROPE := Color(0.2, 0.16, 0.12)
 const BELOW := -1.2             # the hull's keel below the water (the water plane cuts it)
 
 
@@ -80,6 +81,14 @@ static func model_beam(key: String) -> float:
 
 static func model_fb(key: String) -> float:
 	return float((_m_info[key] as Array)[4]) if has_model(key) else 0.0
+
+
+## The height (m) of a shore ship's main deck in the land battle (game/ship_layer.gd draws the hull to it, game/soldier_layer.gd stands
+## her crew on it): the model's deck amidships scaled to the ship's length, else the old freeboard rule by beam.
+static func shore_deck(key: String, ln: float, bm: float) -> float:
+	if has_model(key):
+		return model_fb(key) * (ln / model_len(key))
+	return clampf(bm * 0.22, 0.5, 2.6)
 
 
 ## The ship model's material: the swatch atlas and the faction's colour (`treasure` gilds a galleon's castle).
@@ -212,6 +221,8 @@ static func masts_at(ty: int) -> Array:
 		return []   # a dugout: paddlers, no mast
 	if ST.is_galley(ty):
 		return [0.05]
+	if model_key(ty) == "corbita":
+		return [0.36, 0.03]   # the artemon raked over the bow, the mainmast amidships
 	var m := ST.masts(ty)
 	if m == 1:
 		return [0.12]
@@ -224,7 +235,15 @@ static func masts_at(ty: int) -> Array:
 static func dims(ty: int, vis: float) -> Dictionary:
 	var ln := float(ST.stat(ty, "len")) * vis
 	var bm := float(ST.stat(ty, "beam")) * vis
-	return {"ln": ln, "bm": bm, "fb": clampf(bm * 0.28, 0.9, 3.6), "mh": clampf(ln * 0.46, 8.0, 27.0)}
+	var fb := clampf(bm * 0.28, 0.9, 3.6)
+	var mh := clampf(ln * 0.46, 8.0, 27.0)
+	var key := model_key(ty)
+	if is_equal_approx(vis, MODEL_VIS) and has_model(key) and model_fb(key) > fb + 0.05:
+		# A modelled sailing ship stands higher than the procedural slab (her class's own sides): the masts step on her main deck
+		# and stand taller with her.
+		fb = model_fb(key)
+		mh = clampf(ln * 0.5, 8.0, 46.0)
+	return {"ln": ln, "bm": bm, "fb": fb, "mh": mh}
 
 
 static func outline(ln: float, bm: float, oars: bool) -> PackedVector2Array:
@@ -322,59 +341,81 @@ static func rig(b: Buf, ty: int, vis: float, rigf: float, furled: bool, rel: flo
 	var holes := (1.0 - rigf) * 0.5 if rigf < 0.9 else 0.0
 	var belly_dir := (Vector2(1, 0) * 0.75 + wtl * 0.25).normalized()
 	var amp := bm * (0.12 + 0.28 * clampf(drv, 0.0, 1.2)) * (0.6 + 0.4 * rigf)
-	for i in masts.size():
+	var plan := _plan(ty)
+	var sail := COL_SAIL.darkened(float(plan["dark"]))
+	var sq: Array = plan["sq"]
+	var gaffs: Dictionary = plan["gaff"]
+	var lateens: Array = plan["lateen"]
+	var n_m := masts.size()
+	var top0 := mh
+	for i in n_m:
 		var mx := float(masts[i]) * ln
-		var top := mh * (1.0 if i == 0 or masts.size() == 1 else (0.92 if i == 1 else 0.8))
+		var top := mh * _mast_h(n_m, i)
+		var hs: Array = plan["hs"]
+		if i < hs.size():
+			top = mh * float(hs[i])
 		if galley:
 			top = mh * 0.8
+		if i == 0:
+			top0 = top
 		if rigf < 0.3 and i > 0:
 			# Shot away: a stump leaning over the side.
 			b.bar(Vector3(mx, fb, 0), Vector3(mx, fb + top * 0.22, bm * 0.12), mw * 1.2, COL_MAST)
 			continue
-		b.bar(Vector3(mx, fb - 0.2, 0), Vector3(mx, fb + top, 0), mw, COL_MAST)
-		if one:
-			# The boom swings to leeward; the fore-and-aft sail between mast and boom.
-			var aft := Vector2(-1, 0).rotated(lee_dir * boom_swing)
-			var y0 := fb + top * 0.28
-			var tip := Vector3(mx + aft.x * ln * 0.55, y0, aft.y * ln * 0.55)
-			b.bar(Vector3(mx, y0, 0), tip, mw * 0.8, COL_MAST)
+		# The lower mast, the topmast above the top, the shrouds from the channels.
+		b.bar(Vector3(mx, fb - 0.2, 0), Vector3(mx, fb + top * 0.56, 0), mw, COL_MAST)
+		b.bar(Vector3(mx, fb + top * 0.5, 0), Vector3(mx, fb + top, 0), mw * 0.62, COL_MAST)
+		if not galley:
+			b.box(Vector3(mx, fb + top * 0.53, 0), mw * 3.4, 0.3, mw * 3.8, COL_MAST)
+			if rigf >= 0.3:
+				for sd: float in [-1.0, 1.0]:
+					for q in 3:
+						b.bar(Vector3(mx - ln * 0.03 + float(q) * ln * 0.022, fb + 0.4, sd * bm * 0.47), Vector3(mx, fb + top * 0.52, sd * mw), 0.16, COL_ROPE)
+		var has_gaff := gaffs.has(i)
+		if has_gaff:
+			_gaff(b, mx, fb, top, ln * float(gaffs[i]), mw, sail, furled, lee_dir, boom_swing, drv, holes, seed_i + i * 3, one)
+		if lateens.has(i):
+			# The lateen: a long yard slung across the mast, low forward and high aft, the sail's clew sheeted to leeward.
+			var ll := top * 0.7
+			var ya := Vector3(mx + ll * 0.38, fb + top * 0.34, -lee_dir * ll * 0.06)
+			var yb := Vector3(mx - ll * 0.5, fb + top * 1.04, lee_dir * ll * 0.1)
+			b.bar(ya, yb, mw * 0.6, COL_MAST)
 			if furled:
-				b.bar(Vector3(mx, y0 + 0.4, 0), tip + Vector3(0, 0.4, 0), mw * 1.3, COL_SAIL.darkened(0.1))
+				b.bar(ya.lerp(yb, 0.1), ya.lerp(yb, 0.9), maxf(0.8, bm * 0.07), sail.darkened(0.1))
 			else:
-				var bl := Vector2(-aft.y, aft.x) * lee_dir * -1.0 * ln * 0.12 * clampf(drv, 0.0, 1.2)
-				var seg := 5
-				for k in seg:
-					var t0 := float(k) / seg
-					var t1 := float(k + 1) / seg
-					var h0 := y0 + (top * 0.95 - top * 0.28) * (1.0 - t0)
-					var h1 := y0 + (top * 0.95 - top * 0.28) * (1.0 - t1)
-					var o0 := bl * sin(t0 * PI)
-					var o1 := bl * sin(t1 * PI)
-					if holes > 0.0 and fposmod(float(seed_i * 31 + k * 17) * 0.6180339, 1.0) < holes:
-						continue
-					var a0 := Vector3(mx + aft.x * ln * 0.55 * t0 + o0.x, y0, aft.y * ln * 0.55 * t0 + o0.y)
-					var a1 := Vector3(mx + aft.x * ln * 0.55 * t1 + o1.x, y0, aft.y * ln * 0.55 * t1 + o1.y)
-					b.quad(a0, a1, Vector3(a1.x, h1, a1.z), Vector3(a0.x, h0, a0.z), COL_SAIL)
-			continue
-		var span_lo := bm * (1.8 if not galley else 1.2)
-		var span_hi := bm * 1.25
-		var rows := [[0.5, 0.4, span_lo], [0.88, 0.3, span_hi]]
+				var clew := Vector3(mx - ll * 0.5, fb + top * 0.26, lee_dir * bm * 0.42 * clampf(0.5 + drv, 0.0, 1.4))
+				var mid := ya.lerp(yb, 0.5) + Vector3(0, 0, lee_dir * bm * 0.1 * clampf(drv, 0.0, 1.2))
+				if not (holes > 0.0 and fposmod(float(seed_i * 13 + i) * 0.6180339, 1.0) < holes):
+					b.tri(ya, mid, clew, sail)
+				b.tri(mid, yb, clew, sail.darkened(0.03))
+		var nsq := int(sq[i]) if i < sq.size() else 2
+		var rows: Array = []
 		if galley:
-			rows = [[0.7, 0.4, span_lo]]
+			rows = [[0.7, 0.4, 1.2 / 1.7]]
+		elif has_gaff:
+			rows = [[0.9, 0.3, 0.7]] if nsq == 1 else ([[0.7, 0.26, 0.8], [0.93, 0.2, 0.62]] if nsq >= 2 else [])
+		elif nsq == 1:
+			rows = [[0.84, 0.64, 1.05]]
+		elif nsq == 2:
+			rows = [[0.52, 0.38, 1.0], [0.9, 0.34, 0.72]]
+		elif nsq >= 3:
+			rows = [[0.42, 0.3, 1.0], [0.7, 0.26, 0.8], [0.93, 0.2, 0.62]]
 		for ri in rows.size():
 			var yv: float = fb + top * float(rows[ri][0])
 			var sh: float = top * float(rows[ri][1])
-			var span: float = rows[ri][2]
-			if ri == 1 and rigf < 0.55 and not galley:
-				continue   # the topsail goes first
+			var span: float = bm * 1.7 * float(rows[ri][2])
+			if not galley and ri >= 1 and (rigf < 0.4 or (ri == rows.size() - 1 and rigf < 0.55)):
+				continue   # the upper sails go first
 			var a := Vector2(mx, 0) - yard * span * 0.5
 			var e := Vector2(mx, 0) + yard * span * 0.5
 			b.bar(Vector3(a.x, yv, a.y), Vector3(e.x, yv, e.y), mw * 0.7, COL_MAST)
 			if furled or galley:
-				b.bar(Vector3(a.x, yv - 0.35, a.y), Vector3(e.x, yv - 0.35, e.y), maxf(0.9, bm * 0.12), COL_SAIL.darkened(0.1))
+				var roll := maxf(0.7, bm * 0.055) if galley else maxf(0.9, bm * 0.12)
+				b.bar(Vector3(a.x, yv - roll * 0.6, a.y).lerp(Vector3(e.x, yv - roll * 0.6, e.y), 0.06), Vector3(a.x, yv - roll * 0.6, a.y).lerp(Vector3(e.x, yv - roll * 0.6, e.y), 0.94), roll, sail.darkened(0.1))
 				continue
 			var cols := 6
 			var nr := 3
+			var foot := 1.0 + 0.12 * float(rows.size() - 1 - ri)   # a sail is wider at its foot than its head
 			for r in nr:
 				var s0 := float(r) / nr
 				var s1 := float(r + 1) / nr
@@ -382,16 +423,114 @@ static func rig(b: Buf, ty: int, vis: float, rigf: float, furled: bool, rel: flo
 				var y_1 := yv - sh * s1
 				var f0 := 0.45 + 0.55 * s0
 				var f1 := 0.45 + 0.55 * s1
+				var w0 := lerpf(1.0, foot, s0)
+				var w1 := lerpf(1.0, foot, s1)
+				var c0 := Vector2(mx, 0)
 				for c in cols:
 					var t0 := float(c) / cols
 					var t1 := float(c + 1) / cols
 					if holes > 0.0 and fposmod(float(seed_i * 31 + i * 7 + ri * 13 + r * 5 + c) * 0.6180339, 1.0) < holes:
 						continue
-					var q00 := a.lerp(e, t0) + belly_dir * amp * sin(t0 * PI) * f0
-					var q10 := a.lerp(e, t1) + belly_dir * amp * sin(t1 * PI) * f0
-					var q01 := a.lerp(e, t0) + belly_dir * amp * sin(t0 * PI) * f1
-					var q11 := a.lerp(e, t1) + belly_dir * amp * sin(t1 * PI) * f1
-					b.quad(Vector3(q00.x, y_0, q00.y), Vector3(q10.x, y_0, q10.y), Vector3(q11.x, y_1, q11.y), Vector3(q01.x, y_1, q01.y), COL_SAIL)
+					var q00 := c0 + (a.lerp(e, t0) - c0) * w0 + belly_dir * amp * sin(t0 * PI) * f0
+					var q10 := c0 + (a.lerp(e, t1) - c0) * w0 + belly_dir * amp * sin(t1 * PI) * f0
+					var q01 := c0 + (a.lerp(e, t0) - c0) * w1 + belly_dir * amp * sin(t0 * PI) * f1
+					var q11 := c0 + (a.lerp(e, t1) - c0) * w1 + belly_dir * amp * sin(t1 * PI) * f1
+					# (the cloths: every other panel a shade darker, as a sail's seams read on a model)
+					b.quad(Vector3(q00.x, y_0, q00.y), Vector3(q10.x, y_0, q10.y), Vector3(q11.x, y_1, q11.y), Vector3(q01.x, y_1, q01.y),
+							sail if c % 2 == 0 else sail.darkened(0.045))
+	if galley:
+		return
+	# The head sails: the stays from the foremast to the bowsprit, a jib on each (the outer ones go first).
+	var spr: Array = plan["sprit"]
+	if spr.is_empty():
+		return
+	var fore_x := float(masts[0]) * ln
+	var ang := deg_to_rad(float(spr[1]))
+	var base := Vector3(ln * 0.4, fb + float(plan["fc"]) + 0.5, 0)
+	var tip := base + Vector3(cos(ang), sin(ang), 0) * ln * float(spr[0]) * 1.25
+	var nj := int(plan["jib"])
+	for j in nj:
+		var head := Vector3(fore_x, fb + top0 * (0.9 - 0.2 * float(j)), 0)
+		var tack := base.lerp(tip, 0.45 + 0.55 * float(j + 1) / float(nj))
+		b.bar(head, tack, 0.14, COL_ROPE)
+		if j > 0 and rigf < 0.6:
+			continue
+		if furled:
+			b.bar(head.lerp(tack, 0.35), tack, maxf(0.6, bm * 0.05), sail.darkened(0.1))
+			continue
+		if holes > 0.0 and fposmod(float(seed_i * 17 + j * 5) * 0.6180339, 1.0) < holes:
+			continue
+		var clew := Vector3(fore_x + ln * 0.05, fb + top0 * (0.2 + 0.1 * float(j)), lee_dir * bm * 0.16 * clampf(0.3 + drv, 0.0, 1.3))
+		b.tri(head.lerp(tack, 0.06), tack, clew, sail if j % 2 == 0 else sail.darkened(0.045))
+	if bool(plan["spritsail"]) and not furled and rigf >= 0.55:
+		var q := base.lerp(tip, 0.62) + Vector3(0, -0.6, 0)
+		b.quad(Vector3(q.x, q.y, -bm * 0.4), Vector3(q.x, q.y, bm * 0.4), Vector3(q.x - ln * 0.02, q.y - ln * 0.075, bm * 0.36),
+				Vector3(q.x - ln * 0.02, q.y - ln * 0.075, -bm * 0.36), sail.darkened(0.03))
+
+
+## A mast's height as a share of the mainmast's: the main the tallest, the fore a little under, the mizzen the least.
+static func _mast_h(n: int, i: int) -> float:
+	if n == 3:
+		return [0.9, 1.0, 0.78][i]
+	if n == 2:
+		return [0.92, 1.0][i]
+	return 1.0
+
+
+## The sail plan by row (the model pass, 2026-11-12): "sq" the square sails a mast carries, "gaff" {mast: the boom's length as a share
+## of the ship's}, "lateen" masts, "jib" the head sails, "sprit" [the bowsprit's length share, its steeve in degrees] as the model's,
+## "fc" the forecastle's height over the main deck, "spritsail", "dark" (a fire ship's old canvas).
+static func _plan(ty: int) -> Dictionary:
+	var d := {"sq": [], "gaff": {}, "lateen": [], "jib": 0, "sprit": [], "fc": 0.5, "spritsail": false, "dark": 0.0, "hs": []}
+	match model_key(ty):
+		"sloop":
+			d.merge({"sq": [0], "gaff": {0: 0.5}, "jib": 2, "sprit": [0.36, 12.0]}, true)
+		"brigantine":
+			d.merge({"sq": [2, 1], "gaff": {1: 0.34}, "jib": 1, "sprit": [0.3, 16.0], "fc": 0.6}, true)
+		"fire_ship":
+			d.merge({"sq": [2, 1], "gaff": {1: 0.34}, "jib": 1, "sprit": [0.26, 14.0], "fc": 0.6, "dark": 0.42}, true)
+		"frigate":
+			d.merge({"sq": [3, 3, 2], "gaff": {2: 0.2}, "jib": 2, "sprit": [0.26, 22.0], "fc": 2.3}, true)
+		"ship_of_the_line":
+			d.merge({"sq": [3, 3, 2], "gaff": {2: 0.2}, "jib": 3, "sprit": [0.24, 24.0], "fc": 2.4}, true)
+		"galleon":
+			d.merge({"sq": [2, 2, 0], "lateen": [2], "sprit": [0.3, 26.0], "fc": 3.6, "spritsail": true}, true)
+		"corbita":
+			d.merge({"sq": [1, 1], "hs": [0.42, 0.9]}, true)
+		_:
+			if ST.masts(ty) == 1 and not ST.is_galley(ty):
+				d.merge({"sq": [0], "gaff": {0: 0.5}}, true)
+	return d
+
+
+## A fore-and-aft sail on a boom and a gaff abaft the mast (a sloop's mainsail, a brigantine's, a ship's spanker): the boom swings to
+## leeward; `big` the single-masted rig's tall sail.
+static func _gaff(b: Buf, mx: float, fb: float, top: float, bl: float, mw: float, sail: Color, furled: bool, lee_dir: float, boom_swing: float,
+		drv: float, holes: float, seed_i: int, big: bool) -> void:
+	var aft := Vector2(-1, 0).rotated(lee_dir * boom_swing)
+	var y0 := fb + top * (0.2 if big else 0.16)
+	var yg := fb + top * (0.72 if big else 0.5)
+	var boom := Vector3(mx + aft.x * bl, y0, aft.y * bl)
+	var peak := Vector3(mx + aft.x * bl * 0.72, yg + top * (0.2 if big else 0.14), aft.y * bl * 0.72)
+	b.bar(Vector3(mx, y0, 0), boom, mw * 0.8, COL_MAST)
+	b.bar(Vector3(mx, yg, 0), peak, mw * 0.6, COL_MAST)
+	if furled:
+		b.bar(Vector3(mx, y0 + 0.4, 0), boom + Vector3(0, 0.4, 0), mw * 1.3, sail.darkened(0.1))
+		return
+	var bl2 := Vector2(-aft.y, aft.x) * lee_dir * -1.0 * bl * 0.2 * clampf(drv, 0.0, 1.2)
+	var seg := 5
+	for k in seg:
+		if holes > 0.0 and fposmod(float(seed_i * 31 + k * 17) * 0.6180339, 1.0) < holes:
+			continue
+		var t0 := float(k) / seg
+		var t1 := float(k + 1) / seg
+		var o0 := bl2 * sin(t0 * PI) * 0.6
+		var o1 := bl2 * sin(t1 * PI) * 0.6
+		var a0 := Vector3(mx, y0, 0).lerp(boom, t0) + Vector3(o0.x, 0, o0.y)
+		var a1 := Vector3(mx, y0, 0).lerp(boom, t1) + Vector3(o1.x, 0, o1.y)
+		var g0 := Vector3(mx, yg, 0).lerp(peak, t0) + Vector3(o0.x, 0, o0.y) * 0.6
+		var g1 := Vector3(mx, yg, 0).lerp(peak, t1) + Vector3(o1.x, 0, o1.y) * 0.6
+		b.quad(a0, a1, g1, g0, sail if k % 2 == 0 else sail.darkened(0.045))
 
 
 ## The ensign (at the stern) and a pennant at the masthead, flying downwind (`wtl`), in `ens` / `pen` colours; `t` the clock.
@@ -401,8 +540,12 @@ static func flags(b: Buf, ty: int, vis: float, wtl: Vector2, ens: Color, pen: Co
 	var fb: float = d["fb"]
 	var mh: float = d["mh"]
 	var fl := maxf(ln * 0.22, 5.0)
-	var fh := fl * 0.55
 	var sx := -ln * 0.5 + 0.6
+	if ST.stat(ty, "oars") != 0 and not ST.is_galley(ty):
+		# A dugout tapers to nothing at the stern: the staff stands on the last thwart, the flag a canoe's size.
+		sx = -ln * 0.3
+		fl = maxf(ln * 0.14, 3.0)
+	var fh := fl * 0.55
 	var yt := fb + ln * 0.2 + fh
 	b.bar(Vector3(sx, fb, 0), Vector3(sx, yt + 0.4, 0), 0.4, COL_MAST)
 	var perp := Vector2(-wtl.y, wtl.x)
@@ -418,7 +561,8 @@ static func flags(b: Buf, ty: int, vis: float, wtl: Vector2, ens: Color, pen: Co
 	if show_pennant:
 		var masts := masts_at(ty)
 		if not masts.is_empty():
-			var mx := float(masts[0]) * ln
+			var mi := 1 if masts.size() >= 2 else 0
+			var mx := float(masts[mi]) * ln
 			var top := mh if not ST.is_galley(ty) else mh * 0.8
 			var pl := maxf(ln * 0.18, 4.0)
 			var ph := pl * 0.14

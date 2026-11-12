@@ -165,3 +165,15 @@ packs them. Rebuild:
     godot --headless --path . --import
 
 Writes `assets/battlekit_ob/ships3d.res` (a surface a row, meta "models") and `ships3d_albedo.png`; built at VIS 2 (`SeaShip.MODEL_VIS`).
+
+Second pass (2026-11-12): all 15 rows of `sim/sea_types.gd` have a model (the class plans are in the exporter's docstring: sloop,
+brigantine, frigate, galleon, ship of the line, fire ship, four dugouts, four galleys, the corbita); 55,636 triangles in all. The
+albedo atlas is 8 x 4 swatches of 64 px (was 4 x 4). Commands with a frames directory (the .res and the atlas are then rewritten in
+`assets/battlekit_ob/`):
+
+    ~/.local/bin/blender -b --factory-startup -P tools/battlekit/export_ships.py -- --out ~/.cache/sc_ships/frames
+    godot --headless --path . --script res://tools/battlekit/ships3d_res.gd -- --frames=$HOME/.cache/sc_ships/frames
+    godot --headless --path . --import
+    godot --path . --script res://tests/ship_models_shot.gd -- --out=ships.png --keys=sloop,frigate --cols=2 [--norig] [--cell=160x90] [--yaw=32] [--tilt=28] [--size=1700x1150] [--zoom=M]
+
+`tests/ship_models_shot.gd` draws a contact sheet of the models with their rig (`--norig`: the hulls only; one key and `--zoom` a close shot).

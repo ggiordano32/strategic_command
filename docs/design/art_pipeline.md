@@ -2417,3 +2417,116 @@ about the same (176 ms). Frame / GPU ms, 1280 x 720, 240 frames, three runs each
 ground, seed 5 (tests/wood_shots.gd --bench): battle_2000 3.63 / 0.47 before, 3.70 / 0.47 after; wooded 3.53 / 0.45 before,
 3.79 / 0.65 after (the GPU figure swings 0.38 - 0.78 between runs of the same build: noise).
 Shots: ~/.cache/sc_woods/shots/ (before_ / after_ map and normal at 1280 x 720 and 844 x 390).
+
+## Ship models, the second pass: a class at a glance (as built, 2026-11-12)
+
+The owner: new ship models "visibly different for their different roles", from his reference photos of wooden model kits
+(`~/Documents/git/strategic_command_reference/Ships`: OcCre Buccaneer, HMS Endeavour, Black Swan, Polaris, Santa Maria, Albatros
+schooner). View only (nothing under `sim/`, `campaign/` or `game/net/`; no hash or pin moved). The first pass (2026-11-09, "The ship
+models and the one ship look") modelled ten rows from one plan; this one gives every row of `sim/sea_types.gd` (15) a hull of its own.
+
+**The exporter** (`tools/battlekit/export_ships.py`, Blender for `mathutils` only): a `Hull` class lofts every row from a class plan
+(half breadths, sheer, stepped decks with bulkheads, a raked stern, tumblehome), paints strakes by class (ochre gun stripes on black
+for the frigate and the three-decker, mahogany and friezes for the galleon, tar for the fire ship) and fits the gunports with their
+lids and guns run out, stern lights, galleries, quarter galleries, the taffrail, lanterns, the beakhead or head rails and figurehead,
+the bowsprit, catheads and anchors, channels and deadeyes, and the deck furniture (hatches, boats, capstan, wheel, belfry, ladders).
+Masts, yards, sails, a galley's oars and the corvus are not in the model (the rig stays dynamic).
+
+**The class table** (what reads at a glance in a whole battle):
+
+| Class | The look |
+|---|---|
+| sloop | a low flush racing hull, one cabin trunk, a long bowsprit, 4 small guns |
+| brigantine | a low quarterdeck, a faction stripe along the rail, 6 guns, a boat on deck |
+| frigate | long and lean: one ochre gun stripe end to end, low forecastle and quarterdeck, quarter galleries |
+| galleon | short, fat and tall: the high narrow stern castle in three steps, the long low beakhead, checker friezes, two tiers |
+| ship of the line | a wall: three ochre gun stripes on black (the chequer), a broad stern with two rows of lights, three lanterns |
+| fire ship | an old tarred hulk, her ports triced open, the deck heaped with barrels and faggots, grapnels over the side |
+| war canoe, piragua, great canoe, fire canoe | dugouts: the carved prow; the washstrakes and stern platform; the two tall posts and the canopy; the heap of brush and fire pots |
+| lembos, trireme, quinquereme, Punic quinquereme | galleys: the open pirate boat; the outrigger, eye and ram; Rome's towers and the crow's post; Carthage's horse-head stern and crescent standards |
+| corbita | the round Roman merchantman: the swan's neck at the stern, a deckhouse, steering oars, the cargo hatch |
+
+**Hull heights.** The game's freeboard is capped at 3.6 m for the procedural slab (`clampf(beam * 0.28, 0.9, 3.6)`); the sailing classes
+now get a hull height of their own (`hf`, a share of the length) and the exporter writes the main deck's height amidships as the
+model's `fb`. `SeaShip.dims()` uses the model's `fb` (and a taller mast, `ln * 0.5` up to 46 m, was 0.46 up to 27) where the model
+stands higher than the slab (sloop, brigantine, frigate, galleon, ship of the line, fire ship, corbita); galleys and canoes keep the old
+freeboard (their models' `fb` equals the slab's), so the oars (`SeaOars.port`) and the corvus did not move. `masts_at()` puts the
+corbita's masts at [0.36, 0.03] (artemon and mainmast). The land battle's shore ships (`ship_layer.gd`) draw the same models scaled to
+the shore ship's length and beam; their crews stand on `SeaShip.shore_deck(key, ln, bm)` (the model's deck scaled, else the old 0.22 beam
+rule), which `soldier_layer.gd` uses too: without it the crews stood at the old height under the new stepped decks.
+
+**The rig plan by class** (`SeaShip.rig()` with `_plan`, `_mast_h`, `_gaff`): a lower mast, topmast and top, shrouds from the channels;
+square sails in two or three tiers narrowing upward with alternating cloth shades; a gaff sail where the class has one (sloop mainsail,
+brigantine main, the spanker of the frigate and the three-decker); the galleon's lateen mizzen and spritsail; jibs on stays to the
+bowsprit (sloop 2, brigantine 1, fire ship 1, frigate 2, line 3); the fire ship's darker canvas; the corbita's two square sails. Furled
+and shot-away states are kept (a torn rig has fewer parts; a furled one has no cloth: `tests/sea3d_test.gd` counts the cloth, since a few
+furled bundles can outnumber a sloop's cloth quads). The pennant flies from the mainmast.
+
+| Class | Square sails a mast (fore to aft) | Fore and aft | Head sails |
+|---|---|---|---|
+| sloop | none | gaff mainsail | 2 jibs |
+| brigantine | 2 on the fore | gaff main | 1 jib |
+| fire ship | 2 on the fore (dark canvas) | gaff main | 1 jib |
+| frigate | 3, 3, 2 | spanker on the mizzen | 2 jibs |
+| ship of the line | 3, 3, 2 | spanker on the mizzen | 3 jibs |
+| galleon | 2, 2 | lateen mizzen | spritsail |
+| corbita | 1, 1 (artemon raked forward) | none | none |
+
+**The atlas.** One albedo atlas of painted swatches (`ships3d_albedo.png`), now 8 x 4 swatches of 64 px (was 4 x 4); the corners'
+UVs address it, the mask class is in UV2.x (1.0 none, 0.7 the faction's colour, 0.4 the treasure galleon's gilt), the baked occlusion in
+UV2.y. `SeaShip.model_flat()` reads the colour at the triangle's centre by UV, so the land battle's shore ships did not need to know the
+grid; nothing in `game/` assumes 4 x 4.
+
+**Triangles per row** (55636 in all, was 14,438):
+
+| Row | Length x beam (m at VIS 2) | Main deck (fb, m) | Triangles |
+|---|---|---|---|
+| sloop | 40 x 12 | 3.67 | 2746 |
+| brigantine | 52 x 14 | 4.98 | 3758 |
+| frigate | 80 x 20 | 7.36 | 5660 |
+| galleon | 88 x 26 | 9.17 | 9120 |
+| ship_of_the_line | 108 x 30 | 13.35 | 8888 |
+| fire_ship | 44 x 12 | 4.13 | 3806 |
+| war_canoe | 26 x 6 | 1.68 | 1136 |
+| piragua | 36 x 6 | 1.68 | 1334 |
+| great_canoe | 48 x 6 | 1.68 | 1356 |
+| fire_canoe | 26 x 6 | 1.68 | 1064 |
+| lembos | 40 x 8 | 2.24 | 2664 |
+| trireme | 74 x 12 | 3.36 | 3264 |
+| quinquereme | 90 x 14 | 3.60 | 3522 |
+| quinquereme_p | 90 x 14 | 3.60 | 3874 |
+| corbita | 56 x 18 | 5.68 | 3444 |
+| all 15 | | | 55636 |
+
+**Cost** (`tests/sea_shot.gd --view=3d --bench=8 --no-hud`, 1280 x 720, mean frame ms / GPU ms; before = `git archive HEAD` with the old
+models; the line battle's hulls went from about 12.3k to 47.2k triangles, the duel's from 2.9k to 11.3k):
+
+| Scene | Quality | Before ms | After ms | Before GPU | After GPU | Draws |
+|---|---|---|---|---|---|---|
+| duel (frigates, 2 ships) | High | 2.66 | 2.89 | 0.54 | 0.59 | 13 |
+| duel | Low | 2.48 | 3.21 | 0.15 | 0.17 | 10 |
+| line (8 ships) | High | 5.82 | 5.90 | 0.56 | 0.57 | 42 |
+| line | Low | 5.44 | 5.16 | 0.22 | 0.30 | 33 |
+
+The frame time is the CPU's (the rig and sea rebuilds), not the hulls': the line battle's rise on High is 0.08 ms (limit 1 ms); the
+draw calls did not change (the models are one mesh a ship).
+
+**Build.**
+
+```
+~/.local/bin/blender -b --factory-startup -P tools/battlekit/export_ships.py -- --out ~/.cache/sc_ships/frames
+godot --headless --path . --script res://tools/battlekit/ships3d_res.gd -- --frames=$HOME/.cache/sc_ships/frames
+godot --headless --path . --import
+godot --path . --script res://tests/ship_models_shot.gd -- --out=ships.png [--keys=a,b] [--norig] [--cell=XxZ] [--yaw=] [--tilt=] [--size=] [--zoom=M]
+```
+
+`tests/ship_models_shot.gd` is the contact-sheet viewer (the rig on or off, a cell size per ship, a single close ship with `--zoom`).
+
+**Tests.** `sea3d_test` ("the ship models load for every row": 15 models, 1000-9500 triangles each; the furled check counts cloth),
+`sea_galley_view_test`, `sea_select_test`, `sea_screen_test` (2D and `-- --sea-view=3d`), `v3d_test --quality=high`, `battle_screen_test`.
+
+**Open.** The hand-painted resin finish pass (the kits' look: washes, edge highlights, a worn deck) is not done; no figures on deck;
+the defects list of the pass (`~/.cache/sc_ships/defects.md`: canoes' ensign staff floating behind the stern, the galleys' furled sail
+as a white bar, the lembos' oars 0.9 m off the hull, the Roman quinquereme's towers as cubes, the galleon's lateen over the quarterdeck,
+the fire ship's ports and grapnels invisible at game scale); a crew on a shore ship's raised fore or quarter deck stands at the waist's
+height; no device check.

@@ -11,6 +11,7 @@ const SeaBattle := preload("res://game/sea_battle.gd")
 const SeaSim := preload("res://sim/sea_sim.gd")
 const Checks := preload("res://tests/sea_checks.gd")
 const Quality := preload("res://game/quality.gd")
+const SeaShip3D := preload("res://game/sea_ship3d.gd")
 
 var _ok := true
 var _frame := 0
@@ -54,6 +55,21 @@ func _rig_size(b: SeaBattle, s: int) -> int:
 	if m.get_surface_count() == 0:
 		return 0
 	return (m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+
+
+## The vertices of the rig's cloth (the sail's two shades; a fire ship's canvas is darker, so a lit one is judged by the plain ones only).
+func _cloth_size(b: SeaBattle, s: int) -> int:
+	var m: ArrayMesh = ((b.v3.ships[s]["rig"] as MeshInstance3D).mesh as ArrayMesh)
+	if m.get_surface_count() == 0:
+		return 0
+	var n := 0
+	for c in (m.surface_get_arrays(0)[Mesh.ARRAY_COLOR] as PackedColorArray):
+		# (vertex colours are stored as 8 bits a channel)
+		for k: Color in [SeaShip3D.COL_SAIL, SeaShip3D.COL_SAIL.darkened(0.045)]:
+			if absf(c.r - k.r) + absf(c.g - k.g) + absf(c.b - k.b) < 0.02:
+				n += 1
+				break
+	return n
 
 
 func _process(_d: float) -> bool:
@@ -331,7 +347,8 @@ func _part_ships() -> void:
 	var hd: float = sb._head(s)
 	_check(Vector2(fwd.x, fwd.z).normalized().distance_to(Vector2(cos(hd), sin(hd))) < 0.05, "... turned to her heading")
 	var full := _rig_size(sb, s)
-	_check(full > 0, "she has sails (%d vertices)" % full)
+	var cloth_full := _cloth_size(sb, s)
+	_check(full > 0 and cloth_full > 0, "she has sails (%d vertices)" % full)
 	var rig0: int = sim.s_rig[s]
 	var rig_full: int = rig0
 	sim.s_rig[s] = int(sim.s_rig0[s] * 0.2)
@@ -344,8 +361,11 @@ func _part_ships() -> void:
 	sim.s_sail[s] = 0
 	sb.v3._clock += 1.0
 	v.update(0.016)
+	# (2026-11-12: a furled fore-and-aft rig is a few bundled bars, which can outnumber a sloop's few cloth quads: the check counts the
+	# cloth, the vertices in the sail's cloths' two shades, which furling takes away.)
 	var furled := _rig_size(sb, s)
-	_check(furled < full, "hove to: the sails are furled (%d < %d)" % [furled, full])
+	var cloth_f := _cloth_size(sb, s)
+	_check(cloth_f < cloth_full or furled < full, "hove to: the sails are furled (cloth %d < %d; parts %d, was %d)" % [cloth_f, cloth_full, furled, full])
 	sim.s_sail[s] = sail0
 	# A sinking hull lowers over six seconds and is gone.
 	var st0: int = sim.u_state[s]
@@ -580,17 +600,17 @@ func _part_models_oars() -> void:
 	const SeaShip := preload("res://game/sea_ship3d.gd")
 	const Oars := preload("res://game/sea_oars3d.gd")
 	const ST := preload("res://sim/sea_types.gd")
-	var want := ["sloop", "brigantine", "frigate", "galleon", "ship_of_the_line", "war_canoe", "lembos", "trireme", "quinquereme", "quinquereme_p"]
+	# 2026-11-12 (the second pass): every one of the 15 rows has a model of its own, 1000-9500 triangles each (the galleon the most).
 	var ok := SeaShip.models_ok()
 	var trn := 0
+	var nm := 0
 	for ty in ST.ROWS.size():
 		var key := SeaShip.model_key(ty)
-		if key in want:
-			ok = ok and SeaShip.has_model(key) and SeaShip.model(key) != null and SeaShip.model_tris(key) >= 800 and SeaShip.model_tris(key) <= 3000
-			trn += SeaShip.model_tris(key)
-		else:
-			ok = ok and not SeaShip.has_model(key)
-	_check(ok, "the ship models load for every modelled row (10, %d triangles, 800-3000 each) and the other rows keep the procedural solid" % trn)
+		ok = ok and SeaShip.has_model(key) and SeaShip.model(key) != null and SeaShip.model_tris(key) >= 1000 and SeaShip.model_tris(key) <= 9500
+		trn += SeaShip.model_tris(key)
+		nm += 1
+	ok = ok and nm == 15
+	_check(ok, "the ship models load for every row (%d models, %d triangles, 1000-9500 each)" % [nm, trn])
 	_check(not SeaShip.model_flat("frigate").is_empty() and (SeaShip.model_flat("frigate")["c"] as PackedColorArray).size() == SeaShip.model_tris("frigate"),
 		"the land battle's shore ships read the same model (one colour a triangle)")
 	Quality.session_low = false

@@ -44,6 +44,7 @@ const BASE_SHADER_OB_CPU := preload("res://game/soldier_bases_ob_cpu.gdshader")
 const PR_SHADER_OB := preload("res://game/projectiles_ob.gdshader")
 const PR_SHADER_OB_CPU := preload("res://game/projectiles_ob_cpu.gdshader")
 const BoardView := preload("res://game/board_view.gd")
+const SeaShip3D := preload("res://game/sea_ship3d.gd")
 const BattleKit := preload("res://game/battlekit.gd")
 const MapGen := preload("res://sim/mapgen.gd")
 const SpriteOb := preload("res://game/sprite_ob.gd")
@@ -802,7 +803,7 @@ func upload() -> void:
 				# (the 3D view: a ship's crew stands on her deck, the freeboard game/ship_layer.gd builds her to; the 2D views
 				# draw them at the water's level under the deck's drawing, as before)
 				var sb: int = sim.u_ship[u]
-				_unit_ext[u] = roundi(clampf(float(sim.sh_beam[sb]) * 0.22, 0.5, 2.6) * 10.0)
+				_unit_ext[u] = roundi(SeaShip3D.shore_deck(sim.sh_key[sb], float(sim.sh_len[sb]), float(sim.sh_beam[sb])) * 10.0)
 	if oblique:
 		_stair_lift()
 	# Engines follow the soldiers in every array.

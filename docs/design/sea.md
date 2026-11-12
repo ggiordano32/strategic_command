@@ -1185,6 +1185,15 @@ View only: nothing under `campaign/`, `sim/` or `game/net/` changed, no state ke
 
 Open: the stored voyage keeps no intent, so after a reload a raid is read from a sail ending on a lane at war (the label may say Raid for a plain sail to a lane); no confirm-direct tap (needs a rules change); danger counts only fleets in sight and at their last positions (an enemy that sails in during the turn is the sea battle as before); a plate under fog shows nothing for a port out of sight; the plate bars scale to the stronger side (the powers are in the hundreds, the shot's two bars read near equal); group Raid is still one lane for the set by the same tap; no device check. Tests: `tests/campaign_input_test.gd` `_j_reading` (`-- --only=sea` runs the fleet steps alone), `tests/sea_read_shots.gd`.
 
+### Ship models, the second pass (as built, 2026-11-12, view only)
+
+Every one of the 15 rows now has a model of its own, built from a class plan so the roles read in a whole battle (the sloop low and
+flush, the frigate lean with one ochre stripe, the galleon short, fat and tall, the ship of the line a wall of three stripes, the
+fire ship a tarred hulk; the dugouts, the galleys and the corbita each their own), and a per-class sail plan in `SeaShip.rig()`.
+`SeaShip.dims()` takes the model's main-deck height and a taller mast where the model stands over the old slab; the galleys keep the
+old freeboard, so the oars and the corvus did not move. The line battle's frame cost rose 0.08 ms on High. Detail, the cost table and
+the open items: art_pipeline.md "Ship models, the second pass: a class at a glance (as built, 2026-11-12)".
+
 ### Multi-select and formations in the sea battle (as built, 2026-11-10)
 
 View only: nothing under `sim/`, `campaign/` or `game/net/`; a frame of selection leaves `sim.state_hash()` unchanged (`tests/sea_select_test.gd`
