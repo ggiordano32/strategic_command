@@ -1469,6 +1469,21 @@ func _input(event: InputEvent) -> void:
 			speed_panel.visible = false
 
 
+## The unit whose card shows a status mark under the screen point `p` (desktop hover), else -1.
+func card_mark_unit_at(p: Vector2) -> int:
+	for u in _faces:
+		var f: CardFace = _faces[u]
+		if not f.is_visible_in_tree() or f.last_mslots.is_empty():
+			continue
+		var rc := f.get_global_rect()
+		if not rc.has_point(p):
+			continue
+		for sl in f.last_mslots:
+			if (p - rc.position - (sl[1] as Vector2)).length() <= CardFace.MARK_D * 0.5 + 3.0:
+				return u
+	return -1
+
+
 func is_over_ui(screen_pos: Vector2) -> bool:
 	for c in _ui_controls:
 		if c.visible and c.get_global_rect().has_point(screen_pos):
@@ -2788,6 +2803,7 @@ func update_cards(sim) -> void:
 		if f.poisoned:
 			f.summary += " | %d poisoned" % sim.u_poisoned[u]
 		f.marks = unit_marks.call(u) if unit_marks.is_valid() else []
+		f.marks.reverse()   # (priority order, the most important last: it is the one kept when the card is short)
 		if unit_mark_lines.is_valid() and not f.marks.is_empty():
 			for ml in unit_mark_lines.call(u):
 				if not str(ml).begins_with("Poisoned"):
@@ -3214,6 +3230,7 @@ class CardFace extends Control:
 	## headcount bar, left of the shot count (the tide's mark last, so it is the one kept when the card is short).
 	var marks: Array = []
 	const MARK_D := 11.0
+	var last_mslots: Array = []   # the slots drawn last ([kind, centre in the card]), for the pointer's rest (hover)
 
 	## The marks that fit, as [kind, centre]: from the right end of the headcount bar leftwards (left of the shot count),
 	## those that fit beside the count and state word `line`; at least the last (the tide's) when there is any room.
@@ -3396,6 +3413,7 @@ class CardFace extends Control:
 				draw_line(krc.position + Vector2(0, 11), krc.position + Vector2(11, 0), Color(0.95, 0.35, 0.3), 1.4)
 		var line := str(alive)
 		var mslots := mark_slots(font, line)
+		last_mslots = mslots
 		var mres := mslots.size() * (MARK_D + 2.0)
 		for ms in mslots:
 			StatusMarks.draw_mark(self, str(ms[0]), ms[1], MARK_D, Time.get_ticks_msec() / 1000.0)

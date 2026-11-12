@@ -1372,6 +1372,8 @@ func dive_finish() -> void:
 func _process(delta: float) -> void:
 	if not loaded:
 		return   # (the setup is still running, step by step)
+	if overlay != null and not _last_touch:
+		_mark_hover_update(get_viewport().get_mouse_position(), Time.get_ticks_msec())
 	if dive_t >= 0.0:
 		dive_t = _dive_hold if _dive_hold >= 0.0 else dive_t + delta
 		if dive_t >= DIVE_SEC:
@@ -4858,6 +4860,25 @@ func _keys_held(delta: float) -> void:
 			_open_book(sim.u_otype[u], "book_open_longpress", sim.u_vet[u] if sim.vet_on != 0 else 0)  # (veterancy: either side's: the enemy sees it)
 		else:
 			_inspect_at(_screen_to_world(_press_pos))  # (a piece of the town: its plate, 2026-11-07)
+
+
+## Desktop hover (2026-11-12): the pointer resting MARK_HOVER_MS on a unit's mark row on the field, or on a mark of its card,
+## shows the same plate as the long press; it follows the unit and closes when the pointer leaves. None on touch devices.
+const MARK_HOVER_MS := 400
+var _mh_cand := -1
+var _mh_since := 0
+
+func _mark_hover_update(pos: Vector2, now_ms: int) -> void:
+	var cand := -1
+	if _primary < 0 and not _dragging and not _gesture_multi:
+		cand = hud.card_mark_unit_at(pos)
+		if cand < 0 and not hud.is_over_ui(pos):
+			cand = overlay.mark_unit_at(BoardView.to_board(_screen_to_world(pos)),
+				maxf(Overlay.MARKER_MIN_R, Overlay.MARKER_SCREEN_R / camera.zoom.x))
+	if cand != _mh_cand:
+		_mh_cand = cand
+		_mh_since = now_ms
+	overlay.set_mark_hover(cand if cand >= 0 and now_ms - _mh_since >= MARK_HOVER_MS else -1)
 
 
 func _on_touch(e: InputEventScreenTouch) -> void:

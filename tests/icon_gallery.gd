@@ -12,6 +12,7 @@ const UnitIcons := preload("res://game/unit_icons.gd")
 const UT := preload("res://sim/unit_types.gd")
 const CData := preload("res://campaign/cdata.gd")
 const Kit := preload("res://game/campaign/ui_kit.gd")
+const StatusMarks := preload("res://game/status_marks.gd")
 
 const COLS := 9
 const CELL := Vector2(118, 58)
@@ -40,7 +41,7 @@ func _initialize() -> void:
 		elif a.begins_with("--out-west="):
 			out_west = a.get_slice("=", 1)
 	rows = ceili(float(UiIcons.NAMES.size()) / COLS)
-	var logical := Vector2(COLS * CELL.x + 16, TOP + rows * CELL.y + 70)
+	var logical := Vector2(COLS * CELL.x + 16, TOP + rows * CELL.y + 140)
 	# Drawn offscreen at 2x (the window size does not matter).
 	vp = SubViewport.new()
 	vp.size = Vector2i(logical * K)
@@ -88,6 +89,17 @@ func _draw_sheet() -> void:
 		UiIcons.draw_icon(sheet, nm, Rect2(o + Vector2(32, 7), Vector2(22, 22)), Kit.COL_TEXT)
 		UiIcons.draw_icon(sheet, nm, Rect2(o + Vector2(77, 8), Vector2(22, 22)), Color(0.12, 0.12, 0.1))
 		sheet.draw_string(font, o + Vector2(6, CELL.y - 12), nm, HORIZONTAL_ALIGNMENT_LEFT, CELL.x - 10, 11, Kit.COL_DIM)
+	# The battle's status marks (game/status_marks.gd): the card's 11 px and the marker's 24 px.
+	var my := TOP + rows * CELL.y + 66
+	sheet.draw_string(font, Vector2(8, my), "Status marks (game/status_marks.gd): 11 px on the cards, 24 px on the field",
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Kit.COL_GOLD)
+	var kinds := ["lose", "lose!", "fire", "fire+", "poison", "burn", "win"]
+	for i in kinds.size():
+		var mo := Vector2(8 + i * 100.0, my + 8)
+		sheet.draw_rect(Rect2(mo, Vector2(96, 44)), Kit.PANEL_BG)
+		StatusMarks.draw_mark(sheet, kinds[i], mo + Vector2(14, 16), 11.0, 0.5)
+		StatusMarks.draw_mark(sheet, kinds[i], mo + Vector2(58, 22), 24.0, 0.5)
+		sheet.draw_string(font, mo + Vector2(4, 42), kinds[i], HORIZONTAL_ALIGNMENT_LEFT, 40, 10, Kit.COL_DIM)
 
 
 func _process(_d: float) -> bool:

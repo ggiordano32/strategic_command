@@ -162,12 +162,12 @@ func _run() -> void:
 		"the cards show the winning and the losing mark")
 	var l6: Array = mk.lines_of(sim, 6)
 	print("plate 6: ", l6)
-	_check(not l6.is_empty() and str(l6[-1]).begins_with("Losing this fight: "), "the losing plate reads \"Losing this fight: ...\"")
+	_check(not l6.is_empty() and str(l6[-1]).begins_with("Losing the melee: "), "the losing plate reads \"Losing the melee: ...\"")
 	_check(mk.marks_of(sim, 0).size() <= StatusMarks.MAX_MARKS, "at most three marks a unit")
 	# --- a burning unit: the flame, last but the tide's mark
 	sim.u_burn[6] = 20
-	_check(mk.marks_of(sim, 6).has("burn") and mk.marks_of(sim, 6).find("burn") < mk.marks_of(sim, 6).size() - 1,
-		"a burning unit shows the flame before the tide mark (%s)" % str(mk.marks_of(sim, 6)))
+	_check(mk.marks_of(sim, 6).has("burn") and mk.marks_of(sim, 6).find("burn") > 0 and str(mk.marks_of(sim, 6)[0]).begins_with("lose"),
+		"a burning unit shows the flame after the losing mark (%s)" % str(mk.marks_of(sim, 6)))
 	sim.u_burn[6] = 0
 	# --- the zoomed-out view keeps only the losing mark
 	b.camera.zoom = Vector2.ONE * 0.15
@@ -216,6 +216,105 @@ func _run() -> void:
 	await _f(3)
 	await _shot("status_marks_plate")
 	ov._mark_plate_u = -1
+	# --- melee and missile deaths apart: a strong spear unit wins its melee while bowmen shoot it from the side
+	var bowm := UT.index_of("native_bowmen")
+	var war := UT.index_of("native_warriors")
+	var mix := Scenarios._test([
+		Scenarios.unit(0, war, 200, 260, 200, UP), Scenarios.unit(1, war, 30, 260, 150, DOWN),
+		Scenarios.unit(1, bowm, UT.size_of(bowm), 330, 170, DOWN), Scenarios.unit(1, bowm, UT.size_of(bowm), 340, 190, DOWN),
+		Scenarios.unit(1, bowm, UT.size_of(bowm), 190, 180, DOWN)],
+		[Scenarios.attack(0, 0, 1, 1), Scenarios.attack(0, 1, 0, 1), Scenarios.attack(0, 2, 0, 0), Scenarios.attack(0, 3, 0, 0),
+		Scenarios.attack(0, 4, 0, 0)])
+	mix["width_m"] = 460
+	mix["height_m"] = 300
+	await _open(mix)
+	var m3: StatusMarks = b.overlay.marks
+	var alive_at := {}   # sim second -> men alive of unit 0
+	var seen_both := -1
+	var seen_lose := false
+	var sums_ok := true
+	var max_m := 0
+	var max_me := 0
+	var last_sums := ""
+	for t in 600:
+		b.sim.step()
+		m3.update(b.sim)
+		max_m = maxi(max_m, m3.last_own_m[0])
+		max_me = maxi(max_me, m3.last_own[0])
+		if b.sim.tick % 10 == 0:
+			var n: int = b.sim.tick / 10
+			alive_at[n] = b.sim.u_alive[0]
+			if alive_at.has(n - StatusMarks.WIN_SEC):
+				var delta: int = alive_at[n - StatusMarks.WIN_SEC] - alive_at[n]
+				var tot: int = m3.last_own[0] + m3.last_own_m[0] + m3.last_own_o[0]
+				if tot != delta:
+					sums_ok = false
+					last_sums = "second %d: plate %d + %d + %d vs alive delta %d" % [n, m3.last_own[0], m3.last_own_m[0], m3.last_own_o[0], delta]
+			var mm: Array = m3.marks_of(b.sim, 0)
+			if mm.has("lose") or mm.has("lose!"):
+				seen_lose = true
+			if seen_both < 0 and mm.has("win") and mm.has("fire"):
+				seen_both = n
+	var fm: Array = m3.marks_of(b.sim, 0)
+	print("mixed: marks of unit 0 at the end ", fm, " first win+fire at ", seen_both, " s; plate ", m3.lines_of(b.sim, 0), " ", last_sums)
+	_check(seen_both > 0 and not seen_lose, "a unit winning its melee while shot from afar shows winning plus under fire, never losing (both at %d s)" % seen_both)
+	_check(sums_ok, "the plate's melee, missile and other deaths add up to the alive delta over the window (%s)" % last_sums)
+	_check(max_m > 0 and max_me > 0, "missile deaths are told from melee deaths (at most %d missile and %d melee in a window)" % [max_m, max_me])
+	# --- priority with four states, at most three marks
+	var sm := b.sim
+	var tk: StatusMarks = m3
+	sm.poi_on = 1
+	sm.u_poisoned[0] = 4
+	sm.u_burn[0] = 10
+	tk.tide[0] = -1; tk.fire[0] = -1
+	sm.u_morale[0] = 900
+	_check(str(tk.marks_of(sm, 0)) == '["lose", "fire", "poison"]', "priority, four states: losing, under fire, poisoned, burning keep the first three (%s)" % str(tk.marks_of(sm, 0)))
+	tk.tide[0] = 1
+	_check(str(tk.marks_of(sm, 0)) == '["fire", "poison", "burn"]', "priority: under fire, poisoned, burning beat winning (%s)" % str(tk.marks_of(sm, 0)))
+	tk.fire[0] = 1
+	_check(str(tk.marks_of(sm, 0)) == '["poison", "burn", "win"]', "priority: poisoned, burning, winning beat a won exchange of fire (%s)" % str(tk.marks_of(sm, 0)))
+	sm.u_burn[0] = 0
+	_check(str(tk.marks_of(sm, 0)) == '["poison", "win", "fire+"]', "priority: all of them last (%s)" % str(tk.marks_of(sm, 0)))
+	tk.tide[0] = 0; tk.fire[0] = -1
+	for ml in tk.lines_of(sm, 0):
+		print("plate: ", ml)
+	_check(str(tk.lines_of(sm, 0)[0]).begins_with("Under fire: %d men lost to missiles, %d of theirs." % [tk.last_own_m[0], tk.last_opp_m[0]]), "the fire plate names its numbers")
+	# --- desktop hover: rest on the row 0.4 s: the plate, it follows, it closes when the pointer leaves
+	var ov3 = b.overlay
+	ov3.marks_on = true
+	b.camera.zoom = Vector2.ONE * 2.0
+	b._cam_to(Vector2(sm.u_cx[0], sm.u_cy[0]) / 1024.0 * Battle.PX_PER_M)
+	await _f(4)
+	tk.tide[0] = 1; tk.fire[0] = -1
+	var mr3 := maxf(ov3.MARKER_MIN_R, ov3.MARKER_SCREEN_R / b.camera.zoom.x)
+	var rowp: Vector2 = b.get_canvas_transform() * (b.marker_board(0, mr3) - Vector2(0, ov3.mark_row_dy(mr3)))
+	b._last_touch = true   # (the frame loop's own hover pass, on the real pointer, stays out of the way; the checks call it)
+	b._mark_hover_update(rowp, 1000)
+	_check(ov3.mark_hover_u < 0, "hover: no plate at once")
+	b._mark_hover_update(rowp, 1200)
+	_check(ov3.mark_hover_u < 0, "hover: none at 0.2 s")
+	b._mark_hover_update(rowp, 1450)
+	_check(ov3.mark_hover_u == 0, "hover: the plate after 0.4 s on the row")
+	ov3.queue_redraw()
+	await _f(2)
+	await _shot("status_marks_hover")
+	b._mark_hover_update(rowp + Vector2(300, 200), 1500)
+	_check(ov3.mark_hover_u < 0, "hover: the plate closes when the pointer leaves")
+	# the card's marks
+	b.hud.update_cards(sm)
+	await _f(3)
+	var cf = b.hud._faces[0]
+	cf.queue_redraw()
+	await _f(3)
+	_check(not cf.last_mslots.is_empty(), "hover: our card shows marks (%d)" % cf.last_mslots.size())
+	if not cf.last_mslots.is_empty():
+		var cp: Vector2 = cf.get_global_rect().position + (cf.last_mslots[0][1] as Vector2)
+		_check(b.hud.card_mark_unit_at(cp) == 0, "hover: a point on a card mark finds its unit")
+		b._mark_hover_update(cp, 2000)
+		b._mark_hover_update(cp, 2500)
+		_check(ov3.mark_hover_u == 0, "hover: resting on the card's mark shows the plate")
+		b._mark_hover_update(Vector2(2, 2), 2600)
+		_check(ov3.mark_hover_u < 0, "hover: it closes when the pointer leaves the card")
 	# --- no flicker: a 60 s even melee
 	var even := Scenarios._test([
 		Scenarios.unit(0, UT.index_of("spear"), 200, 150, 200, UP), Scenarios.unit(1, UT.index_of("spear"), 200, 150, 150, DOWN)],

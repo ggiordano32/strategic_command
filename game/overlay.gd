@@ -915,7 +915,7 @@ func _draw() -> void:
 	if trays != null:
 		_draw_standards(r)
 	_draw_markers(r, lw)
-	if _mark_plate_u >= 0:
+	if _mark_plate_u >= 0 or mark_hover_u >= 0:
 		_draw_mark_plate(r)
 	if not last_seen.recs.is_empty():
 		_draw_last_seen(r, lw)
@@ -1571,6 +1571,7 @@ var marks_on := true       # (tests: a run with the marks off must hash like one
 var marks_drawn := 0       # (tests) marks drawn last frame
 var _mark_plate_u := -1
 var _mark_plate_until := 0
+var mark_hover_u := -1    # the unit whose plate the desktop pointer's rest shows (-1 none): follows the unit, no timeout
 
 
 ## The size of one mark (world px) for marker radius r, and how far above the marker's centre the row's middle stands.
@@ -1641,9 +1642,18 @@ func mark_unit_at(bp: Vector2, r: float) -> int:
 	return best
 
 
+## The pointer rests on a unit's mark row (field or card): its plate stays while it does; -1 closes it.
+func set_mark_hover(u: int) -> void:
+	if u != mark_hover_u:
+		mark_hover_u = u
+		queue_redraw()
+
+
 func _draw_mark_plate(r: float) -> void:
 	var u := _mark_plate_u
-	if u < 0 or u >= sim.n_units or Time.get_ticks_msec() >= _mark_plate_until:
+	if u < 0 or Time.get_ticks_msec() >= _mark_plate_until:
+		u = mark_hover_u
+	if u < 0 or u >= sim.n_units:
 		return
 	var ln: Array = marks.lines_of(sim, u)
 	if ln.is_empty():
