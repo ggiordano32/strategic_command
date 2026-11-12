@@ -2369,3 +2369,51 @@ kept, the single flash's near house 0.184 / 0.141); houses 40-75 m from the near
 80 m 0.000 / 0.000; lightning still lifts a far house (0.32 to 0.53). The town is too small for a 300 m band with spread flashes, and one
 flash alone showed no leak at 300 m even before. Cost (siege west_fort_storm, 6 lights, frame / render CPU / GPU ms): 4.25 / 1.33 / 0.76
 before, 4.55 / 1.43 / 0.71 after (noise). Shots: ~/.cache/sc_flash/shots/before.png and after.png (the same flash frame over the town).
+
+## Organic wood edges (as built, 2026-11-12)
+
+The owner: "We have square corner cutouts of the forest when we are out in the field. This looks really unnatural." (a field
+battle in the map camera: a large wood with straight edges and an L-shaped right-angle notch, a dark undergrowth tint with a hard
+stepped outline). Cause, found with shots:
+
+- **The generator carved rectangles** (`sim/mapgen.gd`, the field branch of the map build): the centre of both deployment zones was
+  kept clear by two rectangles (x 15-85 % of the field, y 72 to 190 m either side of the centre) that `_forest` stamped to
+  density 0 over the blobs. The blobs themselves are round, so the only straight lines and right angles on a field map were the
+  carve: a 392 m ruler edge and 118 m vertical cuts (the owner's notch).
+- **The view drew the cells exactly**: the ground shader read the 4 m cells (a linear-filtered texture, three density steps), the
+  contour, the undergrowth tint and the crown discs all ran along cell sides; the tree layer scattered each cell's trees
+  inside that cell, so they stopped dead at the cut; the crown lattice (one crown per 5.5 m cell, centres jittered +-0.35 cell)
+  made rows along its axes.
+
+What changed:
+
+1. **Generator (hashed map data)**: the carve is `MapGen._clear_organic`: a rounded rectangle (corner radius 36 m) whose outline
+   is moved by two octaves of integer lattice noise (`_vnoise`, 30 m and 11 m, from 6 m inside to 20 m outside the old rectangle)
+   with a 10 m fringe of density 1 outside it, deterministic from the map seed; the excl entry carries a fifth element (1) to
+   say so (landforms read only its first four, other callers' rectangles stay hard: settlements). The woods' own density field
+   gets two octaves of lattice noise (36 m and 14 m, about +-12 % of a blob's height) before the thresholds, so an outline wanders
+   instead of tracing a circle (field and crossing maps only: a settlement map's woods are unchanged, an emergent siege test
+   ("fort fallback") moved with them). Integers only, no state change; every field and crossing map with woods changes (the four
+   scenario goldens are flat, forest 0 maps: none moved).
+2. **View (`game/wood_mask.gd`, `terrain_body.gdshaderinc` `woodmap`)**: the woods the view draws are their own 2 m texture: the
+   cells read bilinear between cell centres through a two-octave warp (3.3 m at 14 m, 1.6 m at 5.5 m; `WoodMask`), R = density x 85
+   as before. The floor tint, the crowns (discs now gated at density 0.27-0.40, were 0.18-0.30), the shadow, the felt and the
+   rock gate read it; so do the trees and the tufts (`WoodMask.at()`), so tint, trees and tufts agree. The undergrowth tint
+   fades over the warped, bilinear edge instead of a stepped line.
+3. **Trees (`tree_layer.gd`)**: each tree is kept only where the drawn mask is above 0.15 and thins out with it (accept
+   `1.4 m + 0.25` below density 1), its size and species take the local density, and a cell just outside a wood grows now and
+   then a lone bush or sapling (30 % of the cells touching the drawn fringe), the edge's outliers. The crown lattice's jitter
+   is the full cell (shader and layer, `* 1.0`; was `* 0.7`), so no rows of crowns.
+
+Distances (tests/v3d_test.gd part 15, five generated maps, forest 25-40, kinds rolling / flat / hill / ridge / valley, 560 m field,
+the outer 12-20 m left out): the drawn edge (the shader's 0.075 contour of the mask) against the rules' cell edge, both ways
+(each drawn-edge texel to the nearest wood cell, each cell-boundary point to the nearest drawn-edge texel; a one-cell glade or notch
+is drawn closed and left out): mean 1.1 - 1.2 m (limit 3), max 5.4 m (limit 6; the five maps 4.6, 5.4, 5.0, 5.4, 4.6). The longest
+straight run of the drawn edge on one texel row or column 24 - 28 m (limit 30; the cells' own up to 60 m on a gentle blob side);
+at most 7 tree clumps on a straight 20 m line at a wood's edge (limit 8). Cover, speed and sight still read the cells.
+
+Cost: the mask is built once at load (the map-view terrain build 308 -> 397-419 ms on a 560 m map), the trees' layer
+about the same (176 ms). Frame / GPU ms, 1280 x 720, 240 frames, three runs each, paused battle_2000 and the same with 40 % woods on rolling
+ground, seed 5 (tests/wood_shots.gd --bench): battle_2000 3.63 / 0.47 before, 3.70 / 0.47 after; wooded 3.53 / 0.45 before,
+3.79 / 0.65 after (the GPU figure swings 0.38 - 0.78 between runs of the same build: noise).
+Shots: ~/.cache/sc_woods/shots/ (before_ / after_ map and normal at 1280 x 720 and 844 x 390).

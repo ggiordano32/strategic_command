@@ -15,6 +15,7 @@ const Quality := preload("res://game/quality.gd")
 const SHADER := preload("res://game/trees.gdshader")
 const GroundPalette := preload("res://game/ground_palette.gd")
 const MapGen := preload("res://sim/mapgen.gd")
+const WoodMask := preload("res://game/wood_mask.gd")
 const CityDraw := preload("res://game/city_draw.gd")
 const KIT_SHADER := preload("res://game/trees_kit.gdshader")
 const Atlas := preload("res://game/battlekit_atlas.gd")
@@ -126,10 +127,19 @@ func _build() -> void:
 	var data := PackedFloat32Array()
 	var cover := PackedFloat32Array()
 	var k := px_per_m
+	var wmask = WoodMask.for_sim(sim)
+	var no_fringe: int = MapGen.V_ROAD | MapGen.V_PLAZA | MapGen.V_FIELD | MapGen.V_URBAN | MapGen.V_WATER | MapGen.V_DITCH
 	for j in vh:
 		for i in vw:
 			var d: int = veg[j * vw + i] & MapGen.V_DENS
 			if d == 0:
+				# Just outside a wood: now and then a lone bush or sapling, the edge's outliers (view only).
+				if (veg[j * vw + i] & no_fringe) == 0 and wmask.at(i * 4.0 + 2.0, j * 4.0 + 2.0) > 0.05 and _rand() % 100 < 30:
+					var fx := i * 4.0 + _randf() * 4.0
+					var fy := j * 4.0 + _randf() * 4.0
+					if wmask.at(fx, fy) > 0.02:
+						var fk: int = 7 if _rand() % 100 < 70 else kinds[0][0]
+						_push(data, fx * k, fy * k, lerpf(0.9, 1.5, _randf()) * k * (1.0 if fk == 7 else 0.8), fk, _rand() % 3, _rand() % 8)
 				continue
 			var cx := i * 4.0 + 2.0
 			var cy := j * 4.0 + 2.0
@@ -151,12 +161,18 @@ func _build() -> void:
 			for q in n:
 				var x := i * 4.0 + _randf() * 4.0
 				var y := j * 4.0 + _randf() * 4.0
+				# The drawn wood (the smoothed, warped mask the ground shader reads) decides: trees thin out toward its
+				# edge and none stand beyond it, so no row of trees runs along a cell's side.
+				var mk: float = wmask.at(x, y)
+				if mk < 0.15 or (mk < 1.0 and _randf() > mk * 1.4 + 0.25):
+					continue
+				var dl := clampi(roundi(mk + 0.35), 1, 3)
 				# Clumps: the tree leans to the centre of the crown the ground shader draws there.
-				var cc := crown_centre(Vector2(x, y), float(d) / 3.0)
+				var cc := crown_centre(Vector2(x, y), float(dl) / 3.0)
 				x = lerpf(x, cc.x, CROWN_PULL)
 				y = lerpf(y, cc.y, CROWN_PULL)
 				var kd := stand_kind if _rand() % 100 < 60 else _pick(kinds)
-				var r := lerpf(R_MIN[d], R_MAX[d], _randf())
+				var r := lerpf(R_MIN[dl], R_MAX[dl], _randf())
 				# Sizes vary: saplings, the common run, now and then an old giant.
 				var sz := 0.78 + 0.42 * _randf()
 				if _rand() % 100 < 7:
@@ -168,7 +184,7 @@ func _build() -> void:
 					if hn > 0.7 and not dry and _rand() % 100 < 50:
 						kd = 1
 				# The thin edge of a wood: some bushes among the trees.
-				if d == 1 and _rand() % 100 < 22:
+				if dl == 1 and _rand() % 100 < 22:
 					kd = 7
 					r *= 0.5
 				if kd == 2:
@@ -442,7 +458,7 @@ static func crown_centre(p: Vector2, vr: float) -> Vector3:
 			var hx := _hash12(gx + 17.3, gy + 3.1)
 			var hy := _hash12(gx + 5.7, gy + 29.9)
 			var hr := _hash12(gx + 41.1, gy + 13.7)
-			var ctr := Vector2(gx + 0.5 + (hx - 0.5) * 0.7, gy + 0.5 + (hy - 0.5) * 0.7) * CROWN_CELL
+			var ctr := Vector2(gx + 0.5 + (hx - 0.5) * 1.0, gy + 0.5 + (hy - 0.5) * 1.0) * CROWN_CELL
 			var ins := CROWN_CELL * (0.46 + 0.14 * hr) * (0.55 + 0.6 * vr) - p.distance_to(ctr)
 			if ins > best:
 				best = ins

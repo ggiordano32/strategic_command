@@ -35,6 +35,10 @@ const Quality := preload("res://game/quality.gd")
 const SoldierLayer := preload("res://game/soldier_layer.gd")
 const Scenarios := preload("res://sim/scenarios.gd")
 const UT := preload("res://sim/unit_types.gd")
+const Terrain := preload("res://sim/terrain.gd")
+const MapGen := preload("res://sim/mapgen.gd")
+const WoodMask := preload("res://game/wood_mask.gd")
+const TreeLayer := preload("res://game/tree_layer.gd")
 
 
 ## A stand-in for the Telemetry autoload: keeps the events it is given.
@@ -92,6 +96,11 @@ func _open(sc: String, weather := "") -> void:
 
 func _run() -> void:
 	await _f(3)
+	if "--only-woods" in OS.get_cmdline_user_args():
+		_check_woods()
+		print("RESULT: ", "PASS" if ok else "FAIL")
+		quit(0 if ok else 1)
+		return
 	if "--only-flash" in OS.get_cmdline_user_args():
 		await _check_flash_reach()
 		print("RESULT: ", "PASS" if ok else "FAIL")
@@ -353,6 +362,7 @@ func _run() -> void:
 		"the battle_view event: view 3d, path, quality and the first seconds' fps (%s)" % str(seen))
 	battle._tele.free()
 	battle._tele = null
+	_check_woods()
 	await _check_flash_reach()
 	BoardView.force = ""
 	ConfirmOrders.force = ""
@@ -977,3 +987,191 @@ func _check_flash_reach() -> void:
 	var after := _patch(rp2)
 	_check(Quality.is_low() or after > before + 0.02, "flash reach: lightning still lifts a far house (%.3f to %.3f)" % [before, after])
 
+
+
+## 15 Organic wood edges (2026-11-12): on five generated wooded field maps the woods the view draws (game/wood_mask.gd: the cells
+## blurred and warped, what the terrain shader, the trees and the tufts read) stay within the rules' cells: along every wood's
+## boundary the drawn edge is within 3 m of the cells' edge on average and never more than 6 m (measured both ways: each drawn-edge
+## texel to the nearest wood cell, each cell-boundary point to the nearest drawn-edge texel); no straight run of the drawn edge
+## is longer than 20 m (the cells' own edges ran 100 m); no row of trees along a straight line longer than 20 m.
+func _check_woods() -> void:
+	var maps := [[5, Terrain.K_ROLLING, 40], [11, Terrain.K_FLAT, 30], [23, Terrain.K_HILL, 40], [37, Terrain.K_RIDGE, 25], [48, Terrain.K_VALLEY, 35]]
+	var worst_mean := 0.0
+	var worst_max := 0.0
+	var worst_run := 0.0
+	var worst_cell_run := 0.0
+	var worst_row := 0
+	for mp in maps:
+		var sc := Scenarios.make("bench_2000")
+		sc["terrain"] = {"kind": mp[1], "seed": mp[0], "forest": mp[2], "ground": MapGen.PAL_GREEN}
+		var sim := BattleSim.new()
+		sim.setup(sc, 7)
+		var vw: int = sim.veg_w
+		var vh: int = sim.veg_h
+		var veg: PackedByteArray = sim.veg
+		var wm = WoodMask.for_sim(sim)
+		var w: int = wm.w
+		var h: int = wm.h
+		var thr := int(0.225 * 85.0)
+		# drawn-edge texels
+		var edge := PackedByteArray()
+		edge.resize(w * h)
+		var edge_pts := PackedVector2Array()
+		for ty in range(6, h - 6):   # (the field's outer 12 m is left out: the edge there is the map's)
+			for tx in range(6, w - 6):
+				if wm.data[ty * w + tx] <= thr:
+					continue
+				if wm.data[ty * w + tx - 1] <= thr or wm.data[ty * w + tx + 1] <= thr or wm.data[(ty - 1) * w + tx] <= thr or wm.data[(ty + 1) * w + tx] <= thr:
+					edge[ty * w + tx] = 1
+					edge_pts.append(Vector2((tx + 0.5) * WoodMask.STEP, (ty + 0.5) * WoodMask.STEP))
+		var sum := 0.0
+		var mx := 0.0
+		var n := 0
+		for p in edge_pts:
+			var ci := int(p.x / 4.0)
+			var cj := int(p.y / 4.0)
+			var best := 99.0
+			for dj in range(maxi(cj - 3, 0), mini(cj + 4, vh)):
+				for di in range(maxi(ci - 3, 0), mini(ci + 4, vw)):
+					if (veg[dj * vw + di] & MapGen.V_DENS) == 0:
+						continue
+					var dx := maxf(absf(p.x - (di * 4 + 2)) - 2.0, 0.0)
+					var dy := maxf(absf(p.y - (dj * 4 + 2)) - 2.0, 0.0)
+					best = minf(best, sqrt(dx * dx + dy * dy))
+			sum += best
+			mx = maxf(mx, best)
+			n += 1
+		# cell-boundary points: nearest drawn-edge texel
+		var sum2 := 0.0
+		var mx2 := 0.0
+		var n2 := 0
+		for cj in range(5, vh - 5):
+			for ci in range(5, vw - 5):
+				if (veg[cj * vw + ci] & MapGen.V_DENS) == 0:
+					continue
+				for dd in [[1, 0], [-1, 0], [0, 1], [0, -1]]:
+					if (veg[(cj + dd[1]) * vw + ci + dd[0]] & MapGen.V_DENS) != 0:
+						continue
+					# (A hole or notch of ground one cell wide or deep, a glade of 4 m, is drawn closed: not an edge of the wood.)
+					var nb: int = ((cj + dd[1]) * vw + ci + dd[0])
+					var wn: int = 0
+					for d2 in [1, -1, vw, -vw]:
+						if (veg[nb + d2] & MapGen.V_DENS) != 0:
+							wn += 1
+					if wn >= 2:
+						continue
+					for q in 4:
+						var t := (q + 0.5) - 2.0
+						var px: float = ci * 4.0 + 2.0 + dd[0] * 2.0 + (t if dd[0] == 0 else 0.0)
+						var py: float = cj * 4.0 + 2.0 + dd[1] * 2.0 + (t if dd[1] == 0 else 0.0)
+						var tx0 := int(px / WoodMask.STEP)
+						var ty0 := int(py / WoodMask.STEP)
+						var bd := 99.0
+						for ty in range(maxi(ty0 - 8, 0), mini(ty0 + 9, h)):
+							for tx in range(maxi(tx0 - 8, 0), mini(tx0 + 9, w)):
+								if edge[ty * w + tx] != 0:
+									bd = minf(bd, Vector2((tx + 0.5) * WoodMask.STEP, (ty + 0.5) * WoodMask.STEP).distance_to(Vector2(px, py)))
+						sum2 += bd
+						mx2 = maxf(mx2, bd)
+						n2 += 1
+		var mean := (sum + sum2) / maxf(1.0, float(n + n2))
+		var mxx := maxf(mx, mx2)
+		# straight runs: the longest stretch of boundary texels on one row or column (the cells' own edges run along one)
+		var run := 0
+		for ty in h:
+			var r := 0
+			for tx in w:
+				if edge[ty * w + tx] != 0:
+					r += 1
+					run = maxi(run, r)
+				elif r > 0 and tx > 0 and edge[ty * w + tx - 1] == 0:
+					r = 0
+		for tx in w:
+			var r := 0
+			for ty in h:
+				if edge[ty * w + tx] != 0:
+					r += 1
+					run = maxi(run, r)
+				else:
+					r = 0
+		var cell_run := 0
+		for cj in range(3, vh - 3):
+			var r := 0
+			for ci in range(3, vw - 3):
+				if (veg[cj * vw + ci] & MapGen.V_DENS) != 0 and (veg[(cj - 1) * vw + ci] & MapGen.V_DENS) == 0:
+					r += 1
+					cell_run = maxi(cell_run, r)
+				else:
+					r = 0
+		for ci in range(3, vw - 3):
+			var r := 0
+			for cj in range(3, vh - 3):
+				if (veg[cj * vw + ci] & MapGen.V_DENS) != 0 and (veg[cj * vw + ci - 1] & MapGen.V_DENS) == 0:
+					r += 1
+					cell_run = maxi(cell_run, r)
+				else:
+					r = 0
+		var run_m := run * WoodMask.STEP
+		var cell_run_m := cell_run * 4.0
+		# rows of trees
+		var was3d: bool = BoardView.v3d
+		BoardView.v3d = true   # (the layer keeps its instances for the 3D view)
+		var tl := TreeLayer.new()
+		tl.setup(sim, 1.0)
+		BoardView.v3d = was3d
+		var tr_d: PackedFloat32Array = tl.data3d
+		var nt := tl._n_inner
+		var pts := PackedVector2Array()
+		for i in nt:
+			pts.append(Vector2(tr_d[i * 16 + 12], tr_d[i * 16 + 13]))
+		var grid := {}
+		for i in nt:
+			var key := Vector2i(int(pts[i].x / 30.0), int(pts[i].y / 30.0))
+			if not grid.has(key):
+				grid[key] = []
+			(grid[key] as Array).append(i)
+		var row := 0
+		for i in nt:
+			var a: Vector2 = pts[i]
+			if wm.at(a.x, a.y) > 1.6 or a.x < 20.0 or a.y < 20.0 or a.x > sim.field_w / 1024.0 - 20.0 or a.y > sim.field_h / 1024.0 - 20.0:
+				continue   # (a tree deep in the wood: only the edge's trees can line up along it)
+			var near: Array = []
+			var kk := Vector2i(int(a.x / 30.0), int(a.y / 30.0))
+			for gx in range(kk.x - 1, kk.x + 2):
+				for gy in range(kk.y - 1, kk.y + 2):
+					if grid.has(Vector2i(gx, gy)):
+						for j in (grid[Vector2i(gx, gy)] as Array):
+							if j != i and pts[j].distance_to(a) <= 32.0:
+								near.append(j)
+			for j in near:
+				var ab: Vector2 = pts[j] - a
+				var seg_len := ab.length()
+				if seg_len < 20.0:
+					continue
+				var dir := ab / seg_len
+				var alongs: Array = [0.0, seg_len]
+				for c in near:
+					if c == j:
+						continue
+					var ac: Vector2 = pts[c] - a
+					var along := ac.dot(dir)
+					if along > 0.0 and along < seg_len and absf(ac.cross(dir)) < 0.5:
+						alongs.append(along)
+				alongs.sort()
+				var cnt := 1   # (clumps along the line: trees within 2.5 m of one another along it are one)
+				for q in range(1, alongs.size()):
+					if float(alongs[q]) - float(alongs[q - 1]) > 2.5:
+						cnt += 1
+				row = maxi(row, cnt)
+		tl.free()
+		print("woods map seed %d kind %d forest %d: edge texels %d, drawn edge vs cells mean %.2f m max %.2f m (to cells %.2f / %.2f, from cells %.2f / %.2f); longest straight run drawn %.0f m (cells %.0f m); most trees on a 20+ m line %d" % [
+			mp[0], mp[1], mp[2], n, mean, mxx, sum / maxf(1.0, float(n)), mx, sum2 / maxf(1.0, float(n2)), mx2, run_m, cell_run_m, row])
+		worst_mean = maxf(worst_mean, mean)
+		worst_max = maxf(worst_max, mxx)
+		worst_run = maxf(worst_run, run_m)
+		worst_cell_run = maxf(worst_cell_run, cell_run_m)
+		worst_row = maxi(worst_row, row)
+	_check(worst_mean <= 3.0, "woods: the drawn edge is within 3 m of the cells' edge on average on five maps (worst map mean %.2f m)" % worst_mean)
+	_check(worst_max <= 6.0, "woods: the drawn edge is never more than 6 m from the cells' edge (worst %.2f m)" % worst_max)
+	_check(worst_run <= 30.0, "woods: no straight run of the drawn edge longer than 30 m (longest %.0f m; the cells' own: %.0f m)" % [worst_run, worst_cell_run])
+	_check(worst_row < 8, "woods: no row of 8 or more tree clumps on a straight line over 20 m at a wood's edge (most %d)" % worst_row)

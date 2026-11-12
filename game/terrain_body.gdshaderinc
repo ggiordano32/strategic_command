@@ -5,6 +5,7 @@
 uniform sampler2D hmap : filter_nearest, repeat_disable;
 uniform ivec2 hmap_size = ivec2(2, 2);
 uniform sampler2D vegmap : filter_linear, repeat_disable;
+uniform sampler2D woodmap : filter_linear, repeat_disable;   // the woods' density (R, x 85 as the vegmap's), the view's smoothed and warped mask (wood_mask.gd)
 uniform bool veg_on = false;
 uniform bool trod_soft = false;  // a West town: the trodden-ground mask is blurred (terrain_layer) and drawn as bare earth, half as dark
 uniform float trod_floor = 0.0;  // the native lesson's village (wring): the trodden earth covers the ground (0 a West town .. 1)
@@ -205,7 +206,7 @@ vec4 crown_at(vec2 p, float vr) {
 			float hx = hash12(c + vec2(17.3, 3.1));
 			float hy = hash12(c + vec2(5.7, 29.9));
 			float hr = hash12(c + vec2(41.1, 13.7));
-			vec2 ctr = (c + 0.5 + (vec2(hx, hy) - 0.5) * 0.7) * crown_cell;
+			vec2 ctr = (c + 0.5 + (vec2(hx, hy) - 0.5) * 1.0) * crown_cell;   // (the full cell: no lattice rows of crowns)
 			float r = crown_cell * (0.46 + 0.14 * hr) * (0.55 + 0.6 * vr);
 			vec2 dv = p - ctr;
 			float ins = r - length(dv);
@@ -288,30 +289,31 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 	vec2 wgr = vec2(dFdx(wr), dFdy(wr));
 	if (veg_on) {
 		vec4 v = texture(vegmap, world / veg_size_px);
+		float wd = texture(woodmap, world / veg_size_px).r;
 		// Forest floor: darker and a little greener under the trees.
-		col = mix(col, wood_col, v.r * 0.55);
+		col = mix(col, wood_col, wd * 0.55);
 		if (board) {
 			// Model trees on felt: a darker green sheet cut to the wood's outline (a hand-cut wobble), with fibre
 			// grain, a thin lighter rim and a dark line outside it.
 			float thr = 0.075 + (vnoise(wm / 2.3 + vec2(4.4, 1.1)) - 0.5) * 0.035;
-			float dpx = (v.r - thr) / max(fwidth(v.r), 1e-4);
+			float dpx = (wd - thr) / max(fwidth(wd), 1e-4);
 			felt_m = smoothstep(-0.7, 0.7, dpx);
 			if (felt_m > 0.0 || dpx > -3.0) {
 				float fib = hash12(floor(wm / max(0.12, mpp * 1.2)) + vec2(9.1, 2.7));
-				vec3 fc = felt_col * (0.9 + 0.2 * fib) * (0.85 + 0.3 * n2) * (1.0 + 0.5 * clamp(v.r - 0.2, 0.0, 0.3));
+				vec3 fc = felt_col * (0.9 + 0.2 * fib) * (0.85 + 0.3 * n2) * (1.0 + 0.5 * clamp(wd - 0.2, 0.0, 0.3));
 				col = mix(col, fc, felt_m * 0.9);
 				float rim = (1.0 - smoothstep(0.8, 2.2, dpx)) * felt_m;
 				col = mix(col, fc * 1.9 + vec3(0.03), rim * 0.55);
 				col *= 1.0 - 0.28 * (1.0 - felt_m) * (1.0 - smoothstep(0.0, 3.0, -dpx)) * step(-3.0, dpx);
 			}
 		}
-		float vgate = smoothstep(0.04, 0.14, v.r);
+		float vgate = smoothstep(0.04, 0.14, wd);
 		vec2 sh_off = vec2(1.5, 1.7);  // metres, the shadow falls to the lower right
-		float vr_s = low ? 0.0 : texture(vegmap, (world - sh_off * ppm) / veg_size_px).r;
-		if (v.r > 0.03 || vr_s > 0.03) {
+		float vr_s = low ? 0.0 : texture(woodmap, (world - sh_off * ppm) / veg_size_px).r;
+		if (wd > 0.03 || vr_s > 0.03) {
 			// Crowns: rounded clusters sized by the density, shadow to the lower right, a darker scalloped rim.
-			vec4 cw = crown_at(wm, v.r);
-			float cm = smoothstep(-0.12, 0.3, cw.x) * smoothstep(0.18, 0.30, v.r);  // discs only where the sim's density is real wood
+			vec4 cw = crown_at(wm, wd);
+			float cm = smoothstep(-0.12, 0.3, cw.x) * smoothstep(0.27, 0.40, wd);  // discs only where the sim's density is real wood
 			if (!low) {
 				vec4 cs = crown_at(wm - sh_off, vr_s);
 				float sm = smoothstep(-0.2, 0.5, cs.x) * smoothstep(0.04, 0.14, vr_s);
@@ -320,7 +322,7 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 			float lit = clamp(-(cw.z + cw.w) * 0.6, -1.0, 1.0);
 			vec3 cc = mix(crown_a, crown_b, cw.y) * (0.82 + 0.4 * cw.y);
 			cc *= 1.0 + 0.26 * lit + 0.1 * clamp(cw.x * 0.5, 0.0, 1.0);
-			float rim = (1.0 - smoothstep(0.0, 0.55, cw.x)) * (0.22 + 0.3 * (1.0 - v.r));
+			float rim = (1.0 - smoothstep(0.0, 0.55, cw.x)) * (0.22 + 0.3 * (1.0 - wd));
 			cc *= 1.0 - rim;
 			col = mix(col * (1.0 - 0.2 * vgate), cc, cm * 0.92);
 		}
@@ -399,7 +401,7 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		col *= 1.0 + shade_k * (tshade > 0.0 ? tshade * 0.7 : tshade * (terrace > 0.0 ? 0.62 : 1.0)) * (1.0 - sea);
 		// Slopes darken a little; steep ground and, on hill maps, ground
 		// above the tree line turns to bare rock (less in the woods).
-		float wood = veg_on ? texture(vegmap, world / veg_size_px).r : 0.0;
+		float wood = veg_on ? texture(woodmap, world / veg_size_px).r : 0.0;
 		col *= 1.0 - (stepsOn ? 0.05 : 0.2) * smoothstep(0.08, 0.45, grade) * (1.0 - sea);
 		if (terrace > 0.0) {
 			// Slope tone: steep grass turns to bare earth before it turns to rock.

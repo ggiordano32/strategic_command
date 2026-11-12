@@ -10,6 +10,7 @@ extends Node2D
 ## chunks in view when that set changes (not on every move of a cell: a pan crossing a chunk costs one buffer copy).
 
 const MapGen := preload("res://sim/mapgen.gd")
+const WoodMask := preload("res://game/wood_mask.gd")
 const BoardView := preload("res://game/board_view.gd")
 const SHADER := preload("res://game/tuft.gdshader")
 
@@ -35,6 +36,7 @@ var _shown: Array = []           # the chunk keys now in the MultiMesh
 var _veg: PackedByteArray
 var _vw := 0
 var _vh := 0
+var _wood: WoodMask
 var _riv := {}
 var _rocks := PackedVector3Array()   # every boulder (x, y metres, radius): two or three tufts stand against its foot
 
@@ -45,6 +47,7 @@ func setup(p_sim, p_px_per_m: float) -> void:
 	_veg = sim.veg if sim.veg.size() >= sim.veg_w * sim.veg_h else PackedByteArray()
 	_vw = sim.veg_w
 	_vh = sim.veg_h
+	_wood = WoodMask.for_sim(sim)
 	if sim.riv_on != 0:
 		_riv = {"g": sim.riv, "l": sim.map_info["river"]}
 	for rk in sim.map_info.get("land", {}).get("rocks", []):
@@ -214,7 +217,7 @@ func _veg_at(x: float, y: float, mask: int) -> float:
 
 func _open(x: float, y: float) -> bool:
 	if not _veg.is_empty():
-		if _veg_at(x, y, MapGen.V_DENS) > 0.06:   # felt under the woods (the shader's contour is density 0.075 of 0.33 a step)
+		if _wood.at(x, y) > 0.225:   # felt under the woods (the shader's contour is density 0.075 of 0.33 a step), the drawn mask's
 			return false
 		if _veg_at(x, y, MapGen.V_ROAD | MapGen.V_PLAZA) > 0.25:
 			return false

@@ -475,8 +475,9 @@ static func build(terr: Dictionary, battle_seed: int, w_m: int, h_m: int, hgt: D
 		out.erase("land_raw")
 	else:
 		# Field battle: the centre of both deployment zones stays clear.
-		excl.append([w_m * 15 / 100, h_m / 2 + 72, w_m * 85 / 100, h_m / 2 + 190])
-		excl.append([w_m * 15 / 100, h_m / 2 - 190, w_m * 85 / 100, h_m / 2 - 72])
+		# (The fifth element marks the clearing as organic: a rounded, wobbling edge, `_clear_organic`.)
+		excl.append([w_m * 15 / 100, h_m / 2 + 72, w_m * 85 / 100, h_m / 2 + 190, 1])
+		excl.append([w_m * 15 / 100, h_m / 2 - 190, w_m * 85 / 100, h_m / 2 - 72, 1])
 	var rcells: Array = []
 	if not rg.is_empty():
 		rcells = _river_cells(rg, w_m, h_m)
@@ -511,7 +512,7 @@ static func build(terr: Dictionary, battle_seed: int, w_m: int, h_m: int, hgt: D
 			bw = 640
 			bh = 600
 		_forest(veg, vw, vh, dens, tseed * 31 + 7, hgt, ox, oy, bw, bh, excl, int(terr.get("sym", 0)),
-			land_ok, lcells, w_m / 2, h_m / 2, rg)
+			land_ok, lcells, w_m / 2, h_m / 2, rg, not has_city)
 	for wd in woods:
 		var a: Array = wd
 		_veg_rect(veg, vw, vh, int(a[0]) - int(a[2]), int(a[1]) - int(a[3]), int(a[0]) + int(a[2]),
@@ -765,7 +766,8 @@ static func _city_post(lay: Dictionary, veg: PackedByteArray, vw: int, vh: int) 
 ## (ox, oy, bw, bh) metres.
 static func _forest(veg: PackedByteArray, vw: int, vh: int, dens: int, seed_v: int, hgt: Dictionary,
 		ox: int, oy: int, bw: int, bh: int, excl: Array, sym: int, land: bool = false,
-		lcells: PackedByteArray = PackedByteArray(), ow: int = 0, oh: int = 0, rg: Dictionary = {}) -> void:
+		lcells: PackedByteArray = PackedByteArray(), ow: int = 0, oh: int = 0, rg: Dictionary = {},
+		organic: bool = false) -> void:
 	var rng := _rng(seed_v)
 	var f := PackedInt32Array()
 	f.resize(vw * vh)
@@ -804,6 +806,13 @@ static func _forest(veg: PackedByteArray, vw: int, vh: int, dens: int, seed_v: i
 			for i in vw:
 				var hv := h[mini(j, int(hgt["ny"]) - 1) * nx + mini(i, nx - 1)]
 				f[j * vw + i] += clampi((hv - mean) * 40 / M, -500, 500)
+	# Irregular outlines: two octaves of lattice noise (plus or minus about 12 % of a blob's height) on the density, so the
+	# threshold's contour wanders a few metres instead of tracing a smooth circle.
+	var nsv := (seed_v + 91) & 0xFFFF
+	for j in (vh if organic else 0):
+		for i in vw:
+			var nn := (_vnoise(nsv, i * 4, j * 4, 36) * 2 + _vnoise(nsv + 3, i * 4, j * 4, 14)) / 3
+			f[j * vw + i] += (nn - 512) * 240 / 1024
 	# Thresholds from the histogram: coverage cov% of the cells.
 	var cov := dens * 55 / 100
 	var hist := PackedInt32Array()
@@ -827,13 +836,72 @@ static func _forest(veg: PackedByteArray, vw: int, vh: int, dens: int, seed_v: i
 			veg[k] = (veg[k] & ~V_DENS) | d
 	for e in excl:
 		var a: Array = e
-		_veg_rect(veg, vw, vh, int(a[0]), int(a[1]), int(a[2]), int(a[3]), 0)
+		if a.size() > 4:
+			_clear_organic(veg, vw, vh, int(a[0]), int(a[1]), int(a[2]), int(a[3]), seed_v)
+		else:
+			_veg_rect(veg, vw, vh, int(a[0]), int(a[1]), int(a[2]), int(a[3]), 0)
 	if sym != 0:
 		var last := veg.size() - 1
 		for k in (veg.size() + 1) / 2:
 			var d0 := mini(veg[k] & V_DENS, veg[last - k] & V_DENS)
 			veg[k] = (veg[k] & ~V_DENS) | d0
 			veg[last - k] = (veg[last - k] & ~V_DENS) | d0
+
+
+## Integer lattice noise 0..1023 at (x, y) m: hashed lattice points `l` m apart, smoothly blended (no floats).
+static func _vnoise(seed_v: int, x: int, y: int, l: int) -> int:
+	var ix := x / l
+	var iy := y / l
+	var fx := (x - ix * l) * 1024 / l
+	var fy := (y - iy * l) * 1024 / l
+	fx = fx * fx * (3072 - 2 * fx) >> 20
+	fy = fy * fy * (3072 - 2 * fy) >> 20
+	var a := _lat(seed_v, ix, iy)
+	var b := _lat(seed_v, ix + 1, iy)
+	var c := _lat(seed_v, ix, iy + 1)
+	var d := _lat(seed_v, ix + 1, iy + 1)
+	var top := a + ((b - a) * fx >> 10)
+	var bot := c + ((d - c) * fx >> 10)
+	return top + ((bot - top) * fy >> 10)
+
+
+static func _lat(seed_v: int, ix: int, iy: int) -> int:
+	var h := (ix * 374761393 + iy * 668265263 + seed_v * 1274126177 + 12345) & 0x7FFFFFFF
+	h = ((h ^ (h >> 13)) * 1274126177) & 0x7FFFFFFF
+	return (h ^ (h >> 16)) & 1023
+
+
+## A field battle's clearing in the woods (the centre of both deployment zones) with an organic edge: a rounded
+## rectangle (corner radius 36 m) whose outline is moved by two octaves of lattice noise, from 6 m in to 20 m out of
+## the old rectangle, and a 10 m fringe of thin trees (density 1) outside it. Integers, deterministic from the map seed.
+static func _clear_organic(veg: PackedByteArray, vw: int, vh: int, x0: int, y0: int, x1: int, y1: int,
+		seed_v: int) -> void:
+	var rad := 36
+	var pad := 30
+	var sv := seed_v & 0xFFFF
+	var cxm := (x0 + x1) / 2
+	var cym := (y0 + y1) / 2
+	for j in range(maxi((y0 - pad) / 4, 0), mini((y1 + pad) / 4 + 1, vh)):
+		var y := j * 4 + 2
+		for i in range(maxi((x0 - pad) / 4, 0), mini((x1 + pad) / 4 + 1, vw)):
+			var x := i * 4 + 2
+			var k := j * vw + i
+			if (veg[k] & V_DENS) == 0:
+				continue
+			# Distance (m) outside the rounded rectangle (negative inside).
+			var qx := absi(x - cxm) - ((x1 - x0) / 2 - rad)
+			var qy := absi(y - cym) - ((y1 - y0) / 2 - rad)
+			var d: int
+			if qx > 0 and qy > 0:
+				d = FM.isqrt(qx * qx + qy * qy) - rad
+			else:
+				d = maxi(qx, qy) - rad
+			var n := (_vnoise(sv, x, y, 30) * 3 + _vnoise(sv + 7, x, y, 11) * 2) / 5   # 0..1023
+			var e := d - (n * 26 / 1024 - 6)
+			if e < 0:
+				veg[k] &= ~V_DENS
+			elif e < 10 and (veg[k] & V_DENS) > 1:
+				veg[k] = (veg[k] & ~V_DENS) | 1
 
 
 ## Lowest histogram bin b such that at most `want` cells lie at or above b

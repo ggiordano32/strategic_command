@@ -1799,6 +1799,10 @@ above 80% of the height range (the notional tree line), less in woods.
 Water (sea and river) has depth tint, two ripple layers and glints moving
 with the shader's `TIME`; the ford's pale shallows have a current; wet sand
 (a third channel of the sea / river textures) lies 2 to 4 m along the banks.
+Woods on a field map (2026-11-12, art_pipeline.md "Organic wood edges"): the clearing at the centre of both deployment zones
+is a rounded, noised outline (`MapGen._clear_organic`, integer lattice noise from the map seed) with a thin fringe, not two
+rectangles, and the density field carries two octaves of noise before its thresholds; hashed map data of every wooded field and
+crossing map moved, no scenario golden (all flat, forest 0).
 Vegetation: woods keep the sim's placement; inside them size (saplings, old
 giants), species (stands of 8 x 8 cells lean to one kind, pines on high
 ground) and edge bushes vary by hash. Non-gameplay cover, at most
