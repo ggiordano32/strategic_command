@@ -454,6 +454,10 @@ static func flight() -> int:
 		# (2026-11-12: the start formation closed the line to 85 m and the beaten fleet broke off sooner and nearer the
 		# edge, so its runner left the field before it could rally; the rally is checked from the old start places.)
 		var at := [[1145, 1340, 0], [1255, 1380, 0], [1255, 260, 180], [1145, 220, 180]]
+		# (2026-11-13, the light ships held behind the line: the brigantine waited on her station behind the frigate,
+		# so the frigate was beaten alone and the brigantine, nearer the edge, ran off the field before it could rally
+		# (1 of 4); the rally is checked with a second frigate in her place, a fleet the hold does not touch.)
+		scn["units"][3]["t"] = "frigate"
 		for k in 4:
 			var ud: Dictionary = scn["units"][k]
 			ud["x"] = at[k][0]

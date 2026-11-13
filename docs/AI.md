@@ -5316,3 +5316,27 @@ same steering serves the player's ships: it is below the orders, not an AI choic
   is the AI's deployment (it does not re-place its ships).
 - **Fire**: the broadsides of a tick are chosen before any lands (no first-in-index edge).
 - **Measured** (`tests/contact_probe.gd`, `tests/sail_probe.gd`, sea.md's tables): ships sailing through each other's lanes, 4 to 40 a side: hull contacts 54,306 -> 5,312, stuck ship-seconds 96,068 -> 797; the start: no two ships within a hull and a half, none touching, by land or at an edge for 4 to 40 ships a side on 60 maps (before, at 20 a side: 125 close pairs, 31 touching, 609 at an edge, the fleets as near as 31 m); the trireme battles 8:57 -> 5:35 (14 -> 6 on the clock); the lower-index frigate 62 -> 56 %; ships struck within 60 s of the first broadside about as before (the abrupt fights are the straight closing's, not the avoidance's).
+
+## 85. Sea battle AI: light ships held behind the line (2026-11-13)
+
+The owner found early fleeing frustrating; with straight sailing a whole fleet arrived at once and a light ship met two
+or three broadsides in her first minute and struck, which feels the same. He approved the proposal of note 84's pass:
+the AI holds its light ships behind the line. The rules and the measurements are docs/design/sea.md "Light ships behind
+the line (as built, 2026-11-13)"; only AI sides (`_think`), never a ship under the player's orders.
+
+- **Light** (`SeaSim._lt_setup`, by the rows' data): a gunned sailing row whose broadside (guns x shot) is under 45 % of
+  her fleet's heaviest and under 34 % of the enemy's heaviest: sloops and brigantines beside frigates against frigates,
+  a frigate beside a ship of the line against one. Galleys, dugouts and fire ships keep their own rules; a fleet of
+  light ships alone fights as before.
+- **Held**: on a station 180 m behind her line, spread along its front in the order the ships lie across it, beyond the
+  enemy line's round-shot range, until the lines have traded broadsides for 30 s (at once if a ship of her line is
+  already under 75 % hull or crew; 60 s after the first broadside at the latest). Held she engages only an enemy of at
+  most twice her broadside in her own range.
+- **Released**: damaged, grappled and light enemies first; a fresh line ship only while it is busy with hers, and then
+  for its stern; with nothing to fight, a struck enemy within 700 m as a prize, else back to her station. Under 50 % hull
+  or crew she leaves fresh line ships alone and goes back to her station when one bears on her.
+- **Measured** (`tests/sail_probe.gd`, 72 seeds x 2): ships struck within 60 s of the first broadside, frigate + sloop
+  mirrored 66 -> 4 (the tacking model 36), galleon + frigate + sloop 168 -> 128 (76; 96 of the 128 are frigates: the
+  line's own fight), three sloops v galleon 114 unchanged (no line); wins unchanged in every AI v AI match-up, lengths
+  4:10 -> 3:57 and 4:36 -> 4:23; the scripted engaging player wins 62 -> 66 (pairs) and 96 -> 102 (mixed) of 144. The
+  AI engaging from 200 m instead of 165 m was tried and not built (battles half as long again, no fewer early strikes).

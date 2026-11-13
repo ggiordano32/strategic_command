@@ -289,6 +289,19 @@ const AV_CLR_M := 12             # ... plus this (the contact rule touches at 30
 const AV_SLOW := 35              # % of her speed while no heading is clear
 const AV_HYST_PCT := 125         # a ship giving way goes back to her course only with this % of the clearance
 const UNSTICK_TICKS := 30        # two hulls touching this long (not grappled) back off and bear away
+# (2026-11-13) The AI's light ships held behind its line (docs/design/sea.md "Light ships behind the line").
+const LT_PCT := 45               # a light ship: her broadside weight (guns x gun) under this % of her fleet's heaviest ...
+const LT_ENEMY_PCT := 34         # ... and under this % of the enemy fleet's heaviest (a sloop is not outclassed by a brigantine)
+const LT_BACK_M := 180           # her station: this far behind her line's middle, away from the enemy's middle ...
+const LT_SPREAD_M := 70          # ... the light ships this far apart across it ...
+const LT_CLEAR_M := 40           # ... and at least this far beyond an enemy line ship's round-shot range
+const LT_SETTLE := 300           # released this long after the lines have exchanged fire (30 s) ...
+const LT_WAIT := 600             # ... or this long after the battle's first broadside at the latest (60 s)
+const LT_BAR := 50               # released, under this % hull or crew she keeps off a fresh enemy line ship ...
+const LT_FRESH := 75             # ... (one at this % hull and crew or more, not grappled)
+const LT_FRESH_COST := 400       # released, a fresh enemy line ship counts this much farther off as a target
+const LT_PRIZE_M := 700         # ... and with no prey she boards a struck enemy this close (a prize)
+const LT_PREY := 200             # ... a grappled or half-sunk enemy this much nearer
 const LEE_ROOM_M := 500          # the leeward fleet starts with this much clear water to leeward and on both beams
 # The flight rule (sea balance, 2026-10-21; docs/AI.md "Sea battle AI: the flight rule"): the battle AI judges its
 # fleet every FL_EVERY ticks and breaks off when it is losing.
@@ -347,6 +360,10 @@ var fl_t := PackedInt32Array([-1, -1])     # ... since this tick
 var fl_far := PackedInt32Array([-1, -1])   # ... with no enemy within FL_RALLY_M since this tick (-1: one is)
 var fl_hist := PackedInt32Array()          # FL_HIST damage samples per side (side x FL_HIST + slot)
 var fl_s0 := PackedInt32Array([0, 0])      # (2026-11-12) each side's fighting strength at the start (_fl_strength)
+var lt_on := PackedInt32Array()            # (2026-11-13) per ship: 1 a light ship held behind her line (AI sides; _lt_setup)
+var lt_fx := PackedInt32Array([0, 0])      # ... per side: 1 once a ship of its line (gunned, not light) has fired
+var lt_t0 := -1                            # ... the battle's first broadside (tick)
+var lt_t1 := -1                            # ... the tick a line ship of each side had fired
 var gal_on := 0                            # (R1) 1: a galley in the battle (the galley arrays are hashed)
 var stat_fl := PackedInt32Array([0, 0, 0, 0])  # view / probe: fleet flights, rallies, withdrawals, wins on the clock refused
 var pending_orders: Array = []
@@ -651,6 +668,7 @@ func setup(scn: Dictionary, p_seed: int) -> void:
 		s_want[s] = s_h16[s] >> 4
 	_setup_deploy(scn)
 	fl_s0 = PackedInt32Array([_fl_strength(0), _fl_strength(1)])
+	_lt_setup()
 	ev_t.resize(EV_CAP)
 	ev_k.resize(EV_CAP)
 	ev_a.resize(EV_CAP)
@@ -1707,6 +1725,12 @@ func _engage_heading(s: int, t: int) -> int:
 	var d := FM.approx_len(dx, dy) / U
 	var bt := FM.atan2_a(dy, dx)
 	var want_r := _want_range(s)
+	if lt_on[s] != 0 and ai_sides[u_side[s]] != 0 and d > want_r + 60 and _bw(t) > 2 * _bw(s):
+		# (2026-11-13) The AI's light ship at a line ship: for her stern, to rake her.
+		var th := heading(t)
+		var rx := clampi(s_x[t] - ((FM.cos_a(th) * want_r) >> 12) * U * 2 / 3, EDGE_M * U, (field_w - EDGE_M) * U)
+		var ry := clampi(s_y[t] - ((FM.sin_a(th) * want_r) >> 12) * U * 2 / 3, EDGE_M * U, (field_h - EDGE_M) * U)
+		return _course(s, rx, ry)
 	if d > want_r + 220:
 		var cl := _closing(s, t)
 		return _course(s, int(cl[0]), int(cl[1]))
@@ -2880,6 +2904,12 @@ func _broadside(s: int, k: int, t: int, guns: int) -> void:
 	s_rl[i] = ST.stat(ty, "reload") * 10 * 1000 * (100 + wx_rl) / 100
 	s_ld[i] = s_shot[s]
 	stats["broadsides"] = int(stats["broadsides"]) + 1
+	if lt_t0 < 0:
+		lt_t0 = tick
+	if _lt_line(s):
+		lt_fx[u_side[s]] = 1
+		if lt_t1 < 0 and lt_fx[0] != 0 and lt_fx[1] != 0:
+			lt_t1 = tick
 	stats["hits"] = int(stats["hits"]) + hits
 	_event(EV_BROADSIDE, s, k, t, hits, shot)
 
@@ -3327,6 +3357,13 @@ func _think(s: int) -> void:
 		s_flee_x[s] = -1
 		s_sail[s] = 2
 		return
+	# (2026-11-13) A light ship of a fleet with a line: held on her station behind it until the lines are engaged;
+	# released, hurt, she goes back there while a fresh enemy line ship bears on her.
+	var lt := lt_on[s] != 0 and _lt_has_line(u_side[s])
+	var held := lt and _lt_held(u_side[s])
+	var hurt := lt and (hull_pct < LT_BAR or crew_pct < LT_BAR)
+	if lt and not held and hurt and _lt_threat(s) and _lt_station(s):
+		return
 	# Target: near and weak; keep the current one unless another is much better.
 	# (R1) A light galley (no ram, no corvus) passes over ships of more than
 	# twice her hull unless crippled or her side outnumbers theirs two to one.
@@ -3361,6 +3398,19 @@ func _think(s: int) -> void:
 					pk += s_crew[f] * s_bq[f] / 100 + s_troops[f] * 12 / 10
 			if pk * 100 >= dfn * DECK_BONUS_PCT / 100 * CANOE_PACK_PCT:
 				sc = d - ST.stat(s_type[t], "guns") * maxi(ST.stat(s_type[t], "gun"), 1) * 100000
+		if lt:
+			var fresh := _lt_fresh(s, t)
+			if held:
+				# Held: only an enemy of at most twice her broadside in her own range (she is found), nothing else.
+				if _bw(t) > 2 * _bw(s) or d > shot_range(s, ST.SHOT_ROUND):
+					continue
+			elif fresh:
+				# Released: a fresh line ship only while ours engage her (she comes for her stern), never hurt.
+				if hurt or not _lt_busy(t):
+					continue
+				sc += LT_FRESH_COST
+			elif s_grap[t] >= 0 or s_hull[t] * 2 < s_hull0[t]:
+				sc -= LT_PREY
 		if light:
 			var crip_t := s_hull[t] * 100 / s_hull0[t] < 40
 			if not crip_t and not swarm and s_hull0[t] > 2 * s_hull0[s]:
@@ -3372,6 +3422,23 @@ func _think(s: int) -> void:
 		if sc < bs:
 			bs = sc
 			best = t
+	if best < 0 and lt and not held and not hurt:
+		# Released with no prey: a struck enemy close by is a prize for the taking.
+		var pz := -1
+		var pd := LT_PRIZE_M * U
+		for t in n_units:
+			if u_side[t] != u_side[s] and u_state[t] == S_STRUCK and s_grap[t] < 0:
+				var dp := FM.approx_len(s_x[t] - s_x[s], s_y[t] - s_y[s])
+				if dp < pd:
+					pd = dp
+					pz = t
+		if pz >= 0:
+			s_mode[s] = M_BOARD
+			s_tgt[s] = pz
+			s_sail[s] = 2
+			return
+	if best < 0 and lt and _lt_station(s):
+		return
 	if best < 0:
 		s_mode[s] = M_FREE
 		if light and _nearest_enemy(s) >= 0 and _may_flee(u_side[s]):
@@ -3423,6 +3490,215 @@ func _think(s: int) -> void:
 		s_shot[s] = ST.SHOT_CHAIN
 	else:
 		s_shot[s] = ST.SHOT_ROUND
+
+
+# ------------------------------------------ light ships behind the line ---
+# (2026-11-13) The owner found ships fleeing early frustrating; with straight
+# sailing a whole fleet arrived at once and a light ship met two or three
+# broadsides in her first minute and struck. The AI holds its light ships
+# (a broadside under LT_PCT % of her fleet's heaviest and LT_ENEMY_PCT % of
+# the enemy's: sloops and brigantines beside frigates, a frigate beside a
+# ship of the line) on a station behind its line, out of the enemy line's
+# range, until the lines are engaged (LT_SETTLE after a line ship of each
+# side has fired, at once if a ship of her line is worn, LT_WAIT after the
+# battle's first broadside at the latest, or when a line is gone); then
+# she picks damaged, grappled and light prey over fresh line ships, comes
+# for a line ship's stern, and when hurt keeps off fresh line ships that
+# bear on her. Galleys, dugouts and fire ships keep their own rules; only
+# AI sides (_think); a fleet with no line (all light) fights as before.
+
+## A gunned sailing row's broadside weight (guns x shot); 0 for the rows
+## this rule leaves alone (galleys, dugouts, fire ships, the unarmed).
+func _bw(s: int) -> int:
+	var ty := s_type[s]
+	if ST.is_galley(ty) or ST.is_fire(ty) or ST.stat(ty, "canoe") != 0 or ST.stat(ty, "oars") != 0:
+		return 0
+	return ST.stat(ty, "guns") * ST.stat(ty, "gun")
+
+
+## Ship s is of her fleet's line (gunned, not light).
+func _lt_line(s: int) -> bool:
+	return lt_on[s] == 0 and _bw(s) > 0
+
+
+func _lt_setup() -> void:
+	lt_on = PackedInt32Array()
+	lt_on.resize(n_units)
+	lt_on.fill(0)
+	lt_fx = PackedInt32Array([0, 0])
+	lt_t0 = -1
+	lt_t1 = -1
+	var top := PackedInt32Array([0, 0])
+	for s in n_units:
+		top[u_side[s]] = maxi(top[u_side[s]], _bw(s))
+	for s in n_units:
+		var w := _bw(s)
+		var sd := u_side[s]
+		if w > 0 and w * 100 < top[sd] * LT_PCT and w * 100 < top[1 - sd] * LT_ENEMY_PCT:
+			lt_on[s] = 1
+
+
+## Side `side`'s light ships are still held: not LT_SETTLE since the lines
+## exchanged fire (nor, once they have, a ship of her line worn under
+## LT_FRESH %), not LT_WAIT since the first broadside, and a line ship
+## (gunned, not light, not fleeing) fights on each side.
+func _lt_held(side: int) -> bool:
+	if lt_t0 >= 0 and tick - lt_t0 >= LT_WAIT:
+		return false
+	if lt_t1 >= 0 and tick - lt_t1 >= LT_SETTLE:
+		return false
+	var mine := false
+	var theirs := false
+	var worn := false
+	for f in n_units:
+		if u_state[f] == S_SAIL and s_mode[f] != M_FLEE and _lt_line(f):
+			if u_side[f] == side:
+				mine = true
+				worn = worn or s_hull[f] * 100 < s_hull0[f] * LT_FRESH or s_crew[f] * 100 < maxi(s_crew0[f], 1) * LT_FRESH
+			else:
+				theirs = true
+	# Engaged and a ship of her line already worn (under LT_FRESH % hull or crew): she is needed now.
+	return mine and theirs and not (lt_t1 >= 0 and worn)
+
+
+## A line ship of side `side` fights (not fleeing).
+func _lt_has_line(side: int) -> bool:
+	for f in n_units:
+		if u_side[f] == side and u_state[f] == S_SAIL and s_mode[f] != M_FLEE and _lt_line(f):
+			return true
+	return false
+
+
+## Enemy ship t is busy with our line: she engages or boards a line ship of
+## ours, or one engages or boards her.
+func _lt_busy(t: int) -> bool:
+	var o := s_tgt[t]
+	if o >= 0 and u_side[o] != u_side[t] and _lt_line(o) and (s_mode[t] == M_ENGAGE or s_mode[t] == M_BOARD):
+		return true
+	for f in n_units:
+		if u_side[f] != u_side[t] and s_tgt[f] == t and u_state[f] == S_SAIL and _lt_line(f) \
+				and (s_mode[f] == M_ENGAGE or s_mode[f] == M_BOARD):
+			return true
+	return s_grap[t] >= 0
+
+
+## Enemy t is a fresh line ship to light ship s: twice her broadside or
+## more, LT_FRESH % hull and crew or more, not grappled.
+func _lt_fresh(s: int, t: int) -> bool:
+	return _bw(t) > 2 * _bw(s) and s_grap[t] < 0 and s_hull[t] * 100 >= s_hull0[t] * LT_FRESH \
+			and s_crew[t] * 100 >= maxi(s_crew0[t], 1) * LT_FRESH
+
+
+## A fresh enemy line ship bears on s: s within its round-shot range + 20 m
+## and in the arc of one of its broadsides.
+func _lt_threat(s: int) -> bool:
+	for t in n_units:
+		if u_side[t] == u_side[s] or u_state[t] != S_SAIL or not _lt_fresh(s, t):
+			continue
+		var dx := s_x[s] - s_x[t]
+		var dy := s_y[s] - s_y[t]
+		if FM.approx_len(dx, dy) > (shot_range(t, ST.SHOT_ROUND) + 20) * U:
+			continue
+		var b := FM.atan2_a(dy, dx)
+		var h := heading(t)
+		if absi(FM.angle_diff((h - 256) & FM.ANGLE_MASK, b)) <= ARC or absi(FM.angle_diff((h + 256) & FM.ANGLE_MASK, b)) <= ARC:
+			return true
+	return false
+
+
+## Send light ship s to her station behind her line (false: no line ship
+## of hers fights, or no enemy: she is left to the usual rules). The
+## stations: LT_BACK_M behind the line's middle, away from the enemy's
+## middle, spread evenly along the line's front (at least LT_SPREAD_M
+## apart) with the light ships in the order they lie across it (no two
+## courses to them cross).
+func _lt_station(s: int) -> bool:
+	var side := u_side[s]
+	var lx := 0
+	var ly := 0
+	var ln := 0
+	var near := -1
+	var nd := 1 << 40
+	for f in n_units:
+		if u_side[f] == side and u_state[f] == S_SAIL and _lt_line(f) and s_mode[f] != M_FLEE:
+			lx += s_x[f] / U
+			ly += s_y[f] / U
+			ln += 1
+			var d := FM.approx_len(s_x[f] - s_x[s], s_y[f] - s_y[s])
+			if d < nd:
+				nd = d
+				near = f
+	var ex := 0
+	var ey := 0
+	var en := 0
+	for e in n_units:
+		if u_side[e] != side and u_state[e] == S_SAIL and s_lit[e] < 0:
+			ex += s_x[e] / U
+			ey += s_y[e] / U
+			en += 1
+	if ln == 0 or en == 0:
+		return false
+	lx /= ln
+	ly /= ln
+	ex /= en
+	ey /= en
+	var away := FM.atan2_a(ly - ey, lx - ex)
+	if lx == ex and ly == ey:
+		away = (heading(near) + FM.ANGLE_HALF) & FM.ANGLE_MASK
+	var ca := FM.cos_a(away)
+	var sa := FM.sin_a(away)
+	# Across the line (p) and along the way away from the enemy (q), metres.
+	var pmin := 1 << 30
+	var pmax := -(1 << 30)
+	var qs := 0
+	var m := 0
+	var k := 0
+	var ps := ((s_y[s] / U) * ca - (s_x[s] / U) * sa) >> 12
+	for f in n_units:
+		if u_side[f] != side or u_state[f] != S_SAIL or s_mode[f] == M_FLEE:
+			continue
+		var pf := ((s_y[f] / U) * ca - (s_x[f] / U) * sa) >> 12
+		if _lt_line(f):
+			pmin = mini(pmin, pf)
+			pmax = maxi(pmax, pf)
+			qs += ((s_x[f] / U) * ca + (s_y[f] / U) * sa) >> 12
+		elif lt_on[f] != 0:
+			m += 1
+			if pf < ps or (pf == ps and f < s):
+				k += 1
+	var gq := qs / ln + LT_BACK_M
+	var gp := (pmin + pmax) / 2
+	if m > 1:
+		var width := maxi(pmax - pmin, (m - 1) * LT_SPREAD_M)
+		gp = gp - width / 2 + width * k / (m - 1)
+	var gx := (gq * ca - gp * sa) >> 12
+	var gy := (gq * sa + gp * ca) >> 12
+	# Out of every enemy line ship's reach (one step back for the nearest that is not).
+	var short := 0
+	for e in n_units:
+		if u_side[e] != side and u_state[e] == S_SAIL and _bw(e) > 2 * _bw(s):
+			var dd := FM.approx_len(gx - s_x[e] / U, gy - s_y[e] / U)
+			short = maxi(short, shot_range(e, ST.SHOT_ROUND) + LT_CLEAR_M - dd)
+	if short > 0:
+		gx += (ca * short) >> 12
+		gy += (sa * short) >> 12
+	gx = clampi(gx, EDGE_M + 20, field_w - EDGE_M - 20)
+	gy = clampi(gy, EDGE_M + 20, field_h - EDGE_M - 20)
+	var dist := FM.approx_len(gx * U - s_x[s], gy * U - s_y[s]) / U
+	s_tgt[s] = -1
+	s_fire[s] = 1
+	s_shot[s] = ST.SHOT_ROUND
+	if dist < 40:
+		# On station: her line's heading at battle sail.
+		s_mode[s] = M_HEAD
+		s_tx[s] = heading(near)
+		s_sail[s] = 1
+		return true
+	s_mode[s] = M_GOTO
+	s_tx[s] = gx * U
+	s_ty[s] = gy * U
+	s_sail[s] = 2 if dist > 120 else 1
+	return true
 
 
 # ---------------------------------------------------------- galleys (R1) ---
@@ -4136,6 +4412,9 @@ func state_hash() -> int:
 	if gal_on != 0:
 		for nm in GAL_ARRAYS:
 			ctx.update((get(nm) as PackedInt32Array).to_byte_array())
+	ctx.update(lt_on.to_byte_array())  # (2026-11-13, light ships behind the line)
+	ctx.update(lt_fx.to_byte_array())
+	ctx.update(PackedInt64Array([lt_t0, lt_t1]).to_byte_array())
 	if wx_on != 0:
 		ctx.update(wx_t.to_byte_array())  # (the weather, 2026-11-09: only when some rule applies)
 	if dep_on != 0:

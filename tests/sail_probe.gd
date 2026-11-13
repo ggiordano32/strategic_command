@@ -185,10 +185,11 @@ func _fight(mode: String) -> void:
 		"AI v AI" if mode == "ai" else "a player who engages (side 0) v the AI", seeds])
 	print("| Match-up | Battles | A wins | B wins | Side 0 wins | On the clock | Mean length | Reversals / ship-min | Circles / ship-min | Fled (ships) | Fled early at 80 %+ (ships / battles) | Struck early | First broadside (s) | Struck within 60 s of it |")
 	print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+	var qrows: PackedStringArray = []
 	for up in ups:
 		var fl: Array = UPS[str(up)]
 		var agg := {"n": 0, "a": 0, "b": 0, "clock": 0, "len": 0, "rev": 0, "loops": 0, "smin": 0, "fled": 0,
-			"early": 0, "early_b": 0, "struck": 0, "w0": 0, "first": 0, "quick": 0}
+			"early": 0, "early_b": 0, "struck": 0, "w0": 0, "first": 0, "quick": 0, "qrows": {}}
 		for sd in range(1, seeds + 1):
 			for flip in 2:
 				var r := _battle(sd, fl[flip], fl[1 - flip], mode)
@@ -201,12 +202,16 @@ func _fight(mode: String) -> void:
 				for k in ["clock", "len", "rev", "loops", "smin", "fled", "early", "struck", "first", "quick"]:
 					agg[k] += int(r[k])
 				agg["early_b"] += 1 if int(r["early"]) > 0 else 0
+				for k2 in r["qrows"]:
+					agg["qrows"][k2] = int(agg["qrows"].get(k2, 0)) + int(r["qrows"][k2])
 		var n := maxi(int(agg["n"]), 1)
 		var sm := maxf(float(agg["smin"]) / 6.0, 1.0)  # (ship-samples of 10 s) to ship-minutes
 		var ml := float(agg["len"]) / n / 600.0
 		print("| %s | %d | %d | %d | %d | %d | %d:%02d | %.2f | %.3f | %d | %d / %d | %d | %d | %d |" % [up, n, agg["a"], agg["b"], agg["w0"], agg["clock"],
 			int(ml), int(ml * 60.0) % 60, float(agg["rev"]) / sm, float(agg["loops"]) / sm, agg["fled"], agg["early"],
 			agg["early_b"], agg["struck"], int(agg["first"]) / n / 10, agg["quick"]])
+		qrows.append("%s: %s" % [up, str(agg["qrows"])])
+	print("struck within 60 s of the first broadside, by row: " + "; ".join(qrows))
 
 
 func _battle(sd: int, f0: Array, f1: Array, mode: String) -> Dictionary:
@@ -227,7 +232,7 @@ func _battle(sd: int, f0: Array, f1: Array, mode: String) -> Dictionary:
 	var fled := PackedInt32Array()
 	fled.resize(sim.n_units)
 	var r := {"clock": 0, "len": 0, "rev": 0, "loops": 0, "smin": 0, "fled": 0, "early": 0, "struck": 0, "winner": -1, "first": -1,
-		"quick": 0}
+		"quick": 0, "qrows": {}}
 	for i in 9200:
 		if player and i % 100 == 0 and sim.decided_tick < 0:
 			_player_orders(sim)
@@ -256,6 +261,8 @@ func _battle(sd: int, f0: Array, f1: Array, mode: String) -> Dictionary:
 			r["struck"] += 1
 		if int(r["first"]) >= 0 and sim.s_end_t[s] >= 0 and sim.s_end_t[s] < int(r["first"]) + 600 and sim.u_state[s] in [SeaSim.S_STRUCK, SeaSim.S_TAKEN]:
 			r["quick"] += 1
+			var rk: String = ST.ROWS[sim.s_type[s]]["key"]
+			r["qrows"][rk] = int(r["qrows"].get(rk, 0)) + 1
 	r["winner"] = sim.winner
 	if int(r["first"]) < 0:
 		r["first"] = 0

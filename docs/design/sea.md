@@ -1384,13 +1384,97 @@ of HEAD 12752ac's sim (and of 29e04b4's, the tacking model, for one column), not
 
 Index order (`--swap`, side 1's ships listed first): the lower-index frigate of a mirrored duel wins 178 -> 160 of 288 (62 -> 56 %; the rest is within two standard deviations of even, and phase-aligning the ships' steering and thinking ticks did not move it: 160 again); frigate + sloop 140 -> 136 of 288. The trireme battles are shorter again (8:57 -> 5:35, 14 -> 6 of 144 on the clock): the galleys no longer jam on each other's hulls. The many-hulled fleets lose some of what the sailing pass gave them (brigantines + sloop v frigate + sloop 57 -> 42 of 144 for the brigantines, the tacking model 14; the ship of the line v two frigates 98 -> 122, the tacking model 140): the volley rule takes away the first-in-index broadside. Rome's corvus lane raids (`sea_lanes_test`, its 24 seeds; the test's seeds raised from 12): Rome won 3 -> 2, corvus boardings 22 -> 29.
 
-**Ships struck early, read again.** The fleets meet as soon as before (the first broadside at 69-82 s, before and after; the rear rank stands where the single line stood, and the AI against AI has no deployment): the struck-early count is a clock effect of the sailing pass (the tacking model's first broadside came at 107-157 s) plus fights that are more abrupt once joined: the ships struck within 60 s of the first broadside were 36 / 76 / 56 (frigate + sloop / galleon + frigate + sloop / sloops v galleon) in the tacking model, 60 / 142 / 133 before this pass and 66 / 168 / 114 after. Not a strike-rule change: with straight courses a whole fleet arrives at once and a light ship meets two or three broadsides in her first minute (a frigate's broadside costs a sloop about a quarter of her crew). Proposals, not built: the AI keeps its light ships behind the line until the heavies are engaged (a lever in `_think`), or the AI engages at its round shot's long range (RANGE_PREF 165 -> 200 m) so the opening exchange is slower; the strike rule itself looks right.
+**Ships struck early, read again.** The fleets meet as soon as before (the first broadside at 69-82 s, before and after; the rear rank stands where the single line stood, and the AI against AI has no deployment): the struck-early count is a clock effect of the sailing pass (the tacking model's first broadside came at 107-157 s) plus fights that are more abrupt once joined: the ships struck within 60 s of the first broadside were 36 / 76 / 56 (frigate + sloop / galleon + frigate + sloop / sloops v galleon) in the tacking model, 60 / 142 / 133 before this pass and 66 / 168 / 114 after. Not a strike-rule change: with straight courses a whole fleet arrives at once and a light ship meets two or three broadsides in her first minute (a frigate's broadside costs a sloop about a quarter of her crew). Proposals: the AI keeps its light ships behind the line until the heavies are engaged (built 2026-11-13: "Light ships behind the line (as built, 2026-11-13)" below), or the AI engages at its round shot's long range (RANGE_PREF 165 -> 200 m) so the opening exchange is slower; the strike rule itself looks right.
 
 Cost: a 40-a-side AI battle costs 10.6 -> 12.8 ms a sim tick (+20 %; 10 a side 1.05 -> 1.43 ms) on a loaded machine: the look-ahead runs in the 5-tick steer, over the hulls within its reach only.
 
 Open: the attacker is not put to windward of the campaign's approach; a fleet anchored in a crowded bay can still end
 up a hull (not a hull and a half) apart; ships that all sail to the very same point still touch there (the formations'
-places avoid it); the AI does not reposition in the deployment (its order of battle stands); the fights are abrupt once joined (above: a proposal, not built); the lower-index frigate still wins 56 % of mirrored duels; the start leaves the fleets as far apart as before (the player closes in the deployment, the AI does not); the 3D zone is drawn on the HUD (no brass on the water); on a phone the deployment bar covers the top of the field; no device check of the drag.
+places avoid it); the AI does not reposition in the deployment (its order of battle stands); the fights are abrupt once joined (above; the light ships' half built 2026-11-13, below); the lower-index frigate still wins 56 % of mirrored duels; the start leaves the fleets as far apart as before (the player closes in the deployment, the AI does not); the 3D zone is drawn on the HUD (no brass on the water); on a phone the deployment bar covers the top of the field; no device check of the drag.
+
+### Light ships behind the line (as built, 2026-11-13)
+
+The owner found early fleeing frustrating, and early striking feels the same; he approved the proposal of "Ship
+collisions and the sea deployment" (above): the AI holds its light ships behind its line. Sea AI only (`sim/sea_sim.gd`,
+`_think` and the `_lt_*` functions); nothing under `campaign/` or `game/net/`, no view file but the ship book's Engaging
+page. Only AI sides are touched (`_think` runs for them alone; the light ship's stern approach in `_engage_heading` checks
+`ai_sides`), so a ship under the player's orders is never moved by it.
+
+- **Who is light** (`_lt_setup`, once at setup, by the rows' data, not names): a gunned sailing row (not a galley, a
+  dugout, a fire ship or an unarmed hull) whose broadside weight (guns x shot, `_bw`) is under `LT_PCT` 45 % of her own
+  fleet's heaviest and under `LT_ENEMY_PCT` 34 % of the enemy fleet's heaviest (`lt_on`). Beside frigates a sloop (16
+  against 120) and a brigantine (35) are light against frigates; a frigate (120) beside a ship of the line (420) is light
+  against a ship of the line; a sloop is not light against brigantines (16 of 35: a sloop is not outclassed by one), nor
+  in a fleet of sloops. A fleet with no line (all light) fights as before. Galleys keep the light galley's own rule (R1),
+  dugouts the pack's and fire ships theirs.
+- **Held** (`_lt_held`): until the lines have exchanged fire (a line ship of each side has fired a broadside: `lt_fx`,
+  `lt_t1`) and then `LT_SETTLE` 30 s more, unless a ship of her line is already worn under `LT_FRESH` 75 % hull or crew
+  (she is needed now); `LT_WAIT` 60 s after the battle's first broadside (`lt_t0`) at the latest; and only while a line
+  ship fights (not fleeing) on each side. Held, she sails for her station (`_lt_station`): `LT_BACK_M` 180 m behind her
+  line's middle, away from the enemy's middle, the light ships spread evenly along the line's front (at least
+  `LT_SPREAD_M` 70 m apart) in the order they lie across it, so no two courses to the stations cross; pushed back to
+  `LT_CLEAR_M` 40 m beyond any enemy line ship's round-shot range; there she takes her line's heading at battle sail.
+  Held, the only ship she engages is an enemy of at most twice her broadside inside her own round-shot range; her guns still fire at will at whatever bears.
+- **Released**: a fresh enemy line ship (twice her broadside or more, `LT_FRESH` % hull and crew or more, not grappled:
+  `_lt_fresh`) is a target only while it is busy with her line (it engages or boards one of her line ships, one of them
+  engages it, or it is grappled: `_lt_busy`), and then counts `LT_FRESH_COST` 400 m farther off; a grappled or half-sunk
+  enemy counts `LT_PREY` 200 m nearer; enemy light ships as before. At a line ship she sails for its stern (two thirds of
+  her range astern of it) to rake, then keeps her broadside on as before. With no target she takes a struck enemy within
+  `LT_PRIZE_M` 700 m as a prize (boarding a struck ship takes her at once), else she goes back to her station.
+- **Breaking off**: released, under `LT_BAR` 50 % hull or crew, she never targets a fresh line ship, and when one bears
+  on her (within its round-shot range + 20 m and in one of its broadside arcs: `_lt_threat`) she goes back to her
+  station. The flight rule is unchanged (`_may_flee` and the ship's own flight come first).
+- **Determinism**: `lt_on`, `lt_fx`, `lt_t0`, `lt_t1` are script variables (snapshotted) and hashed in every sea
+  battle, so every sea hash moves (none pinned). Integers only; every loop in index order. The campaign's sea formula is
+  not fitted to the sim: no campaign pin moves (`pack_test` PASS).
+- **Not built**: the AI opening fire farther off (`RANGE_PREF` round 165 -> 200 m). On 12 seeds it lengthened the
+  frigate duel 4:16 -> 6:02 and frigate + sloop 3:54 -> 6:31 (half as long again) and did not lower the mixed fleets'
+  early strikes (18 of 24 either way).
+
+Measured with `tests/sail_probe.gd` (a by-row count of the ships struck within 60 s of the first broadside added) and
+`tests/contact_probe.gd` (a new `fight` part: AI against AI to the end, 4 to 20 gunned ships a side of mixed classes in
+the sim's own start layout); before = HEAD de935db's sim run as `--sim=` from a scratch copy.
+
+**AI against AI** (72 seeds x 2, the fleets swapping sides, the campaign's waters; before -> after; the tacking model
+29e04b4 in brackets where measured):
+
+| Match-up (A v B) | A wins of 144 | Mean length | On the clock | Ships fled | Struck in the first 2 min | Struck within 60 s of the first broadside |
+|---|---|---|---|---|---|---|
+| frigates | 72 -> 72 | 4:18 -> 4:18 | 0 -> 0 | 146 -> 146 | 0 -> 0 | 0 -> 0 (0) |
+| pairs (frigate + sloop, mirrored) | 72 -> 72 | 4:10 -> 3:57 | 0 -> 0 | 236 -> 226 | 50 -> 4 | 66 -> 4 (36) |
+| mixed (galleon + frigate + sloop, mirrored) | 72 -> 72 | 4:36 -> 4:23 | 0 -> 0 | 232 -> 272 | 136 -> 82 | 168 -> 128 (76) |
+| sloops_galleon | 0 -> 0 | 4:31 -> 4:31 | 0 -> 0 | 395 -> 395 | 62 -> 62 | 114 -> 114 (56) |
+| brigs_frigate | 42 -> 42 | 4:00 -> 4:00 | 0 -> 0 | 239 -> 239 | 78 -> 78 | 121 -> 121 |
+| line_frigates | 122 -> 122 | 3:04 -> 3:04 | 0 -> 0 | 210 -> 210 | 77 -> 77 | 119 -> 119 |
+| triremes | 72 -> 72 | 5:35 -> 5:35 | 6 -> 6 | 276 -> 276 | 0 -> 0 | 0 -> 0 |
+
+Of the 128 mixed-fleet ships struck within 60 s after, 96 are frigates, 30 sloops and 2 galleons: the rest of the gap
+to the tacking model is the line's own fight (frigate against galleon and frigate), not a light ship's. The three
+unchanged gunned match-ups have no light ship by the rows: three sloops against a galleon is a fleet without a line;
+brigantines + sloop against frigate + sloop has none either since the enemy's heaviest must be three times her
+broadside (with the bar at half, the frigate's sloop was held and the brigantines' wins swung 42 -> 76 of 144: built at
+a third instead); the ship of the line's two frigates are the line themselves.
+
+**A scripted player who engages the nearest enemy and never flees** (side 0) against the AI, the same seeds: the
+player's wins of 144, before -> after: frigates 78 -> 78, pairs 62 -> 66, mixed 96 -> 102, the rest unchanged (no AI
+light ship); length pairs 4:31 -> 4:35, mixed 4:31 -> 4:24; struck within 60 s of the first broadside pairs 32 -> 48
+(the player's own sloop, sent in at once, meets the AI's frigate alone), mixed 144 -> 132.
+
+**Collisions in battle** (`contact_probe.gd` fight, 6 seeds a cell; before -> after): friends' / enemies' contacts at 4 a side 25 / 50 -> 8 / 26, at 10 a side 46 / 49 -> 184 / 42, at 20 a side 172 / 117 -> 374 / 18; stuck ship-seconds 16 -> 0, 12 -> 9, 35 -> 7; mean length 2:36 -> 3:24, 3:27 -> 4:13, 2:36 -> 4:35. The held light
+ships close up behind their line, so friends touch more in the bigger fleets (a contact is a pair coming within the
+contact rule's distance; the hulls slide past at 2 % a tick); stuck ship-seconds stay low. The first try (every light
+ship to one point behind the line's middle) made 1,189 friendly contacts at 20 a side: the stations are now spread
+along the line in the order the ships lie across it. The `sail` part does not run the AI and is unchanged (54,306 ->
+5,312 of the last pass stands).
+
+Tests: `tests/sea_checks.gd` flight rally: the rally scenario's brigantine is now a second frigate (she waited on her
+station behind the frigate, was left nearer the edge and ran off the field before the fleet could rally: 1 of 4; the
+rule under test is the rally, which the hold does not touch).
+
+Open: the mixed fleets' frigates still strike fast (the line's fight, not addressed); three sloops against a galleon
+unchanged (no line to hold behind); battles of many ships run longer (contact_probe fight, 20 a side 2:36 -> 4:35: more light ships wait out the opening; none on the clock) and their light ships touch each other more behind the line; the stern approach is a straight
+course to a point astern, through the target's arcs if she turns; the AI's light ships do not screen against fire ships
+or boarders; no device check.
 
 ### Sail and blockade (as built, 2026-11-11, view only)
 

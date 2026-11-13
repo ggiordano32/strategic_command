@@ -15,12 +15,16 @@ extends SceneTree
 ##   water, islands, every coast the campaign and the probes use, the layouts "ns", "we", "gauge0", "gauge1"): pairs
 ##   closer than a hull and a half (1.5 x the longer), ships with land or shoal within 50 m, ships within the edge's
 ##   90 m, the fleets' nearest distance and each fleet's frontage and depth.
+## fight (2026-11-13, the light ships held behind the line): AI against AI to the end, N ships a side of the gunned mixed
+##   classes (FIGHT_MIX) in the sim's own start layout on open water: hull contacts and stuck ship-seconds (as sail),
+##   split between friends and enemies, and the battle's length.
 
 const ST := preload("res://sim/sea_types.gd")
 const FM := preload("res://sim/fixed_math.gd")
 
 const MIX := ["frigate", "sloop", "brigantine", "galleon", "war_canoe", "ship_of_the_line", "frigate", "sloop", "piragua",
 	"brigantine"]
+const FIGHT_MIX := ["frigate", "sloop", "brigantine", "galleon", "sloop", "ship_of_the_line", "frigate", "brigantine"]
 const COASTS := [[6], [2], [4], [0], [6, 7, 5], [2, 1, 3], [6, 5, 4], [2, 3, 4], [6, 7], [4, 3]]
 
 var SeaSim: GDScript = preload("res://sim/sea_sim.gd")
@@ -48,6 +52,8 @@ func _initialize() -> void:
 		_sail()
 	if "start" in parts:
 		_start()
+	if "fight" in parts:
+		_fight()
 	quit(0)
 
 
@@ -269,3 +275,55 @@ func _start_check(sim, agg: Dictionary) -> void:
 			dhi = maxf(dhi, along)
 		agg["front"] = maxi(int(agg["front"]), int(hi - lo))
 		agg["depth"] = maxi(int(agg["depth"]), int(dhi - dlo))
+
+
+# ------------------------------------------------------------------ fight ---
+
+func _fight() -> void:
+	print("## fight: AI v AI to the end, N ships a side (gunned, mixed), open water (%d seeds a cell)" % seeds)
+	print("| Ships a side | Contacts (friends / enemies) | Stuck ship-s | Mean length |")
+	print("|---|---|---|---|")
+	for n: int in sizes:
+		var agg := {"cf": 0, "ce": 0, "s": 0, "len": 0}
+		for sd in range(1, seeds + 1):
+			var units: Array = []
+			for side in 2:
+				for i in n:
+					units.append({"side": side, "t": str(FIGHT_MIX[(i * 3 + sd + side) % FIGHT_MIX.size()])})
+			var scn := {"sea": 1, "wind_deg": 60 + sd * 37 % 60, "wind_str": 80, "ai_sides": [1, 1], "time_limit": 900,
+				"land": {"kind": 0, "mseed": 1}, "layout": "we" if sd % 2 == 0 else "ns", "units": units}
+			var sim = SeaSim.new()
+			sim.setup(scn, sd)
+			var touch := {}
+			for t in 9200:
+				sim.step()
+				var now := {}
+				var stuck := PackedByteArray()
+				stuck.resize(sim.n_units)
+				for a in sim.n_units:
+					if sim.u_state[a] != SeaSim.S_SAIL:
+						continue
+					for b in range(a + 1, sim.n_units):
+						if sim.u_state[b] != SeaSim.S_SAIL or sim.s_grap[a] == b or sim.s_grap[b] == a:
+							continue
+						var lim := _lim(sim, a, b)
+						var dx: int = sim.s_x[b] - sim.s_x[a]
+						var dy: int = sim.s_y[b] - sim.s_y[a]
+						if absi(dx) > lim or absi(dy) > lim or FM.approx_len(dx, dy) > lim:
+							continue
+						var key: int = a * 1000 + b
+						now[key] = true
+						if not touch.has(key):
+							agg["cf" if sim.u_side[a] == sim.u_side[b] else "ce"] += 1
+						stuck[a] = 1
+						stuck[b] = 1
+				touch = now
+				if t % 10 == 9:
+					for s2 in sim.n_units:
+						if stuck[s2] != 0 and sim.s_spd[s2] * 5 < sim._vmax(s2):
+							agg["s"] += 1
+				if sim.ended != 0:
+					break
+			agg["len"] += sim.decided_tick if sim.decided_tick >= 0 else 9000
+		var ml := float(agg["len"]) / maxf(float(seeds), 1.0) / 600.0
+		print("| %d | %d / %d | %d | %d:%02d |" % [n, agg["cf"], agg["ce"], agg["s"], int(ml), int(ml * 60.0) % 60])
