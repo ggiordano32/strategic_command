@@ -951,17 +951,41 @@ def galley_fit(m, h, us):
         m.box(p, (1.3, 0.8, 0.08), "bone", tx=0.7)
         m.box((p[0] + 0.1, p[1], p[2] + sd * 0.05), (0.42, 0.42, 0.08), "dark")
     if key == "quinquereme":
+        # The fighting towers (the finish pass, 2026-11-13: they read as plain boxes): a timber frame over pale boarding, slits and
+        # a door, a jettied parapet on brackets, small merlons in the colours, a painted frieze under it.
         for ut, s in ((0.74, 1.0), (0.3, 0.85)):
             yb = r(ut) + 0.25
-            tw, th = 6.4 * s, 5.6 * s
-            m.box((X(ut), yb + th / 2, 0), (tw, th, tw * 0.95), "pale", taper=0.88, tx=0.88, top="deck")
-            m.box((X(ut), yb + th * 0.55, 0), (tw * 0.93, th * 0.22, tw * 0.9), "frieze", MASK_FACTION)
-            m.box((X(ut), yb + th + 0.3, 0), (tw * 0.92, 0.6, tw * 0.88), "mask", MASK_FACTION)
-            for dx in (-1, 0, 1):
-                for dz in (-1, 0, 1):
-                    if dx == 0 and dz == 0:
+            tw, th = 6.4 * s, 6.6 * s
+            tz = tw * 0.95
+            xc = X(ut)
+            m.box((xc, yb + th / 2, 0), (tw, th, tz), "pale", taper=0.92, tx=0.92, top="deck")
+            for dx in (-1, 1):       # the corner posts
+                for dz in (-1, 1):
+                    m.bar((xc + dx * tw * 0.5, yb, dz * tz * 0.5), (xc + dx * tw * 0.465, yb + th, dz * tz * 0.465), 0.34 * s, "wood_dk", sides=4)
+            for fy in (0.03, 0.4):   # the sill and a rail round the body
+                k = 1.0 - 0.08 * fy
+                m.box((xc, yb + th * fy, 0), (tw * k + 0.16, 0.26 * s, tz * k + 0.16), "wood_dk")
+            for dz in (-1, 1):       # two slits on each side, one fore and aft
+                for dx in (-0.22, 0.22):
+                    m.box((xc + dx * tw, yb + th * 0.24, dz * tz * 0.492), (0.34 * s, 1.3 * s, 0.1), "dark")
+            for dx in (-1, 1):
+                m.box((xc + dx * tw * 0.492, yb + th * 0.24, 0), (0.1, 1.3 * s, 0.34 * s), "dark")
+            m.box((xc - tw * 0.493, yb + th * 0.14, tz * 0.2), (0.1, th * 0.26, 1.0 * s), "wood_dk")   # the door, aft
+            m.box((xc, yb + th * 0.62, 0), (tw * 0.95, th * 0.2, tz * 0.95), "frieze", MASK_FACTION)
+            for dx in (-1, 0, 1):    # the brackets under the jetty
+                for dz in (-1, 1):
+                    m.bar((xc + dx * tw * 0.36, yb + th * 0.76, dz * tz * 0.45), (xc + dx * tw * 0.36, yb + th * 0.9, dz * tz * 0.56), 0.2 * s, "wood_dk", sides=4)
+            for dz in (-1, 0, 1):
+                for dx in (-1, 1):
+                    m.bar((xc + dx * tw * 0.45, yb + th * 0.76, dz * tz * 0.36), (xc + dx * tw * 0.56, yb + th * 0.9, dz * tz * 0.36), 0.2 * s, "wood_dk", sides=4)
+            m.box((xc, yb + th * 0.93, 0), (tw * 1.14, 0.3 * s, tz * 1.14), "wood_dk")
+            m.box((xc, yb + th + 0.25 * s, 0), (tw * 1.12, 0.8 * s, tz * 1.12), "pale", top="deck")
+            m.box((xc, yb + th + 0.25 * s, 0), (tw * 1.13, 0.3 * s, tz * 1.13), "mask", MASK_FACTION)
+            for dx in (-1, -0.34, 0.34, 1):
+                for dz in (-1, -0.34, 0.34, 1):
+                    if abs(dx) < 1 and abs(dz) < 1:
                         continue
-                    m.box((X(ut) + dx * tw * 0.38, yb + th + 1.0, dz * tw * 0.36), (1.0, 0.9, 1.0), "mask", MASK_FACTION)
+                    m.box((xc + dx * tw * 0.5, yb + th + 1.0 * s, dz * tz * 0.5), (0.8 * s, 0.75 * s, 0.8 * s), "mask", MASK_FACTION)
         m.bar((X(0.9), r(0.9) + 0.2, 0), (X(0.9), r(0.9) + 5.0, 0), 0.42, "wood_dk", sides=5)
     elif key == "trireme":
         m.box((X(0.86), r(0.86) + 0.85, 0), (ln * 0.07, 1.2, bm * 0.42), "pale", taper=0.85, top="deck")
