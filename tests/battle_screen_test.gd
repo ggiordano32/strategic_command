@@ -627,8 +627,18 @@ func _marks_cases(b) -> void:
 	sim.u_poisoned[theirs] = 2
 	b.overlay.marks.update(sim)
 	b.hud.update_cards(sim)
+	# The zoom the marks are read at, set here: this campaign assault's opening fit (about 0.177) lies just under
+	# MARKS_FAR_ZOOM (0.18, the far-out view where only the losing mark stays, docs/design/ui.md "Unit status marks"),
+	# and a small move of the armies' box or the ground's lift crosses it. The rows near (twice the line) and far
+	# (half of it); the battle's _process puts the camera's zoom back on the next frame.
+	var was_zoom: float = b.overlay.zoom
+	b.overlay.zoom = b.overlay.MARKS_FAR_ZOOM * 2.0
 	_check(b.overlay.marks_shown(mine).has("poison") and b.overlay.marks_shown(theirs).has("poison"),
-		"marks: a poisoned unit of each side shows the drop")
+		"marks: a poisoned unit of each side shows the drop (zoom %.2f; the opening fit %.3f)" % [b.overlay.zoom, was_zoom])
+	b.overlay.zoom = b.overlay.MARKS_FAR_ZOOM * 0.5
+	_check(not b.overlay.marks_shown(mine).has("poison") and not b.overlay.marks_shown(theirs).has("poison"),
+		"marks: zoomed far out (%.2f) the drop is not drawn (only the losing mark stays)" % b.overlay.zoom)
+	b.overlay.zoom = b.overlay.MARKS_FAR_ZOOM * 2.0
 	_check(b.hud._faces.has(mine) and (b.hud._faces[mine].marks as Array).has("poison"), "marks: our poisoned unit's card carries the drop")
 	_check(str(b.overlay.marks.lines_of(sim, mine)[0]) == "Poisoned: 3 men, losing one every 20 s.", "marks: the plate's sentence names the 3 men")
 	sim.vis_on = 1
@@ -639,6 +649,7 @@ func _marks_cases(b) -> void:
 	sim.u_poisoned[mine] = 0
 	sim.u_poisoned[theirs] = 0
 	sim.poi_on = was_poi
+	b.overlay.zoom = was_zoom
 
 
 func _end_close() -> void:
