@@ -2303,6 +2303,7 @@ const SLIDE_HOLD := 5             # a man stalled against an obstacle follows it
 const OBS_TURN := 16              # foot that turn at once (turn 0) turn at most this a tick among obstacles in a fight (90 degrees in 1.6 s: _turn)
 const FACE_DB := 34               # facing deadband among obstacles in a fight (12 degrees: _face_held)
 const VIA_FAR := 12 * M            # a man this far from his place with no clear line to it walks the street graph (_via_goal) ...
+const VIA_LAG_FAR := 24 * M        # ... this far while his unit is on the go and waits for him (u_lagt; stragglers' following)
 const VIA_REACH := 3 * M           # ... a node counts as reached this close
 const GUARD_T := 20               # the step guard (_step_guard): a man whose slid step would undo his last one stands, at most this many ticks
 const SEP_SLOT := M / 2           # men following their places near obstacles keep this far apart (a quarter push)
@@ -14424,7 +14425,7 @@ func _stuck_release(u: int, k: int) -> void:
 ## node (s_via: the node he makes for), until he has a clear line to his
 ## place or comes within VIA_FAR of it. Checked once a second a man (i
 ## staggered); hashed per man and unit. Returns where he walks to now.
-func _via_goal(u: int, i: int, x: int, y: int, gx: int, gy: int) -> Vector2i:
+func _via_goal(u: int, i: int, x: int, y: int, gx: int, gy: int, far: int = VIA_FAR) -> Vector2i:
 	if ng_x.is_empty():
 		return Vector2i(gx, gy)
 	var v := s_via[i]
@@ -14434,7 +14435,7 @@ func _via_goal(u: int, i: int, x: int, y: int, gx: int, gy: int) -> Vector2i:
 		return _via_on(u, i, x, y, v - 1, gx, gy)
 	# (Once a second: still a straggler? his node still in sight?)
 	var gd := FM.approx_len(gx - x, gy - y)
-	if gd <= VIA_FAR:
+	if gd <= far:
 		s_via[i] = 0
 		return Vector2i(gx, gy)
 	var gm := _ground_mask(u)
@@ -15021,7 +15022,13 @@ func _update_soldiers() -> void:
 		var obr := ob and land_only == 0
 		var sls := s_ls      # (the step guard's and the stragglers' per-man state, hoisted)
 		var svia := s_via
-		var vgo := ob and u_wall[u] == 0 and u_moved[u] == 0  # (stragglers: a unit whose anchor stands)
+		# (Stragglers (_via_goal): a unit whose anchor stands, or one on a move that waits for them (u_lagt: its men's
+		# middle more than LAG_CUT behind; from VIA_LAG_FAR; not a battery, whose engines keep their own paths; not an
+		# attack: a closing column's laggards on the graph turned two AI set pieces, the ford and the acropolis gate):
+		# men cornered behind a house walk the street graph instead of pressing into its corner while the anchor
+		# creeps on. Stragglers' following, 2026-11-12.)
+		var vgo := ob and u_wall[u] == 0 and (u_moved[u] == 0 or (u_lagt[u] != 0 and u_order[u] == O_MOVE and u_cls[u] != UT.CLS_ART))
+		var vfar := VIA_FAR if u_moved[u] == 0 else VIA_LAG_FAR
 		var navg := nav
 		var obw := ob_w
 		var obw1 := ob_w - 1
@@ -15243,8 +15250,8 @@ func _update_soldiers() -> void:
 					if sgo.z != 0:
 						dx = sgo.x - x
 						dy = sgo.y - y
-				elif vgo and (svia[i] > 0 or absi(dx) + absi(dy) > VIA_FAR):
-					var vg0 := _via_goal(u, i, x, y, x + dx, y + dy)
+				elif vgo and (svia[i] > 0 or absi(dx) + absi(dy) > vfar):
+					var vg0 := _via_goal(u, i, x, y, x + dx, y + dy, vfar)
 					dx = vg0.x - x
 					dy = vg0.y - y
 				if rto and s_rtw[i] != 0 and stair_mv == 0:
@@ -15664,8 +15671,8 @@ func _update_soldiers() -> void:
 					if sgl.z != 0:
 						ldx = sgl.x - x
 						ldy = sgl.y - y
-				elif vgo and (svia[i] > 0 or absi(ldx) + absi(ldy) > VIA_FAR):
-					var vg1 := _via_goal(u, i, x, y, x + ldx, y + ldy)
+				elif vgo and (svia[i] > 0 or absi(ldx) + absi(ldy) > vfar):
+					var vg1 := _via_goal(u, i, x, y, x + ldx, y + ldy, vfar)
 					ldx = vg1.x - x
 					ldy = vg1.y - y
 				if ldx != 0 or ldy != 0:
@@ -15984,8 +15991,8 @@ func _update_soldiers() -> void:
 					if sgs.z != 0:
 						dx = sgs.x - x
 						dy = sgs.y - y
-				elif vgo and (svia[i] > 0 or absi(dx) + absi(dy) > VIA_FAR):
-					var vg2 := _via_goal(u, i, x, y, x + dx, y + dy)
+				elif vgo and (svia[i] > 0 or absi(dx) + absi(dy) > vfar):
+					var vg2 := _via_goal(u, i, x, y, x + dx, y + dy, vfar)
 					dx = vg2.x - x
 					dy = vg2.y - y
 				var wrapping := wrap_t >= 0 and front and t < 0

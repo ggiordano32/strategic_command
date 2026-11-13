@@ -14,8 +14,13 @@ extends SceneTree
 ## formation has all men inside and the order done within 180 s on every seed, within 1.5 x the narrow formation's
 ## mean time + 10 s. (The fort's sally port, the skirmishers (their loose order leaves 4-6 men more than 5 m off
 ## their places on 2 of 28 gate runs, before and after) and the batteries are measured, not checked.)
+## Both modes also give (stragglers' following, 2026-11-12) t90: the mean time until the order is done with 9 men in
+## 10 within 5 m of their places ("n never" for runs that did not get there); stuck: the most men at once more than
+## 5 m off their places that have not moved a metre in 10 s (mean over the seeds, worst), and those left at the end of
+## the runs that never arrived (summed).
 ## --trace: per 5 s of the first two seeds the order, files, gap, anchor and the men outside / off their places.
 ## --png=DIR: top views every 15 s of the first two seeds.
+## --men (with --trace, --town): per 10 s up to six men more than 20 m off their places (where, his straggler state).
 const BattleSim := preload("res://sim/battle_sim.gd")
 const Scenarios := preload("res://sim/scenarios.gd")
 const UT := preload("res://sim/unit_types.gd")
@@ -40,6 +45,7 @@ var _bad := PackedStringArray()
 var png := ""
 var trace := false
 var town := false
+var men := false
 
 
 func _init() -> void:
@@ -63,14 +69,16 @@ func _init() -> void:
 			trace = true
 		elif a == "--town":
 			town = true
+		elif a == "--men":
+			men = true
 		elif a == "--check":
 			check = true
 	if town:
 		_town_main(only, type_only, seeds, md, check)
 		return
 	var lines := PackedStringArray()
-	lines.append("| map | opening | width m | unit | files | formation | arrived | time s (mean, worst) | straight s | x straight | outside @120 s | off place @120 s | ball max | ball @60 s |")
-	lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+	lines.append("| map | opening | width m | unit | files | formation | arrived | time s (mean, worst) | straight s | x straight | outside @120 s | off place @120 s | ball max | ball @60 s | t90 s | stuck (mean max, worst) | stuck at end |")
+	lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 	for mp in MAPS:
 		if only != "" and only != mp:
 			continue
@@ -153,7 +161,7 @@ func _row(mp: String, op: Dictionary, ty: Array, narrow: bool, rs: Array) -> Str
 	var tm := ("%.1f, %.1f" % [mean / 10.0, worst / 10.0]) if arr == n else ("%s, >%d" % ["%.1f" % (mean / 10.0) if arr > 0 else "-", LIMIT / 10])
 	return "| %s | %s | %d | %s %s | %d | %s | %d / %d | %s | %.1f | %s | %.1f | %.1f | %d | %.1f |" % [mp, op["name"], op["w"],
 		ty[0], ty[1], files, "narrow" if narrow else "default", arr, n, tm, st / 10.0,
-		("%.2f" % (float(mean) / maxi(st, 1))) if arr > 0 else "-", out / float(n), off / float(n), bmax, b60 / float(n)]
+		("%.2f" % (float(mean) / maxi(st, 1))) if arr > 0 else "-", out / float(n), off / float(n), bmax, b60 / float(n)] + _mon_cols(rs)
 
 
 func _scenario(mp: String) -> Dictionary:
@@ -293,6 +301,7 @@ func _run(mp: String, geo: Dictionary, op: Dictionary, ty: Array, narrow: bool, 
 	var b60 := 0
 	var out120 := 0
 	var off120 := 0
+	var mon := {}
 	for k in ORDER_T + LIMIT:
 		sim.step()
 		var rel := sim.tick - ORDER_T
@@ -313,6 +322,7 @@ func _run(mp: String, geo: Dictionary, op: Dictionary, ty: Array, narrow: bool, 
 				if FM.approx_len(px - sim.pos_x[i], py - sim.pos_y[i]) > 5 * M:
 					print("    man %d at %.1f,%.1f place %.1f,%.1f in %d" % [q, sim.pos_x[i] / float(M), sim.pos_y[i] / float(M), px / float(M), py / float(M), inside[_cell(sim, sim.pos_x[i], sim.pos_y[i])]])
 		if rel % 10 == 0:
+			_mon(sim, mon, rel)
 			var b := 0
 			for q: int in sim.u_alive[0]:
 				var i: int = sim.slot_soldier[sim.u_slot_base[0] + q]
@@ -328,8 +338,11 @@ func _run(mp: String, geo: Dictionary, op: Dictionary, ty: Array, narrow: bool, 
 		if arrived < 0 and sim.u_order[0] == BattleSim.O_NONE and rel > 2 and _outside(sim, inside) == 0 \
 				and _off(sim, 5 * M) <= sim.u_alive[0] / 20:
 			arrived = rel
+			if int(mon.get("t90", -1)) < 0:
+				mon["t90"] = rel
 			break
-	return {"t": arrived, "straight": st, "out": out120, "off": off120, "bmax": bmax, "b60": b60, "files": files}
+	return {"t": arrived, "straight": st, "out": out120, "off": off120, "bmax": bmax, "b60": b60, "files": files,
+		"t90": int(mon.get("t90", -1)), "stk_max": int(mon.get("stk_max", 0)), "stk_end": int(mon.get("stk", 0)) if arrived < 0 else 0}
 
 
 ## Men of unit 0 not on an inside cell whose places are inside (a narrow column's tail still in the opening or
@@ -476,8 +489,8 @@ func _town_sc(mp: String) -> Dictionary:
 
 func _town_main(only: String, type_only: String, seeds: int, md: String, check: bool) -> void:
 	var lines := PackedStringArray()
-	lines.append("| map | case | way m (waypoints, narrowest m) | unit | files | arrived | time s (mean, worst) | way at march s | x way | left behind @120 s | ball max | ball @60 s | end |")
-	lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+	lines.append("| map | case | way m (waypoints, narrowest m) | unit | files | arrived | time s (mean, worst) | way at march s | x way | left behind @120 s | ball max | ball @60 s | end | t90 s | stuck (mean max, worst) | stuck at end |")
+	lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 	for mp in TOWN_MAPS:
 		if only != "" and only != mp:
 			continue
@@ -701,12 +714,14 @@ func _town_run(sc0: Dictionary, cs: Dictionary, ty: Array, sd: int, mp: String) 
 	var behind := 0
 	var prog := 0  # (along the way: the waypoint index the anchor has passed by 20 m)
 	var lim := maxi(TLIMIT, st * 2)
+	var mon := {}
 	for k in ORDER_T + lim:
 		sim.step()
 		var rel := sim.tick - ORDER_T
 		if rel <= 0:
 			continue
 		if rel % 10 == 0:
+			_mon(sim, mon, rel)
 			# waypoints the anchor is 20 m past (in order)
 			while prog + 1 < pts.size() - 1 and FM.approx_len(sim.u_ax[0] - pts[prog + 1].x, sim.u_ay[0] - pts[prog + 1].y) > 20 * M \
 					and FM.approx_len(sim.u_ax[0] - pts[prog + 2].x, sim.u_ay[0] - pts[prog + 2].y) < FM.approx_len(pts[prog + 1].x - pts[prog + 2].x, pts[prog + 1].y - pts[prog + 2].y):
@@ -733,9 +748,20 @@ func _town_run(sc0: Dictionary, cs: Dictionary, ty: Array, sd: int, mp: String) 
 				var py: int = sim.u_ay[0] + sim.off_y[bb2 + q]
 				if FM.approx_len(px - sim.pos_x[i], py - sim.pos_y[i]) > 20 * M:
 					print("    man %d at %.1f,%.1f place %.1f,%.1f" % [q, sim.pos_x[i] / float(M), sim.pos_y[i] / float(M), px / float(M), py / float(M)])
-			_shot(sim, {"x": 252 * M, "y": 111 * M}, OS.get_environment("HOME") + "/.cache/sc_gap/png/stuck_%s_%s_%s.png" % [mp, cs["name"], ty[0]])
+			_shot(sim, {"x": 252 * M, "y": 111 * M}, OS.get_environment("HOME") + "/.cache/sc_file/png/stuck_%s_%s_%s.png" % [mp, cs["name"], ty[0]])
 		if png != "" and sd < 300 and rel % 150 == 0:
 			_shot(sim, {"x": sim.u_ax[0], "y": sim.u_ay[0]}, "%s/t_%s_%s_%s_%03d.png" % [png, mp, cs["name"], ty[0], rel / 10])
+		if trace and sd < 300 and rel % 100 == 0 and men:
+			var bb3: int = sim.u_slot_base[0]
+			var shown := 0
+			for q: int in sim.u_alive[0]:
+				var i: int = sim.slot_soldier[bb3 + q]
+				var px: int = sim.u_ax[0] + sim.off_x[bb3 + q]
+				var py: int = sim.u_ay[0] + sim.off_y[bb3 + q]
+				if FM.approx_len(px - sim.pos_x[i], py - sim.pos_y[i]) > 20 * M and shown < 6:
+					shown += 1
+					print("    man %d at %.1f,%.1f place %.1f,%.1f via %d st %d moved %d trn %d unstuck %d" % [q, sim.pos_x[i] / float(M), sim.pos_y[i] / float(M),
+						px / float(M), py / float(M), sim.s_via[i], sim.state[i], sim.u_moved[0], sim.u_trn[0], sim.u_stuck[0]])
 		if trace and sd < 300 and rel % 100 == 0:
 			print("  %s %s t %3d s order %d files %d anchor %d,%d goal %d,%d off5 %d off20 %d stuck %d gap %s" % [mp, cs["name"], rel / 10, sim.u_order[0],
 				sim.files_of(0), sim.u_ax[0] / M, sim.u_ay[0] / M, b.x / M, b.y / M, _off(sim, 5 * M), _off(sim, 20 * M), sim.u_stuck[0],
@@ -744,11 +770,14 @@ func _town_run(sc0: Dictionary, cs: Dictionary, ty: Array, sd: int, mp: String) 
 			arrived = rel
 			if rel < 1200:
 				behind = 0
+			if int(mon.get("t90", -1)) < 0:
+				mon["t90"] = rel
 			break
 	if arrived < 0 and behind == 0:
 		behind = _off(sim, 20 * M)
 	return {"t": arrived, "straight": st, "behind": behind, "bmax": bmax, "b60": b60, "files": files,
-		"end_files": sim.files_of(0), "sq": sim.u_sq[0], "lim": lim}
+		"end_files": sim.files_of(0), "sq": sim.u_sq[0], "lim": lim,
+		"t90": int(mon.get("t90", -1)), "stk_max": int(mon.get("stk_max", 0)), "stk_end": int(mon.get("stk", 0)) if arrived < 0 else 0}
 
 
 func _town_row(mp: String, cs: Dictionary, ty: Array, rs: Array) -> String:
@@ -781,4 +810,57 @@ func _town_row(mp: String, cs: Dictionary, ty: Array, rs: Array) -> String:
 	var endtxt := "files %s" % ef.strip_edges()
 	return "| %s | %s | %d (%d, %d) | %s %s | %d | %d / %d | %s | %.1f | %s | %.1f | %d | %.1f | %s |" % [mp, cs["name"], w["len"],
 		(w["pts"] as Array).size() - 2, w["nar"], ty[0], ty[1], files, arr, n, tm, st / 10.0,
-		("%.2f" % (float(mean) / maxi(st, 1))) if arr > 0 else "-", beh / float(n), bmax, b60 / float(n), endtxt]
+		("%.2f" % (float(mean) / maxi(st, 1))) if arr > 0 else "-", beh / float(n), bmax, b60 / float(n), endtxt] + _mon_cols(rs)
+
+
+## Per 1 s of a run (st: a monitor dictionary, rel ticks after the order): "t90" the first time the order is done
+## with 9 men in 10 within 5 m of their places (-1 never); "stk" the men stuck now (more than 5 m off their places
+## and not 1 m from where they stood 10 s before, the unit ordered or its men not yet up), "stk_max" the most.
+func _mon(sim, st: Dictionary, rel: int) -> void:
+	var b: int = sim.u_slot_base[0]
+	var n: int = sim.u_alive[0]
+	var hist: Array = st.get("hist", [])
+	var cur := PackedInt32Array()
+	cur.resize(2 * sim.pos_x.size())
+	var off := 0
+	var stk := 0
+	var old: PackedInt32Array = hist[0] if hist.size() >= 10 else PackedInt32Array()
+	for q in n:
+		var k: int = b + q
+		var i: int = sim.slot_soldier[k]
+		cur[2 * i] = sim.pos_x[i]
+		cur[2 * i + 1] = sim.pos_y[i]
+		if FM.approx_len(sim.u_ax[0] + sim.off_x[k] - sim.pos_x[i], sim.u_ay[0] + sim.off_y[k] - sim.pos_y[i]) > 5 * M:
+			off += 1
+			if old.size() > 0 and FM.approx_len(old[2 * i] - sim.pos_x[i], old[2 * i + 1] - sim.pos_y[i]) < M:
+				stk += 1
+	hist.append(cur)
+	if hist.size() > 10:
+		hist.pop_front()
+	st["hist"] = hist
+	st["stk"] = stk
+	st["stk_max"] = maxi(int(st.get("stk_max", 0)), stk)
+	if int(st.get("t90", -1)) < 0 and sim.u_order[0] == BattleSim.O_NONE and off * 10 <= n:
+		st["t90"] = rel
+
+
+## The monitor's columns over a case's runs: t90 mean (s; ">" with how many never), stuck most (mean over seeds, worst),
+## stuck at the end of the runs that never arrived (summed).
+func _mon_cols(rs: Array) -> String:
+	var n9 := 0
+	var t9 := 0
+	var smax := 0
+	var ssum := 0
+	var send := 0
+	for r in rs:
+		if int(r["t90"]) >= 0:
+			n9 += 1
+			t9 += int(r["t90"])
+		smax = maxi(smax, int(r["stk_max"]))
+		ssum += int(r["stk_max"])
+		send += int(r["stk_end"])
+	var tt := ("%.1f" % (t9 / 10.0 / n9)) if n9 > 0 else "-"
+	if n9 < rs.size():
+		tt += " (%d never)" % (rs.size() - n9)
+	return " %s | %.1f, %d | %d |" % [tt, ssum / float(maxi(rs.size(), 1)), smax, send]
+

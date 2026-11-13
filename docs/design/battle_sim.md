@@ -3706,10 +3706,95 @@ battle_screen_test, v3d_test --quality=high (windowed), campaign_test, pack_test
 scripts clean. Campaign pins: unmoved (the campaign_sim 6 x 60 hashes match `pins.json` for both packs; the
 auto-resolve and the campaign AI do not run the battle sim); the flat goldens unmoved.
 
-**Known / open.** Batteries are not filed; horse in the polis's alleys and skirmishers' stragglers (above); the gap
+**Known / open.** Batteries are not filed; horse in the polis's alleys and skirmishers' stragglers (above; both
+fixed 2026-11-12: "Stragglers' following" below); the gap
 is measured along the path's straight legs, so a unit whose path shortcuts diagonally through a gate sees it a
 little wider than square across it; a column whose track is shorter than its depth lays its last ranks straight
 back from the oldest point; the AI does not know that a narrow gate files slowly (docs/AI.md 79).
+
+### Stragglers' following: men cornered behind a house (as built, 2026-11-12)
+
+The two leftovers of the filing build (commit 127f7a8's message): the fort town's skirmishers piled up short of a 9 m
+gap on their way into the fort (0 of 4 arrived), and horse across the polis did not get through (0 of 4). Code:
+`sim/battle_sim.gd`, the stragglers' switch `vgo` / `vfar` in `_update_soldiers`, `_via_goal`'s `far`, `VIA_LAG_FAR`;
+probe `tests/gap_probe.gd` (new columns t90 and stuck in both modes; `--men` with `--trace`).
+
+**The cause** (the probe's `--trace --men`, and a dump of the men, the street graph and the anchor). Neither is about
+the gap: the filing rule, `_squeeze`'s hand-over and `_route_gap` behave as built (the lead that `_route_gap` sees no
+gap on the path's last leg does not hold: the polis horse take the 15 m gap in the goal's street on their last leg
+once they get there). In both cases a dozen men got caught in a concave corner of a house and never came out: the
+fort town, 14 skirmishers under a cross-shaped house's arm 11 m past the 9 m gap, all on one point for the rest of the
+run; the polis, 12 riders in a corner beside their start, 100 m behind before the column was far. A man whose step
+meets a house slides along one axis or walks his unit's trail (`_slide0`); in a corner both axes are blocked and the
+trail lies the other side of the house, so he stands. The way out exists: `_via_goal` walks a straggler more than
+`VIA_FAR` 12 m from his place with no clear line to it along the street graph, but only while his unit's anchor stands
+(`vgo`: `u_moved` 0). On the go the anchor slows to a quarter for men more than `LAG_HOLD` behind and creeps on, so
+the cornered men never got the graph, and `_gather` (the stuck release's trail) never ran because the creeping kept
+`u_stuck` under `STUCK_ROUTE`. Then the lag rule's regroup threw the anchor back to the man nearest the men's middle
+(pulled 12 m toward the cornered men): in the fort town into a yard whose only street-graph nodes are a pair the West
+graph's join left apart (the yard's ways out are narrower than the graph's 3 m line), so `route_to` from there found
+no way and the stuck release ended the move 120 m short of the fort; in the polis the column stood 70 m short of its
+goal waiting for its riders to the end of the run.
+
+**The rule.** A unit on a move order that waits for its men (`u_lagt` set: their middle more than `LAG_CUT` + half
+its depth behind its anchor) lets its stragglers use `_via_goal` as a standing unit's do, from `VIA_LAG_FAR` 24 m off
+their places (12 m standing): a man with no clear line to his place who got no metre nearer in a second walks the
+street graph node by node toward the node nearest his anchor, until he has a clear line. Not a battery (its engines
+keep their own paths: with batteries in, three native-gate and town battery cases lost arrivals, 4 -> 2 of 4); not an
+attack order (an AI column closing on an enemy, its laggards on the graph: the ford set piece's attackers no longer
+got 50 men across at battle seed 5, 8 -> 7 of 9 battle seeds; the acropolis gate shut on 3-4 of 8 seeds against 6
+of 8); from 24 m, not 12 (fewer men in a crowd at a gate take the graph). As built: the ford 8 -> 9 of 9 seeds across
+(seed 5 at tick 1239 as on HEAD), the acropolis shut on 5 of 8 seeds (6 on HEAD; the test's seed 53000 at tick 1411,
+2671 on HEAD). No new state: `s_via` (per man) and `u_lagt` are
+hashed already and survive snapshot / restore; integers, no RNG.
+
+**Measured** (`tests/gap_probe.gd -- --town --seeds=4` and `-- --seeds=4`, HEAD 29e04b4 -> after; t90 = mean time
+until the order is done with 9 men in 10 within 5 m of their places; stuck = men more than 5 m off their places who
+did not move a metre in 10 s, the most at once (mean over seeds, worst), and those left at the end of the runs that
+never arrived (summed over seeds); every row not listed is identical):
+
+| map | case | unit | arrived | time s (mean, worst) | t90 s | left behind @120 s | stuck (mean max, worst) | stuck at end |
+|---|---|---|---|---|---|---|---|---|
+| polis | across | pikes pike | 4 / 4 | 272.9, 272.9 -> 206.5, 206.5 | 205.0 -> 206.5 | 7.0 | 8.0, 8 -> 7.0, 7 | 0 |
+| polis | across | horse cav | 0 / 4 -> 4 / 4 | -, >240 -> 120.9, 120.9 | - (4 never) -> 120.9 | 12.0 -> 0.0 | 44.0, 44 -> 12.0, 12 | 52 -> 0 |
+| polis | across | skirm javelin | 0 / 4 -> 4 / 4 | -, >265 -> 155.7, 155.7 | - (4 never) -> 152.0 | 21.0 -> 0.0 | 28.0, 28 -> 21.0, 21 | 0 |
+| ftown | across | line musketeers | 3 / 4 -> 4 / 4 | 338.7, >532 -> 290.9, 291.0 | 312.2 -> 290.9 | 2.8 | 12.5, 13 | 4 -> 0 |
+| ftown | across | pikes w_pikemen | 4 / 4 | 361.0, 392.6 -> 336.1, 344.7 | 328.9 -> 329.0 | 0.0 | 6.0, 6 | 0 |
+| ftown | across | horse lancers | 4 / 4 | 206.5, 208.0 -> 194.7, 196.0 | 195.0 -> 192.6 | 3.8 | 4.0, 4 -> 3.8, 4 | 0 |
+| ftown | across | skirm buccaneers | 1 / 4 -> 2 / 4 | 353.9, >465 -> 290.1, >465 | 321.0 (1 never) -> 278.8 | 5.0 | 9.5, 13 -> 7.5, 8 | 10 -> 6 |
+| ftown | fort | line musketeers | 4 / 4 | 238.0, 306.6 -> 164.4, 164.4 | 234.2 -> 164.4 | 16.0 -> 4.0 | 39.2, 40 -> 9.5, 10 | 0 |
+| ftown | fort | horse lancers | 4 / 4 | 131.3, 132.2 -> 109.0, 109.8 | 117.2 -> 109.0 | 5.0 -> 0.0 | 5.0, 6 | 0 |
+| ftown | fort | skirm buccaneers | 0 / 4 -> 4 / 4 | -, >302 -> 143.8, 144.0 | - (4 never) -> 143.8 | 19.2 -> 0.0 | 33.2, 38 -> 8.2, 9 | 99 -> 0 |
+
+Palisade openings (rome1, rome0, the native village, the West fort's sally port; line, pikes, horse, skirmishers,
+batteries; default and narrow): every row identical but the fort's horse (70.3 -> 70.1 s), foot and horse 152 of 160
+arrive before and after. Town foot and horse rows 127 -> 141 of 144 arrive; the streets and the "stop" rows are
+identical. The polis street's pikes ("a slow tail", the leftover's third item) are measured, not changed: all four
+arrive at 140.7 s (1.18 x the way), 8 men more than 20 m back at 120 s, at most 5 standing at once: a tail that
+keeps coming, not stuck. Still short: the fort town's skirmishers across (2 of 4) and along the street (3 of 4): the
+order is done but 4-5 of 60 men stay 5-10 m off their places, set against a house face where the column re-formed
+at its goal (a layout matter, not a straggler one); batteries in the towns, as before.
+
+**Side effects** (no AI rule changed). The siege harness, 96 battles a level (`tools/balance`, the plans of the filing
+build: the `rome_walls` towns at walls 1-3 and Havana, Cartagena, Portobelo, San Juan, Veracruz, St Augustine at walls
+0-2, 16 seeds each), attackers' wins pooled HEAD -> after: Rome walls 1 / 2 / 3 60 / 20 / 10 -> 64 / 22 / 10 % (no
+cell beyond its interval); West walls 0 / 1 / 2 75 / 47 / 16 -> 68 / 41 / 27 %, walls 2 beyond its interval (+11), the
+cell beyond its own Cartagena walls 2 0 -> 25 %. Not retuned (the brief: report it). Tick cost (`tests/benchmark.gd`,
+3,000 ticks, both builds side by side on a loaded machine): bench_2000 3.91 -> 3.84 ms, bench_4000_city 8.89 -> 8.87,
+bench_4000_polis 15.59 -> 15.80. determinism_test: the four flat goldens and every pin unmoved; the ford and the
+acropolis set pieces pass (50 across at tick 1239 as on HEAD; the acropolis shut at 1411, 2671 on HEAD);
+siege_oppidum@ai no longer needs a breach (one came at tick 2,986 of 3,600 on HEAD, and only at that seed; battle
+seeds 1-6 none on HEAD; after, seed 2 at 3,020 and that one none: a chance at the run's end; `--only=destr` covers
+breaches; dated note in the test). determinism_test (full) RESULT: PASS, 235 PASS; lockstep_test, custom_battle_test, tutorial_test, tutorial_native_test,
+battle_screen_test, pack_test, campaign_test PASS; `gap_probe --check` PASS; scripts clean. Campaign pins unmoved
+(campaign_pins 6 x 60 MATCH both packs: the campaign harness auto-resolves, no battle sim).
+
+**Known / open.** The pocket: the West town graph's join (`MapGen._w_join`, 12 tries of a straight 3 m line) leaves
+yards whose ways out are narrower than 3 m as pieces of their own, and an anchor in one ends its move (the stuck
+release's "no way" rule) when its nearest node in sight is in that piece; not reached now in the probe, not fixed
+(a graph change moves every West town battle). The acropolis gate (determinism_test's "shut inner gate") is a race
+that already hung on one defender standing at a place in the gate's cells for 700 ticks (u17 of the set piece, HEAD
+and after alike); whatever brings the attackers there sooner tips it. No AI rule changed (docs/AI.md not touched).
 
 ## The Caribbean roster, batch 1 (plan, agreed 2026-10-23)
 

@@ -1219,7 +1219,7 @@ func _check_coverage(scen: String, st: Dictionary) -> void:
 			# run: stair moves and the shut gate are cit_ops' and punic's.)
 			# (Destruction AI: the way in is a breach by the gate.)
 			# (No breaches since 2026-11-07, Targeting the works: a wall takes 13-15 % of a gate's blow from artillery and
-			# one battery no longer batters a walls-2/3 stretch down in a battle; breaches: siege_oppidum@ai, --only=destr.)
+			# one battery no longer batters a walls-2/3 stretch down in a battle; breaches: --only=destr (and siege_oppidum@ai until 2026-11-12).)
 			need = ["paths", "obs_lof", "layout"]
 		"siege_punic@ai":
 			# (No gate_close since 2026-10-09, ranks holding together: the
@@ -1238,12 +1238,15 @@ func _check_coverage(scen: String, st: Dictionary) -> void:
 			# the batteries turn on the gate (winner 0 at 6500 ticks; battle
 			# seed 3 the same); gate_art is gate_ops'.)
 			# (No breaches since 2026-11-07, Targeting the works: a wall takes 13-15 % of a gate's blow from artillery and
-			# one battery no longer batters a walls-2/3 stretch down in a battle; breaches: siege_oppidum@ai, --only=destr.)
+			# one battery no longer batters a walls-2/3 stretch down in a battle; breaches: --only=destr (and siege_oppidum@ai until 2026-11-12).)
 			need = ["paths"]
 		"siege_oppidum@ai":
 			# (Part 2c: no wall unit routs off its stretch within the run.)
 			# (Destruction AI: the stones breach the wall by the gate first.)
-			need = ["paths", "breaches", "wall_shots", "layout"]
+			# (No breaches since 2026-11-12, stragglers' following (docs/design/battle_sim.md): the one breach came at tick
+			# 2,986 of 3,600 and only at this seed (battle seeds 1-6: none on HEAD); now battle seed 2 breaches at 3,020 and
+			# this one none, a chance at the run's end. breaches: --only=destr.)
+			need = ["paths", "wall_shots", "layout"]
 		"cit_ops":
 			# (Towers that fall, 2026-11-07: at CIT_TOWER_T the tower nearest the main gate is brought down
 			# in the run, _cit_tower_fall: tw_fallen.)
@@ -1268,11 +1271,11 @@ func _check_coverage(scen: String, st: Dictionary) -> void:
 			# early, the assault begins and the bolts shoot men, not the towers:
 			# tower hits are siege_hill's.)
 			# (No breaches since 2026-11-07, Targeting the works: a wall takes 13-15 % of a gate's blow from artillery and
-			# one battery no longer batters a walls-2/3 stretch down in a battle; breaches: siege_oppidum@ai, --only=destr.)
+			# one battery no longer batters a walls-2/3 stretch down in a battle; breaches: --only=destr (and siege_oppidum@ai until 2026-11-12).)
 			need = ["pickups", "bolts", "stones", "wall_cover"]
 		"siege_eq_polis2~sa":
 			# (No breaches since 2026-11-07, Targeting the works: a wall takes 13-15 % of a gate's blow from artillery and
-			# one battery no longer batters a walls-2/3 stretch down in a battle; breaches: siege_oppidum@ai, --only=destr.)
+			# one battery no longer batters a walls-2/3 stretch down in a battle; breaches: --only=destr (and siege_oppidum@ai until 2026-11-12).)
 			need = ["pickups", "tower_hits", "bolts", "skilled"]
 	for k in need:
 		if int(st.get(k, 0)) <= 0:
