@@ -9,6 +9,8 @@ extends SceneTree
 ## after CTurn.apply_battle. The same file runs on an old tree (git archive) to compare lines: they must be equal
 ## but for the timings. (2026-11-12: the run stops when the battle is decided, so against a tree before that the
 ## outcome and state differ by design; "stop=how@tick" says where it stopped; tests/auto_decide_probe.gd measures it.)
+## --prof (speed pass, 2026-11-13): each case's auto-resolve run (the same build, scale and stop) on the profiling
+## subclass of tests/sim_prof_lib.gd; prints the top functions by self time (--prof-md=FILE writes them).
 
 const CData := preload("res://campaign/cdata.gd")
 const CState := preload("res://campaign/cstate.gd")
@@ -26,6 +28,9 @@ var _cur: Node = null
 var _out: Array = []
 var _only := ""
 var _profile := false
+var _prof := false
+var _prof_md := ""
+var _prof_cls: GDScript = null
 var _outfile := ""
 var _frames := 0
 var _t0 := 0
@@ -43,6 +48,10 @@ func _init() -> void:
 			_outfile = a.get_slice("=", 1)
 		elif a == "--profile":
 			_profile = true
+		elif a == "--prof":
+			_prof = true
+		elif a.begins_with("--prof-md="):
+			_prof_md = a.get_slice("=", 1)
 		elif a.begins_with("--only="):
 			_only = a.get_slice("=", 1)
 		elif a.begins_with("--frame="):
@@ -107,6 +116,8 @@ func _process(_d: float) -> bool:
 		OS.delay_usec(16667 - into)  # (the next vsync)
 		return false
 	if _i >= _cases.size():
+		if _prof_md != "":
+			FileAccess.open(_prof_md, FileAccess.WRITE).store_string("\n".join(_out) + "\n")
 		if _outfile != "":
 			var f := FileAccess.open(_outfile, FileAccess.WRITE)
 			f.store_string("\n".join(_out) + "\n")
@@ -120,6 +131,9 @@ func _process(_d: float) -> bool:
 	_st = _state(_case)
 	if _profile:
 		_profile_case()
+		return false
+	if _prof:
+		_prof_case()
 		return false
 	_frames = 0
 	_last_us = 0
@@ -184,3 +198,36 @@ func _profile_case() -> void:
 		100.0 * (think_us / maxi(thinks, 1)) / maxf(step_us / maxi(sim.tick, 1), 1.0), alive_us / 1000.0 / maxi(sim.tick, 1)]
 	print(line)
 	_out.append(line)
+
+
+## --prof: the case's auto-resolve run (AutoResolve.start's build and scale, its early stop) with the sim swapped for
+## the profiling subclass (tests/sim_prof_lib.gd), set up from the same scenario and seed.
+func _prof_case() -> void:
+	const Lib := preload("res://tests/sim_prof_lib.gd")
+	if _prof_cls == null:
+		_prof_cls = Lib.make({"obs_kind": 1, "nav_at": 1, "height_at": 1, "gh_at": 1, "veg_bits": 1, "veg_d": 1,
+			"files_of": 1, "_base_files": 1, "_xf_dir": 1})
+	var ar := AutoResolve.new()
+	ar.start(_st, _st["battles"][0])
+	var sim = _prof_cls.new()
+	sim.setup(ar.built["scenario"], int(ar.built["seed"]))
+	ar.sim = sim
+	var t0 := Time.get_ticks_usec()
+	ar.run_all()
+	var ms := (Time.get_ticks_usec() - t0) / 1000.0
+	var ticks: int = maxi(sim.tick, 1)
+	var head := "## %s: %d men (scale %d), %d ticks, wall %.0f ms (%.2f ms a tick with the wrappers)" % [_case[0], sim.n,
+		ar.scale, sim.tick, ms, ms / ticks]
+	print(head)
+	var body: String = Lib.table(sim, ticks, 15)
+	print(body)
+	_out.append(head + "\n\n" + body)
+	for par in ["step", "_update_units", "_update_soldiers"]:
+		var ln := "  %s >" % par
+		var cs: Array = Lib.callees(sim, par, ticks)
+		for k in mini(cs.size(), 8):
+			ln += " %s %.3f," % [cs[k][0], cs[k][1]]
+		print(ln)
+		_out.append(ln)
+	_out.append("")
+	ar.free()

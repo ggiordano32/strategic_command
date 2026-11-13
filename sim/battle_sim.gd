@@ -1931,6 +1931,7 @@ var mx_head := PackedInt32Array()    # the men of mixing units per 2 m grid cell
 var mx_w: int = 0                    # ... its width and height in cells
 var mx_h: int = 0
 var mx_next := PackedInt32Array()
+var mx_skip := PackedInt32Array()    # (speed pass, 2026-11-13) per man in the grid: the next man in his cell's list not of his unit (a cell's men lie unit by unit), so a search passing over a unit's own men jumps them
 var mx_cu := PackedInt32Array()      # fourth pass of cover (2026-11-06): per grid cell holding men, its men's unit + 1 when all are of one unit, else -1 (the separation skips a cell of its own men)
 var mx_mv := PackedByteArray()       # per man of a mixing unit: 1 on the move (further than PASS_MOVING from his place)
 var stat_mix_men: int = 0            # man-steps that threaded or gave way (not hashed)
@@ -2931,6 +2932,7 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	mx_cu.resize(mx_w * mx_h)
 	mx_cu.fill(0)
 	mx_next.resize(n)
+	mx_skip.resize(n)
 	mx_mv.resize(n)
 	mx_mv.fill(0)
 	stat_mix_men = 0
@@ -13290,6 +13292,8 @@ func _mx_grid() -> void:
 		var py := pos_y
 		var mv := mx_mv
 		var nx := mx_next
+		var sk := mx_skip
+		var uo := unit_of
 		var hd := mx_head
 		var cl := mx_cells
 		var cu := mx_cu
@@ -13314,6 +13318,7 @@ func _mx_grid() -> void:
 				elif cu[c] != u1:
 					cu[c] = -1
 				nx[i] = hc
+				sk[i] = sk[hc] if hc >= 0 and uo[hc] == u else hc
 				hd[c] = i
 			mx_cu = cu
 			continue
@@ -13341,6 +13346,7 @@ func _mx_grid() -> void:
 			elif cu[c] != u1:
 				cu[c] = -1
 			nx[i] = hc
+			sk[i] = sk[hc] if hc >= 0 and uo[hc] == u else hc
 			hd[c] = i
 		mx_cu = cu
 	mx_used = used
@@ -13398,9 +13404,20 @@ func _mix_r(u: int) -> int:
 ## (to his right when square behind him). A man just ahead within their room holds him back, at most to
 ## PASS_KEEP_PCT % of his step.
 func _mix_step(u: int, ox: int, oy: int, x: int, y: int) -> Vector2i:
+	# (Speed pass, 2026-11-13: members read here hoisted into locals.)
+	var lh_mx_head := mx_head
+	var lh_mx_next := mx_next
+	var lh_mx_skip := mx_skip
+	var lh_mx_w := mx_w
+	var lh_unit_of := unit_of
+	var lh_u_side := u_side
+	var lh_mx_mv := mx_mv
+	var lh_state := state
+	var lh_pos_x := pos_x
+	var lh_pos_y := pos_y
 	var q := u_mxq
 	var rm := q[u * 3]
-	var sd := u_side[u]
+	var sd := lh_u_side[u]
 	var one := FM.TRIG_ONE
 	var fcx := q[u * 3 + 1]
 	var fcy := q[u * 3 + 2]
@@ -13409,7 +13426,7 @@ func _mix_step(u: int, ox: int, oy: int, x: int, y: int) -> Vector2i:
 	var reach := rm + PASS_R_RIDER + PASS_LOOK
 	var gs := MX_SHIFT
 	var cx0 := maxi((ox - reach) >> gs, 0)
-	var cx1 := mini((ox + reach) >> gs, mx_w - 1)
+	var cx1 := mini((ox + reach) >> gs, lh_mx_w - 1)
 	var cy0 := maxi((oy - reach) >> gs, 0)
 	var cy1 := mini((oy + reach) >> gs, mx_h - 1)
 	var seen := 0
@@ -13421,13 +13438,16 @@ func _mix_step(u: int, ox: int, oy: int, x: int, y: int) -> Vector2i:
 	var gd := 0
 	for cy in range(cy0, cy1 + 1):
 		for cx in range(cx0, cx1 + 1):
-			var j := mx_head[cy * mx_w + cx]
+			var j := lh_mx_head[cy * lh_mx_w + cx]
 			while j >= 0 and seen < PASS_SEEN:
-				var uj := unit_of[j]
-				if uj != u and u_side[uj] == sd and mx_mv[j] < 2 and state[j] < S_DEAD:
+				var uj := lh_unit_of[j]
+				if uj == u:
+					j = lh_mx_skip[j]  # (his own unit's men in this cell, jumped at once)
+					continue
+				if lh_u_side[uj] == sd and lh_mx_mv[j] < 2 and lh_state[j] < S_DEAD:
 					var rr := rm + q[uj * 3]
-					var rx := pos_x[j] - ox
-					var ry := pos_y[j] - oy
+					var rx := lh_pos_x[j] - ox
+					var ry := lh_pos_y[j] - oy
 					var rl := rr + PASS_LOOK
 					if absi(rx) < rl and absi(ry) < rl:
 						var dd := FM.approx_len(rx, ry)
@@ -13436,7 +13456,7 @@ func _mix_step(u: int, ox: int, oy: int, x: int, y: int) -> Vector2i:
 							seen += 1
 							var lat := (ry * fcx - rx * fcy) / one  # (+: he is to my right)
 							var al := (rx * fcx + ry * fcy) / one   # (+: ahead of me)
-							if mx_mv[j] == 0:
+							if lh_mx_mv[j] == 0:
 								if gv < 0 or dd < gd:
 									gv = uj
 									gd = dd
@@ -13445,7 +13465,7 @@ func _mix_step(u: int, ox: int, oy: int, x: int, y: int) -> Vector2i:
 							if absi(lat) < rr and al > 0 and dd < rr + fwd:
 								cut = maxi(cut, mini(rr + fwd - dd, fwd * (100 - PASS_KEEP_PCT) / 100))
 								stat_mix_men += 1
-				j = mx_next[j]
+				j = lh_mx_next[j]
 	if not near:
 		return Vector2i(x, y)
 	if gv >= 0:
@@ -13473,15 +13493,26 @@ func _mix_step(u: int, ox: int, oy: int, x: int, y: int) -> Vector2i:
 ## inside their room he side-steps away from that man across the other's unit's facing (to its left when square
 ## ahead of it), at most PASS_GIVE a tick. Once they are by, his place pulls him back.
 func _mix_give(u: int, x: int, y: int) -> Vector3i:
+	# (Speed pass, 2026-11-13: members read here hoisted into locals.)
+	var lh_mx_head := mx_head
+	var lh_mx_next := mx_next
+	var lh_mx_skip := mx_skip
+	var lh_mx_w := mx_w
+	var lh_unit_of := unit_of
+	var lh_u_side := u_side
+	var lh_mx_mv := mx_mv
+	var lh_state := state
+	var lh_pos_x := pos_x
+	var lh_pos_y := pos_y
 	var q := u_mxq
 	var rm := q[u * 3]
-	var sd := u_side[u]
+	var sd := lh_u_side[u]
 	var nx := x
 	var ny := y
 	var reach := rm + PASS_R_RIDER + PASS_LOOK
 	var gs := MX_SHIFT
 	var cx0 := maxi((x - reach) >> gs, 0)
-	var cx1 := mini((x + reach) >> gs, mx_w - 1)
+	var cx1 := mini((x + reach) >> gs, lh_mx_w - 1)
 	var cy0 := maxi((y - reach) >> gs, 0)
 	var cy1 := mini((y + reach) >> gs, mx_h - 1)
 	var seen := 0
@@ -13491,14 +13522,17 @@ func _mix_give(u: int, x: int, y: int) -> Vector3i:
 	var gy := 0
 	for cy in range(cy0, cy1 + 1):
 		for cx in range(cx0, cx1 + 1):
-			var j := mx_head[cy * mx_w + cx]
+			var j := lh_mx_head[cy * lh_mx_w + cx]
 			while j >= 0 and seen < PASS_SEEN:
-				var uj := unit_of[j]
-				if uj != u and u_side[uj] == sd and mx_mv[j] == 1 and state[j] < S_DEAD:
+				var uj := lh_unit_of[j]
+				if uj == u:
+					j = lh_mx_skip[j]  # (his own unit's men in this cell, jumped at once)
+					continue
+				if lh_u_side[uj] == sd and lh_mx_mv[j] == 1 and lh_state[j] < S_DEAD:
 					var rr := rm + q[uj * 3]
 					var rl := rr + PASS_LOOK
-					var rx := x - pos_x[j]
-					var ry := y - pos_y[j]
+					var rx := x - lh_pos_x[j]
+					var ry := y - lh_pos_y[j]
 					if absi(rx) < rl and absi(ry) < rl and FM.approx_len(rx, ry) < rl:
 						near = 1
 						seen += 1
@@ -13510,7 +13544,7 @@ func _mix_give(u: int, x: int, y: int) -> Vector3i:
 							gx += -s * push / one
 							gy += c * push / one
 							stat_mix_men += 1
-				j = mx_next[j]
+				j = lh_mx_next[j]
 	var gl := FM.approx_len(gx, gy)
 	if gl > PASS_GIVE:
 		gx = gx * PASS_GIVE / gl
@@ -15240,7 +15274,51 @@ func _update_soldiers() -> void:
 			# (A bound: the team holding stands where it is and shoots; C4.)
 			var still := _bnd_still(u) if u_bnd[u] != 0 else -1
 			var mxu := mix_any != 0 and u_mix[u] != 0
-			for s in alive:
+			# (Speed pass, 2026-11-13: a unit in the open (no obstacle near, no stair, no countermarch, no bound
+			# holding, not mixing, not withdrawing) takes a loop with none of those per-man tests: the same steps.
+			# Every other unit takes the full loop below, run for n_full men.)
+			var n_full := alive
+			if not ob and stair_mv == 0 and not rto and still < 0 and not mxu and not withdrawing:
+				n_full = 0
+				for s in alive:
+					var k := base + s
+					var i := ss[k]
+					var x := px[i]
+					var y := py[i]
+					var dx := ax + oxs[k] - x
+					var dy := ay + oys[k] - y
+					fc[i] = face
+					if is_cav:
+						cg[i] = umom
+					if dx == 0 and dy == 0:
+						if st[i] != S_FORMED:
+							st[i] = S_FORMED
+					else:
+						moved += 1
+						st[i] = S_FORMED
+						var adx := dx if dx >= 0 else -dx
+						var ady := dy if dy >= 0 else -dy
+						var d: int
+						if adx > ady:
+							d = adx - (adx >> 5) + ((ady * 3) >> 3) + (ady >> 6)
+						else:
+							d = ady - (ady >> 5) + ((adx * 3) >> 3) + (adx >> 6)
+						var spd := spd_formed if d <= CATCH_UP_DIST else run
+						if d <= spd:
+							x = clampi(x + dx, 0, fw)
+							y = clampi(y + dy, 0, fh)
+						else:
+							x = clampi(x + dx * spd / d, 0, fw)
+							y = clampi(y + dy * spd / d, 0, fh)
+						px[i] = x
+						py[i] = y
+					sumx += x
+					sumy += y
+					if x < minx: minx = x
+					if x > maxx: maxx = x
+					if y < miny: miny = y
+					if y > maxy: maxy = y
+			for s in n_full:
 				var k := base + s
 				var i := ss[k]
 				var x := px[i]
@@ -15412,6 +15490,7 @@ func _update_soldiers() -> void:
 				var sep_gs := MX_SHIFT
 				var sep_mh := mx_head
 				var sep_mn := mx_next
+				var sep_sk := mx_skip
 				var sep_uo := unit_of
 				var sep_spq := u_spq
 				var sep_mw := mx_w
@@ -15451,7 +15530,10 @@ func _update_soldiers() -> void:
 								var sep_j := sep_mh[sep_c]
 								while sep_j >= 0 and sep_n < SEP_SEEN:
 									var sep_uj := sep_uo[sep_j]
-									if sep_uj != u and st[sep_j] < S_DEAD:
+									if sep_uj == u:
+										sep_j = sep_sk[sep_j]  # (his own unit's men in this cell, jumped at once: speed pass)
+										continue
+									if st[sep_j] < S_DEAD:
 										var sep_rr := srm + sep_spq[sep_uj]
 										var sep_rx := x - px[sep_j]
 										var sep_ry := y - py[sep_j]
@@ -21772,9 +21854,68 @@ func _cover_unit(u: int) -> void:
 		return
 	var n0 := 0
 	var base := u_slot_base[u]
+	# (Speed pass, 2026-11-13: _cover_at != COV_NONE inlined, veg_bits, obs_kind and _cover_cell with it, their
+	# arrays hoisted; the same test man by man.)
+	var ss := slot_soldier
+	var px := pos_x
+	var py := pos_y
+	var mon := map_on != 0
+	var vg := veg
+	var vw := veg_w
+	var vh := veg_h
+	var oon := obs_on != 0
+	var ob := obs
+	var ow := ob_w
+	var oh := ob_h
+	var wall_u := u_wall[u] > 0
+	var town := city_on != 0
+	var rub := rub_n > 0
+	var rub_cov := RUBBLE_H > 0
+	var ring := COVER_RING
 	for s in u_alive[u]:
-		var i := slot_soldier[base + s]
-		if _cover_at(pos_x[i], pos_y[i], u) != COV_NONE:
+		var i := ss[base + s]
+		var x := px[i]
+		var y := py[i]
+		var vb := 0
+		if mon and x >= 0 and y >= 0 and (x >> 12) < vw and (y >> 12) < vh:
+			vb = vg[(y >> 12) * vw + (x >> 12)]
+		if (vb & MapGen.V_DENS) != 0:
+			n0 += 1  # (woods)
+			continue
+		if oon:
+			if wall_u:
+				if not town:
+					n0 += 1  # (his wall's walk)
+				continue
+			if rub and x >= 0 and y >= 0 and (x >> 11) < ow and (y >> 11) < oh \
+					and ob[(y >> 11) * ow + (x >> 11)] == MapGen.C_RUBBLE:
+				n0 += 1  # (in the rubble)
+				continue
+			var got := false
+			for k in 12:
+				var cx := x + ring[k * 2]
+				var cy := y + ring[k * 2 + 1]
+				if cx < 0 or cy < 0 or (cx >> 11) >= ow or (cy >> 11) >= oh:
+					continue  # (C_OPEN: no cover)
+				var ck := ob[(cy >> 11) * ow + (cx >> 11)]
+				if ck == MapGen.C_OPEN:
+					continue
+				if ck == MapGen.C_RUBBLE:
+					if rub_cov:
+						got = true
+						break
+					continue
+				if ck == MapGen.C_ROCK or ck == MapGen.C_CLIFF or ck == MapGen.C_BUILDING:
+					got = true
+					break
+				if not town and (ck == MapGen.C_WALL or ck == MapGen.C_TOWER or ck == MapGen.C_WALK \
+						or (ck >= MapGen.C_GATE and ck < MapGen.C_ROCK)):
+					got = true
+					break
+			if got:
+				n0 += 1
+				continue
+		if (vb & MapGen.V_FIELD) != 0 and not town:
 			n0 += 1
 	u_cov[u] = n0
 	if u_moved[u] == 0 and u_fighting[u] == 0 and u_contact[u] == 0 and u_rise[u] <= tick and n0 * 2 >= u_alive[u]:

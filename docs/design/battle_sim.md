@@ -4931,3 +4931,99 @@ it is now a rule of the battle sim and the sea sim, deterministic and in the has
   plain setup, two peers and a joiner hash-equal), custom_battle_test `_check_weather` (the setup's picks in the scenario,
   the parse, the derived numbers, the fire-arrow fallback, a repeat), `tests/wx_duel.gd` (the measure below, `--check`
   the hash rule), the full determinism_test (every golden unchanged).
+
+### Speed pass (as built, 2026-11-13)
+
+The owner finds auto-resolve slow (it runs this sim flat out) and big live battles cost bench_2000 3.9, bench_4000_city
+8.9, bench_4000_polis 15.6 ms a tick on the dev machine. A pass that keeps every result bit-identical: no change to
+the RNG draws, the iteration order, the integer rounding or `state_hash()`; every determinism golden and pin, the
+lockstep test and the campaign pins unchanged.
+
+**Measuring.** `tests/sim_prof.gd` (scenarios) and `tests/auto_resolve_probe.gd --prof` (the 12 auto-resolve cases,
+built, scaled and stopped as the runner does) profile per function: `tests/sim_prof_lib.gd` reads
+`sim/battle_sim.gd`'s source at run time and compiles a subclass whose methods wrap the base's with a timer (self
+time = inclusive minus the wrapped callees; `--tree=` the callees by inclusive time; the AI's think timed as
+`AI.think`); nothing in `sim/` knows about it and `--check` proves the final hash equals a plain run's. A wrapper costs
+about a microsecond, so the very hot helpers (obs_kind, nav_at, height_at, ...) are not wrapped. `tests/sim_hash_trace.gd`
+prints a digest of the state hash every 50 ticks over a whole battle; run on the base tree and the work tree (16
+scenarios: the benches, the West towns, polis and oppidum sieges, the flat goldens' scenarios) it caught the one
+change that moved results (below) at once. Timings: the base and the work sims stepped alternately in 50-tick chunks
+in one process (both see the same machine load; the machine ran at load 10-14 from other sessions throughout).
+
+**Where the time goes (before).** `_update_soldiers`' own lines are 35-49 % of a big battle's tick (bench_2000 49 %,
+bench_4000 48 %, the city 35 %, the polis 47 %, the castrum 36 %), at about 1 us a man a tick on the fast path and
+3 us in contact: GDScript's interpretation of a tight loop, not waste. In towns the separation's search (`_sep_push`
+inlined, every other tick for a man where his unit's box meets another's) was about a quarter of the polis's tick.
+`_update_units` is 6-17 % (about 20 us of decisions per unit a tick, small ones each), the AI's think 3-6 %, then a
+long tail under 2 % each (`_mix_step`, the target searches, `_cover_at`, `range_vs`, `_mx_grid`, `_sep_build`, ...).
+The full tables come from `godot --headless --script res://tests/sim_prof.gd` (default: skirmish, bench_2000,
+bench_4000, the city, the polis, the castrum) and `tests/auto_resolve_probe.gd -- --prof`.
+
+**What changed** (all in `sim/battle_sim.gd`):
+- *The open-ground loop.* A unit on the fast path (no enemy in contact) with no obstacle near, no stair, no
+  countermarch, no bound holding, not mixing and not withdrawing takes a loop with none of those per-man tests (the
+  same steps, the same order); every other unit takes the full loop as before.
+- *Own men jumped in the mixing grid.* `_mx_grid` lays a cell's men unit by unit, so `mx_skip` (per man: the next man
+  in his cell's list not of his unit) lets the separation search, `_mix_step` and `_mix_give` jump a unit's own men in
+  one hop: they were passed over man by man before (the same men counted, in the same order; the SEP_SEEN / PASS_SEEN
+  caps see the same sequence). `mx_skip` is scratch rebuilt with the grid, like `mx_next` (snapshot-safe, not hashed).
+- *`_mix_step` / `_mix_give`* read their arrays from locals.
+- *`_cover_unit`* (each cover unit's men in cover, every VIS_T ticks) tests `_cover_at(...) != COV_NONE` inline
+  (`veg_bits`, `obs_kind`, `_cover_cell` with their arrays hoisted): up to 25 calls a man before.
+
+**Tried and dropped.** Skipping grid cells farther than the best so far in `_find_target` / `_find_target_cone` (as
+`_find_target_obs` does) changed bench_2000, bench_4000, bench_4000_hills and skirmish: the grid is built before the
+soldiers move and men step during the loop, so a man may stand outside his cell's square. A position prefilter in the
+separation search before the unit lookup gained under 1 % (the men walked are mostly near). Building the scenario once
+in `AutoResolve.start` above FAST_ABOVE: the first build is a counting pass of about 1 ms (the 0.46 s seen on a West
+town's first build is the pack's data loading once), so the runner has no waste worth a change.
+
+**Measured** (the base de935db and this pass stepped alternately in 50-tick chunks in one process, the whole battle,
+seed 42, 3 rounds, the median; the machine at load 11-16 from other sessions' runs throughout, so the absolute ms are
+high; the hash at the end equal in every run):
+
+| scenario | ticks | base ms a tick | after | change |
+|---|---|---|---|---|
+| skirmish (400 men) | 4,600 | 0.67 | 0.66 | -3.0 % |
+| siege_city (1,646) | 6,000 | 1.68 | 1.72 | -2.5 % (paired) |
+| bench_2000 | 4,500 | 3.71 | 3.38 | -6.2 % |
+| bench_west_town | 4,050 | 8.52 | 8.10 | -4.3 % |
+| bench_4000 | 5,100 | 8.35 | 7.67 | -6.8 % |
+| bench_4000_city | 6,000 | 10.63 | 10.24 | -3.7 % |
+| bench_4000_castrum | 6,000 | 11.69 | 11.25 | -3.7 % |
+| bench_4000_polis | 6,000 | 13.66 | 13.17 | -3.4 % |
+
+The march is where it gains most (bench_2000's first 1,500 ticks -12 %, bench_4000's -7 %: the open-ground loop);
+once the lines are in contact the contact path, untouched, is most of the soldiers' cost. Auto-resolve
+(`tests/auto_resolve_probe.gd`, base and this pass run side by side; outcome, winner, stop and campaign state hash equal
+in all 12 cases, headless and framed): with `--frame=6` 5.5 -> 5.2 s at 600 men (field), 23.3 -> 22.2 s (field) and
+29.6 -> 28.2 s (West town) at about 2,000, the 4,000-men cases (run at half scale) 13-21 s, -1 to -8 %; the headless pair
+was too noisy to read (the early cases +40-50 % one way in one run under the load, the later ones -1 to -6 %).
+
+**After** (profile, `tests/sim_prof.gd`, the same loaded machine): bench_2000 `_update_soldiers`' own lines 45 % (49
+before), `_update_units` 8 %, `_find_target_cone` 4 %, the AI 4 %, `_mix_step` 3 %; bench_4000_polis
+`_update_soldiers` 47 %, `_update_units` 7 %, the AI 4 %, `range_vs` 2 %; rome_field_1's `_update_vis` 0.24 -> 0.11 ms a
+tick (the cover count). The time is where it was: GDScript stepping each man (about a microsecond a man a tick on the
+fast path, three in contact) and the per-unit decisions; exact-result passes have little left to take, the levers are
+below.
+
+**Not taken: ideas that would change results (for the owner to decide).** Estimates from the profiles above.
+- *Prune the field target searches by cell distance* (`_find_target`, `_find_target_cone`): the searches are 5-7 % of a
+  field battle's tick; pruning would save about a third of that, 2-3 %. The answers change only where a man has
+  stepped out of his grid cell earlier in the same tick (rebuilding the grid or a margin of a tick's step makes it
+  exact again at a cost); a re-recorded bench_2000 golden.
+- *A finer separation and mixing grid* (1 m cells instead of 2 m; a man's room is at most 0.8 m): the scan walks a
+  quarter of the men. The separation scan was about a quarter of the polis's tick: about 10 % on the town benches,
+  2-4 % in the field. It changes which men count when the SEP_SEEN / PASS_SEEN caps are reached (the order of the
+  men looked at changes), so a few nudges differ in crowded streets.
+- *The separation's look every fourth tick* instead of every other (a man nudged at most twice as far a look): about
+  12 % on the town benches; men in crowded lanes part more slowly.
+- *Auto-resolve: scale down from fewer men* (`FAST_ABOVE` 2,600 -> 1,200 at `FAST_SCALE` 50): battles of 1,200-2,600
+  men about twice as fast (the probe's 2,000-men field and siege cases, 17-23 s on the card's frame, to about the
+  1,000-men ones'); the outcome statistics drift as for the big
+  battles (tests/campaign_battles.gd to re-check). The biggest single lever for the owner's complaint.
+- *Not result-changing, the card's frame:* with `--frame=6` the probe's walls are 1.4-2x the headless ones (the sim
+  gets about 44 ms of a 50-67 ms frame: `TARGET_FRAME_MS` 50, the vsync wait); a 100 ms target (a 10 fps card) would
+  cut the wall by perhaps 15-20 % with no change to any result: a look-and-feel call for the owner.
+- *Not result-changing, outside this pass's files:* `BattleAI` / `SiegeAI` take the sim untyped (`sim.x` is a dynamic
+  lookup each time); typing it would cut the AI's 3-6 % share by perhaps a third (care with the preload cycle).
