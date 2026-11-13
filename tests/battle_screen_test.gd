@@ -642,9 +642,10 @@ func _marks_cases(b) -> void:
 	b.overlay.zoom = fitz
 	_check(fitz > 0.0 and b.overlay.marks_shown(mine).has("poison") and b.overlay.marks_shown(theirs).has("poison"),
 		"marks: at the opening fit (%.4f) the drop shows" % fitz)
-	b.overlay.zoom = fitz * 0.7
+	# (the line is min(MARKS_FAR_ZOOM, 0.8 x fit): a headless run's window fits closer than 0.18 / 0.8, where the constant rules)
+	b.overlay.zoom = b.overlay.marks_far_zoom() * 0.85
 	_check(not b.overlay.marks_shown(mine).has("poison") and not b.overlay.marks_shown(theirs).has("poison"),
-		"marks: at 0.7 of the opening fit the drop is not drawn")
+		"marks: just under the far-out line (%.3f, the fit %.3f) the drop is not drawn" % [b.overlay.zoom, fitz])
 	b.overlay.zoom = b.overlay.MARKS_FAR_ZOOM * 2.0
 	_check(b.hud._faces.has(mine) and (b.hud._faces[mine].marks as Array).has("poison"), "marks: our poisoned unit's card carries the drop")
 	_check(str(b.overlay.marks.lines_of(sim, mine)[0]) == "Poisoned: 3 men, losing one every 20 s.", "marks: the plate's sentence names the 3 men")
