@@ -18,6 +18,10 @@ uniform float sw_lean = 0.12;
 uniform float sw_gloss = 0.0;
 uniform float sw_shine = 38.0;
 uniform float sw_shade = 1.0;
+// The weather at sea (game/sea_weather3d.gd): the water darker under cloud, more whitecaps in a gale, a lightning flash.
+uniform float wx_dark = 0.0;
+uniform float wx_caps = 0.0;
+uniform float wx_flash = 0.0;
 
 varying vec2 wp;
 varying vec3 swn;
@@ -45,6 +49,11 @@ void vertex() {
 
 void fragment() {
 	vec3 col = sea_water_color(wp).rgb;
+	if (wx_caps > 0.0) {
+		float f = smoothstep(0.64, 0.88, vnoise(wp / 3.1 + vec2(t * 0.5, 0.0)) * 0.6 + vnoise(wp / 1.3 - vec2(t * 0.7, 0.0)) * 0.4);
+		col = mix(col, vec3(0.95, 0.98, 1.0), f * wx_caps * 0.5);
+	}
+	col = mix(col, col * vec3(0.6, 0.7, 0.82), wx_dark);
 	if (sw_k > 0.0) {
 		vec3 L = normalize(vec3(-0.62 * 0.8, 0.9, -0.78 * 0.8));
 		float lit = dot(swn, L) - L.y;
@@ -54,5 +63,6 @@ void fragment() {
 		float spec = pow(max(dot(swn, hv), 0.0), sw_shine);
 		col += vec3(1.0, 0.97, 0.88) * spec * sw_gloss * 0.55;
 	}
+	col += vec3(0.6, 0.7, 1.0) * wx_flash * 0.3;
 	ALBEDO = clamp(col, vec3(0.0), vec3(1.0));
 }

@@ -534,7 +534,7 @@ static func _gaff(b: Buf, mx: float, fb: float, top: float, bl: float, mw: float
 
 
 ## The ensign (at the stern) and a pennant at the masthead, flying downwind (`wtl`), in `ens` / `pen` colours; `t` the clock.
-static func flags(b: Buf, ty: int, vis: float, wtl: Vector2, ens: Color, pen: Color, t: float, seed_i: int, show_pennant: bool) -> void:
+static func flags(b: Buf, ty: int, vis: float, wtl: Vector2, ens: Color, pen: Color, t: float, seed_i: int, show_pennant: bool, haul := 1.0) -> void:
 	var d := dims(ty, vis)
 	var ln: float = d["ln"]
 	var fb: float = d["fb"]
@@ -546,8 +546,9 @@ static func flags(b: Buf, ty: int, vis: float, wtl: Vector2, ens: Color, pen: Co
 		sx = -ln * 0.3
 		fl = maxf(ln * 0.14, 3.0)
 	var fh := fl * 0.55
-	var yt := fb + ln * 0.2 + fh
-	b.bar(Vector3(sx, fb, 0), Vector3(sx, yt + 0.4, 0), 0.4, COL_MAST)
+	var yt_top := fb + ln * 0.2 + fh
+	b.bar(Vector3(sx, fb, 0), Vector3(sx, yt_top + 0.4, 0), 0.4, COL_MAST)
+	var yt := lerpf(fb + fh + 0.4, yt_top, clampf(haul, 0.0, 1.0))   # (D3: hauled down and up the staff on a strike or a capture)
 	var perp := Vector2(-wtl.y, wtl.x)
 	var seg := 4
 	for k in seg:

@@ -1156,6 +1156,105 @@ fire ship, piragua, great canoe, corbita and fire canoe models; the brass compas
 swell's painted crests do not follow the displaced crests (the fragment's own trains are separate; a live-eye check at the owner's
 desk with `--sea-swell=`).
 
+### The 3D sea view, stage D3: effects and weather (as built, 2026-11-13)
+
+Stage D3 of the 3D sea view (plan items S7, S8 and S12; view only, behind the same flag; nothing under `sim/`, `campaign/` or
+`game/net/` changed, no hash or pin moved). Everything is the owner's "toy scale, a live swell with a resin feel, show the weather's look at
+sea" of 2026-11-09, in the game's look: miniatures on a resin sea, readable and a little exaggerated.
+
+**The clock and the sources.** `game/sea_fx3d.gd` (`SeaView3D.fx`, a child of the view) reads the sim and the event ring only:
+`SeaBattle._events` hands every event to `SeaView3D.on_event`, which starts the effect. Every effect is a function of `gt`, the 2D screen's
+own game clock (frame time scaled by the battle speed, frozen on pause; `_age_fx`'s rule), advanced in `update()`. A one-off (a
+broadside, a splash, a hit, a blast, a wreck) is a record stamped with its event's `gt`; what it shows is computed from `gt - t0` (analytic
+arcs and fades, no per-frame integration); a continuing effect (fire, the plume, a grapple's lines and scuffle, the foam over a sunk
+ship, oar splashes, spray) is a function of the sim's state and `gt`. Variation is hashed from ticks and indices (`SeaFx._h`), never a
+generator; two views fed the same events at the same clock draw the same (tests/sea_fx_test.gd). A rebind (`v3.rebind()`) clears the
+records; past events are not replayed (as before).
+
+**What each event shows** (sim event or state -> effect):
+- Broadside (`EV_BROADSIDE`: ship, side, target, hits, shot): at each of the ship's gun ports along the firing side (`guns / 2 + 1`, at
+  most 12) a flash (three additive layers, 0.2 s) and three cotton puffs that roll out from the hull, swell, rise and drift down the wind
+  (`wind_to * (2 + w_str * 0.03)`, 6 s); one ball a hit or miss (up to 12) flies on a low arc with a tail from the port to its impact over
+  `max(d / 450, 0.12)` s, dark for round, grey-brown for chain, a linked pair for chain shot; misses land as splashes scattered round the
+  target, hits on its hull.
+- Splash: the land's impact water column scaled to the toy ships (`game/impacts3d.gd` `_splash`): seven stacked spheres rising and thinning
+  over 1.5 s (a heavier column for round shot), six droplets falling round it, a foam ring spreading over 4 s and a puff of spray; the
+  height is the swell's at that point.
+- Hit: when the ball lands, seven splinters (boxes) fly out from the struck side of the hull and fall, a dark puff and a small flash
+  burst there, and a dark hole with a charred rim stays on the strake (at most 14 a ship, in the ship's own frame so it rides her heel
+  and swell); a chain hit throws four pieces of canvas from the rigging instead (no mark, higher up); grape's puff is red.
+- Fire aboard (`s_burn`, a lit fire ship; the strength is `s_burn / FIRE_MAX`, at least 0.12): 2 to 8 flame tongues along the deck (a
+  fire ship's three more and a third larger), flames up the masts above half strength, glow cards under the biggest, 3 to 9 embers
+  rising and drifting downwind, and a plume of 3 to 10 dark puffs rising 16 to 42 m and bending downwind. The tongue is a shader
+  (`game/sea_flame3d.gdshader`: a teardrop that leans downwind and flickers with `gt`). `EV_FIRE`, `EV_LIT` and `EV_FS_CONTACT` add a
+  flash and a puff of smoke at the moment. The crew's boat (`EV_ABANDON`) pulls away for 24 s.
+- Magazine (`EV_BLAST`): a shock ring racing over the water, a fireball of three nested spheres and glow cards (3 s), a pall of eight dark
+  puffs drifting off, fourteen pieces of wreckage thrown on arcs that land and float 34 s (the ship is hidden by the view at once, as
+  before).
+- Sinking (`EV_SINK`, state SUNK): the hull's 6 s settling and heel are D1's; D3 adds a boil of foam and a ring on the water (26 s,
+  wider for a blown ship), bubbles breaking the surface round the hull while she goes, nine pieces of flotsam floating 40 s, and a splash.
+- Mast by the board: when a ship's rig share (`s_rig / s_rig0`) crosses 30 % downward, her second mast (the only one on a sloop) falls
+  over the side in 1.5 s with its yard, lands in the sea with a splash and floats with a heap of canvas, drifting downwind (22 s); the
+  rig mesh keeps its stump as before.
+- Striking colours (`EV_STRIKE`) and capture (`EV_TAKEN`): the ensign comes down the staff in 1.2 s and the new one goes up in 1.2 s (her
+  own colours down, a white flag up on a strike, as the 2D screen's convention; the white one down and the captor's up on a capture;
+  `SeaFx.ensign`, `SeaShip.flags` gains a `haul` argument).
+- Boarding (`EV_GRAPPLE`, `s_grap`): four grapnel ropes thrown rail to rail over 0.5 s (sagging, a hook at the end), a scuffle of musket
+  smoke at the midpoint and flickers of steel (`EV_DECK_SHOT` adds a puff and a flash); the order ribbons' ring and lines stay as the
+  readable marker. The deck inset stays. A corvus that comes down (D2) crashes onto the rail with splinters and dust.
+- Galleys: oar splashes (a white foam blob and a flick of spray at each blade on its pull stroke, from the oars' own transforms); the
+  wakes and the bow wave are D2's.
+- Ram, grounding (`EV_RAM`, `EV_GROUND`): a splash at the struck hull or the grounded bow; the ram's splinters are D2's.
+
+**Weather at sea** (S12; `game/sea_weather3d.gd`, `SeaView3D.wx`). The scenario's `weather` string (the campaign's season for a pending
+battle, the custom setup's Sky; the same string the sea sim's rules and the HUD chip read; `tests/sea_fx_shots.gd --weather=`) through
+`Weather.spec`; a clear day builds nothing.
+- The grade, the veil and the lightning: the land's own `WeatherLayer`, on a CanvasLayer at -1 (over the 3D scene, under the HUD, the
+  ship bars and the cards), its own screen-space rain off; the strokes lift the water (`wx_flash`).
+- Precipitation: one MultiMesh of rain streaks or snow flakes (`weather_precip3d.gdshader`, 5,000 / 6,000 at most, a quarter on Low),
+  the volume following the camera target; its fall and wind are scaled with the zoom (`size / 160`, 1 to 12) so a drop crosses the screen
+  as fast at 3,000 m as at 100 m; the slant from the sim's wind and the kind's `wind`.
+- Fog: the environment's depth fog, CAPPED (`SeaWeather.MAX_FOG` 0.6; by kind `0.8 - fog_m / 1000` within 0.3 to 0.6) and fog banks
+  (soft billboards 9 to 23 m over the water drifting downwind, at most 0.22 opaque each, up to 40 in a fog, 10 to 24 in rain and snow,
+  kept on Low). **Never a ship hidden:** the sea sim has no sight and the 2D screen draws every ship in every weather (the weather
+  rules only shorten the guns' reach, `wx_sight`: fog 100 m, a downpour 150 m), so fog and rain only veil the far fleet and no ship's
+  `visible` ever changes (tests/sea_fx_test.gd). The plan's "hide ships beyond the sight rule's distance" has no 2D rule to match.
+- The wind on the water: pale streaks running downwind (20 to 150, by the kind's wind and `w_str`; constant on the screen, fading in
+  and out), not on Low, not on a clear day.
+- The gale: the swell and the hulls' pitch and roll scaled (`Swell.wx_k`: tempest 2.0, storm 1.6, downpour and blizzard 1.35, rain 1.15,
+  fog 0.8; the water grid, the CPU twin and the tilt clamp all follow), the water darker (`wx_dark`, 0.15 in fog to 1.0 in a tempest) with
+  more whitecaps (`wx_caps`, in a gale, High only) in `sea_water3d.gdshader`, and spray: three white puffs off each moving bow in a
+  storm. `Swell.wx_k` is reset to 1 by every sea view's setup.
+- Quality: Graphics Low keeps the grade, the fog and banks, a quarter of the precipitation and, in the effects, the flashes, smoke
+  puffs, splashes and one flame a burning ship; no balls, splinters, marks, embers, flotsam, ropes, oar splashes, bubbles, streaks, extra
+  whitecaps or spray. `SeaView3D.apply_quality` (Quality Auto's mid-battle downgrade) trims the rain and streaks live.
+
+**Budgets.** Six pooled MultiMeshes in the effects node (smoke and haze 640, flames 240, flashes 300, spheres 560, boxes 640, discs 220;
+a full pool drops the newest) and two in the weather (rain, banks and spray), no node per effect; records are capped (90 a kind, 260 puffs).
+The flash lights of the land (pooled OmniLights) are NOT used: the sea is painted unshaded, a light would light nothing.
+
+**Tests and shots.** `tests/sea_fx_test.gd` (headless, run once with `-- --quality=high` and once with `-- --quality=low`: the High and
+Low parts): each event kind starts what it should, the fire follows the sim state, the pools are capped, a frame leaves `state_hash()`
+unchanged, two views fed the same events draw the same, the weather (the layer under the HUD, the capped fog, no ship hidden, rain
+a quarter on Low, the gale's scale reset). `tests/sea_fx_shots.gd` (a window) takes one case a run (`--case=broadside|hits|splash|fire|
+fireship|blast|sink|strike|mast|board|galleys|fog|rain|downpour|storm|tempest|snow|overcast|calm`, `--size=`, `--quality=`).
+
+**Cost** (`tests/sea_shot.gd --bench=8`, 1280 x 720, vsync off, this desktop under other sessions' load (load average 8 to 11, so ±0.2 ms of noise), mean / p95 frame ms, before (an untouched copy at 5001bbe) -> after; `line` is the eight-ship coast battle, "t900" the same after 900 sim ticks so the fleets are firing and the effects are live; the first two rows show nothing yet):
+
+| scene | High | Low |
+|---|---|---|
+| duel, t0 | 2.24 / 2.58 -> 2.32 / 2.63 | 2.18 / 2.30 -> 2.30 / 2.64 (the before re-run in the same session: 2.31 / 2.74) |
+| line, t0 | 3.16 / 4.09 -> 3.34 / 4.33 | 3.04 / 3.43 -> 3.21 / 3.73 |
+| line, t900 (firing) | 3.62 / 4.32 -> 4.17 / 5.08 (re-run; first before 3.51) | 3.53 / 4.27 -> 3.77 / 4.55 |
+
+High costs +0.2 to +0.55 ms (gate: +1.5 ms), draws +6 to +8; Low in a fight +0.24 ms (the smoke and splashes stay on Low, so a fight is not free there: "Low not slower" holds only for a quiet sea). The effects node's own CPU is `fx.us_total`.
+
+
+**Open.** No flash light on the ships (their shader is its own half-Lambert; the smoke takes none either); the splash column is spheres
+(a painted miniature's blobs, as the land's); the hole marks are dark boxes on the strake (no decal projection, they ride a sea-going
+hull but sit proud of a heavily flared one); a fire's flames sit on the deck plane, none in the sails; the sails do not burn away; the
+foam ring and the wake do not know of the splash; the flag's hoist is a straight slide; no device check (the Tab S7's Low path above all).
+
 ### Sailing without tacking (as built, 2026-11-12)
 
 The owner: "The ship battles are frustrating. The tacking mechanics don't work properly and ships end up going in

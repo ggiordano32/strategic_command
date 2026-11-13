@@ -21,6 +21,8 @@ const SeaWake := preload("res://game/sea_wake3d.gd")
 const Swell := preload("res://game/sea_swell3d.gd")
 const Quality := preload("res://game/quality.gd")
 const Oars := preload("res://game/sea_oars3d.gd")
+const SeaFx := preload("res://game/sea_fx3d.gd")
+const SeaWeather := preload("res://game/sea_weather3d.gd")
 const SHIP_SHADER := preload("res://game/sea_ship3d.gdshader")
 
 const VIS3 := 2.0                  # toy scale (the owner, 2026-11-09): ships drawn twice their length; the 2D screen keeps its VIS 1.5
@@ -72,6 +74,8 @@ var _clock := 0.0
 var _vp := Vector2(1280, 720)
 var rig_builds := 0                # (a count for the tests: sail meshes rebuilt)
 var wind_arrow_shown := false
+var fx: Node3D                     # the effects (game/sea_fx3d.gd, stage D3): smoke, flashes, splashes, hits, fire, sinking, ropes
+var wx: Node3D                     # the weather at sea (game/sea_weather3d.gd): grade, rain, fog banks, wind streaks, gale
 
 
 func setup(p_host: Node) -> void:
@@ -113,6 +117,15 @@ func setup(p_host: Node) -> void:
 	cam.keep_aspect = Camera3D.KEEP_HEIGHT
 	add_child(cam)
 	cam.make_current()
+	fx = SeaFx.new()
+	add_child(fx)
+	fx.setup(self)
+	Swell.wx_k = 1.0
+	wx = SeaWeather.new()
+	add_child(wx)
+	wx.setup(self, str(host.scenario.get("weather", "")))
+	if bob_on:
+		Swell.apply(look.water3d_mat, true)   # (the weather's swell scale)
 	sync_camera()
 
 
@@ -163,6 +176,8 @@ func set_lamp(y: float) -> void:
 	lamp.transform = Transform3D(Basis(Vector3.UP, y) * Table3D.lamp_basis(), Vector3.ZERO)
 	if coast != null and coast.kit_mat != null:
 		coast.kit_mat.set_shader_parameter("key_dir", lamp.transform.basis.z)
+	if fx != null:
+		fx.set_key(lamp.transform.basis.z)
 
 
 # --------------------------------------------------------------------------------------------- the camera
@@ -495,6 +510,8 @@ func rebind() -> void:
 		n["heel"] = 0.0
 		n["wake"] = PackedVector2Array()
 	follow = -1
+	if fx != null:
+		fx.reset()
 
 
 func _wind_local(sim, h: float) -> Vector2:
@@ -589,8 +606,9 @@ func _update_ship(s: int, dt: float) -> void:
 		ens = Color(0.97, 0.97, 0.97)
 	elif st == SeaSim.S_TAKEN and sim.s_by[s] >= 0:
 		ens = host._side_col(sim.s_by[s])
+	var er: Array = fx.ensign(s, ens)   # (a strike or a capture: the old colours come down the staff, the new go up)
 	var fb := SeaShip.Buf.new()
-	SeaShip.flags(fb, ty, VIS3, wtl, ens, col, _clock, s, st == SeaSim.S_SAIL and sink == 0.0)
+	SeaShip.flags(fb, ty, VIS3, wtl, er[0], col, _clock, s, st == SeaSim.S_SAIL and sink == 0.0, er[1])
 	fb.mesh((n["flags"] as MeshInstance3D).mesh as ArrayMesh)
 
 
@@ -649,10 +667,18 @@ func apply_quality() -> void:
 	Swell.apply(look.water3d_mat, false)
 	if wakes_mi != null:
 		wakes_mi.visible = false
+	if wx != null:
+		wx.apply_quality()
 	for n in ships:
 		if n["ring"] != null:
 			(n["ring"] as Node3D).visible = false
 		(n["root"] as Node3D).position.y = 0.0
+
+
+## One event of the sim's ring (SeaBattle._events, every kind): the effects of game/sea_fx3d.gd start from it.
+func on_event(k: int, a: int, b: int, c: int, d: int, e: int) -> void:
+	if fx != null:
+		fx.on_event(k, a, b, c, d, e)
 
 
 ## A ram blow (SeaSim.EV_RAM, a the rammer, c the struck): a crunch of splinters at the rammer's bow and the struck hull's ring swelling.
@@ -726,6 +752,8 @@ func update(delta: float) -> void:
 		_update_ship(s, delta)
 	_update_wakes()
 	_update_splinters(delta)
+	fx.update(delta)
+	wx.update(delta)
 	_draw_orders()
 
 

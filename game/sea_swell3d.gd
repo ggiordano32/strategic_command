@@ -19,6 +19,7 @@ const CELL := 12.0           # the displaced grid's cell (metres): a fifth of th
 const TILT_MAX := 0.11       # a hull's pitch and roll never exceed this (radians)
 
 static var k := 1.0          # --sea-swell
+static var wx_k := 1.0       # the weather's scale on the swell and the hulls' pitch and roll (game/sea_weather3d.gd: a gale 1.6, a tempest 2.0)
 
 
 static func read_args() -> void:
@@ -40,7 +41,7 @@ static func damp(wstr: float, sdf: float) -> float:
 
 ## Height (x) and gradient (y east, z south) of the swell at sea point p: `edge` the vertex's own coast damping smoothstep(8, 120, sdf).
 static func sample(p: Vector2, t: float, wdir: Vector2, wstr: float, edge: float) -> Vector3:
-	var d := (0.35 + 0.65 * edge) * (0.35 + 0.65 * wstr) * k
+	var d := (0.35 + 0.65 * edge) * (0.35 + 0.65 * wstr) * k * wx_k
 	var w := wdir.normalized()
 	var h := 0.0
 	var g := Vector2.ZERO
@@ -60,7 +61,7 @@ static func ride(p: Vector2, h: float, t: float, wdir: Vector2, wstr: float, sdf
 	var g := Vector2(s.y, s.z)
 	var fwd := Vector2(cos(h), sin(h))
 	var side := Vector2(-sin(h), cos(h))
-	return Vector3(s.x, clampf(g.dot(fwd), -TILT_MAX, TILT_MAX), clampf(-g.dot(side), -TILT_MAX, TILT_MAX))
+	return Vector3(s.x, clampf(g.dot(fwd), -TILT_MAX * wx_k, TILT_MAX * wx_k), clampf(-g.dot(side), -TILT_MAX * wx_k, TILT_MAX * wx_k))
 
 
 ## The water material's swell uniforms (the shader's twin of the constants above).
@@ -78,7 +79,7 @@ static func apply(mat: ShaderMaterial, on: bool) -> void:
 	mat.set_shader_parameter("sw_lam", lam)
 	mat.set_shader_parameter("sw_spd", spd)
 	mat.set_shader_parameter("sw_amp", amp)
-	mat.set_shader_parameter("sw_k", k if on else 0.0)
+	mat.set_shader_parameter("sw_k", k * wx_k if on else 0.0)
 	mat.set_shader_parameter("sw_lean", CREST_LEAN)
 	mat.set_shader_parameter("sw_gloss", GLOSS if on else 0.0)
 	mat.set_shader_parameter("sw_shine", SHININESS)

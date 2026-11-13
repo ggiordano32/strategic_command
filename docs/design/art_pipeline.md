@@ -2629,6 +2629,15 @@ gates; the mirrored gate post and the door side of the lean-to were judged from 
 corner can overlap a neighbour's); the scale 1.4 is by eye; smoke is two puffs a fire, not a weather-driven plume; the burnt section's
 ditch stays whole.
 
+## Sea effects and weather shaders (as built, 2026-11-13)
+
+Stage D3 of the 3D sea view (sea.md "The 3D sea view, stage D3: effects and weather") adds two spatial shaders and no texture or model:
+`game/sea_smoke3d.gdshader` (the land's cotton puffs, `game/fx_smoke3d.gdshader`, with a tint from the instance colour so one MultiMesh draws white
+gun smoke, black fire smoke and grey fog banks; the atlas is `GunSmoke.texture()`) and `game/sea_flame3d.gdshader` (an additive flame tongue
+shaped in the fragment, leaning downwind and flickering with the game clock the effects node passes as `t`; yellow-white core, orange body,
+red tip). Everything else reuses the land's shaders (`fx_flash3d`, `fx_stone3d` for the balls and boxes, `fx_disc3d` for foam and rings,
+`weather_precip3d` for rain and snow). `sea_water3d.gdshader` gains three uniforms (`wx_dark`, `wx_caps`, `wx_flash`: the weather's darker
+water, extra whitecaps in a gale, the lightning's lift), `sea_ship3d.gd` `flags()` an optional `haul` (the ensign's height on its staff).
 ## Ferry entries in the map atlas (as built, 2026-11-13)
 
 `ship_ferry__h0..7` (ships at `--sizes 128,64`) and `p_ferry_stage__y0..7` (pieces at `--sizes 300,140`) were rendered and added to the committed atlases with

@@ -464,6 +464,8 @@ func _events() -> void:
 		var k := sim.ev_k[i]
 		var a := sim.ev_a[i]
 		var c := sim.ev_c[i]
+		if v3 != null:
+			v3.on_event(k, a, sim.ev_b[i], c, sim.ev_d[i], sim.ev_e[i])   # (the 3D effects, stage D3)
 		match k:
 			SeaSim.EV_BROADSIDE:
 				_broadside_fx(a, sim.ev_b[i], c, sim.ev_d[i], sim.ev_e[i])
