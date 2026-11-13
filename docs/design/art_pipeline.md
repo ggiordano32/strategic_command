@@ -2660,3 +2660,125 @@ water, extra whitecaps in a gale, the lightning's lift), `sea_ship3d.gd` `flags(
 `python3 tools/structures/pack.py --frames DIR --append ship_ferry,p_ferry_stage` (new: packs only the given prefixes onto new shelves below the last one, existing
 pixels, rects and anchors untouched: the old region of every atlas page is byte for byte the committed one, checked). "big" grew 1216 -> 1280 rows (+0.5 MB shade,
 +0.4 MB mask in video memory), "small" fitted in its spare rows (327 of 384 used before; 374 now). `game/minis_atlas.gd` regenerated (+16 sprites each set). Draws: `game/campaign/ferry_layer.gd`, overworld_view.md "Ferry crossings".
+
+## The animation pilot (as built, 2026-11-13)
+
+**Stage 2 below (the same day) supersedes this stage where they differ: every set, the extra pages, the gallop, the encoding's fifth count.**
+
+Goal (b) of the 2026-11-06 notes ("idle motion for the men, attack variation, and a real crouch pose for suppression") as a pilot on three
+sprite sets, view and art only (nothing under `sim/`, `campaign/` or `game/net/`; no hash, pin or golden moved). The main session built the
+figures and poses; this pass packed them and wired the 3D view. `--anim-pilot=0` (the web query `?anim-pilot=0`) draws the old frames.
+
+- **The sets.** `legionaries` (the Roman principes and extraordinarii), `musketeers` (the West musketeer line) and `archers` (the archer
+  line; `native_bowmen` keeps its old frames). Their bodies are reshaped, `tools/sprites/gen_figures_v2.py` writes `tools/sprites/figures_v2.json`
+  and `build.py` `merge_figures_v2()` lays it over the spec (`--v1` builds the first figures; new primitives `loft` and `arm`). A re-render
+  of every other unit gave the same pixels as the committed sheets bar a handful of noise pixels in 9 sets (4 to 106 px of the frames).
+- **Four actions** (spec.json `actions`, each `"units": [the three sets]` and `"ob_only": 1`: not in the top-down sheet, whose tables and
+  pixels are untouched): `rest` (8 frames, 4 fps, loop; a looping easy stance), `crouch` (4 frames, 6 fps: 0-1 going down on one knee, 2-3 the held
+  kneel), `attack2` (4 frames, 9 fps: a second melee attack; the musket's loading; the bow's nocking), `fall` (6 frames, 8 fps, a forward fall, the
+  last frame face down). Action indexes 6 to 9 after backstep. A set without them has the rows alias (`pack.py` `OB_ALIAS`: rest and crouch
+  to idle, attack2 to attack, fall to death; the manifest entry says `"alias": "idle"`), so `sprite_atlas_ob.gd` and the table are complete
+  (49 sets x 10 actions x 8 directions) and the view counts only a set's own frames.
+- **Render and pack.** `build.py --oblique-only --mirror --units a,b --out-ob DIR` (`--mirror` renders S, SW, W, NW, N only: 5/8 of the time;
+  `pack.py --mirror` flips the rest). The packer needs every unit rendered: 52 units in 5 parallel Blender processes took about 9 minutes
+  (aux passes on). `python3 tools/sprites/pack.py --oblique --mirror --jobs 12 --frames DIR` (1 min) writes assets/sprites_ob and the two generated
+  tables; the manifest gains `pose` per unit (`musket` / `archer` pick the set's kind below). **Sizes:** the two pages 4096 x 2894 and 4096 x 2890
+  (stacked 4096 x 5784) became **4096 x 3086 and 4096 x 3130 (6216 stacked)**: room left 1,010 and 966 rows a page before the 4096 limit
+  (the Tab S7's). PNG bytes: shade 3.05 + 4.21 MB -> 3.20 + 4.58, mask 1.31 + 1.67 -> 1.39 + 1.86, manifest 1.1 -> 1.6 MB. The three sets'
+  new frames are 1.45 M px of the sheet; all 49 sets at that rate would not fit, a full rollout needs fewer frames or a third page.
+- **The encoding.** `SpriteOb.ACTIONS` is 10 long; `tab` is 10 x 8 x max_frames x 2 texels wide (1,280 at 8 frames). The six old counts stay in
+  `cells[set].w`, 4 bits each (the 2D oblique shader reads them unchanged); the pilot's four counts and the set's kind ride in a second uniform
+  `ob_cell2[16]` (a vec4 holds 4 sets: `[set / 4][set % 4]`, exact in a float: rest + 16 crouch + 256 attack2 + 4096 fall + 65536 kind, kind 1 musket,
+  2 bow, 0 other), read in the 3D vertex stage only: no texture, no vertex texture read, no constant table, one more uniform array of 16
+  vectors, so the compatible (CPU-fed) path and the Tab S7 take the same code. Pilot off zeroes it. The 2D shaders and the top-down tables
+  are not touched. A death's age travels in the state word and the crouch age in the unit flags (below), no new column.
+- **The rules** (`game/soldiers3d.gdshaderinc`, the vertex stage, all from what the sim already exposes; Low and both soldier paths alike):
+  - *Idle:* a formed man standing still plays `rest` at 4 fps, each man on his own phase (`fract(idx * 0.618)`, the existing offset).
+  - *Suppression:* with `crouch` the man (standing, not shooting or moving) shows the held kneel (frames 2-3 alternating at 1.5 fps, no squash, still
+    a shade darker); the unit's level rising from none plays frames 0-1 first (`SoldierLayer._crouch_age`: the flags carry 256 x the ticks since
+    the rise, capped at 4; each man waits up to 0.2 s, on his phase); a unit suppressed at the first look is already down; the level falling
+    stands them up at once. A man who is shooting or marching under suppression, and a set without `crouch`, keep the squash.
+  - *Fighting and shooting:* with `attack2` the men alternate attack and attack2 each cycle, by a hash of the man's index (neighbours differ).
+    The musket set (kind 1), shooting (not melee), runs a 3.6 s cycle per man from his phase: 40 % loading (attack2 frames 0-3), then the old
+    aim (frames 0, 2, 3 slow); the bow set (kind 2) a 2.4 s cycle: 45 % nocking, then the draw and release (attack 0-3) spread over the rest.
+    **Not tied to the sim's reload:** the sim's `s_shot` / reload ticks are per man and change every tick, and the unit-level `shot_t` the layer
+    has is one tick for the whole unit; a per-man column to upload each tick was not worth the frame cost for a pilot. The muzzle flash stays the overlay's.
+  - *Death:* `SoldierLayer._casualties` gives a man the view first saw dead (`_cas_dt`'s tick, kept as `_cas_at`; men already dead at the first look
+    count as long dead) an age code in the heading field of his state word for `CAS_ANIM` 12 ticks (state + 16 x (sink code + 64 x (1 + tick - 1 mod 1000))), 3D
+    view and pilot on only. The shader plays, by the man's index parity: half the `fall` (frame floor(age x 0.8), to the last), half the `death` frames
+    through (floor(age x 0.6), 3 frames, so a set without `fall` plays its death too: sets without pilot frames change in this one way), then
+    the last frame as before (fall's last frame for the fall half, from the 12th tick on: the same pose, no pop). The body's tint ramps in over the fall
+    (0.4 x min(age / 0.6 s, 1)); the sink after 10 s and the alpha are unchanged. The fall is forward along the man's facing as rendered (the sheet's direction).
+- **The switch.** `--anim-pilot=0` / `?anim-pilot=0` (`SpriteOb._pilot_flag`): `ob_cell2` zero, no age codes, no crouch age: the shader takes the old
+  paths (rest -> idle, squash, one attack, last death frame at once). Default on.
+- **Shots and tests.** `tests/anim_pilot_shot.gd` (windowed; `-- --out=DIR --size=1280x720 [--anim-pilot=0]`): six units (two rows of the three sets) standing,
+  suppressed, fighting, dying, each a shot and ten frames at 0.1 s; shots under `~/.cache/sc_animwire/shots/<size>/<old|new>/`, the side by side
+  `~/.cache/sc_animwire/sheet.png` (old left, new right) and `anim_<state>.gif` (old above, new below). `tests/anim_pilot_test.gd` (windowed): the tables
+  (counts, aliases, pages within 4096, pilot off), then in a real 3D battle the shader compiled with `PICK_DEBUG` (the card painted with its
+  action and frame) on the gpu and the compatible path in every state, and pilot off. `tests/battle_screen_test.gd`'s body checks read the state
+  word through `_body()` (the age code taken out).
+- **Frame cost** (1280 x 720, `tests/v3d_shot.gd --sc=battle_2000 --ticks=300 --z=3 --bench=6`, avg ms, two rounds interleaved, a copy of HEAD against this
+  tree): High 4.53 / 4.53 before, 4.51 / 4.48 pilot on, 4.54 / 4.52 off; Low 4.47 / 4.42, 4.41 / 4.44, 4.44 / 4.44; GPU 1.23 ms High and 0.88 Low in every run (the gate was
+  +0.2 ms). The view's own cost: the dead's age code runs only for men dead under 1.2 s (a state-word copy per tick while some are).
+- **Open.** The musket's loading and the bow's nocking are on the view clock, not the sim's reload; the kneel reads weakly from the front on the archers (the poses
+  are the main session's); a fallen man facing the camera lies over the rank in front of him; the 2D oblique shader and the top-down sheet know nothing of the
+  pilot (3D only); not seen on the Tab S7; `oblique_sheets_test` keeps its 2 earlier kit-piece failures (`p_ferry_stage__y0`, `__y4`).
+
+### The animation set, stage 2: every set, extra pages, the gallop (as built, 2026-11-13)
+
+The owner saw the pilot and asked for the reshaped bodies on every set, the four actions on every foot set and a run for horses, camels and
+elephants. View and art only; nothing under `sim/`, `campaign/` or `game/net/`; no hash, pin or golden moved.
+
+- **Figures.** `gen_figures_v2.py` / `figures_v2.json` (the main session): shaped bodies for all 43 humanoid sets and riders, kit refitted by rule
+  (three builds; the cloak a hip-length cape); `merge_figures_v2()` handles `rider` / `riders`. All 52 units were re-rendered (5 Blender processes,
+  about 70 minutes on a machine sharing its GPU with other renders; `build.py --mirror`) and the five pole sets again after the main session's jab
+  pose for `attack2` (pikemen, w_pikemen, spearmen, hoplites, triarii; `POLE_SETS`).
+- **Actions.** `rest` 8, `crouch` 4, `attack2` 4, `fall` 6 for the 34 foot sets (body humanoid; spec.json `units` lists), `gallop` 6 frames at 11 fps for the 10
+  mounted sets (shock_cavalry, elephant, camel, camel_archer, lancers, pistoleers, dragoons, mounted_arquebusiers, equites; draft_horse is a prop and not
+  in the shaders' tables, so its gallop is rendered but not packed). All `"ob_only": 1`.
+- **Pages.** `pack.py --oblique --mirror` writes two packs. **Base: `assets/sprites_ob`** holds today's six actions (idle, walk, attack, death, sidestep,
+  backstep) for every set with the new bodies, two pages 4096 x 2898 and 4096 x 2890 (before 4096 x 2894 / 2890), the manifest and
+  `sprite_atlas_ob.gd` / `sprite_frames_ob.gdshaderinc` in the pre-pilot shape (6 actions; no alias rows, no `pose`). **Extras: `assets/sprites_anim`**
+  holds rest, crouch, attack2, fall, gallop of the sets that have them, 43 sets, two pages **4096 x 3161 and 4096 x 3187** (`split_pages` now cuts any number of
+  pages at gaps no frame crosses), `manifest.json` version 1 (rects in the extras stacked from row 0, per unit `pose`, `atlas.pages`).
+  Room left: base 1,198 and 1,206 rows, extras 935 and 909 rows before 4096 a side.
+- **Who loads them.** `SpriteOb.want_anim(gpu_path, low)`: on at Graphics High on the GPU soldier path; off at Low and on the CPU path (the Tab S7 and this
+  machine's saved `soldiers=cpu`); `--anim-pilot=1` (`?anim-pilot=1`) forces it on for testing on any path, `--anim-pilot=0` off (the flag's name kept).
+  `View3D._build_men` asks; `SpriteOb.enable_anim()` loads the extras, shifts their rects below the base pages (`split2` = the base pages' height, `split3`
+  = `split2` + page 2's height) and rebuilds `tab` (11 actions) and `ob_cell2`; off: `disable_anim()` frees them and the counts are zero, so every new
+  action falls back as for a set without it: rest to idle, crouch to the squash, attack2 to attack, fall to death (the death frames still play through), gallop to
+  walk. Four shader files: `soldiers3d.gdshader` / `soldiers3d_cpu.gdshader` (the base pages) and `soldiers3d_anim.gdshader` / `soldiers3d_cpu_anim.gdshader`
+  (`#define ANIM_PAGES`: `ob_read_s` / `ob_read_m` in `sprite_pages_ob.gdshaderinc` read pages 2 and 3: four more samplers, 13 fragment samplers in all), and
+  the ghost pass's `soldiers3d_ghost_anim.gdshader`. The CPU path never compiles the extra samplers unless forced. Graphics going Low in a battle, or the
+  compatible fallback, `View3D._anim_drop()`: pages freed, shaders swapped, counts zero. On the web `assets/sprites_anim/*` is excluded from `index.pck`
+  and exported as **`anim.pck`** (preset "Web anim pack"); `game/anim_pack.gd` fetches it in the background only when the battle wants the set
+  (the men use the base frames until it lands, then `View3D._anim_fetched` upgrades them); a failure leaves the base frames.
+- **Encoding.** `ob_cell2[16]` per set, 4 bits each: rest, crouch, attack2, fall, **gallop** (bits 16-19), kind (bits 20-23: 1 musket, 2 bow); exact in a float; read in the
+  vertex stage; no texture read, no table. `tab` is 11 x 8 x max_frames x 2 wide (1,376 at 8 frames).
+- **Gallop rule.** In the vertex stage a man whose action is the walk, in a set with gallop frames, plays `gallop` when his unit runs or charges (`F_RUN` 2048 in the unit flags, set by
+  `SoldierLayer._run_flag` from `sim.u_run` / `sim.u_charge`, 3D view with the set on only) or he is routing (state 2); otherwise the walk. The rider's (an elephant's crew's)
+  frames are part of the mount's set. Formed men walking sideways / backwards keep their walk rule.
+- **Fallen men over the rank in front.** A forward fall carries the body half a metre out along his facing: for the `fall` action the card eases back half a metre along the
+  facing as the fall plays (`feet -= fwd * 0.5 * min(age * 0.8 / 5, 1)`), so he lies about where he stood. The archers' kneel from the front is the pose's, left.
+- **Top-down sheet.** The new bodies change it (same spec): re-rendered (`build.py --no-iso`, the new actions skipped) and repacked: still 1024 x 2808, shade 1.11 -> 1.10 MB,
+  mask 0.51 -> 0.47 MB; only the flat map-camera stand-in draws it.
+- **Memory** (from the import settings: `compress/mode=0` lossless, no mipmaps, so a page is RGBA8 in video memory, 4 bytes a pixel; the web export does not VRAM-compress them
+  either, they ship lossless in the pack): base pages 180.9 MiB (shade 90.4 + mask 90.4; main was 180.8), extra pages 198.4 MiB (measured by `SpriteOb.anim_bytes`); a battle
+  with the set off loads 180.9 MiB of men sheets, with it on 379.3 MiB (+ the top-down 21.9 MiB, the board and kit as before). PNG bytes: base shade 3.00 + 4.13 MB, mask 1.24 + 1.58
+  (9.95 MB; main 10.24); extras shade 2.02 + 4.84, mask 1.00 + 2.22 (10.08 MB).
+- **Web weight** (export to `~/.cache/sc_animwire2/web`, 8091): `index.pck` 37,176,332 (main) -> **36,945,048** bytes (gzip 34.96 -> 34.73 MB), the same download for a phone;
+  `anim.pck` **7,528,676** bytes (gzip 7.03 MB) only for a High GPU battle. webcheck `-soldiers` gained two cases (High GPU: the pages come down and the men use them;
+  Low: nothing is fetched).
+- **Shots** (`~/.cache/sc_animwire2/`): `tests/anim_parade_shot.gd` (every sprite set, one block each, 12 a shot, `--cam=front|rear`; old = a copy of main in
+  `~/.cache/sc_animwire/base`), `anim_pilot_shot.gd --types=a,b,c` (standing, suppressed, fighting, dying, ten frames each), `anim_charge_shot.gd` (cavalry, lancers, camels,
+  elephants standing and charging); `tools/sprites/preview/anim_sheet.py` makes the pairs, the GIFs (old above, new below) and `sheet.png`.
+- **Tests.** `tests/anim_pilot_test.gd` now runs on the real GPU path (a flat scenario gave the coarse grid, so stage 1's "gpu" pass was the CPU shader: the test scenario has
+  `ROLLING` terrain with 1 m relief to get the fine field): tables and counts for every foot and mounted set from spec.json, `want_anim`, `enable_anim` / `disable_anim`, and the
+  `PICK_DEBUG` picks per state (standing, kneel, run, fighting, shooting, fall, lying) on four configurations: GPU with the set on, the CPU path (set dropped, today's frames),
+  the CPU path forced on (same picks as the GPU path), the GPU path with `--anim-pilot=0`. Run with `-- --soldiers=gpu --quality=high`.
+- **Frame cost** (`v3d_shot --sc=... --ticks=300 --z=3 --bench=6 --soldiers=gpu`, avg ms, two interleaved rounds): battle_2000 High 4.57 / 4.60 main, 4.58 / 4.60 set on,
+  4.62 / 4.61 off (GPU 1.27 / 1.31 / 1.29 ms); test_cav_spears (129 men, cavalry) 1.41 / 1.41, 1.42 / 1.43, 1.44 / 1.42; Low battle_2000 4.45 / 4.45 main, 4.47 / 4.45 default, 4.45 / 4.44
+  forced on; Low test_cav_spears 1.34 / 1.34, 1.36 / -, 1.36 (the gate +0.2 ms met everywhere).
+- **Open.** Textures: 379 MiB of men sheets with the set on is a lot for the GPU path's weakest devices (the set is off below High and on the CPU path by design, nothing measured on a
+  device); the fragment shader has 13 samplers with the set on (fine on this desktop, a device with 16 is near the limit: webcheck in headless Chromium passed); draft_horse's
+  gallop is unused; the archers' kneel reads weakly from the front; the musket's loading and the bow's nocking stay on the view clock; the parade at the camera's top zoom is the closest look made.

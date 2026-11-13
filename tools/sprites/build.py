@@ -49,8 +49,47 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SPEC = json.load(open(os.path.join(HERE, "spec.json")))
 PPM = SPEC["px_per_m"]
 
+
+def merge_figures_v2():
+    """The figure pass: figures_v2.json (gen_figures_v2.py) over the spec: shaped bodies, and per unit its body and the kit
+    parts refitted to it. `--v1` builds the first figures."""
+    path = os.path.join(HERE, "figures_v2.json")
+    if "--v1" in sys.argv or not os.path.exists(path):
+        return
+    v2 = json.load(open(path))
+    SPEC["bodies"].update(v2.get("bodies", {}))
+    def fit(parts, o):
+        rep = o.get("replace", {})
+        out = []
+        for q in parts:
+            if q["n"] in rep:
+                if rep[q["n"]] is not None:
+                    out.append(rep[q["n"]])
+            else:
+                out.append(q)
+        return out + o.get("add", [])
+
+    for uid, o in v2.get("units", {}).items():
+        u = SPEC["units"][uid]
+        if "body" in o:
+            u["body"] = o["body"]
+            u["parts"] = fit(u.get("parts", []), o)
+        if "skip" in o:
+            u["skip"] = sorted(set(u.get("skip", [])) | set(o["skip"]))
+        if "rider" in o:
+            u["rider"]["body"] = o["rider"]["body"]
+            u["rider_parts"] = fit(u.get("rider_parts", []), o["rider"])
+        for r, ro in zip(u.get("riders", []), o.get("riders", [])):
+            if ro:
+                r["body"] = ro["body"]
+                r["parts"] = fit(r.get("parts", []), ro)
+
+
+merge_figures_v2()
+
 # Timeline: action -> first frame (frames are consecutive).
-ACT_START = {"idle": 1, "walk": 11, "attack": 21, "death": 31, "sidestep": 41, "backstep": 51}
+ACT_START = {"idle": 1, "walk": 11, "attack": 21, "death": 31, "sidestep": 41, "backstep": 51,
+             "rest": 61, "crouch": 71, "attack2": 81, "fall": 91, "gallop": 101}   # the animation pilot (2026-11-13)
 
 
 CUR_UID = [""]
@@ -88,6 +127,8 @@ def parse_args():
         elif k == "--oblique-only":
             a["ob"] = True              # ... and nothing else (no top-down, no iso)
             a["only_ob"] = True
+        elif k == "--mirror":
+            a["ob_dirs"] = 5            # oblique: render S, SW, W, NW, N only (pack.py --mirror flips the rest): 5/8 of the time
         elif k == "--no-aux":
             a["aux"] = False            # pass 4: skip the normal and part-id passes
         elif k == "--out-ob":
@@ -354,6 +395,23 @@ def mesh_scutum(bm, t, w, h, bend):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
 
+def mesh_loft(bm, secs, n=8):
+    """A solid lofted through elliptical sections [z, half depth (x), half width (y), x offset = 0], bottom to top (the
+    figure pass, 2026-11-13: a chest, a waist, a skirt's flare, a round limb, where a box read as a block)."""
+    rings = []
+    for s in secs:
+        z, hx, hy = s[0], s[1], s[2]
+        cx = s[3] if len(s) > 3 else 0.0
+        rings.append([bm.verts.new((cx + hx * math.cos(2 * math.pi * (k + 0.5) / n), hy * math.sin(2 * math.pi * (k + 0.5) / n), z))
+                      for k in range(n)])
+    for r0, r1 in zip(rings, rings[1:]):
+        for k in range(n):
+            bm.faces.new((r0[k], r0[(k + 1) % n], r1[(k + 1) % n], r1[k]))
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
+
 def build_part_mesh(p):
     bm = bmesh.new()
     shape = p["shape"]
@@ -373,6 +431,24 @@ def build_part_mesh(p):
     elif shape == "scutum":
         s = p["size"]
         mesh_scutum(bm, s[0], s[1], s[2], p["bend"])
+    elif shape == "loft":
+        mesh_loft(bm, p["sec"], p.get("verts", 8))
+    elif shape == "arm":
+        # a round, tapering limb from a to b (radii ra, rb), a swell `belly` at `at` of its length (a calf, a forearm)
+        a = Vector(p["a"]); b = Vector(p["b"])
+        d = b - a
+        L = d.length
+        ra, rb = p["r"]
+        k = p.get("belly", 0.0)
+        at = p.get("at", 0.35)
+        secs = [[-L / 2, ra, ra]]
+        if k > 0.0:
+            rm = ra + (rb - ra) * at
+            secs.append([-L / 2 + L * at, rm * (1.0 + k), rm * (1.0 + k)])
+        secs.append([L / 2, rb, rb])
+        mesh_loft(bm, secs, p.get("verts", 6))
+        q = Vector((0, 0, 1)).rotation_difference(d.normalized())
+        mw = Matrix.Translation((a + b) * 0.5) @ q.to_matrix().to_4x4()
     elif shape in ("limb", "cone"):
         a = Vector(p["a"]); b = Vector(p["b"])
         d = b - a
@@ -390,7 +466,7 @@ def build_part_mesh(p):
         mw = Matrix.Translation((a + b) * 0.5) @ q.to_matrix().to_4x4()
     else:
         raise ValueError("unknown shape " + shape)
-    if shape not in ("limb", "cone"):
+    if shape not in ("limb", "cone", "arm"):
         rot = p.get("rot", [0, 0, 0])
         e = Euler([math.radians(x) for x in rot], "XYZ")
         mw = Matrix.Translation(Vector(p["pos"])) @ e.to_matrix().to_4x4()
@@ -806,6 +882,46 @@ MISSILE_CARRY = {"musket": musket_carry, "pistol": pistol_carry, "archer": arche
                  "grenade": grenade_carry, "boarder": boarder_carry, "twohand": twohand_carry}
 
 
+def musket_reload(i, add):
+    """The animation pilot's second "attack" for the musket: loading. The piece held upright across the body (it hangs on
+    the spine, leaned back), the right hand to the bandolier, up to the muzzle, the rammer driven down, back to the carry."""
+    add("forearm.L", "z", -40)
+    add("spine", "y", [-14, -26, -26, -10][i])       # the muzzle comes up as he leans back from it
+    add("hips", "y", [4, 8, 8, 3][i])
+    add("spine", "z", [4, 8, 8, 4][i])
+    add("head", "y", [16, 30, 30, 12][i])
+    add("upper_arm.L", "y", [-10, -14, -14, -10][i])
+    add("upper_arm.R", "y", [10, -118, -84, -30][i])  # to the bandolier, up to the muzzle, the rammer down
+    add("upper_arm.R", "x", [0, 14, 10, 0][i])
+    add("forearm.R", "z", [40, 10, 10, 40][i])
+    add("forearm.R", "y", [-50, -24, 30, 14][i])
+    add("thigh.L", "y", [-8, -12, -12, -6][i])
+    add("thigh.R", "y", [8, 12, 12, 6][i])
+    return [[0, 0, 0], [-0.02, 0, 0], [-0.02, 0, -0.01], [0, 0, 0]][i]
+
+
+def archer_nock(i, add):
+    """The animation pilot's second "attack" for the bow: the hand back over the shoulder to the quiver, an arrow drawn out,
+    laid on the string, the bow coming up."""
+    add("spine", "z", [6, 10, -6, -14][i])
+    add("head", "z", [-10, -20, 6, 14][i])
+    add("head", "y", [6, 4, 8, 0][i])
+    add("upper_arm.L", "y", [-20, -24, -40, -55][i])
+    add("forearm.L", "y", [10, 14, 34, 50][i])
+    add("forearm.L", "x", [55, 55, 55, 55][i])
+    add("upper_arm.R", "y", [-120, -165, -60, -50][i])
+    add("upper_arm.R", "x", [-10, -14, 0, 0][i])
+    add("forearm.R", "y", [-70, -110, 40, 50][i])
+    add("forearm.R", "x", [0, 0, 50, 70][i])
+    add("thigh.L", "y", [-4, -4, -8, -8][i])
+    add("thigh.R", "y", [4, 4, 8, 8][i])
+    return [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]][i]
+
+
+MISSILE_ATTACK2 = {"musket": musket_reload, "archer": archer_nock}
+POLE_SETS = ("pikemen", "w_pikemen", "spearmen", "hoplites", "triarii")   # their second attack is a jab, not a shield punch
+
+
 def humanoid_pose(action, i, n, mounted=False, variant="", stand=False, fall="thrown"):
     """mounted: a rider (no leg walk, no lunge); stand: a mounted man on his
     feet (an elephant's crew in the howdah: legs straight); fall "roll":
@@ -899,11 +1015,93 @@ def humanoid_pose(action, i, n, mounted=False, variant="", stand=False, fall="th
             # Thrown off to the right, clear of the horse lying flat (his
             # root hangs from the horse's body, which sinks 0.86 m).
             loc = [[0, -0.2, 0.25], [-0.2, -0.8, 0.45], [-0.3, -1.25, 0.95]][i]
+    elif action == "rest":
+        # The animation pilot: standing easy. The weight goes over to one leg and back (hips roll, the other knee slackens),
+        # the chest breathes, the head looks along the line and back, the weapon hand sinks and comes up.
+        w = s                      # -1 on the left leg, +1 on the right
+        add("hips", "x", 4.0 * w)
+        add("spine", "x", -5.0 * w)
+        add("spine", "y", 3 + 1.5 * math.cos(2 * ph))
+        add("head", "z", 16 * math.sin(ph - 0.9))
+        add("head", "y", -4 + 3 * c)
+        add("thigh.L", "y", -7 * max(0.0, w)); add("shin.L", "y", 14 * max(0.0, w))
+        add("thigh.R", "y", -7 * max(0.0, -w)); add("shin.R", "y", 14 * max(0.0, -w))
+        add("upper_arm.R", "y", 5 + 5 * c)
+        add("forearm.R", "y", 10 + 8 * c)
+        add("upper_arm.L", "y", 3 * c)
+        loc = [0.0, 0.03 * w, -0.012 + 0.008 * math.cos(2 * ph)]
+    elif action == "crouch":
+        # Going down on the right knee and staying there (frames 2 and 3 are the held pose, breathing): the left foot
+        # forward, the body low behind the shield or over the weapon, the head up.
+        t = [0.4, 0.8, 1.0, 1.0][i]
+        br = [0.0, 0.0, 0.0, 1.0][i]
+        add("thigh.L", "y", -82 * t); add("shin.L", "y", 84 * t)
+        add("thigh.R", "y", 4 * t); add("shin.R", "y", 92 * t)
+        add("spine", "y", 20 * t + 2 * br)
+        add("head", "y", -14 * t)
+        add("upper_arm.L", "y", -30 * t); add("forearm.L", "y", -12 * t)
+        add("upper_arm.R", "y", 16 * t); add("forearm.R", "y", 10 * t)
+        loc = [0.02 * t, 0.0, -0.42 * t - 0.01 * br]
+    elif action == "attack2" and CUR_UID[0] in POLE_SETS:
+        # A long shaft cannot be swung about: a short overhand jab from behind the shield, the body going in with it.
+        add("spine", "z", [6, 12, -10, -2][i])
+        add("spine", "y", [0, 4, 12, 4][i])
+        add("upper_arm.L", "y", [-8, -14, -12, -6][i])
+        add("upper_arm.R", "y", [6, 12, -26, -8][i])
+        add("forearm.R", "y", [-6, -12, 22, 6][i])
+        if not mounted:
+            loc[0] = [0.0, -0.04, 0.16, 0.05][i]
+            add("thigh.L", "y", [-8, -6, -30, -12][i]); add("shin.L", "y", [4, 4, 22, 8][i])
+            add("thigh.R", "y", [6, 8, 18, 8][i]); add("shin.R", "y", [6, 8, 18, 8][i])
+    elif action == "attack2":
+        # The second blow: the shield punched forward and up, then a low thrust under it.
+        add("spine", "z", [8, 22, -18, -4][i])
+        add("spine", "y", [0, 6, 14, 4][i])
+        add("upper_arm.L", "y", [-24, -56, -30, -10][i])
+        add("forearm.L", "y", [-6, -16, 0, 0][i])
+        add("upper_arm.R", "y", [24, 34, -30, -8][i])
+        add("forearm.R", "y", [-10, -22, 42, 10][i])
+        if not mounted:
+            loc[0] = [0.04, 0.14, 0.2, 0.06][i]
+            loc[2] = [0.0, -0.02, -0.06, -0.01][i]
+            add("thigh.L", "y", [-12, -28, -34, -12][i]); add("shin.L", "y", [6, 16, 26, 8][i])
+            add("thigh.R", "y", [8, 14, 20, 8][i]); add("shin.R", "y", [8, 16, 22, 8][i])
+    elif action == "fall":
+        # Struck and going down forward: a stagger, the knees give, onto them, pitching over, down on his face.
+        add("root", "y", [-8, 6, 30, 58, 80, 88][i])
+        add("spine", "y", [-12, 20, 26, 14, 5, 0][i])
+        add("head", "y", [-16, 10, 18, 10, 0, 0][i])
+        add("head", "z", [0, 0, 8, 18, 30, 38][i])
+        add("upper_arm.L", "x", [26, 20, 30, 45, 60, 68][i])
+        add("upper_arm.R", "x", [-26, -20, -30, -45, -60, -68][i])
+        add("upper_arm.L", "y", [10, -20, -50, -85, -110, -120][i])
+        add("upper_arm.R", "y", [10, -10, -40, -70, -95, -100][i])
+        add("forearm.L", "y", [0, -10, -20, -25, -20, -15][i])
+        add("thigh.L", "y", [0, -36, -56, -34, -10, -4][i]); add("shin.L", "y", [0, 70, 100, 66, 24, 8][i])
+        add("thigh.R", "y", [0, -30, -50, -26, -4, 3][i]); add("shin.R", "y", [0, 62, 94, 56, 14, 0][i])
+        loc = [[-0.04, 0, 0], [0.0, 0, -0.2], [0.06, 0, -0.36], [0.1, 0, -0.2], [0.1, 0, 0.04], [0.1, 0, 0.13]][i]
+    elif action == "gallop":
+        # the rider goes with the horse: forward over its neck, rising and sinking with the stride
+        add("spine", "y", 16 + 5 * math.sin(ph - 1.2))
+        add("head", "y", -12)
+        add("upper_arm.R", "y", -10 + 6 * s)
+        add("upper_arm.L", "y", -14)
+        loc[2] = 0.03 * math.sin(ph - 0.3)
     if variant and action == "attack":
         P = {}
         loc = list(MISSILE_ATTACK[variant](i, add))
-    elif variant and action in ("idle", "walk"):
-        MISSILE_CARRY[variant](action, i, s, c, add)
+    elif variant and action == "attack2" and variant in MISSILE_ATTACK2:
+        P = {}
+        loc = list(MISSILE_ATTACK2[variant](i, add))
+    elif variant and action in ("rest", "crouch"):
+        # the carry over the easy stance / the kneel: the arms hold the weapon as in the carry, the rest of the body stays
+        for bn in ("upper_arm.L", "forearm.L", "upper_arm.R", "forearm.R"):
+            P.pop(bn, None)
+        MISSILE_CARRY[variant]("idle", i, s, c, add)
+        if action == "rest":
+            add("upper_arm.R", "y", 3 * c); add("upper_arm.L", "y", 2 * c)
+    elif variant and action in ("idle", "walk", "gallop"):
+        MISSILE_CARRY[variant]("walk" if action == "gallop" else action, i, s, c, add)
     if mounted and stand:
         pass
     elif mounted:
@@ -943,6 +1141,24 @@ def horse_pose(action, i, n):
         add("neck", "y", 5 * math.cos(2 * ph))
         add("tail", "x", 10 * s)
         loc[2] = 0.035 * math.cos(2 * ph)
+    elif action == "gallop":
+        # A transverse gallop in one stride: the hind feet come down one after the other and drive, the fore feet reach,
+        # land and pull through, then all four are gathered under the body in the air. Each leg swings on its own phase;
+        # it folds while it comes forward. The back rocks, the neck stretches and comes up, the tail streams.
+        for leg, off in (("BL", 0.0), ("BR", 0.55), ("FL", 2.5), ("FR", 3.05)):
+            front = leg[0] == "F"
+            th = math.sin(ph - off)
+            fwd = max(0.0, math.cos(ph - off))          # coming forward through the air
+            add("leg." + leg, "y", -(48 if front else 40) * th + (-8 if front else 6))
+            add("shin." + leg, "y", (78 if front else -58) * fwd + (6 if front else -8))
+            out = 8 + 9 * fwd
+            add("leg." + leg, "x", out if leg[1] == "L" else -out)
+        add("body", "y", 6.5 * math.sin(ph - 1.3))
+        add("neck", "y", 12 - 13 * math.sin(ph - 1.3))
+        add("head", "y", 6 * math.sin(ph - 1.3))
+        add("tail", "y", -42 + 8 * math.sin(ph - 0.6))
+        add("tail", "x", 5 * s)
+        loc[2] = 0.05 + 0.09 * math.sin(ph - 0.2)
     elif action == "attack":
         pitch = [-5, -12, -8, -2][i]
         add("body", "y", pitch)
@@ -1014,6 +1230,29 @@ def elephant_pose(action, i, n):
         add("trunk3", "y", 12 * c)
         add("tail", "x", 12 * s)
         loc[2] = 0.04 * math.cos(2 * ph)
+    elif action == "gallop":
+        # An elephant cannot gallop: a fast, rolling amble. The lateral pairs swing far and nearly together, the body rolls
+        # and pitches, the head is up with the ears spread, the trunk curled up clear of the knees, the tail out.
+        for leg, off in (("FL", 0.0), ("BL", 0.7), ("FR", math.pi), ("BR", math.pi + 0.7)):
+            th = math.sin(ph - off)
+            fwd = max(0.0, math.cos(ph - off))
+            add("leg." + leg, "y", -30 * th)
+            add("shin." + leg, "y", (40 if leg[0] == "F" else -30) * fwd)
+        add("body", "x", 5.0 * s)
+        add("body", "z", 3.0 * s)
+        add("body", "y", 2.5 * math.cos(2 * ph))
+        add("head", "y", -10 + 5 * math.cos(2 * ph))
+        add("ear.L", "z", 34 + 12 * s)
+        add("ear.R", "z", -34 - 12 * s)
+        add("ear.L", "x", 16 + 6 * c)
+        add("ear.R", "x", -16 - 6 * c)
+        add("trunk1", "y", -38 + 6 * math.cos(2 * ph))
+        add("trunk2", "y", -46)
+        add("trunk3", "y", -50 + 10 * c)
+        add("trunk1", "z", 6 * s)
+        add("tail", "y", -30)
+        add("tail", "x", 14 * s)
+        loc[2] = 0.07 * math.cos(2 * ph)
     elif action == "attack":
         # 0 wind-up (trunk up and across to the left), 1 swing to the
         # right, 2 head down: the tusk gore, lunging, 3 recover.
@@ -1315,7 +1554,7 @@ def render_unit(uid, out):
     os.makedirs(d, exist_ok=True)
     count = 0
     for act, info in SPEC["actions"].items():
-        if not action_for(act, uid):
+        if not action_for(act, uid) or info.get("ob_only"):   # (the pilot's actions are oblique only)
             continue
         for i in range(info["frames"]):
             sc.frame_set(ACT_START[act] + i)
@@ -1373,6 +1612,7 @@ OB = SPEC.get("oblique", {"elevation_deg": 40, "directions": 8})
 # then clockwise through SW, W, NW, N, NE, E, SE. Unit forward is +X, so the
 # armature's yaw for direction k is -90 - 45 k degrees.
 OB_DIRS = ["S", "SW", "W", "NW", "N", "NE", "E", "SE"]
+OB_NDIRS = [0]   # --mirror: 5 (the directions pack.py --mirror reads)
 
 
 def ob_yaw(k):
@@ -1427,7 +1667,7 @@ def render_oblique(uid, out):
     for act, info in SPEC["actions"].items():
         if not action_for(act, uid):
             continue
-        for k in range(OB["directions"]):
+        for k in range(OB_NDIRS[0] or OB["directions"]):
             arm.rotation_euler = (0, 0, ob_yaw(k))
             for i in range(info["frames"]):
                 sc.frame_set(ACT_START[act] + i)
@@ -1450,6 +1690,7 @@ def main():
     global AUX
     a = parse_args()
     AUX = a.get("aux", True)
+    OB_NDIRS[0] = a.get("ob_dirs", 0)
     os.makedirs(a["out"], exist_ok=True)
     open(os.path.join(a["out"], ".gdignore"), "w").close()
     times = {}

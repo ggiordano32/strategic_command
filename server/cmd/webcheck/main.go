@@ -139,7 +139,7 @@ func main() {
 	chrome := flag.String("chrome", "/usr/bin/chromium", "Chromium binary")
 	shots := flag.String("shots", "", "directory for phone-size screenshots (optional)")
 	invite := flag.String("invite", "", "invite key if the server needs one")
-	timeout := flag.Duration("timeout", 4*time.Minute, "overall timeout")
+	timeout := flag.Duration("timeout", 8*time.Minute, "overall timeout")
 	flag.BoolVar(&verbose, "v", false, "print every console line")
 	live := flag.Bool("live", false, "check a live co-op battle instead of the turn flow")
 	soldiersOnly := flag.Bool("soldiers", false, "only check that a 3D battle draws its soldiers (both paths, the automatic switch)")
@@ -384,6 +384,25 @@ func checkSoldiers(ctx context.Context, c *console, phone chromedp.Action[chrome
 	}
 	run("west_town", "", "a 3D battle draws its soldiers in WebGL (vertex texture path)", "v3d-gpu", "web_v3d.png")
 	run("skirmish", "&soldiers=cpu", "a 3D battle draws its soldiers in WebGL (compatible path, forced)", "v3d-cpu", "web_v3d_cpu.png")
+	// The animation set (game/anim_pack.gd): High on the GPU path fetches anim.pck and upgrades the men; Low fetches nothing.
+	animCase := func(query, what string, wantOn bool) {
+		c.reset()
+		if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?scenario=west_town&speed=3&battle-view=3d"+query)); err != nil {
+			check(false, what+": navigate: "+err.Error())
+			return
+		}
+		m := c.wait(probe, 240*time.Second)
+		check(m != nil && atoi(m[1]) >= 50, fmt.Sprintf("%s: the men are drawn (%v pixels, %v path)", what, idx(m, 1), idx(m, 3)))
+		if wantOn {
+			a := c.wait(regexp.MustCompile(`ANIM_SET on pages=(\d)`), 120*time.Second)
+			check(a != nil && atoi(a[1]) >= 1, fmt.Sprintf("%s: the animation pages came down (anim.pck) and the men use them: %v pages", what, idx(a, 1)))
+		} else {
+			time.Sleep(6 * time.Second)
+			check(c.find(regexp.MustCompile(`ANIM_SET on`)) == nil, what+": the animation set stays off (no anim.pck)")
+		}
+	}
+	animCase("&quality=high&soldiers=gpu", "animation set, High on the GPU path", true)
+	animCase("&quality=low", "animation set, Low", false)
 	// The automatic switch.
 	c.reset()
 	t0 := time.Now()

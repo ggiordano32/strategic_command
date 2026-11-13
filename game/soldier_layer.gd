@@ -777,6 +777,37 @@ func _probe() -> void:
 		_probe_frames = 0
 
 
+## The animation pilot's going-down frames (3D view, art_pipeline.md "The animation pilot"): + CROUCH_AGE x the ticks since the
+## unit's suppression rose from none, to 4 (the shader plays crouch frames 0-1 over the first ticks, then holds 2-3). View only.
+const CROUCH_AGE := 256
+const F_RUN := 2048     # the animation set's gallop: the unit runs or charges (3D view, animation set on)
+var _cr_t := PackedInt32Array()    # per unit: the tick its suppression rose, -1 none
+var _cr_tick := -1
+var _cr_t0 := -1                   # the tick of the first look (suppression already there is not a fresh rise)
+
+
+func _run_flag(u: int) -> int:
+	if BoardView.v3d and SpriteOb.anim and (sim.u_run[u] != 0 or sim.u_charge[u] != 0):
+		return F_RUN
+	return 0
+
+
+func _crouch_age(u: int, supp: int, tick: int) -> int:
+	if not (BoardView.v3d and SpriteOb.anim):
+		return 0
+	if _cr_t.size() != sim.n_units or tick < _cr_tick:
+		_cr_t.resize(sim.n_units)
+		_cr_t.fill(-1)
+		_cr_t0 = tick
+	_cr_tick = tick
+	if supp == 0:
+		_cr_t[u] = -1
+		return 0
+	if _cr_t[u] < 0:
+		_cr_t[u] = tick - 100 if tick == _cr_t0 else tick   # (suppressed at the first look: already down)
+	return CROUCH_AGE * mini(tick - _cr_t[u], 4)
+
+
 ## Copy the sim arrays to the GPU (the path in use). Call once after each tick.
 func upload() -> void:
 	var t0 := Time.get_ticks_usec()
@@ -794,7 +825,8 @@ func upload() -> void:
 			# per shot at the man who fired: Overlay._flash_add. A gun man aims and reloads on frames 0, 2, 3.)
 			if shot_src != null and u < shot_src.shot_t.size() and tick - shot_src.shot_t[u] < FLASH_TICKS:
 				shoot |= F_SHOOT
-		_flags[u] = (sim.u_side[u] & 1) | (2 if selected_units.has(u) else 0) | under_fire | shoot | (F_CROUCH * sim.supp_state(u))
+		var supp: int = sim.supp_state(u)
+		_flags[u] = (sim.u_side[u] & 1) | (2 if selected_units.has(u) else 0) | under_fire | shoot | (F_CROUCH * supp) | _crouch_age(u, supp, tick) | _run_flag(u)
 		if oblique:
 			# (A unit on a wall: its walk's height; in a held building: the building's firing level, ob_z; a unit
 			# climbing a ladder or a siege tower: 0, its men's own heights are _stair_lift's.)
@@ -910,6 +942,8 @@ var _cas_y := PackedInt32Array()
 var _cas_f := PackedInt32Array()        # per man: his facing then (1024 = a turn)
 var _cas_s := PackedInt32Array()        # per man: his side
 var _cas_sink := PackedInt32Array()     # per man: tick his sink began (-1 not sinking)
+var _cas_at := PackedInt32Array()       # per man: the tick his fall began for the view (the first look; long ago for the dead found at the start)
+const CAS_ANIM := 12                    # ticks the state word carries the fall's age (soldiers3d.gdshaderinc: dagec)
 var _cas_first := PackedInt32Array()    # per unit: its first man
 var _cas_n := PackedInt32Array()        # per unit: its men
 var _cas_seen := PackedInt32Array()     # per unit: alive count at the last look (-1 none yet)
@@ -932,6 +966,8 @@ func _cas_init() -> void:
 	_cas_s.resize(sim.n)
 	_cas_sink.resize(sim.n)
 	_cas_sink.fill(-1)
+	_cas_at.resize(sim.n)
+	_cas_at.fill(-1)
 	_cas_first.resize(nu)
 	_cas_first.fill(0)
 	_cas_n.resize(nu)
@@ -969,11 +1005,13 @@ func _casualties(sts: PackedInt32Array) -> PackedInt32Array:
 		var alive: int = sim.u_alive[u]
 		if alive == _cas_seen[u]:
 			continue
+		var first_look: bool = _cas_seen[u] < 0
 		_cas_seen[u] = alive
 		var f: int = _cas_first[u]
 		for i in range(f, f + _cas_n[u]):
 			if _cas_dt[i] == -1 and sim.state[i] == 4:
 				_cas_dt[i] = tick
+				_cas_at[i] = tick - 1000 if first_look else tick
 				_cas_x[i] = sim.pos_x[i]
 				_cas_y[i] = sim.pos_y[i]
 				_cas_f[i] = sim.facing[i]
@@ -993,7 +1031,12 @@ func _casualties(sts: PackedInt32Array) -> PackedInt32Array:
 		_cas_q = _cas_q.slice(_cas_gh)
 		_cas_h -= _cas_gh
 		_cas_gh = 0
-	if _cas_gh >= _cas_h and _cas_gone.is_empty():
+	# The animation pilot: the men dead for under CAS_ANIM ticks (the queue's tail) carry the tick of their fall in the state word.
+	var fresh := _cas_q.size()
+	if BoardView.v3d and SpriteOb.anim:
+		while fresh > _cas_gh and tick - _cas_at[_cas_q[fresh - 1]] < CAS_ANIM:
+			fresh -= 1
+	if _cas_gh >= _cas_h and _cas_gone.is_empty() and fresh >= _cas_q.size():
 		cas_us = Time.get_ticks_usec() - t0
 		return sts
 	sts = sts.duplicate()
@@ -1002,6 +1045,10 @@ func _casualties(sts: PackedInt32Array) -> PackedInt32Array:
 	for k in range(_cas_gh, _cas_h):
 		var i: int = _cas_q[k]
 		sts[i] = 4 + 16 * maxi(1, 32 - (tick - _cas_sink[i]) * 32 / CAS_SINK)
+	for k in range(fresh, _cas_q.size()):
+		var i: int = _cas_q[k]
+		var sk: int = (sts[i] >> 4) if k < _cas_h else 0
+		sts[i] = 4 + 16 * (sk + 64 * (1 + posmod(_cas_at[i] - 1, 1000)))
 	cas_us = Time.get_ticks_usec() - t0
 	return sts
 

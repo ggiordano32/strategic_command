@@ -30,6 +30,7 @@ uniform sampler2D ob_shade : filter_linear_mipmap, repeat_disable;
 uniform sampler2D ob_mask : filter_linear_mipmap, repeat_disable;
 uniform sampler2D ob_tab : filter_nearest, repeat_disable;
 uniform vec4 ob_cell[64];
+uniform vec4 ob_cell2[16];   // the animation pilot's counts (game/sprite_ob.gd cells2): set -> [set / 4][set % 4], 4 bits an action
 uniform vec2 ob_sheet = vec2(1024.0, 1024.0);   // page 0 (game/sprite_pages_ob.gdshaderinc: page 1)
 #include "res://game/sprite_pages_ob.gdshaderinc"
 uniform float ob_maxf = 8.0;
@@ -87,6 +88,26 @@ vec4 sprite_rect(int spr) {
 void tint(inout vec3 add, inout float k, vec3 target, float amt) {
 	add = add * (1.0 - amt) + target * amt;
 	k *= 1.0 - amt;
+}
+
+// The animation pilot's actions (game/sprite_ob.gd): 6 rest (looping easy stance), 7 crouch (0-1 going down, 2-3 held), 8 attack2
+// (a second attack; a musket's loading, a bow's nocking), 9 fall (a forward fall). Their fps (spec.json actions).
+float ob_fps(int a) {
+	if (a == 6) { return 4.0; }
+	if (a == 7) { return 6.0; }
+	if (a == 8) { return 9.0; }
+	if (a == 9) { return 8.0; }
+	if (a == 10) { return 11.0; }
+	return action_fps(a);
+}
+
+// The pilot's frame counts of a set: x rest, y crouch, z attack2, w fall; and the set's kind (1 musket, 2 bow, 0 other).
+vec4 ob_pilot(int set, out float kind, out float gal) {
+	int q = set / 4;
+	float p = set > 0 ? ob_cell2[q][set - q * 4] : 0.0;
+	gal = mod(floor(p / 65536.0), 16.0);
+	kind = mod(floor(p / 1048576.0), 16.0);
+	return vec4(mod(p, 16.0), mod(floor(p / 16.0), 16.0), mod(floor(p / 256.0), 16.0), mod(floor(p / 4096.0), 16.0));
 }
 
 float ob_count(float packed, int a) {
@@ -234,8 +255,11 @@ void vertex() {
 	bool fired = mod(floor(fl / 16.0), 2.0) > 0.5;
 	bool gun = mod(floor(fl / 32.0), 2.0) > 0.5;
 	// Suppression's stand-in crouch (+ 64 x level: 1 suppressed, 2 pinned; soldiers.gdshaderinc crouch_ob): the card squashed
-	// toward the feet, a little darker.
+	// toward the feet, a little darker; a set with crouch frames (the pilot) kneels instead, no squash. + 256 x the ticks since
+	// the unit's level rose, to 4 (soldier_layer.gd _crouch_age): the going-down frames.
 	float crc = st == 0 ? mod(floor(fl / 64.0), 4.0) : 0.0;
+	float cage = mod(floor(fl / 256.0), 8.0);
+	bool runf = mod(floor(fl / 2048.0), 2.0) > 0.5;   // the unit runs or charges (soldier_layer.gd F_RUN): a mount's gallop
 	vec2 crk = crc > 1.5 ? vec2(0.9, 0.6) : (crc > 0.5 ? vec2(0.94, 0.76) : vec2(1.0));
 	float lk = floor(MODEL_MATRIX[2].z + 0.5);    // sprite set + 64 x palette
 	int set = int(mod(lk, 64.0));
@@ -251,7 +275,11 @@ void vertex() {
 	vec2 uv = vec2(UV.x, 1.0 - UV.y);   // (the card's corner: world_vertex_coords hands VERTEX in already placed)
 	if (st == 4) { prv = cur; }   // (a body lies where he fell)
 	vec2 pw = mix(prv, cur, alpha) * px_per_unit;   // world px
-	float deadfade = (st == 4 && hd > 0) ? float(hd) / 32.0 : 1.0;   // (hd: the sink of the oldest body of a full table, 32 -> 1 over 10 s)
+	// (a dead man's hd: the sink of the oldest body of a full table, 32 -> 1 over 10 s, + 64 x the animation pilot's age code:
+	// 1 + the tick he was first seen dead - 1, mod 1000, for the first 1.6 s; 0 = lying, soldier_layer.gd _casualties)
+	int sinkc = st == 4 ? hd - (hd / 64) * 64 : 0;
+	float dagec = st == 4 ? float(hd / 64) : 0.0;
+	float deadfade = (st == 4 && sinkc > 0) ? float(sinkc) / 32.0 : 1.0;
 	// The body sinks into the ground (the card goes under the board's surface) as its code runs down: the alpha cut would
 	// only drop it at half.
 	float gy = ob_lift_px(pw) / (ppm * OB_SIN_REF) + ext_m - (1.0 - deadfade) * 0.4;
@@ -316,7 +344,73 @@ void vertex() {
 			}
 		}
 		vec4 cell = set > 0 ? ob_cell[set] : vec4(0.0);
-		float n = ob_count(cell.w, act);
+		// The animation pilot (art_pipeline.md "The animation pilot"): rest, crouch, attack2 and fall where the set has them.
+		float kind = 0.0;
+		float gal = 0.0;
+		vec4 pc = ob_pilot(set, kind, gal);
+		float pfix = -1.0;     // >= 0: the frame the pilot's rules pick (else the cycle below)
+		float phs = fract(idx * 0.6180339);
+		bool kneel = false;
+		float dage = (st == 4 && dagec > 0.5) ? mod(now - (dagec - 1.0), 1000.0) : 99.0;   // ticks since he was seen dead
+		if (anim_on > 0.5) {
+			if (st == 0 && act == 0 && crc > 0.5 && pc.y > 0.5) {
+				// held kneel: frames 2-3 alternating slowly; going down (0-1) from the level's rise, each man a little later
+				float down = cage >= 4.0 ? 99.0 : cage + alpha - 2.0 * phs;
+				kneel = true;
+				if (down < 0.0) {
+					if (pc.x > 0.5) { act = 6; }
+					pfix = -1.0;
+				} else {
+					act = 7;
+					pfix = down * 0.6 < 2.0 ? floor(down * 0.6) : 2.0 + mod(floor(now * 0.1 * 1.5 + phs * 2.0), 2.0);
+				}
+			} else if (st == 0 && act == 0 && pc.x > 0.5) {
+				act = 6;
+			} else if (act == 2 && pc.z > 0.5 && (st == 0 || st == 1)) {
+				float ucyc = floor((now * 0.1 * 9.0 * (st == 2 ? 1.6 : 1.0) + phs * 4.0) / 4.0);
+				if (st == 0 && kind > 0.5) {
+					// between shots: loading (a musket) or nocking (a bow) from the man's own phase, then the aim / the draw
+					float per = kind < 1.5 ? 36.0 : 24.0;
+					float cut = kind < 1.5 ? 0.4 : 0.45;
+					float u = fract(now / per + phs);
+					if (u < cut) {
+						act = 8;
+						pfix = min(floor(u / cut * 4.0), 3.0);
+					} else if (kind > 1.5) {
+						pfix = min(floor((u - cut) / (1.0 - cut) * 4.0), 3.0);
+					}
+				} else if (mod(ucyc + floor(fract(idx * 0.7548777) * 2.0), 2.0) > 0.5) {
+					act = 8;
+				}
+			}
+			if (act == 1 && gal > 0.5 && (runf || st == 2)) {
+				// a mount at a run or routing: the gallop in place of the walk (a rider, an elephant's crew are part of the frame)
+				act = 10;
+				rate = 1.0;
+				rev = 1.0;
+			}
+			if (st == 4) {
+				// a man seen dead: half the men (by index) the forward fall, the others the death frames played through, from the
+				// tick he was first seen dead (dagec 0 = long since: the last frame, as the body lies)
+				if (pc.w > 0.5 && mod(floor(idx + 0.5), 2.0) < 0.5) {
+					act = 9;
+					pfix = dagec > 0.5 ? min(floor(dage * 0.8), pc.w - 1.0) : pc.w - 1.0;
+					pick = 0.0;
+				} else if (dagec > 0.5) {
+					pfix = min(floor(dage * 0.6), 2.0);
+					pick = 0.0;
+				}
+			}
+		}
+		float n = act >= 6 ? (act == 6 ? pc.x : (act == 7 ? pc.y : (act == 8 ? pc.z : (act == 9 ? pc.w : gal)))) : ob_count(cell.w, act);
+		if (kneel) { crk = vec2(1.0); }
+		if (act == 9) {
+			// A forward fall carries the body out along his facing (over the rank in front of him): the card eases back half a metre
+			// as he goes down, so he lies about where he stood. (dage 99: long since, the whole shift.)
+			float sh = 0.5 * clamp(dage * 0.8 / 5.0, 0.0, 1.0);
+			feet.x -= cos(yaw * (6.2831853 / 1024.0)) * sh;
+			feet.z -= sin(yaw * (6.2831853 / 1024.0)) * sh;
+		}
 		// The map camera (battle.gd V3D_MAP_TILT, from V3D_FLAT_TILT = 75 degrees: sin 0.966): seen from nearly straight above a standing
 		// card would be a figure smeared along the ground north of his feet, so in the camera's own pass the man lies on the board
 		// as the top-down frame (the stand-in's path); the shadow pass keeps the upright card (the lamp's shadow of a standing man).
@@ -331,20 +425,22 @@ void vertex() {
 			v_look = look;
 		} else {
 			float fr = 0.0;
-			if (fix >= 0.0) {
+			if (pfix >= 0.0) {
+				fr = min(pfix, n - 1.0);
+			} else if (fix >= 0.0) {
 				fr = min(fix, n - 1.0);
 			} else if (pick < 0.0) {
 				fr = n - 1.0;
 			} else if (act == 3) {
 				fr = min(pick, n - 1.0);
 			} else if (anim_on > 0.5) {
-				float phase = fract(idx * 0.6180339);
+				float phase = phs;
 				if (act == 2 && gun && n > 3.0) {
-					float cg = floor(now * 0.1 * action_fps(act) * 0.35 + phase * 3.0);
+					float cg = floor(now * 0.1 * ob_fps(act) * 0.35 + phase * 3.0);
 					float q = mod(cg, 3.0);
 					fr = fired ? 1.0 : (q < 0.5 ? 0.0 : q + 1.0);
 				} else {
-					float cyc = floor(now * 0.1 * action_fps(act) * rate + phase * n);
+					float cyc = floor(now * 0.1 * ob_fps(act) * rate + phase * n);
 					fr = mod(rev < 0.0 ? n - 1.0 - cyc : cyc, n);
 				}
 			}
@@ -372,7 +468,7 @@ void vertex() {
 			if (st == 8) {
 				tint(add, k, vec3(0.24, 0.2, 0.16), 0.25);
 			} else if (dead) {
-				tint(add, k, vec3(0.22, 0.19, 0.16), 0.4);
+				tint(add, k, vec3(0.22, 0.19, 0.16), 0.4 * clamp(dage / 6.0, 0.0, 1.0));   // (the body darkens as he goes down)
 				a = 0.9 * deadfade;
 			} else {
 				if (st == 2) { tint(add, k, vec3(1.0, 0.95, 0.5), 0.3); }
@@ -451,7 +547,7 @@ void fragment() {
 		}
 		vec2 fp = an.xy + lp;
 		float inside = step(0.0, fp.x) * step(0.0, fp.y) * step(fp.x, fr.z) * step(fp.y, fr.w);
-		a = ob_read(ob_shade, ob_shade1, fr.xy + clamp(fp, vec2(0.0), fr.zw)).a * inside;
+		a = ob_read_s(fr.xy + clamp(fp, vec2(0.0), fr.zw)).a * inside;
 	} else if (v_look.x > 0.5) {
 		a = texture(atlas_shade, UV).a * v_color.a;
 	} else {
@@ -481,8 +577,8 @@ void fragment() {
 		vec2 fp = an.xy + lp;
 		float inside = step(0.0, fp.x) * step(0.0, fp.y) * step(fp.x, fr.z) * step(fp.y, fr.w);
 		vec2 pxo = fr.xy + clamp(fp, vec2(0.0), fr.zw);
-		vec4 so = ob_read(ob_shade, ob_shade1, pxo);
-		vec4 mo = ob_read(ob_mask, ob_mask1, pxo);
+		vec4 so = ob_read_s(pxo);
+		vec4 mo = ob_read_m(pxo);
 		outc = vec4(recolour(so, mo, int(v_look.y + 0.5), v_look.z, v_color.rgb) * (1.0 + v_side), so.a * v_color.a * inside);
 	} else {
 		vec4 s = texture(atlas_shade, UV);
@@ -494,6 +590,16 @@ void fragment() {
 		}
 	}
 	vec3 fcol = outc.rgb;
+#ifdef PICK_DEBUG
+	// (tests/anim_pilot_test.gd compiles this variant: the card's action and frame as colour, linear (action + 0.5) / 16 in red,
+	// (frame + 0.5) / 16 in green, blue 1)
+	if (v_ob.z >= 0.0) {
+		float qq = floor(v_ob.z * 0.5 + 0.25);
+		float frq = mod(qq, ob_maxf);
+		float acq = floor(floor(qq / ob_maxf) / 8.0);
+		fcol = vec3((acq + 0.5) / 16.0, (frq + 0.5) / 16.0, 1.0);
+	}
+#endif
 	if (flash_n > 0) {
 		// a muzzle flash going off near him lights him warm (game/fx3d.gd)
 		vec3 fl = fx_flash_light((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);

@@ -362,7 +362,7 @@ def pack_rows(rows, out_dir, name):
     return entries, [W, H]
 
 
-def pack_atlas(strips, out_dir, align, gutter, oc, min_w=512, pages_out=None):
+def pack_atlas(strips, out_dir, align, gutter, oc, min_w=512, pages_out=None, tag=""):
     """One shade + one mask atlas for every unit's actions (the game's).
     A strip = one action's frames side by side; strips go on shelves,
     tallest first. Every frame starts on a multiple of `align` px with at
@@ -409,7 +409,7 @@ def pack_atlas(strips, out_dir, align, gutter, oc, min_w=512, pages_out=None):
         placed[(uid, act)] = {"rects": rects, "anchor": [round(anchor[0], 2), round(anchor[1], 2)], "step": step}
     if pages_out is not None:
         # the oblique sheets: no side over 4096 (a context's MAX_TEXTURE_SIZE); frame rects stay in the stacked sheet
-        pages_out.extend(split_pages(sheet_s, sheet_m, [r for v in placed.values() for r in v["rects"]], out_dir))
+        pages_out.extend(split_pages(sheet_s, sheet_m, [r for v in placed.values() for r in v["rects"]], out_dir, tag))
     else:
         sheet_s.save(os.path.join(out_dir, "atlas_shade.png"))
         sheet_m.save(os.path.join(out_dir, "atlas_mask.png"))
@@ -419,36 +419,45 @@ def pack_atlas(strips, out_dir, align, gutter, oc, min_w=512, pages_out=None):
 MAX_SIDE = 4096
 
 
-def split_pages(sheet_s, sheet_m, rects, out_dir):
-    """Cuts the stacked sheet pair at a row no frame crosses (the gap nearest the middle) into page 0 (rows above)
-    and page 1, so no texture is taller than MAX_SIDE; writes atlas_shade.png / atlas_mask.png (page 0) and
-    atlas_shade_1.png / atlas_mask_1.png. Frame rects are not changed: they stay in the stacked sheet's px, a
-    frame at y >= split lives in page 1 at y - split. -> [{"shade", "mask", "y", "size"}, ...]"""
+def split_pages(sheet_s, sheet_m, rects, out_dir, tag=""):
+    """Cuts the stacked sheet pair at rows no frame crosses into pages of at most MAX_SIDE rows (two pages: the gap nearest
+    the middle; more: greedily the lowest gap that fits), so no texture is taller than MAX_SIDE; writes
+    atlas_<shade|mask><tag>.png (page 0) and atlas_<kind><tag>_1.png ... Frame rects are not changed: they stay in the
+    stacked sheet's px, a frame at y >= a page's `y` lives in that page at y - `y`.
+    -> [{"shade", "mask", "y", "size"}, ...]"""
     W, H = sheet_s.w, sheet_s.h
     assert W <= MAX_SIDE, "sheet wider than %d" % MAX_SIDE
+    iv = sorted((r[1], r[1] + r[3]) for r in rects)
+    gaps = []          # (start, end) of the empty row bands between frames
+    top = 0
+    for a, b in iv:
+        if a > top:
+            gaps.append((top, a))
+        top = max(top, b)
+    mids = [(a + b) // 2 for a, b in gaps]
     if H <= MAX_SIDE:
         cuts = [0, H]
-    else:
-        iv = sorted((r[1], r[1] + r[3]) for r in rects)
-        gaps = []          # (start, end) of the empty row bands between frames
-        top = 0
-        for a, b in iv:
-            if a > top:
-                gaps.append((top, a))
-            top = max(top, b)
+    elif H <= 2 * MAX_SIDE:
         best = None
-        for a, b in gaps:
-            m = (a + b) // 2
+        for m in mids:
             if m <= MAX_SIDE and H - m <= MAX_SIDE:
                 if best is None or abs(m - H / 2) < abs(best - H / 2):
                     best = m
         if best is None:
             sys.exit("no cut puts both pages within %d" % MAX_SIDE)
         cuts = [0, best, H]
+    else:
+        cuts = [0]
+        while H - cuts[-1] > MAX_SIDE:
+            fit = [m for m in mids if cuts[-1] < m <= cuts[-1] + MAX_SIDE]
+            if not fit:
+                sys.exit("no cut fits a page of %d rows" % MAX_SIDE)
+            cuts.append(max(fit))
+        cuts.append(H)
     pages = []
     for k in range(len(cuts) - 1):
         y0, y1 = cuts[k], cuts[k + 1]
-        suf = "" if k == 0 else "_%d" % k
+        suf = tag + ("" if k == 0 else "_%d" % k)
         names = {}
         for kind, im in (("shade", sheet_s), ("mask", sheet_m)):
             part = Img(W, y1 - y0, px=bytearray(im.px[y0 * W * 4:y1 * W * 4]))
@@ -456,6 +465,11 @@ def split_pages(sheet_s, sheet_m, rects, out_dir):
             part.save(os.path.join(out_dir, names[kind]))
         pages.append({"shade": names["shade"], "mask": names["mask"], "y": y0, "size": [W, y1 - y0]})
     return pages
+
+
+TD_ACTIONS = {k: v for k, v in SPEC["actions"].items() if not v.get("ob_only")}   # the top-down sheet: no pilot actions
+OB_BASE = {k: v for k, v in SPEC["actions"].items() if not v.get("ob_only")}   # the base oblique pages: today's six actions
+OB_EXTRA = {k: v for k, v in SPEC["actions"].items() if v.get("ob_only")}      # the animation pages (assets/sprites_anim)
 
 
 def _has(act, uid):
@@ -565,7 +579,7 @@ def main():
         if not os.path.isdir(d):
             sys.exit("not rendered: " + uid + " (run build.py)")
         info = json.load(open(os.path.join(d, "info.json")))
-        for act, a in SPEC["actions"].items():
+        for act, a in TD_ACTIONS.items():
             if not _has(act, uid):
                 continue
             frames, (x0, y0) = load_action(d, act, a["frames"], oc)
@@ -574,7 +588,7 @@ def main():
     table = []
     for uid in atl["sets"]:
         acts = {}
-        for act, a in SPEC["actions"].items():
+        for act, a in TD_ACTIONS.items():
             p = placed[(uid, act if _has(act, uid) else "walk")]   # no own frames: the walk
             acts[act] = {"frames": p["rects"], "anchor": p["anchor"], "fps": a["fps"], "loop": a["loop"]}
             r0 = p["rects"][0]
@@ -590,7 +604,7 @@ def main():
     for uid in props:
         acts = {}
         rows = []
-        for act, a in SPEC["actions"].items():
+        for act, a in TD_ACTIONS.items():
             p = placed[(uid, act if _has(act, uid) else "walk")]
             acts[act] = {"frames": p["rects"], "anchor": p["anchor"], "fps": a["fps"], "loop": a["loop"]}
             r0 = p["rects"][0]
@@ -601,19 +615,19 @@ def main():
                              "shade": "atlas_shade.png", "mask": "atlas_mask.png",
                              "sheet_size": size, "actions": acts}
     man["atlas"] = {"shade": "atlas_shade.png", "mask": "atlas_mask.png", "size": size,
-                    "sets": atl["sets"], "props": props, "actions": list(SPEC["actions"].keys()),
-                    "fps": [a["fps"] for a in SPEC["actions"].values()],
+                    "sets": atl["sets"], "props": props, "actions": list(TD_ACTIONS.keys()),
+                    "fps": [a["fps"] for a in TD_ACTIONS.values()],
                     "palettes": list(SPEC["palettes"].keys()), "table": table, "prop_table": prop_tab}
     assert len(atl["sets"]) <= 63, "sprite sets are a 6-bit field (soldiers.gdshaderinc)"
     assert len(SPEC["palettes"]) <= 16, "palettes are a 4-bit field (soldiers.gdshaderinc)"
-    print("atlas %dx%d: %d sets + %d props x %d actions" % (size[0], size[1], len(atl["sets"]), len(props), len(SPEC["actions"])))
+    print("atlas %dx%d: %d sets + %d props x %d actions" % (size[0], size[1], len(atl["sets"]), len(props), len(TD_ACTIONS)))
     write_game_tables(man["atlas"], SPEC["palettes"])
     iso = SPEC.get("iso")
     if iso:
         d = os.path.join(frames_dir, "iso_" + iso["unit"])
         if os.path.isdir(d):
             info = json.load(open(os.path.join(d, "info.json")))
-            n = SPEC["actions"][iso["action"]]["frames"]
+            n = TD_ACTIONS[iso["action"]]["frames"]
             # one shared crop for all directions: load each, union the boxes
             allf = []
             box = None
@@ -636,7 +650,7 @@ def main():
                 rows.append(("d%d" % k, frames, (info["anchor"][0] - x0, info["anchor"][1] - y0)))
             name = "iso_" + iso["unit"]
             entries, size = pack_rows(rows, iso_dir, name)
-            fps = SPEC["actions"][iso["action"]]["fps"]
+            fps = TD_ACTIONS[iso["action"]]["fps"]
             for e in entries.values():
                 e.update({"fps": fps, "loop": 1})
             man["iso"] = {"unit": iso["unit"], "view": "iso",
@@ -757,6 +771,7 @@ def main_oblique(args):
         PAINTED = False
     frames_dir = os.path.join(HERE, "_frames_ob")
     out_dir = os.path.join(ROOT, "assets", "sprites_ob")
+    anim_dir = os.path.join(ROOT, "assets", "sprites_anim")
     mirror = False
     keep_steps = False
     only = None
@@ -767,6 +782,8 @@ def main_oblique(args):
             frames_dir = os.path.abspath(args[i + 1]); i += 1
         elif args[i] == "--out":
             out_dir = os.path.abspath(args[i + 1]); i += 1
+        elif args[i] == "--anim-out":
+            anim_dir = os.path.abspath(args[i + 1]); i += 1
         elif args[i] == "--mirror":
             mirror = True
         elif args[i] == "--steps":      # keep sidestep / backstep as their own frames (default: they play the walk)
@@ -790,16 +807,17 @@ def main_oblique(args):
         if not os.path.isdir(d):
             sys.exit("not rendered: " + uid + " (run build.py --oblique)")
         for act, a in SPEC["actions"].items():
+            if act in OB_EXTRA and uid in atl.get("props", []):
+                continue     # (a prop is no sprite set: the shaders' tables never ask for it)
             if _has(act, uid) and (keep_steps or act not in ("sidestep", "backstep")):
                 jobs.append((uid, act, d, a["frames"], rendered, oc))
     with multiprocessing.Pool(jobs_n) as pool:
         res = pool.map(_ob_action, jobs, chunksize=1)
     strips = []
-    keyed = {}
+    astrips = []
     for uid, act, byd, anchor in res:
-        keyed[(uid, act)] = anchor
         for dn in rendered:
-            strips.append((uid, (act, dn), byd[dn], anchor))
+            (astrips if act in OB_EXTRA else strips).append((uid, (act, dn), byd[dn], anchor))
     pages = []
     placed, size = pack_atlas(strips, out_dir, atl["align"], atl["gutter"], oc, min_w=4096, pages_out=pages)
     man = {
@@ -833,7 +851,7 @@ def main_oblique(args):
             continue
         acts = {}
         rows = []
-        for act in SPEC["actions"]:
+        for act in OB_BASE:
             e, src = entry(uid, act)
             acts[act] = e
             for dn in OB_DIRS:
@@ -850,8 +868,8 @@ def main_oblique(args):
                                  "set": atl["sets"].index(uid) + 1,
                                  "sheet_size": size, "actions": acts}
     man["atlas"] = {"size": size,
-                    "sets": atl["sets"], "props": props, "actions": list(SPEC["actions"].keys()),
-                    "fps": [a["fps"] for a in SPEC["actions"].values()],
+                    "sets": atl["sets"], "props": props, "actions": list(OB_BASE.keys()),
+                    "fps": [a["fps"] for a in OB_BASE.values()],
                     "palettes": list(SPEC["palettes"].keys()), "directions": OB_DIRS,
                     "table": table, "prop_table": prop_tab}
     _man_pages(man, pages)
@@ -859,10 +877,45 @@ def main_oblique(args):
     with open(os.path.join(out_dir, "manifest.json"), "w") as f:
         json.dump(man, f, indent=1)
     write_game_tables_ob(man["atlas"], SPEC["palettes"], mirror)
+    _anim_pack(astrips, anim_dir, atl, ppm, ob, rendered, mirror, oc, size)
     total = sum(os.path.getsize(os.path.join(out_dir, f)) for f in os.listdir(out_dir) if not f.endswith(".import"))
     print("atlas_ob %dx%d: %d sets + %d props x %d actions x %d directions (%d rendered)" % (
-        size[0], size[1], len(atl["sets"]), len(props), len(SPEC["actions"]), len(OB_DIRS), len(rendered)))
+        size[0], size[1], len(atl["sets"]), len(props), len(OB_BASE), len(OB_DIRS), len(rendered)))
     print("assets/sprites_ob total: %.1f KB" % (total / 1024.0))
+
+
+def _anim_pack(astrips, anim_dir, atl, ppm, ob, rendered, mirror, oc, base_size):
+    """assets/sprites_anim: the animation actions (spec.json "ob_only": rest, crouch, attack2, fall, gallop) of the sets that
+    have them, on pages of their own (never over 4096 a side; loaded only when the animation set is on, game/sprite_ob.gd).
+    manifest.json: version 1, atlas.pages (rows stacked from 0), per unit its own actions (frames per direction, anchor,
+    step, fps) and `pose`; no alias rows: a set without an action simply lacks it."""
+    if not astrips:
+        return
+    os.makedirs(anim_dir, exist_ok=True)
+    for f in os.listdir(anim_dir):
+        if f.startswith("atlas_") and f.endswith(".png"):
+            os.remove(os.path.join(anim_dir, f))
+    pages = []
+    placed, size = pack_atlas(astrips, anim_dir, atl["align"], atl["gutter"], oc, min_w=4096, pages_out=pages)
+    units = {}
+    for (uid, (act, dn)), p in placed.items():
+        if dn != rendered[0]:
+            continue
+        a = SPEC["actions"][act]
+        frames = {}
+        for d in OB_DIRS:
+            frames[d] = placed[(uid, (act, OB_MIRROR.get(d, d) if mirror else d))]["rects"]
+        u = units.setdefault(uid, {"set": atl["sets"].index(uid) + 1, "pose": SPEC["units"][uid].get("pose", ""), "actions": {}})
+        u["actions"][act] = {"frames": frames, "anchor": p["anchor"], "fps": a["fps"], "loop": a["loop"], "step": p["step"]}
+    man = {"version": 1, "view": "oblique-anim", "px_per_m": ppm, "elevation_deg": ob["elevation_deg"], "directions": OB_DIRS,
+           "mirror": mirror, "doc": "The animation actions of the oblique sheets (art_pipeline.md The animation pilot): the frames' layout is that of assets/sprites_ob/manifest.json, in pages of their own: rects are in these pages stacked from row 0 (atlas.pages[k].y is page k's first row); the view puts them after the base pages.",
+           "atlas": {"size": size, "pages": pages, "actions": list(OB_EXTRA.keys()), "base_actions": list(OB_BASE.keys())},
+           "units": dict(sorted(units.items(), key=lambda kv: kv[1]["set"]))}
+    with open(os.path.join(anim_dir, "manifest.json"), "w") as f:
+        json.dump(man, f, indent=1)
+    total = sum(os.path.getsize(os.path.join(anim_dir, f)) for f in os.listdir(anim_dir) if not f.endswith(".import"))
+    print("anim pages: %s (stacked %dx%d), %d units, assets/sprites_anim total %.1f KB" % (
+        [p["size"] for p in pages], size[0], size[1], len(units), total / 1024.0))
 
 
 def write_game_tables_ob(atlas, palettes, mirror):
@@ -875,7 +928,7 @@ def write_game_tables_ob(atlas, palettes, mirror):
     g = ["extends RefCounted",
          "## GENERATED by tools/sprites/pack.py --oblique from tools/sprites/spec.json: do not edit.",
          "## The oblique soldier atlas (assets/sprites_ob/atlas_*.png, 40 degrees elevation): per sprite set s (1..%d)," % len(atlas["sets"]),
-         "## action a (0 idle, 1 walk, 2 attack, 3 death, 4 sidestep, 5 backstep) and direction d",
+         "## action a (0 idle, 1 walk, 2 attack, 3 death, 4 sidestep, 5 backstep; the animation actions are assets/sprites_anim) and direction d",
          "## (0 S facing the camera, 1 SW, 2 W, 3 NW, 4 N, 5 NE, 6 E, 7 SE: clockwise on screen) two entries at",
          "## (((s - 1) * %d + a) * 8 + d) * 2: (x0, y0, w, h) of frame 0 in px, (anchor x, anchor y, step, frames);" % na,
          "## frame k is at x0 + k * step. MIRRORED: true when SE, E, NE repeat SW, W, NW and must be drawn flipped.",

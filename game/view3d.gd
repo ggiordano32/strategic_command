@@ -36,11 +36,15 @@ const TREE_SHADER := preload("res://game/trees3d.gdshader")
 const MEN_SHADER := preload("res://game/soldiers3d.gdshader")
 const MEN_SHADER_CPU := preload("res://game/soldiers3d_cpu.gdshader")
 const GHOST_SHADER := preload("res://game/soldiers3d_ghost.gdshader")
+const MEN_SHADER_ANIM := preload("res://game/soldiers3d_anim.gdshader")           # the animation set's extra sheet pages (SpriteOb.enable_anim)
+const MEN_SHADER_CPU_ANIM := preload("res://game/soldiers3d_cpu_anim.gdshader")
+const GHOST_SHADER_ANIM := preload("res://game/soldiers3d_ghost_anim.gdshader")
 const BASE_SHADER := preload("res://game/soldier_bases3d.gdshader")
 const BASE_SHADER_CPU := preload("res://game/soldier_bases3d_cpu.gdshader")
 const PR_SHADER := preload("res://game/projectiles3d.gdshader")
 const PR_SHADER_CPU := preload("res://game/projectiles3d_cpu.gdshader")
 const SpriteOb := preload("res://game/sprite_ob.gd")
+const AnimPack := preload("res://game/anim_pack.gd")
 const KIT_SHADER := preload("res://game/battlekit3d.gdshader")
 const KIT_SHADER_CPU := preload("res://game/battlekit3d_cpu.gdshader")
 const SOLID_SHADER := preload("res://game/solid3d.gdshader")
@@ -350,6 +354,13 @@ func _build_men() -> void:
 	if sl == null:
 		return
 	var grid := not BoardView.fine
+	# The animation set (SpriteOb): on by default at High on the GPU path, off at Low and on the CPU path, --anim-pilot= forces either.
+	if SpriteOb.want_anim(not grid, Quality.is_low()):
+		if not SpriteOb.enable_anim() and AnimPack.wanted():
+			AnimPack.fetch(_anim_fetched)   # (the web: the pages are a second download; the base frames until they land)
+	else:
+		SpriteOb.disable_anim()
+	print("ANIM_SET %s pages=%d" % ["on" if SpriteOb.anim else "off", SpriteOb.anim_pages])   # (tools webcheck reads it)
 	var aabb := AABB(Vector3(-60.0, ground_lo - 20.0, -60.0), Vector3(field_m.x + 120.0, ground_hi - ground_lo + 80.0, field_m.y + 120.0))
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -357,7 +368,7 @@ func _build_men() -> void:
 	mm.instance_count = sl._n_inst
 	mm.custom_aabb = aabb
 	men_mat = ShaderMaterial.new()
-	men_mat.shader = MEN_SHADER_CPU if grid else MEN_SHADER
+	men_mat.shader = (MEN_SHADER_CPU_ANIM if SpriteOb.anim else MEN_SHADER_CPU) if grid else (MEN_SHADER_ANIM if SpriteOb.anim else MEN_SHADER)
 	_men_params(men_mat, sl)
 	men_mmi = MultiMeshInstance3D.new()
 	men_mmi.multimesh = mm
@@ -376,7 +387,7 @@ func _build_men() -> void:
 	sl.v3d_mm = mm
 	if not grid and not Quality.is_low() and sl.viewer_side >= 0 and not ("--ghost=0" in SoldierLayer._launch_args()):
 		ghost_mat = ShaderMaterial.new()
-		ghost_mat.shader = GHOST_SHADER
+		ghost_mat.shader = GHOST_SHADER_ANIM if SpriteOb.anim else GHOST_SHADER
 		_men_params(ghost_mat, sl)
 		ghost_mat.set_shader_parameter("own_side", float(sl.viewer_side & 1))
 		ghost_mat.set_shader_parameter("ghost_k", GHOST_K)
@@ -420,12 +431,15 @@ func _men_params(mat: ShaderMaterial, sl) -> void:
 		SpriteOb.apply_sheets(mat)
 		mat.set_shader_parameter("ob_tab", SpriteOb.tab)
 		mat.set_shader_parameter("ob_cell", SpriteOb.cells)
+		mat.set_shader_parameter("ob_cell2", SpriteOb.cells2)
 		mat.set_shader_parameter("ob_maxf", float(SpriteOb.max_frames))
 		mat.set_shader_parameter("sheet_ppm", SpriteOb.ppm)
 	else:
 		var none := PackedVector4Array()
 		none.resize(64)
 		mat.set_shader_parameter("ob_cell", none)
+		none.resize(16)
+		mat.set_shader_parameter("ob_cell2", none)
 	card_mats.append(mat)
 	tick_mats.append(mat)
 
@@ -935,16 +949,16 @@ func _probe() -> void:
 				drawn += 1
 	vp.queue_free()
 	men_mmi.layers &= ~PROBE_LAYER
-	if ("--v3d-probe-fail" in SoldierLayer._launch_args() or "--v3d-probe-fail=1" in SoldierLayer._launch_args()) and men_mat.shader == MEN_SHADER:
+	if ("--v3d-probe-fail" in SoldierLayer._launch_args() or "--v3d-probe-fail=1" in SoldierLayer._launch_args()) and men_mat.shader in [MEN_SHADER, MEN_SHADER_ANIM]:
 		drawn = 0
 	probe_drawn = drawn
 	var men := int(sim.u_alive[best])
-	var path := "v3d-cpu" if men_mat.shader == MEN_SHADER_CPU else "v3d-gpu"
+	var path := "v3d-cpu" if men_mat.shader in [MEN_SHADER_CPU, MEN_SHADER_CPU_ANIM] else "v3d-gpu"
 	print("V3D_PROBE drawn=%d men=%d path=%s" % [drawn, men, path])
 	var sl = battle.soldiers
 	if sl != null:
 		sl.probed.emit(drawn, men, path)
-	if drawn == 0 and men > 0 and men_mat.shader == MEN_SHADER:
+	if drawn == 0 and men > 0 and men_mat.shader in [MEN_SHADER, MEN_SHADER_ANIM]:
 		_use_compatible()
 		if SoldierLayer.forced_path() == "":
 			SoldierLayer.save_pref("cpu")
@@ -1036,7 +1050,8 @@ func _use_compatible() -> void:
 	BoardView.use_grid()
 	BoardView.vtf_off = true   # (the footprints' stamp reads its ring texture in a vertex stage: off on this path)
 	_drop_ghost()
-	men_mat.shader = MEN_SHADER_CPU
+	men_mat.shader = MEN_SHADER_CPU_ANIM if SpriteOb.anim else MEN_SHADER_CPU
+	_anim_drop()   # (the compatible path draws today's frames unless the animation set was forced on)
 	base_mat.shader = BASE_SHADER_CPU
 	pr_mat.shader = PR_SHADER_CPU
 	for e in kits:
@@ -1049,7 +1064,7 @@ func _use_compatible() -> void:
 
 ## The soldiers' path now in use, for telemetry: "gpu" (vertex texture reads) or "cpu" (the compatible shaders).
 func path_name() -> String:
-	return "cpu" if men_mat != null and men_mat.shader == MEN_SHADER_CPU else "gpu"
+	return "cpu" if men_mat != null and men_mat.shader in [MEN_SHADER_CPU, MEN_SHADER_CPU_ANIM] else "gpu"
 
 
 ## Graphics went Low during the battle (Auto's first-seconds measurement, game/terrain_layer.gd, which keeps running while that
@@ -1059,6 +1074,7 @@ func path_name() -> String:
 func apply_quality() -> void:
 	if not Quality.is_low():
 		return
+	_anim_drop()
 	_drop_ghost()
 	if shadows and not "--v3d-shadows=1" in OS.get_cmdline_user_args():
 		set_shadows(false)
@@ -1074,6 +1090,48 @@ func apply_quality() -> void:
 	var wl = battle.get("wx_layer") if battle != null else null
 	if wl != null:
 		wl.set("low", true)
+
+
+## The animation pages landed (game/anim_pack.gd): the men change to the animation frames, if the battle still wants them.
+func _anim_fetched(ok: bool) -> void:
+	if not ok or not is_instance_valid(self) or men_mat == null or SpriteOb.anim:
+		print("ANIM_SET fetch failed")
+		return
+	if not SpriteOb.want_anim(men_mat.shader in [MEN_SHADER, MEN_SHADER_ANIM], Quality.is_low()) or not SpriteOb.enable_anim():
+		return
+	var cpu: bool = men_mat.shader in [MEN_SHADER_CPU, MEN_SHADER_CPU_ANIM]
+	men_mat.shader = MEN_SHADER_CPU_ANIM if cpu else MEN_SHADER_ANIM
+	if ghost_mat != null:
+		ghost_mat.shader = GHOST_SHADER_ANIM
+	for m in [men_mat, ghost_mat]:
+		if m != null:
+			SpriteOb.apply_sheets(m)
+			m.set_shader_parameter("ob_cell", SpriteOb.cells)
+			m.set_shader_parameter("ob_cell2", SpriteOb.cells2)
+			m.set_shader_parameter("ob_maxf", float(SpriteOb.max_frames))
+			m.set_shader_parameter("ob_tab", SpriteOb.tab)
+	print("ANIM_SET on pages=%d (fetched)" % SpriteOb.anim_pages)
+
+
+## The animation set off (Graphics went Low, or the compatible path took over): the extra pages are freed, the men's shader goes to
+## the base variant and the counts to zero, so the next frame draws today's frames. Not when --anim-pilot=1 forces it on.
+func _anim_drop() -> void:
+	if not SpriteOb.anim or SpriteOb.forced == 1:
+		return
+	SpriteOb.disable_anim()
+	if men_mat != null:
+		var cpu: bool = men_mat.shader in [MEN_SHADER_CPU, MEN_SHADER_CPU_ANIM]
+		men_mat.shader = MEN_SHADER_CPU if cpu else MEN_SHADER
+		men_mat.set_shader_parameter("ob_cell", SpriteOb.cells)
+		men_mat.set_shader_parameter("ob_cell2", SpriteOb.cells2)
+		men_mat.set_shader_parameter("ob_maxf", float(SpriteOb.max_frames))
+		men_mat.set_shader_parameter("ob_tab", SpriteOb.tab)
+	if ghost_mat != null:
+		ghost_mat.shader = GHOST_SHADER
+		ghost_mat.set_shader_parameter("ob_cell", SpriteOb.cells)
+		ghost_mat.set_shader_parameter("ob_cell2", SpriteOb.cells2)
+		ghost_mat.set_shader_parameter("ob_maxf", float(SpriteOb.max_frames))
+		ghost_mat.set_shader_parameter("ob_tab", SpriteOb.tab)
 
 
 ## The ghost off (Graphics Low, the compatible soldiers path): its instance leaves the scene, the men's stencil write stays (cheap).

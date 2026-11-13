@@ -778,6 +778,14 @@ func _facing_run(move_m: Vector2, ticks: int, probe: Callable, settle := 0) -> D
 
 ## Tabletop pass 1: casualties stay on the table (the dead man's last frame and base), fading over 60 s, at most 40 a unit and
 ## 2000 in all, the oldest first; a routed unit's are lifted off with it.
+## A state word with the animation pilot's fall age (game/soldier_layer.gd _casualties: 64 x an age code in the heading code for a
+## man dead under 1.2 s) taken out: 4 + 16 x the sink, as the bodies' checks read it.
+func _body(w: int) -> int:
+	if w % 16 != 4:
+		return w
+	return 4 + 16 * ((w >> 4) & 63)
+
+
 func _casualty_cases() -> void:
 	# (2026-11-06, docs/design/art_pipeline.md "Bodies lie where they fell") A line loses half its men, marches 50 m on, then
 	# routs: every body is drawn (state 4, no fade) at the point where its man fell, to 0.3 m, from the layer's CPU buffer.
@@ -834,7 +842,7 @@ func _casualty_cases() -> void:
 	var sts: PackedInt32Array = lay._casualties(sim.state)
 	var drawn := 0
 	for i in fell:
-		if sts[i] == 4:
+		if _body(sts[i]) == 4:
 			drawn += 1
 	worst = _body_drift(lay, fell)
 	_check(sim.u_state[0] == BattleSim.U_ROUTING and drawn == fell.size() and worst < 0.3,
@@ -863,17 +871,17 @@ func _casualty_cases() -> void:
 	var sink := 0
 	var gone := 0
 	for i in order:
-		if sts2[i] == 4:
+		if _body(sts2[i]) == 4:
 			live += 1
-		elif sts2[i] == 5:
+		elif _body(sts2[i]) == 5:
 			gone += 1
-		elif sts2[i] % 16 == 4:
+		elif _body(sts2[i]) % 16 == 4:
 			sink += 1
 	var newest_ok := true
 	for k in range(order.size() - 150, order.size()):
-		if sts2[order[k]] != 4:
+		if _body(sts2[order[k]]) != 4:
 			newest_ok = false
-	var oldest_ok: bool = sts2[order[0]] == 5
+	var oldest_ok: bool = _body(sts2[order[0]]) == 5
 	_check(order.size() > 400 and live == 150 and newest_ok and oldest_ok and live + sink + gone == order.size(),
 		"a cap of 150: of %d dead %d lie, %d sink, %d are gone (the newest 150 all lie, the oldest is gone; peak %d)" % [order.size(), live, sink, gone, peak])
 	lay2.cas_cap = SoldierLayer.CAS_TOTAL
@@ -893,7 +901,7 @@ func _casualty_cases() -> void:
 	for i in sim3.n:
 		if sim3.state[i] == 4:
 			dead3 += 1
-			if sts3[i] == 4:
+			if _body(sts3[i]) == 4:
 				shown3 += 1
 			if oldest < 0 or lay3._cas_dt[i] < lay3._cas_dt[oldest]:
 				oldest = i
@@ -911,7 +919,7 @@ func _body_drift(lay, fell: Dictionary) -> float:
 		var px: float = lay._cbuf.get_pixel(SoldierLayer.C_CUR_X, i).r
 		var py: float = lay._cbuf.get_pixel(SoldierLayer.C_CUR_Y, i).r
 		var st: float = lay._cbuf.get_pixel(SoldierLayer.C_B, i).r
-		if st != 4.0:
+		if _body(int(st)) != 4:
 			return 1000.0
 		worst = maxf(worst, Vector2(px - r.x, py - r.y).length() / 1024.0)
 	return worst

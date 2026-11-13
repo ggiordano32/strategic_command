@@ -26,6 +26,13 @@ _frames/           raw renders (git-ignored, .gdignore'd)
 python3 tools/sprites/pack.py            # ~1 s; --contact /tmp/x.png for a quick look
 python3 tools/sprites/pack.py --oblique --repack   # a version 1 pack (one 4096x5784 sheet) -> version 2 pages of at most 4096 per side, no render; --oblique --mirror writes version 2 directly (below)
 python3 tools/sprites/pack.py --oblique --mirror   # the oblique pack: ALWAYS with --mirror (the committed sheets render 5 directions, SE / E / NE are flipped); without it the atlas doubles (4096x11708)
+# the animation pilot (2026-11-13; art_pipeline.md "The animation pilot"): rest / crouch / attack2 / fall for legionaries, musketeers, archers
+#   (spec.json actions with "ob_only", sheets oblique only; bodies in figures_v2.json by gen_figures_v2.py, `build.py --v1` the old figures)
+~/.local/bin/blender -b --factory-startup -P tools/sprites/build.py -- --oblique-only --mirror --units a,b --out-ob DIR   # --mirror: 5 directions (S SW W NW N)
+python3 tools/sprites/pack.py --oblique --mirror --jobs 12 --frames DIR   # DIR must hold every unit (the packer exits on a missing one)
+# stage 2: pack.py writes assets/sprites_ob (six actions) and assets/sprites_anim (rest, crouch, attack2, fall, gallop; loaded at High on the GPU path); --anim-out DIR for the second
+# tests: anim_pilot_test.gd (-- --soldiers=gpu --quality=high), anim_parade_shot.gd, anim_charge_shot.gd; preview/anim_sheet.py pairs, GIFs, contact sheet
+godot --path . --resolution 1280x720 -s tests/anim_pilot_shot.gd -- --out=DIR [--size=844x390] [--anim-pilot=0]   # shots + 10-frame sequences
 godot --headless --import                # re-import the atlas after a change
 godot --path . --resolution 2400x1350 res://tools/sprites/preview/preview.tscn
 #   -- --shot=/tmp/top.png [--scroll=520]   screenshot and quit
