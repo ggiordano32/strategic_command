@@ -1,6 +1,6 @@
 extends SceneTree
 ## The sea battle HUD in line with the land's (2026-11-13, docs/design/ui.md "The sea battle HUD in line with the land's"),
-## headless: godot --headless --path . --script res://tests/sea_hud_test.gd [-- --sea-view=3d]
+## headless: godot --headless --path . --script res://tests/sea_hud_test.gd [-- --sea-view=2d]
 ## The top bar (wood band, rule, Withdraw, Ships, Keys, Pause, speed, menu), pause and the speed slider, the cards (the land's
 ## CardFace with a ship face), the chips (sail, formation, shot, fire, board, hold, flee), the group buttons and Add, the
 ## menu, the Keys page with sea rows, the Go bar and the Undo toast on touch (a click on a desktop orders at once), the status
@@ -28,7 +28,7 @@ func _check(c: bool, what: String) -> void:
 
 
 func _initialize() -> void:
-	v3d = "--sea-view=3d" in OS.get_cmdline_user_args()
+	v3d = not ("--sea-view=2d" in OS.get_cmdline_user_args())
 	_run.call_deferred()
 
 
@@ -51,6 +51,7 @@ func _new(key: String, weather := "", deploy := 0) -> void:
 	sb.scenario = scn
 	sb.seed_value = 5
 	sb.view_3d = v3d
+	sb.force_2d = not v3d
 	sb.speed_q = 4
 	sb.exit_requested.connect(func(): _exited += 1)
 	root.add_child(sb)

@@ -16,6 +16,9 @@
 //	go run ./cmd/webcheck -url http://127.0.0.1:8092 -soldiers [-shots DIR]
 //	    only the 3D battle check (the default flow's battle part; works against tools/serve_web.py too). -v3d is the same
 //	    check, kept as a flag so older scripts work (the 3D view is the default flow's battle view since 2026-11-09)
+//	go run ./cmd/webcheck -url http://127.0.0.1:8092 -sea [-shots DIR]
+//	    only the sea check: a sea battle (?sea-battle=rome) in the 3D sea view, the default since stage D4, on High and Low
+//	    (?quality=high|low): the scene builds, frames are drawn with every ship shown (see checkSea)
 //	go run ./cmd/webcheck -url http://127.0.0.1:8092 -ghost [-shots DIR]
 //	    only the ghost check: the 3D ghost pass (stencil test) on the GPU path with the web context's stencil attributes
 //	    logged; our men in the open must not be ghosted over (see checkGhost)
@@ -142,6 +145,7 @@ func main() {
 	soldiersOnly := flag.Bool("soldiers", false, "only check that a 3D battle draws its soldiers (both paths, the automatic switch)")
 	obliqueOnly := flag.Bool("oblique", false, "only check that the oblique sheets ride in the main download (no second pack)")
 	v3dOnly := flag.Bool("v3d", false, "the same as -soldiers (the 3D view is the default flow's battle view; kept so older scripts work)")
+	seaOnly := flag.Bool("sea", false, "only check that the 3D sea battle (the default sea view since stage D4) draws ships in WebGL, on High and Low (see checkSea)")
 	diagOnly := flag.Bool("diag", false, "only check the client_log capture: ?diag=1 on a battle, window.__scDiag has the GL parameters and the page's errors, and a client_log event is sent (read it from the server's playtest_logs; see checkDiag)")
 	ghostOnly := flag.Bool("ghost", false, "only check that the 3D ghost pass's stencil test works in WebGL (see checkGhost)")
 	audioOnly := flag.Bool("audio", false, "only check that sound plays after the first input")
@@ -234,6 +238,15 @@ func main() {
 	}
 	if *v3dOnly || *soldiersOnly {
 		checkSoldiers(ctxA, ca, phone, *url, *shots, check)
+		if fails == 0 {
+			fmt.Println("RESULT: PASS")
+			return
+		}
+		fmt.Printf("RESULT: FAIL (%d)\n", fails)
+		os.Exit(1)
+	}
+	if *seaOnly {
+		checkSea(ctxA, ca, phone, *url, *shots, check)
 		if fails == 0 {
 			fmt.Println("RESULT: PASS")
 			return
@@ -392,6 +405,49 @@ func checkSoldiers(ctx context.Context, c *console, phone chromedp.Action[chrome
 			check(false, "shader error: "+strings.TrimSpace(l))
 			break
 		}
+	}
+}
+
+// checkSea: a sea battle in the browser (?sea-battle=rome, a game/main.gd testing aid: the setting's default fleets) is
+// the 3D sea view (game/sea_view3d.gd; the default since stage D4) on High and on Low (?quality=): about 40 frames in the
+// battle prints "SEA3D_PROBE drawn=N ships=M of K quality=Q" (frames the engine drew, ships shown); ?sea-view=2d must
+// build no 3D view (no probe line) and the page must log no shader error.
+func checkSea(ctx context.Context, c *console, phone chromedp.Action[chromedp.Void], url, shots string, check func(bool, string)) {
+	probe := regexp.MustCompile(`SEA3D_PROBE drawn=(\d+) ships=(\d+) of (\d+) quality=(\w+)`)
+	for _, q := range []string{"high", "low"} {
+		c.reset()
+		t0 := time.Now()
+		what := "sea battle, " + q
+		if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?sea-battle=rome&speed=3&quality="+q)); err != nil {
+			check(false, what+": navigate: "+err.Error())
+			continue
+		}
+		m := c.wait(probe, 240*time.Second)
+		check(m != nil && atoi(m[1]) >= 30 && atoi(m[2]) >= 2 && atoi(m[2]) == atoi(m[3]) && m[4] == q, fmt.Sprintf(
+			"%s: the 3D sea view drew %v frames with %v of %v ships shown, quality %v (%.1f s)",
+			what, idx(m, 1), idx(m, 2), idx(m, 3), idx(m, 4), time.Since(t0).Seconds()))
+		if shots != "" && m != nil {
+			time.Sleep(3 * time.Second)
+			if png, err := chromedp.Run(ctx, chromedp.CaptureScreenshot()); err == nil {
+				p := filepath.Join(shots, "web_sea_"+q+".png")
+				os.WriteFile(p, png, 0o644)
+				fmt.Println("  screenshot", p)
+			}
+		}
+		for _, l := range c.all {
+			if strings.Contains(l, "SHADER ERROR") || strings.Contains(l, "Shader compilation failed") {
+				check(false, what+": shader error: "+strings.TrimSpace(l))
+				break
+			}
+		}
+	}
+	// The developer aid: the flat screen builds no 3D view.
+	c.reset()
+	if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?sea-battle=rome&speed=3&quality=low&sea-view=2d")); err != nil {
+		check(false, "sea-view=2d: navigate: "+err.Error())
+	} else {
+		time.Sleep(25 * time.Second)
+		check(c.wait(probe, 1*time.Second) == nil, "?sea-view=2d: no 3D sea view is built")
 	}
 }
 

@@ -33,6 +33,7 @@ func _make(key: String, view3d: bool, seed_v := 5) -> SeaBattle:
 	b.scenario = scn
 	b.seed_value = seed_v
 	b.view_3d = view3d
+	b.force_2d = not view3d
 	b.speed_q = 0
 	root.add_child(b)
 	return b

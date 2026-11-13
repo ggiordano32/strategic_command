@@ -6,7 +6,7 @@ extends SceneTree
 ## shows the sea battle's card (its title, the water preview, both fleets'
 ## ships, Auto-resolve / Fight). Fight opens the real-time sea battle
 ## screen (game/sea_battle.gd: the HUD with the wind, the ship cards, the
-## orders bar; a tap on the sea gives a sail order, through the 2D canvas or the 3D camera: run it with -- --sea-view=3d too); the battle AI then
+## orders bar; a tap on the sea gives a sail order, through the 2D canvas or the 3D camera: run it with -- --sea-view=2d too (3D is the default since D4)); the battle AI then
 ## sails both sides to the end, the screen's Continue applies the outcome
 ## (the campaign's fleets change, the battle is gone, the phase is plan) and
 ## the result card shows the fates. A second pending sea battle,
@@ -131,7 +131,7 @@ func _process(_d: float) -> bool:
 			_check(lk != null and lk.shore_ok(), "the drawn shore lies inside the sim's land cells")
 			_check(lk != null and lk.trees.size() <= lk.TREE_CAP and lk.fld_tex != null and lk.water_mat != null,
 				"the look is baked (%d trees, %d forts, %.0f ms)" % [lk.trees.size(), lk.forts.size(), lk.build_ms])
-			_check(("--sea-view=3d" in OS.get_cmdline_user_args()) == (_sb.v3 != null), "the view is the 3D one exactly when --sea-view=3d is set (%s)" % ("3D" if _sb.v3 != null else "2D"))
+			_check(("--sea-view=2d" in OS.get_cmdline_user_args()) == (_sb.v3 == null), "the view is the 2D one exactly when --sea-view=2d is set (%s)" % ("3D" if _sb.v3 != null else "2D"))
 			_shot("sea_campaign")
 			var tips := true
 			for n in ["sail", "form", "hold", "shot", "atwill", "board", "flee"]:

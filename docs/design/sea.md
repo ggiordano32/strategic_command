@@ -1666,3 +1666,26 @@ the 136 px column; no device check of the long press.
 **The HUD (2026-11-13).** The sea battle's HUD is the land's, with the sea's chips, cards, marks and result table:
 `docs/design/ui.md` "The sea battle HUD in line with the land's (as built, 2026-11-13)". The orders bar, the speed capsule, the left card
 column, the Leave button and the selection capsule described above are replaced by it (the orders and their handlers are the same).
+
+
+## Stage D4: the 3D view is the default (as built, 2026-11-13)
+
+Stage D4 of the 3D sea view (plan items S15 and S16's webcheck; view only; nothing under `sim/`, `campaign/` or `game/net/`; no hash moved).
+The 3D sea view is what every sea battle gets: campaign sea battles, custom battles, the tutorial's sea lesson and the web export.
+`SeaBattle.wants_3d()` now answers true unless `--sea-view=2d` (command line) or `?sea-view=2d` (web) is given; `--sea-view=3d` and
+`?sea-view=3d` are still accepted and mean the default. The 2D screen stays as a developer aid until D5 deletes its drawing. A test that must
+build the flat screen without the flag sets `SeaBattle.force_2d` (new, next to `view_3d`).
+
+- S15 was built in D2 and D3 (budgets, Low path, shadows on High only, Quality Auto's first-3-s measurement in the sea view, the bench
+  `tests/sea_shot.gd --bench=8`); D4 adds no cost. The device pass (a phone and the Tab S7's Low path) is the owner's.
+- S16's webcheck: `go run ./cmd/webcheck -url URL -sea [-shots DIR]` loads `?sea-battle=rome&quality=high|low` (a testing aid in
+  `game/main.gd`, `_start_sea_test`: straight into a sea battle with the setting's default fleets; `=west` for the West), waits for the
+  console line `SEA3D_PROBE drawn=N ships=M of K quality=Q` that `SeaBattle._probe_3d` prints 40 frames in (frames the engine drew, ships shown),
+  and checks no shader error; `?sea-view=2d` must build no 3D view. Result against a web export on a scratch server: High and Low each
+  "drew 39 frames with 8 of 8 ships shown", `?sea-view=2d` builds none, PASS.
+- Tests that follow the default: `sea_select_test` and `sea_hud_test` take `-- --sea-view=2d` for the flat screen (3D without it);
+  `sea_screen_test` checks the view is 2D exactly when `--sea-view=2d` is set; `sea3d_test`, `sea_shot.gd`, `ui_sea_shot.gd` set `force_2d`
+  where they ask for 2D. `sea_help_test`, `sea_galley_view_test`, `custom_battle_test` and `battle_screen_test` run in both views.
+
+Open: the device pass on a phone and the Tab S7 (High and Low); D5 (delete the 2D drawing and the flag); the 3D view has no flash light on the
+ships (D3 note).

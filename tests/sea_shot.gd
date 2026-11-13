@@ -123,6 +123,7 @@ func _run() -> void:
 	b.look_cell = cell
 	b.look_region = region
 	b.view_3d = view == "3d"
+	b.force_2d = view != "3d"
 	b.speed_q = 0
 	root.add_child(b)
 	await _f(6)

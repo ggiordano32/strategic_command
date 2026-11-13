@@ -272,6 +272,9 @@ func _ready() -> void:
 		elif a == "--custom" or a.begins_with("--custom-template=") or a.begins_with("--custom-join="):
 			if custom == null:
 				_open_custom()  # testing aid (the screen reads the rest)
+		elif a.begins_with("--sea-battle="):
+			# Testing aid (stage D4, the web check): straight into a sea battle, --sea-battle=rome | west (the setting's default fleets).
+			_start_sea_test(a.get_slice("=", 1))
 		elif a == "--custom-solo":
 			_open_custom()
 			custom._play_solo.call_deferred()  # testing aid: straight into the battle
@@ -2167,6 +2170,26 @@ func _custom_battle(built: Dictionary, st: Dictionary, me: int) -> Battle:
 	b.speed_q = Battle.SPEED_PRESETS[clampi(_speed_idx, 0, Battle.SPEED_PRESETS.size() - 1)]
 	b.exit_requested.connect(_end_battle)
 	return b
+
+
+func _start_sea_test(pack: String) -> void:
+	if _battle != null:
+		return
+	if pack == "west" and CData.has_pack("west"):
+		_names_keep_pack = CData.pack
+		CData.use_pack("west")
+	var st := {"sea": CustomSetup.sea_default(pack), "seed": _seed if _seed >= 0 else 7, "sides": [{}, {}]}
+	var built := CustomSetup.build_sea(st)
+	if built.has("error"):
+		return
+	_menu.visible = false
+	var sb := SeaBattle.new()
+	sb.scenario = built["scenario"]
+	sb.seed_value = int(built["seed"])
+	sb.title_text = "Sea battle"
+	sb.exit_requested.connect(_end_battle)
+	_battle = sb
+	get_tree().root.add_child.call_deferred(sb)
 
 
 func _custom_solo(built: Dictionary, st: Dictionary) -> void:

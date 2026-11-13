@@ -58,7 +58,7 @@ func _process(_d: float) -> bool:
 		return false
 	_check(sb.sim.tick > 5, "the battle ran with the galleys drawn (tick %d)" % sb.sim.tick)
 	if sb.v3 != null:
-		# (3D, `-- --sea-view=3d`) every galley is a node with a hull, her furled sail on the yard and her ensign.
+		# (3D, the default; the 2D screen: `-- --sea-view=2d`) every galley is a node with a hull, her furled sail on the yard and her ensign.
 		var meshes := true
 		for s in sb.sim.n_units:
 			var n: Dictionary = sb.v3.ships[s]

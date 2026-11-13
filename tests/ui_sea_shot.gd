@@ -38,6 +38,7 @@ func _new_battle(scn: Dictionary) -> void:
 	b.scenario = scn
 	b.seed_value = 7
 	b.view_3d = view == "3d"
+	b.force_2d = view != "3d"
 	b.speed_q = 0
 	root.add_child(b)
 	await _f(8)

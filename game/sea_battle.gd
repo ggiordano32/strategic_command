@@ -112,9 +112,11 @@ var look_cell := Vector2i(-1, -1)   # the campaign cell of the battle (the look:
 var look_region := -1               # ... and its nearest region
 var _look: SeaLook
 var interactive := true
-## The 3D view (game/sea_view3d.gd; stage D1 of the sea battle in 3D): set before the screen is added, or `--sea-view=3d` / the web's
-## `?sea-view=3d`; the 2D layers and Camera2D are then not built (`camera` is null) and `v3` is the world and its camera.
+## The 3D view (game/sea_view3d.gd; stage D1 of the sea battle in 3D): set before the screen is added, or the default (D4; `--sea-view=2d` / the web's
+## `?sea-view=2d` force the flat one); the 2D layers and Camera2D are then not built (`camera` is null) and `v3` is the world and its camera.
 var view_3d := false
+## Stage D4: the 3D view is the default everywhere; `force_2d` (or `--sea-view=2d`, the web's `?sea-view=2d`) keeps the flat screen as a developer aid.
+var force_2d := false
 var v3: SeaView3D = null
 var _marks: Control = null         # (3D) the health bars over the ships and the selection box, drawn on the HUD from projected points
 var _map_btn: Button = null
@@ -251,7 +253,7 @@ func _ready() -> void:
 	_snap_prev()
 	_look = SeaLook.new()
 	_look.setup(sim, seed_value, scenario, look_cell, look_region)
-	if view_3d or wants_3d():
+	if (view_3d or wants_3d()) and not force_2d:
 		view_3d = true
 		v3 = SeaView3D.new()
 		add_child(v3)
@@ -294,7 +296,8 @@ func _exit_tree() -> void:
 	AudioFx.leave_battle()
 
 
-## True when the 3D sea view is asked for by the command line (`--sea-view=3d`; `=2d` forces the flat one) or the web page's query.
+## True unless the flat screen is asked for (stage D4: 3D is the default; `--sea-view=2d` or the web's `?sea-view=2d` forces the 2D one, a
+## developer aid; `--sea-view=3d` / `?sea-view=3d` stay accepted).
 static func wants_3d() -> bool:
 	for a in OS.get_cmdline_user_args():
 		if str(a) == "--sea-view=3d":
@@ -305,9 +308,9 @@ static func wants_3d() -> bool:
 		var q = JavaScriptBridge.eval("window.location.search", true)
 		if q is String:
 			for kv in (q as String).trim_prefix("?").split("&"):
-				if kv == "sea-view=3d":
-					return true
-	return false
+				if kv == "sea-view=2d":
+					return false
+	return true
 
 
 func is_decided() -> bool:
@@ -325,6 +328,8 @@ func _snap_prev() -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
+	if v3 != null:
+		_probe_3d()
 	if v3 != null and _q_state < 2:
 		_quality_measure(delta)
 	if coop != null:
@@ -432,6 +437,22 @@ func _wind_to() -> Vector2:
 var _q_state := 0
 var _q_t := 0.0
 var _q_frames := 0
+
+
+## The web check's self-test (tools: server/cmd/webcheck -sea): about 40 frames after the scene is up, one console line with the frames
+## the engine drew, the ships shown and the quality ("SEA3D_PROBE drawn=N ships=M of K quality=high|low").
+var _probe_n := 0
+
+
+func _probe_3d() -> void:
+	_probe_n += 1
+	if _probe_n != 40:
+		return
+	var shown := 0
+	for n in v3.ships:
+		if (n["root"] as Node3D).visible:
+			shown += 1
+	print("SEA3D_PROBE drawn=%d ships=%d of %d quality=%s" % [Engine.get_frames_drawn(), shown, sim.n_units, "low" if _look.low else "high"])
 
 
 func _quality_measure(delta: float) -> void:
