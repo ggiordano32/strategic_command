@@ -955,9 +955,14 @@ func _check_flash_reach() -> void:
 		delta[g] = tot / maxf(1.0, float((groups[g] as Array).size()))
 		print("flash reach: %s houses (%d): luminance change %.4f" % [g, (groups[g] as Array).size(), delta[g]])
 	_check(groups["near"].size() > 0 and groups["60"].size() > 0 and groups["300"].size() > 0, "flash reach: houses found within 15 m, at 40-75 m and beyond 80 m of the nearest flash")
-	_check(float(delta["near"]) > 0.01, "flash reach: houses within 15 m brighten (%.4f)" % delta["near"])
-	_check(absf(float(delta["60"])) < 0.01 * float(delta["near"]), "flash reach: houses 40-75 m from the nearest flash do not (%.5f against %.4f)" % [delta["60"], delta["near"]])
-	_check(absf(float(delta["300"])) < 0.01 * float(delta["near"]), "flash reach: houses beyond 80 m do not (%.5f against %.4f)" % [delta["300"], delta["near"]])
+	if Quality.is_low():
+		# Low has no flash lights (fx3d.gd: the pool is made only off Low; art_pipeline.md "Low has no lights"): no house brightens
+		for g in groups:
+			_check(absf(float(delta[g])) < 0.01, "flash reach (low): no flash light, houses %s do not brighten (%.5f)" % [g, delta[g]])
+	else:
+		_check(float(delta["near"]) > 0.01, "flash reach: houses within 15 m brighten (%.4f)" % delta["near"])
+		_check(absf(float(delta["60"])) < 0.01 * float(delta["near"]), "flash reach: houses 40-75 m from the nearest flash do not (%.5f against %.4f)" % [delta["60"], delta["near"]])
+		_check(absf(float(delta["300"])) < 0.01 * float(delta["near"]), "flash reach: houses beyond 80 m do not (%.5f against %.4f)" % [delta["300"], delta["near"]])
 	var shot_to := OS.get_environment("SC_FLASH_SHOTS")   # (a testing aid: the same flash frame over the town, saved there)
 	if shot_to != "":
 		battle.camera.zoom = Vector2.ONE * 1.0
