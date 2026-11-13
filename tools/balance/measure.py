@@ -69,6 +69,13 @@ def make_jobs(plan):
                 jid = "cs|%s|s%d+%d|t%d|%s" % (pack, s0, n, turns, " ".join(extra))
                 jobs.append((jid, "campaign_sim", ["--pack=%s" % pack, "--seeds=%d" % n, "--seed0=%d" % s0,
                                                    "--turns=%d" % turns] + extra, {}))
+    elif probe == "unit_probe":
+        # plan["cells"]: [{"name", "args": [probe flags], "focus", "side", "base"}]; meta carries the cell's fields.
+        for c in plan["cells"]:
+            meta = {k: c[k] for k in ("name", "focus", "side", "base", "group") if k in c}
+            for s0, n in chunks(seed0, seeds, size):
+                jid = "up|%s|s%d+%d|%s|%s" % (c["name"], s0, n, " ".join(c["args"]), " ".join(extra))
+                jobs.append((jid, "unit_probe", list(c["args"]) + ["--seeds=%d" % n, "--seed0=%d" % s0] + extra, meta))
     else:
         sys.exit("unknown probe: %s" % probe)
     return jobs

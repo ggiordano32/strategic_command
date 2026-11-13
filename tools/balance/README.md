@@ -41,10 +41,45 @@ Before a lever, `ls tools/balance/out/<plan>/` shows the hashes on disk. To keep
     walls 0-2 x 16), `west_named` (Havana, Cartagena, Port Royal, Veracruz, Santo Domingo, Natchez, Tayasal),
     `sea` (5 layouts x 2 modes x 24 seeds), `open_town` (Havana, Cartagena, Santo Domingo, walls 0, 8 seeds),
     `campaign_pins` (both packs 6 seeds x 60 turns; ~minutes).
+- `unit_probe` plans (`unit_gren_open.json`, `unit_gren_sites.json`; a unit match-up, added 2026-11-13): `cells`: a list of
+  `{name, args, focus, side, base}`: `args` the `tests/unit_probe.gd` flags, `focus` the unit row key the table reads
+  (its kills, its grenades), `side` the focus side (0 attacks), `base` the name of the baseline cell (the same cell with
+  the unit it is compared with). Every cell runs `seeds` seeds in chunks. `table.py` prints per cell the focus side's win %
+  with the Wilson half-width, loss and draw %, men and gold lost each side, battle seconds, the focus unit's kills per 100
+  men and per 1000 gold started, and for units that throw a bursting missile the throws, the share of grenades left, the
+  share of units that ran dry and the share of the side's kills that came from blasts; a second table sets each cell
+  against its baseline (`*` = beyond the combined interval).
 - `pins.json`: the campaign_sim hashes in force (seeds 1000 + 77 n); `docs/STATUS.md` "Verification pins" is the source of truth. When a change legitimately moves them,
   update this file in the same change as the STATUS row, as the pins in STATUS.
 - The probes (`tests/town_balance.gd`, `sea_probe.gd`, `open_town_probe.gd`, `campaign_sim.gd`) take
   `--json=PATH`: one JSON line a battle / sea battle / seed. Default off; their printed output is unchanged.
+
+## The unit match-up probe (`tests/unit_probe.gd`)
+
+Any unit list against any unit list, both sides the battle AI, headless, deterministic (same seed, same JSON).
+
+    godot --headless --script res://tests/unit_probe.gd -- --att=grenadiers:4 --def=musketeers:4 --scene=open --seeds=0..23
+    godot --headless --script res://tests/unit_probe.gd -- --att=grenadiers --att-gold=2400 --def=musketeers:3 --scene=palisade --json=out.jsonl
+    godot --headless --script res://tests/unit_probe.gd -- --list          # rows with size and gold a unit
+
+- `--att` / `--def`: `key:count,...` (unit keys of `sim/unit_types.gd`; count = UNITS, each at the row's own men). `--gold=N`
+  (both sides) / `--att-gold` / `--def-gold` buys units for the gold from the side's keys as an equal-weight mix, or from
+  `--att-mix` / `--def-mix` (`key:weight`); units cost men x the row's `cost`.
+- `--scene=open` (flat field, both armies laid out by `Scenarios.army_layout`, `--gap` m apart, 180 by default),
+  `palisade` (a ring town, walls 1, the defenders placed by `Scenarios.settlement`; two pike and two rodeleros units
+  are ADDED to the attackers as carriers, since the AI assaults a wall only with foot to carry ladders and a ram),
+  `building` (bld_probe's house; ONE defender unit of at most 40 men, the first `--def` key, occupies it; the attackers
+  start in a row 130 m off its door), `siege1` (town_balance's `west_town` at walls 1 with `WEST_DEF`; attackers
+  `WEST_ATT` minus its two musketeer units plus the `--att` list, default `musketeers:3`).
+- `--att-charge` (open): side 0 is not AI; every unit is ordered to run at the nearest enemy unit (a player's charge).
+- `--weather=` (the scenario's "weather", `sim/wx.gd`), `--seeds=A..B` or a count, `--seed0`, `--json=PATH` (one line a
+  battle: winner, ticks, men and gold at start / end, `lost` and `kills` by unit key per side, `gren_*`: units, ammunition
+  at the start and left, units that ran dry, throws and blast kills per side).
+- Grenade columns need `stat_aoe_thrown` / `stat_aoe_kills` in the sim (read-only counters, not hashed, never read by the
+  sim): throws of any bursting missile by side, and enemy men killed in the blasts it landed. Ammunition left counts the
+  survivors' pouches only (a fallen man's goes with him). Kills by any other cause are in `kills` by unit, not by weapon.
+- Limits: no deployment phase (units start in their layout), one terrain, the sim's own seed is the only variation
+  between seeds (the `open` map and house are fixed); a draw is the 900 s time limit.
 
 ## Notes
 

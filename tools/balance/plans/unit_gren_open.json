@@ -1,0 +1,622 @@
+{
+ "probe": "unit_probe",
+ "seeds": 24,
+ "chunk": 6,
+ "cells": [
+  {
+   "name": "open/gold/att/gren-v-musketeers",
+   "args": [
+    "--scene=open",
+    "--att=grenadiers",
+    "--def=musketeers",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/gold/att/musk-v-musketeers"
+  },
+  {
+   "name": "open/gold/att/musk-v-musketeers",
+   "args": [
+    "--scene=open",
+    "--att=musketeers",
+    "--def=musketeers",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/gold/att/gren-v-colonial_militia",
+   "args": [
+    "--scene=open",
+    "--att=grenadiers",
+    "--def=colonial_militia",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/gold/att/musk-v-colonial_militia"
+  },
+  {
+   "name": "open/gold/att/musk-v-colonial_militia",
+   "args": [
+    "--scene=open",
+    "--att=musketeers",
+    "--def=colonial_militia",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/gold/att/gren-v-w_pikemen",
+   "args": [
+    "--scene=open",
+    "--att=grenadiers",
+    "--def=w_pikemen",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/gold/att/musk-v-w_pikemen"
+  },
+  {
+   "name": "open/gold/att/musk-v-w_pikemen",
+   "args": [
+    "--scene=open",
+    "--att=musketeers",
+    "--def=w_pikemen",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/gold/att/gren-v-buccaneers",
+   "args": [
+    "--scene=open",
+    "--att=grenadiers",
+    "--def=buccaneers",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/gold/att/musk-v-buccaneers"
+  },
+  {
+   "name": "open/gold/att/musk-v-buccaneers",
+   "args": [
+    "--scene=open",
+    "--att=musketeers",
+    "--def=buccaneers",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/gold/att/gren-v-pistoleers",
+   "args": [
+    "--scene=open",
+    "--att=grenadiers",
+    "--def=pistoleers",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/gold/att/musk-v-pistoleers"
+  },
+  {
+   "name": "open/gold/att/musk-v-pistoleers",
+   "args": [
+    "--scene=open",
+    "--att=musketeers",
+    "--def=pistoleers",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/gold/def/gren-v-musketeers",
+   "args": [
+    "--scene=open",
+    "--att=musketeers",
+    "--def=grenadiers",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 1,
+   "group": "",
+   "base": "open/gold/def/musk-v-musketeers"
+  },
+  {
+   "name": "open/gold/def/musk-v-musketeers",
+   "args": [
+    "--scene=open",
+    "--att=musketeers",
+    "--def=musketeers",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 1,
+   "group": ""
+  },
+  {
+   "name": "open/gold/def/gren-v-colonial_militia",
+   "args": [
+    "--scene=open",
+    "--att=colonial_militia",
+    "--def=grenadiers",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 1,
+   "group": "",
+   "base": "open/gold/def/musk-v-colonial_militia"
+  },
+  {
+   "name": "open/gold/def/musk-v-colonial_militia",
+   "args": [
+    "--scene=open",
+    "--att=colonial_militia",
+    "--def=musketeers",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 1,
+   "group": ""
+  },
+  {
+   "name": "open/gold/def/gren-v-w_pikemen",
+   "args": [
+    "--scene=open",
+    "--att=w_pikemen",
+    "--def=grenadiers",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 1,
+   "group": "",
+   "base": "open/gold/def/musk-v-w_pikemen"
+  },
+  {
+   "name": "open/gold/def/musk-v-w_pikemen",
+   "args": [
+    "--scene=open",
+    "--att=w_pikemen",
+    "--def=musketeers",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 1,
+   "group": ""
+  },
+  {
+   "name": "open/gold/def/gren-v-buccaneers",
+   "args": [
+    "--scene=open",
+    "--att=buccaneers",
+    "--def=grenadiers",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 1,
+   "group": "",
+   "base": "open/gold/def/musk-v-buccaneers"
+  },
+  {
+   "name": "open/gold/def/musk-v-buccaneers",
+   "args": [
+    "--scene=open",
+    "--att=buccaneers",
+    "--def=musketeers",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 1,
+   "group": ""
+  },
+  {
+   "name": "open/gold/def/gren-v-pistoleers",
+   "args": [
+    "--scene=open",
+    "--att=pistoleers",
+    "--def=grenadiers",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 1,
+   "group": "",
+   "base": "open/gold/def/musk-v-pistoleers"
+  },
+  {
+   "name": "open/gold/def/musk-v-pistoleers",
+   "args": [
+    "--scene=open",
+    "--att=pistoleers",
+    "--def=musketeers",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 1,
+   "group": ""
+  },
+  {
+   "name": "open/unit/att/gren-v-musketeers",
+   "args": [
+    "--scene=open",
+    "--att=grenadiers:4",
+    "--def=musketeers:4"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/unit/att/musk-v-musketeers"
+  },
+  {
+   "name": "open/unit/att/musk-v-musketeers",
+   "args": [
+    "--scene=open",
+    "--att=musketeers:4",
+    "--def=musketeers:4"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/unit/att/gren-v-colonial_militia",
+   "args": [
+    "--scene=open",
+    "--att=grenadiers:4",
+    "--def=colonial_militia:4"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/unit/att/musk-v-colonial_militia"
+  },
+  {
+   "name": "open/unit/att/musk-v-colonial_militia",
+   "args": [
+    "--scene=open",
+    "--att=musketeers:4",
+    "--def=colonial_militia:4"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/unit/att/gren-v-w_pikemen",
+   "args": [
+    "--scene=open",
+    "--att=grenadiers:4",
+    "--def=w_pikemen:4"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/unit/att/musk-v-w_pikemen"
+  },
+  {
+   "name": "open/unit/att/musk-v-w_pikemen",
+   "args": [
+    "--scene=open",
+    "--att=musketeers:4",
+    "--def=w_pikemen:4"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/unit/att/gren-v-buccaneers",
+   "args": [
+    "--scene=open",
+    "--att=grenadiers:4",
+    "--def=buccaneers:4"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/unit/att/musk-v-buccaneers"
+  },
+  {
+   "name": "open/unit/att/musk-v-buccaneers",
+   "args": [
+    "--scene=open",
+    "--att=musketeers:4",
+    "--def=buccaneers:4"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/unit/att/gren-v-pistoleers",
+   "args": [
+    "--scene=open",
+    "--att=grenadiers:4",
+    "--def=pistoleers:4"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/unit/att/musk-v-pistoleers"
+  },
+  {
+   "name": "open/unit/att/musk-v-pistoleers",
+   "args": [
+    "--scene=open",
+    "--att=musketeers:4",
+    "--def=pistoleers:4"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/unit/def/gren-v-musketeers",
+   "args": [
+    "--scene=open",
+    "--att=musketeers:4",
+    "--def=grenadiers:4"
+   ],
+   "focus": "grenadiers",
+   "side": 1,
+   "group": "",
+   "base": "open/unit/def/musk-v-musketeers"
+  },
+  {
+   "name": "open/unit/def/musk-v-musketeers",
+   "args": [
+    "--scene=open",
+    "--att=musketeers:4",
+    "--def=musketeers:4"
+   ],
+   "focus": "musketeers",
+   "side": 1,
+   "group": ""
+  },
+  {
+   "name": "open/unit/def/gren-v-colonial_militia",
+   "args": [
+    "--scene=open",
+    "--att=colonial_militia:4",
+    "--def=grenadiers:4"
+   ],
+   "focus": "grenadiers",
+   "side": 1,
+   "group": "",
+   "base": "open/unit/def/musk-v-colonial_militia"
+  },
+  {
+   "name": "open/unit/def/musk-v-colonial_militia",
+   "args": [
+    "--scene=open",
+    "--att=colonial_militia:4",
+    "--def=musketeers:4"
+   ],
+   "focus": "musketeers",
+   "side": 1,
+   "group": ""
+  },
+  {
+   "name": "open/unit/def/gren-v-w_pikemen",
+   "args": [
+    "--scene=open",
+    "--att=w_pikemen:4",
+    "--def=grenadiers:4"
+   ],
+   "focus": "grenadiers",
+   "side": 1,
+   "group": "",
+   "base": "open/unit/def/musk-v-w_pikemen"
+  },
+  {
+   "name": "open/unit/def/musk-v-w_pikemen",
+   "args": [
+    "--scene=open",
+    "--att=w_pikemen:4",
+    "--def=musketeers:4"
+   ],
+   "focus": "musketeers",
+   "side": 1,
+   "group": ""
+  },
+  {
+   "name": "open/unit/def/gren-v-buccaneers",
+   "args": [
+    "--scene=open",
+    "--att=buccaneers:4",
+    "--def=grenadiers:4"
+   ],
+   "focus": "grenadiers",
+   "side": 1,
+   "group": "",
+   "base": "open/unit/def/musk-v-buccaneers"
+  },
+  {
+   "name": "open/unit/def/musk-v-buccaneers",
+   "args": [
+    "--scene=open",
+    "--att=buccaneers:4",
+    "--def=musketeers:4"
+   ],
+   "focus": "musketeers",
+   "side": 1,
+   "group": ""
+  },
+  {
+   "name": "open/unit/def/gren-v-pistoleers",
+   "args": [
+    "--scene=open",
+    "--att=pistoleers:4",
+    "--def=grenadiers:4"
+   ],
+   "focus": "grenadiers",
+   "side": 1,
+   "group": "",
+   "base": "open/unit/def/musk-v-pistoleers"
+  },
+  {
+   "name": "open/unit/def/musk-v-pistoleers",
+   "args": [
+    "--scene=open",
+    "--att=pistoleers:4",
+    "--def=musketeers:4"
+   ],
+   "focus": "musketeers",
+   "side": 1,
+   "group": ""
+  },
+  {
+   "name": "open/charge/att/gren-v-musketeers",
+   "args": [
+    "--scene=open",
+    "--att-charge",
+    "--att=grenadiers",
+    "--def=musketeers",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/charge/att/musk-v-musketeers"
+  },
+  {
+   "name": "open/charge/att/musk-v-musketeers",
+   "args": [
+    "--scene=open",
+    "--att-charge",
+    "--att=musketeers",
+    "--def=musketeers",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/charge/att/gren-v-colonial_militia",
+   "args": [
+    "--scene=open",
+    "--att-charge",
+    "--att=grenadiers",
+    "--def=colonial_militia",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/charge/att/musk-v-colonial_militia"
+  },
+  {
+   "name": "open/charge/att/musk-v-colonial_militia",
+   "args": [
+    "--scene=open",
+    "--att-charge",
+    "--att=musketeers",
+    "--def=colonial_militia",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/charge/att/gren-v-w_pikemen",
+   "args": [
+    "--scene=open",
+    "--att-charge",
+    "--att=grenadiers",
+    "--def=w_pikemen",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/charge/att/musk-v-w_pikemen"
+  },
+  {
+   "name": "open/charge/att/musk-v-w_pikemen",
+   "args": [
+    "--scene=open",
+    "--att-charge",
+    "--att=musketeers",
+    "--def=w_pikemen",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/charge/att/gren-v-buccaneers",
+   "args": [
+    "--scene=open",
+    "--att-charge",
+    "--att=grenadiers",
+    "--def=buccaneers",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/charge/att/musk-v-buccaneers"
+  },
+  {
+   "name": "open/charge/att/musk-v-buccaneers",
+   "args": [
+    "--scene=open",
+    "--att-charge",
+    "--att=musketeers",
+    "--def=buccaneers",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/charge/att/gren-v-pistoleers",
+   "args": [
+    "--scene=open",
+    "--att-charge",
+    "--att=grenadiers",
+    "--def=pistoleers",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": "",
+   "base": "open/charge/att/musk-v-pistoleers"
+  },
+  {
+   "name": "open/charge/att/musk-v-pistoleers",
+   "args": [
+    "--scene=open",
+    "--att-charge",
+    "--att=musketeers",
+    "--def=pistoleers",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  }
+ ]
+}

@@ -7,7 +7,8 @@
   each cell), --pins PATH (campaign_sim pins, default pins.json)
 
 Probes (from the result lines): town_balance (attacker wins % per town x walls, +-95 % Wilson half-width,
-pooled rows, minutes to decide, gate-down), open_town, sea, campaign_sim (hashes against pins).
+pooled rows, minutes to decide, gate-down), open_town, sea, campaign_sim (hashes against pins), unit_probe (per cell:
+focus win % with interval, losses, kills per man and per gold, grenade use; against a baseline cell).
 """
 import argparse, collections, json, math, os, sys
 
@@ -299,6 +300,89 @@ def cs_json(res):
                                                                                             if i >= len(v["want"]) or h != v["want"][i]]} for p, v in res.items()}}
 
 
+# ---------------------------------------------------------------- unit_probe
+def up_cells(rows):
+    by = collections.OrderedDict()
+    for r in rows:
+        by.setdefault(r.get("name", "?"), []).append(r)
+    return by
+
+
+def up_stat(rs):
+    """One cell: the focus unit's side (meta side, default 0) against the other; means over seeds."""
+    n = len(rs)
+    sd = int(rs[0].get("side", 0))
+    foc = rs[0].get("focus", "")
+    fw = sum(1 for r in rs if r["winner"] == sd)
+    lw = sum(1 for r in rs if r["winner"] == 1 - sd)
+    _, lo, hi, hw = L.wilson(fw, n)
+
+    def kill_sum(r, side):
+        return sum(r["lost"][side].values())
+
+    started = sum(r["started"][sd].get(foc, 0) for r in rs)
+    kills = sum(r["kills"][sd].get(foc, 0) for r in rs)
+    cost = rs[0].get("cost", {}).get(foc, 0)
+    thrown = [r["gren_thrown"][sd] for r in rs]
+    ammo0 = sum(r["gren_ammo0"][sd] for r in rs)
+    left = sum(r["gren_left"][sd] for r in rs)
+    gunits = sum(r["gren_units"][sd] for r in rs)
+    dry = sum(r["gren_dry_units"][sd] for r in rs)
+    gk = sum(r["gren_kills"][sd] for r in rs)
+    tk = sum(r["kills_tot"][sd] for r in rs)
+    return {"n": n, "win": 100 * fw / n, "hw": hw, "loss": 100 * lw / n, "draw": 100 * (n - fw - lw) / n,
+            "men": (L.mean(r["men0"][sd] for r in rs), L.mean(r["men0"][1 - sd] for r in rs)),
+            "lost": (L.mean(kill_sum(r, sd) for r in rs), L.mean(kill_sum(r, 1 - sd) for r in rs)),
+            "gold_lost": (L.mean(r["gold_lost"][sd] for r in rs), L.mean(r["gold_lost"][1 - sd] for r in rs)),
+            "gold0": (L.mean(r["gold0"][sd] for r in rs), L.mean(r["gold0"][1 - sd] for r in rs)),
+            "sec": L.mean(r["ticks"] / 10.0 for r in rs),
+            "k100": 100.0 * kills / started if started else None,
+            "k1000g": 1000.0 * kills / (started * cost) if started and cost else None,
+            "thrown": L.mean(thrown) if gunits else None,
+            "left_pct": 100.0 * left / ammo0 if ammo0 else None,
+            "dry_pct": 100.0 * dry / gunits if gunits else None,
+            "gk_share": 100.0 * gk / tk if gunits and tk else None,
+            "gk": gk / n if gunits else None}
+
+
+def up_model(rows):
+    return collections.OrderedDict((k, (up_stat(v), v[0].get("base"), v[0].get("group", ""))) for k, v in sorted(up_cells(rows).items()))
+
+
+def up_markdown(m, label="after"):
+    out = ["Unit match-up probe (%s): focus side's win %% with 95 %% Wilson half-width; losses are men killed (mean per battle); "
+           "kills are the focus unit's own, per 100 men started and per 1000 gold started; grenade columns are the focus side's" % label, ""]
+    out.append("| cell | n | win % | loss % | draw % | gold (focus / foe) | men lost (focus / foe) | gold lost | secs | kills/100 men | kills/1000 g | thrown | left % | dry units % | blast kill share % |")
+    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for k, (s, base, grp) in m.items():
+        out.append("| %s | %d | %.0f ±%.0f | %.0f | %.0f | %d / %d | %.0f / %.0f | %.0f / %.0f | %.0f | %s | %s | %s | %s | %s | %s |" % (
+            k, s["n"], s["win"], s["hw"], s["loss"], s["draw"], s["gold0"][0], s["gold0"][1], s["lost"][0], s["lost"][1],
+            s["gold_lost"][0], s["gold_lost"][1], s["sec"], f1(s["k100"]), f1(s["k1000g"]), f1(s["thrown"]), f1(s["left_pct"], 0),
+            f1(s["dry_pct"], 0), f1(s["gk_share"], 0)))
+    pairs = [(k, s, base) for k, (s, base, g) in m.items() if base and base in m]
+    if pairs:
+        out += ["", "Against the baseline cell (the same cell with the baseline unit; * = win-rate difference beyond the combined interval)", "",
+                "| cell | baseline | win % | baseline win % | diff | men lost foe | baseline | kills/100 men | baseline | kills/1000 g | baseline |",
+                "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for k, s, base in pairs:
+            b = m[base][0]
+            d = s["win"] - b["win"]
+            star = "*" if abs(d) > math.sqrt(s["hw"] ** 2 + b["hw"] ** 2) else ""
+            out.append("| %s | %s | %.0f | %.0f | %+.0f%s | %.0f | %.0f | %s | %s | %s | %s |" % (
+                k, base, s["win"], b["win"], d, star, s["lost"][1], b["lost"][1], f1(s["k100"]), f1(b["k100"]), f1(s["k1000g"]), f1(b["k1000g"])))
+    return "\n".join(out)
+
+
+def up_json(m, label="after"):
+    def pack(s):
+        return {"n": s["n"], "win": round(s["win"]), "hw": round(s["hw"]), "loss": round(s["loss"]), "draw": round(s["draw"]),
+                "lost": [round(x) for x in s["lost"]], "secs": round(s["sec"]), "k100": None if s["k100"] is None else round(s["k100"], 1),
+                "k1000g": None if s["k1000g"] is None else round(s["k1000g"], 1), "thrown": None if s["thrown"] is None else round(s["thrown"], 1),
+                "left_pct": None if s["left_pct"] is None else round(s["left_pct"]), "dry_pct": None if s["dry_pct"] is None else round(s["dry_pct"]),
+                "blast_share": None if s["gk_share"] is None else round(s["gk_share"])}
+    return {"probe": "unit_probe", "set": label, "cells": {k: pack(s) for k, (s, b, g) in m.items()}}
+
+
 # ---------------------------------------------------------------- one line for measure.py
 def one_line(rows, plan=None):
     rows = select(rows, plan)
@@ -316,6 +400,9 @@ def one_line(rows, plan=None):
     if p == "sea":
         s = sea_stat(rows)
         return "%d battles, side 0 wins %d, side 1 %d, draws %d, median %.1f min" % (s["n"], s["w0"], s["w1"], s["draw"], s["min"])
+    if p == "unit_probe":
+        m = up_model(rows)
+        return "%d battles in %d cells" % (len(rows), len(m))
     if p == "campaign_sim":
         res = pins_check(rows, os.path.join(L.HERE, "pins.json"))
         return "pins " + "; ".join("%s %s (%d seeds)" % (k, "MATCH" if v["match"] else "DIFFER", len(v["got"])) for k, v in res.items())
@@ -362,6 +449,9 @@ def main():
             print(json.dumps(sea_json(gs[0], None, names[0]) if len(gs) == 1 else sea_json(gs[0], gs[1], names[0], names[1]), separators=(",", ":")))
         else:
             print(sea_markdown(gs[0], None, names[0]) if len(gs) == 1 else sea_markdown(gs[0], gs[1], names[0], names[1]))
+    elif p == "unit_probe":
+        m = up_model(sets[-1])
+        print(json.dumps(up_json(m, names[-1]), separators=(",", ":")) if a.json else up_markdown(m, names[-1]))
     elif p == "campaign_sim":
         res = pins_check(sets[-1], a.pins)
         print(json.dumps(cs_json(res), separators=(",", ":")) if a.json else cs_markdown(res))

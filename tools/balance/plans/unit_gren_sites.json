@@ -1,0 +1,124 @@
+{
+ "probe": "unit_probe",
+ "seeds": 24,
+ "chunk": 6,
+ "cells": [
+  {
+   "name": "palisade/gold/gren",
+   "args": [
+    "--scene=palisade",
+    "--att=grenadiers",
+    "--att-gold=2400",
+    "--def=musketeers:3"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "base": "palisade/gold/musk"
+  },
+  {
+   "name": "palisade/gold/musk",
+   "args": [
+    "--scene=palisade",
+    "--att=musketeers",
+    "--att-gold=2400",
+    "--def=musketeers:3"
+   ],
+   "focus": "musketeers",
+   "side": 0
+  },
+  {
+   "name": "palisade/unit/gren",
+   "args": [
+    "--scene=palisade",
+    "--att=grenadiers:4",
+    "--def=musketeers:3"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "base": "palisade/unit/musk"
+  },
+  {
+   "name": "palisade/unit/musk",
+   "args": [
+    "--scene=palisade",
+    "--att=musketeers:4",
+    "--def=musketeers:3"
+   ],
+   "focus": "musketeers",
+   "side": 0
+  },
+  {
+   "name": "building/gold/gren",
+   "args": [
+    "--scene=building",
+    "--att=grenadiers",
+    "--att-gold=2400",
+    "--def=musketeers:1"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "base": "building/gold/musk"
+  },
+  {
+   "name": "building/gold/musk",
+   "args": [
+    "--scene=building",
+    "--att=musketeers",
+    "--att-gold=2400",
+    "--def=musketeers:1"
+   ],
+   "focus": "musketeers",
+   "side": 0
+  },
+  {
+   "name": "building/unit/gren",
+   "args": [
+    "--scene=building",
+    "--att=grenadiers:4",
+    "--def=musketeers:1"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "base": "building/unit/musk"
+  },
+  {
+   "name": "building/unit/musk",
+   "args": [
+    "--scene=building",
+    "--att=musketeers:4",
+    "--def=musketeers:1"
+   ],
+   "focus": "musketeers",
+   "side": 0
+  },
+  {
+   "name": "siege1/unit/gren3",
+   "args": [
+    "--scene=siege1",
+    "--att=grenadiers:3"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "base": "siege1/unit/musk3"
+  },
+  {
+   "name": "siege1/unit/musk3",
+   "args": [
+    "--scene=siege1",
+    "--att=musketeers:3"
+   ],
+   "focus": "musketeers",
+   "side": 0
+  },
+  {
+   "name": "siege1/unit/gren4",
+   "args": [
+    "--scene=siege1",
+    "--att=grenadiers:4"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "base": "siege1/unit/musk3"
+  }
+ ]
+}

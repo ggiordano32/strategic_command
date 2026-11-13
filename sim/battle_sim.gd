@@ -2193,6 +2193,8 @@ var stat_stuck_u := PackedInt32Array()  # ... per unit (its longest)
 var stat_stuck_r := PackedInt32Array()  # diagnostics: the current stuck run while none of its men fight (stat_stuck_u is its longest)
 var stat_stuck_t := PackedInt32Array()  # ... per unit, ticks stuck in all
 var stat_ak_shots: int = 0          # missiles and shots of a special ammunition kind
+var stat_aoe_thrown := PackedInt32Array([0, 0])  # bursting shells and grenades thrown, by the thrower's side (a probe's counter: not hashed, never read)
+var stat_aoe_kills := PackedInt32Array([0, 0])   # enemy men killed by their blasts, by the thrower's side (same)
 var stat_ignite: int = 0            # things set alight (gates, engines, equipment)
 var stat_burnt: int = 0             # ... burnt down (a gate broken, an engine wrecked, a piece wrecked)
 var stat_fire_dmg: int = 0          # hit points burnt off them
@@ -17384,6 +17386,8 @@ func _fire(i: int, u: int, ft: int, ty: int, ak: int = -1, aim: int = -1) -> voi
 	if ak >= 0 and t_k_base[ak] >= 0:
 		sammo[i] -= 1
 		stat_ak_shots += 1
+	if ak >= 0 and t_k_aoe[ak] != 0:
+		stat_aoe_thrown[u_side[u]] += 1
 	stat_shots += 1
 	facing[i] = FM.atan2_a(dy, dx)
 	# Scatter: lateral error, and a larger error along the line of flight.
@@ -18116,6 +18120,8 @@ func _fire_gate(i: int, u: int, g: int, ty: int, k: int) -> void:
 	if k >= 0 and t_k_base[k] >= 0:
 		sammo[i] -= 1
 		stat_ak_shots += 1
+	if k >= 0 and t_k_aoe[k] != 0:
+		stat_aoe_thrown[u_side[u]] += 1
 	stat_shots += 1
 	facing[i] = FM.atan2_a(dy, dx)
 	var spread := _wx_spr(_vet_spr(u, t_m_spread0[ty] + dist * t_m_spread[ty] / 1000))
@@ -19615,6 +19621,7 @@ func _land_blast(u: int, ty: int, ak: int, lx: int, ly: int, ux: int, uy: int, b
 		if absi(erx) <= r and absi(ery) <= r and erx * erx + ery * ery <= r2:
 			var ed := mini(FM.approx_len(erx, ery), r)
 			_engine_hit(e, energy0 * 2 * (3 * r - 2 * ed) / (3 * r))
+	var kills0 := u_kills[u] if u >= 0 and u < n_units else 0
 	# Strike them all, nearest first.
 	for k in vs.size():
 		var v := vs[k]
@@ -19627,6 +19634,8 @@ func _land_blast(u: int, ty: int, ak: int, lx: int, ly: int, ux: int, uy: int, b
 			* (85 + _rand() % 31) / 100
 		stat_blast += 1
 		_art_wound(v, dmg, u, 0)
+	if u >= 0 and u < n_units:
+		stat_aoe_kills[u_side[u]] += u_kills[u] - kills0
 	# Throw and down the survivors, nearest first.
 	var knocked := 0
 	for k in vs.size():
