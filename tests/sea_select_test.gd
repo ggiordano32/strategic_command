@@ -11,6 +11,7 @@ extends SceneTree
 const SeaBattle := preload("res://game/sea_battle.gd")
 const SeaSim := preload("res://sim/sea_sim.gd")
 const ST := preload("res://sim/sea_types.gd")
+const AbilityChip := preload("res://game/ability_chip.gd")
 const Checks := preload("res://tests/sea_checks.gd")
 
 var sb: SeaBattle = null
@@ -105,7 +106,8 @@ func _card_click(s: int, shift := false) -> void:
 	e.button_index = MOUSE_BUTTON_LEFT
 	e.pressed = false
 	e.shift_pressed = shift
-	sb._card_input(e, s)
+	sb.hud.card_mod_add = shift
+	sb._on_card(s)
 
 
 func _sorted(a: Array) -> Array:
@@ -226,7 +228,7 @@ func _part_shift() -> void:
 func _part_addmode_start() -> void:
 	sb.selection = [_mine[0]]
 	sb._refresh_bar()
-	_check(not sb.add_mode and not sb._sel_capsule.visible, "no add mode, no capsule at first")
+	_check(not sb.add_mode and not sb.hud.add_button.button_pressed, "no add mode, the Add button is not lit at first")
 	_touch(_scr(_mine[1]), true)
 	_wait_until = sb._clock + sb.LONG_ADD + 0.12
 
@@ -234,26 +236,28 @@ func _part_addmode_start() -> void:
 func _part_addmode_end() -> void:
 	_check(sb.add_mode and sb.selection == [_mine[0], _mine[1]], "a 480 ms long press on a ship enters add mode and adds her (%s)" % str(sb.selection))
 	sb._update_selection_marks()
-	_check(sb._sel_capsule.visible and sb._cap_label.text == "Selecting: 2 ships.", "the capsule reads \"%s\"" % sb._cap_label.text)
+	_check(sb.hud.add_button.button_pressed and sb.selected_live().size() == 2, "the Add button is lit with two ships picked")
 	_touch(_scr(_mine[1]), false)
 	_check(sb.selection == [_mine[0], _mine[1]] and sb.add_mode, "the release of the long press is not a tap")
 	_tap_at(_scr(_mine[2]))
 	_check(_sorted(sb.selection) == _sorted(_mine), "in add mode a tap on a ship adds her")
 	sb._update_selection_marks()
-	_check(sb._cap_label.text == "Selecting: 3 ships.", "the capsule counts three")
+	_check(sb.hud.add_button.button_pressed and sb.selected_live().size() == 3, "three ships picked")
 	_tap_at(_scr(_mine[2]))
 	_check(_sorted(sb.selection) == _sorted([_mine[0], _mine[1]]), "... and a second tap removes her")
 	var n0 := sb.sim.pending_orders.size()
 	_tap_at(_open_point())
-	_check(not sb.add_mode and not sb._sel_capsule.visible and sb.sim.pending_orders.size() == n0, "a tap on open water ends add mode and gives no order")
+	_check(not sb.add_mode and not sb.hud.add_button.button_pressed and sb.sim.pending_orders.size() == n0, "a tap on open water ends add mode and gives no order")
 	_check(sb.selection.size() == 2, "... and keeps the set")
 	# Done
 	sb.set_add_mode(true)
 	sb._update_selection_marks()
-	var done: Button = sb._sel_capsule.find_child("sea_select_done", true, false)
-	_check(done != null and sb._sel_capsule.visible, "the capsule has a Done button")
-	done.pressed.emit()
-	_check(not sb.add_mode and not sb._sel_capsule.visible, "Done ends add mode")
+	_check(sb.hud.add_button.button_pressed, "the Add button is lit in add mode")
+	sb.hud.add_button.button_pressed = false   # (a tap on it: the land's Add toggle)
+	_check(not sb.add_mode and not sb.hud.add_button.button_pressed, "Add pressed again ends add mode")
+	sb.hud.add_button.button_pressed = true
+	_check(sb.add_mode, "Add pressed starts add mode")
+	sb.set_add_mode(false)
 
 
 func _part_box() -> void:
@@ -317,12 +321,11 @@ func _part_double_cards() -> void:
 	_card_click(_mine[1])
 	_check(sb.selection == [_mine[1]], "a tap on a card selects that ship")
 	sb._update_selection_marks()
-	var card: PanelContainer = sb._card_nodes[_mine[1]]
-	_check(card.get_theme_stylebox("panel") == sb._rim_on and sb._card_nodes[_mine[0]].get_theme_stylebox("panel") == sb._rim_off, "the selected card wears the gold rim, the others do not")
+	_check(sb.hud._faces[_mine[1]].selected and not sb.hud._faces[_mine[0]].selected, "the selected card wears the gold brackets, the others do not")
 	_card_click(_mine[0], true)
 	_check(sb.selection == [_mine[1], _mine[0]], "Shift on a card adds her")
 	sb._update_selection_marks()
-	_check(sb._card_nodes[_mine[0]].get_theme_stylebox("panel") == sb._rim_on, "... and her card is marked")
+	_check(sb.hud._faces[_mine[0]].selected, "... and her card is marked")
 	_card_click(_mine[0], true)
 	_check(sb.selection == [_mine[1]], "Shift on a selected card removes her")
 	sb.set_add_mode(true)
@@ -336,25 +339,19 @@ func _part_double_cards() -> void:
 	_card_click(_mine[2])
 	_check(_sorted(sb.selection) == _sorted(_mine), "a double tap on a card takes the fleet")
 	sb._update_selection_marks()
-	var guns := 0
-	var crew := 0
-	for s in _mine:
-		guns += ST.stat(sb.sim.s_type[s], "guns")
-		crew += sb.sim.s_crew[s]
-	var want := "3 ships, %d guns, crew %d" % [guns, crew]
-	_check(sb._sel_sum.visible and sb._sel_sum.text == want, "the column's summary line: \"%s\"" % sb._sel_sum.text)
+	sb._refresh_hud()
+	_check(sb._info.text.begins_with("3 ships selected"), "the status sentence: \"%s\"" % sb._info.text.left(40))
 	sb.selection = [_mine[0]]
 	sb._update_selection_marks()
-	_check(not sb._sel_sum.visible, "no summary line for one ship")
 
 
 func _part_formations() -> void:
 	sb.selection = [_mine[2], _mine[0], _mine[1]]
 	sb._refresh_bar()
-	_check(sb._bar.find_child("sea_formation", true, false) != null or sb._bar.find_child("sea_form_ahead", true, false) != null, "the formation capsule shows with three ships selected")
+	_check(sb.hud.chip("form").visible, "the Formation chip shows with three ships selected")
 	sb.selection = [_mine[0]]
 	sb._refresh_bar()
-	_check(sb._bar.find_child("sea_form_ahead", true, false) == null, "... and not with one")
+	_check(not sb.hud.chip("form").visible, "... and not with one")
 	sb.selection = [_mine[2], _mine[0], _mine[1]]
 	var vp := sb.get_viewport_rect().size
 	var w := _s2w(_open_point())
@@ -395,9 +392,9 @@ func _part_formations() -> void:
 	for f in sb.FORMS:
 		sb.selection = [_mine[2], _mine[0], _mine[1]]
 		sb._refresh_bar()
-		var btn: Button = sb._bar.find_child(str(f[1]), true, false)
-		_check(btn != null, "the %s button" % f[0])
-		btn.pressed.emit()
+		var fi: int = sb.FORMS.find(f)
+		_check(sb.hud.extra_rows["form"][fi][0] == f[0], "the %s row of the Formation chip" % f[0])
+		sb.hud.toggle_set.emit("form", fi)
 		_check(sb.formation == f[2], "%s is chosen and remembered" % f[0])
 		sb.selection = [_mine[2], _mine[0], _mine[1]]
 		sb._refresh_bar()
@@ -431,15 +428,14 @@ func _part_group_orders() -> void:
 	sb._tap(_scr(_enemy))
 	var os := _orders(SeaSim.O_TARGET)
 	_check(os.size() == 3 and _units(os) == _sorted(_mine), "a tap on an enemy: one engage order per selected ship (%d)" % os.size())
-	for nm in [["sea_flee", SeaSim.O_FLEE], ["sea_hold", SeaSim.O_HOLD], ["sea_full", SeaSim.O_SAILS], ["sea_round", SeaSim.O_SHOT], ["sea_fire", SeaSim.O_FIRE]]:
+	for nm in [["flee", SeaSim.O_FLEE, -1], ["hold", SeaSim.O_HOLD, -1], ["sail", SeaSim.O_SAILS, 2], ["shot", SeaSim.O_SHOT, 0], ["atwill", SeaSim.O_FIRE, 1]]:
 		sb.sim.pending_orders.clear()
-		sb._lp_swallow = false
-		var b: Button = sb._bar.find_child(str(nm[0]), true, false)
-		_check(b != null, "the %s button" % nm[0])
-		if b != null:
-			b.pressed.emit()
-			var o2 := _orders(int(nm[1]))
-			_check(o2.size() == 3 and _units(o2) == _sorted(_mine), "%s: one order per selected ship (%d)" % [nm[0], o2.size()])
+		if int(nm[2]) < 0:
+			sb.hud.sea_chip.emit(str(nm[0]))   # (a single-action chip)
+		else:
+			sb.hud.toggle_set.emit(str(nm[0]), int(nm[2]))   # (a row of the chip's options)
+		var o2 := _orders(int(nm[1]))
+		_check(o2.size() == 3 and _units(o2) == _sorted(_mine), "the %s chip: one order per selected ship (%d)" % [nm[0], o2.size()])
 	sb.sim.pending_orders.clear()
 	sb.arm = "board"
 	sb._last_tap_t = -10.0
@@ -462,25 +458,30 @@ func _layout_setup() -> void:
 	sb.set_add_mode(true)
 	sb._refresh_bar()
 	sb._update_selection_marks()
+	sb._show_hint("A hint for the layout check, long enough to wrap on a phone: tap the sea to sail there, tap an enemy to engage her.")
 	sb._refresh_hud()
 
 
+## The HUD's layout: nothing off the screen, the chips and the cards clear of each other, the status sentence and the hint clear
+## of the cards and the chips (toasts above the bar's top), the touch targets at the land's minimum.
 func _layout_check(sz: Vector2i) -> void:
 	var tag := "%dx%d" % [sz.x, sz.y]
 	var vp := Rect2(Vector2.ZERO, Vector2(sz))
-	var cap: Rect2 = sb._sel_capsule.get_global_rect()
-	var bar: Rect2 = sb._bar.get_global_rect()
-	var col: Rect2 = sb._sel_sum.get_global_rect()
-	_check(sb._sel_capsule.visible and vp.encloses(cap), "%s: the capsule is on screen (%s)" % [tag, str(cap)])
-	_check(not cap.intersects(bar), "%s: the capsule is clear of the orders bar" % tag)
-	_check(sb._sel_sum.visible and vp.encloses(col) and not col.intersects(bar), "%s: the summary line is on screen, clear of the bar" % tag)
-	var fb: Button = sb._bar.find_child("sea_form_ahead", true, false)
-	_check(fb != null and vp.encloses(fb.get_global_rect()), "%s: the formation capsule is on screen (%s, bar %s)" % [tag, str(fb.get_global_rect()) if fb != null else "-", str(bar)])
-	var narrow := false
-	for b in sb._bar.find_children("*", "Button", true, false):
-		if (b as Button).get_global_rect().size.x < 40.0:
-			narrow = true
-	_check(not narrow, "%s: no squeezed button in the bar" % tag)
+	var h = sb.hud
+	var cards: Rect2 = h.cards_bar.get_global_rect()
+	var chips: Rect2 = h.chips_box.get_global_rect()
+	var info: Rect2 = sb._info.get_global_rect()
+	var hint: Rect2 = sb._hint_lbl.get_global_rect()
+	_check(vp.encloses(cards) and vp.encloses(chips), "%s: the card strip and the command bar are on screen" % tag)
+	_check(not cards.intersects(chips), "%s: the chips are clear of the cards" % tag)
+	_check(vp.encloses(info) and not info.intersects(cards) and not info.intersects(chips), "%s: the status sentence is clear of the cards and chips (%s, cards %s)" % [tag, str(info), str(cards)])
+	_check(sb._hint_lbl.visible and vp.encloses(hint) and not hint.intersects(cards) and not hint.intersects(chips) and not hint.intersects(info), "%s: the hint is clear of the cards, chips and sentence" % tag)
+	var small := ""
+	for c in h.chips_box.get_children():
+		if c is AbilityChip and (c as Control).visible and ((c as Control).size.y < 34.0 or (c as Control).size.x < 36.0):
+			small += str((c as Control).name) + " "
+	_check(small == "", "%s: every chip at least 36 x 34 px (%s)" % [tag, small])
+	_check(h.add_button.size.y >= 36.0 and h.pause_button.size.y >= 36.0 and h.menu_button.size.y >= 36.0 and h.book_button.size.y >= 36.0, "%s: the top bar's buttons are touch sized" % tag)
 	if shots_dir != "" and DisplayServer.get_name() != "headless":
 		var img := root.get_texture().get_image()
 		img.save_png("%s/select_%s_%s.png" % [shots_dir, "3d" if v3d else "2d", tag])

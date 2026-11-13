@@ -38,18 +38,18 @@ func _process(_d: float) -> bool:
 	if _frame == 8:
 		var gal: bool = sb.selection.size() > 0 and sb.sim.u_state[sb.selection[0]] == SeaSim.S_SAIL
 		_check(gal, "a ship of the player's is selected")
-		var full := _btn("sea_full")
-		_check(full != null and full.get_meta("seg_value", "sea_full") == "sea_full", "the stroke buttons exist")
-		var texts := ""
-		for b in sb.find_children("*", "Button", true, false):
-			texts += (b as Button).text + "|"
-		_check(texts.contains("Dash") and texts.contains("Cruise") and texts.contains("Rest") and not texts.contains("Full sail"),
-			"the sail buttons are the stroke: " + texts)
-		_check(_btn("sea_round") == null and _btn("sea_grape") == null, "no shot kinds for a galley")
-		_btn("sea_stop").pressed.emit()
+		var h = sb.hud
+		var sail = h.chip("sail")
+		_check(sail.visible and sail.label_name == "Stroke", "the sail chip is the stroke chip")
+		var words := ""
+		for r in h.extra_rows["sail"]:
+			words += str(r[0]) + "|"
+		_check(words == "Dash|Cruise|Rest|", "the stroke's rows are dash, cruise, rest: " + words)
+		_check(not h.chip("shot").visible, "no shot kinds for a galley")
+		sb._on_toggle_set("sail", 0)
 		sb.sim.step()
 		_check(sb.sim.s_sail[sb.selection[0]] == 0, "Rest sets the stroke to 0")
-		_btn("sea_full").pressed.emit()
+		sb._on_toggle_set("sail", 2)
 		sb.sim.step()
 		_check(sb.sim.s_sail[sb.selection[0]] == 2, "Dash sets the stroke to 2")
 		sb.speed_q = 4

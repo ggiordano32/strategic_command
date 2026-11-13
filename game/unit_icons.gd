@@ -296,6 +296,37 @@ static func draw_glyph(ci: CanvasItem, icon: int, c: Vector2, s: float, col: Col
 			UIIcons.draw_icon(ci, ["hat", "knife", "cross", "feathers"][icon - 35], Rect2(c - Vector2(s, s), Vector2(s, s) * 2.0), col)
 		20, 21, 22:  # heroes and agents (sim/unit_types.gd CHARS): crown, dagger, scroll (game/ui_icons.gd)
 			UIIcons.draw_icon(ci, ["crown", "dagger", "scroll"][icon - 20], Rect2(c - Vector2(s, s), Vector2(s, s) * 2.0), col)
+		40, 41, 42:  # sea (game/sea_hud.gd): 40 a small sailer (a hull, one mast, a fore-and-aft sail), 41 a ship (two masts, square sails), 42 a ship of the line (three masts, a row of gunports)
+			var hl := PackedVector2Array([c + Vector2(-0.95, 0.35) * s, c + Vector2(0.95, 0.35) * s, c + Vector2(0.62, 0.8) * s, c + Vector2(-0.62, 0.8) * s])
+			ci.draw_colored_polygon(hl, col)
+			var nm := 1 if icon == 40 else (2 if icon == 41 else 3)
+			for mi in nm:
+				var mx := (-0.55 + 0.55 * mi) * s if nm == 3 else ((-0.3 + 0.6 * mi) * s if nm == 2 else 0.0)
+				ci.draw_line(Vector2(c.x + mx, c.y - 0.9 * s), Vector2(c.x + mx, c.y + 0.35 * s), col, w * 0.8, true)
+				var sw := (0.34 if nm == 3 else (0.4 if nm == 2 else 0.5)) * s
+				if icon == 40:
+					ci.draw_colored_polygon(PackedVector2Array([Vector2(c.x + mx + 0.05 * s, c.y - 0.85 * s), Vector2(c.x + mx + 0.05 * s + sw, c.y + 0.25 * s),
+						Vector2(c.x + mx + 0.05 * s, c.y + 0.25 * s)]), col)
+				else:
+					ci.draw_rect(Rect2(c.x + mx - sw * 0.5, c.y - 0.78 * s, sw, 0.9 * s), col, false, w * 0.9)
+			if icon == 42:
+				for gi in 4:
+					ci.draw_circle(c + Vector2(-0.5 + 0.33 * gi, 0.52) * s, s * 0.07, Color(0, 0, 0, 0.8))
+		43:  # a galley: a long low hull, a ram at the bow and oars
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.95, 0.15) * s, c + Vector2(0.75, 0.15) * s, c + Vector2(1.0, 0.0) * s, c + Vector2(0.75, 0.4) * s,
+				c + Vector2(-0.8, 0.4) * s]), col)
+			for oi in 5:
+				var ox := (-0.6 + 0.3 * oi) * s
+				ci.draw_line(c + Vector2(ox, 0.4 * s), c + Vector2(ox - 0.18 * s, 0.9 * s), col, w * 0.7, true)
+			ci.draw_line(c + Vector2(-0.1, 0.15) * s, c + Vector2(-0.1, -0.75) * s, col, w * 0.7, true)
+			ci.draw_rect(Rect2(c + Vector2(-0.35, -0.7) * s, Vector2(0.5, 0.45) * s), col, false, w * 0.8)
+		44:  # a dugout canoe: a slender crescent and a paddle
+			ci.draw_arc(c + Vector2(0, -0.35) * s, 0.95 * s, 0.35, PI - 0.35, 12, col, w * 1.5, true)
+			ci.draw_line(c + Vector2(0.15, -0.2) * s, c + Vector2(0.65, 0.85) * s, col, w * 0.8, true)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.55, 0.7) * s, c + Vector2(0.85, 0.8) * s, c + Vector2(0.7, 1.0) * s]), col)
+		45:  # a fire ship: a hull under a flame
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.9, 0.4) * s, c + Vector2(0.9, 0.4) * s, c + Vector2(0.6, 0.85) * s, c + Vector2(-0.6, 0.85) * s]), col)
+			UIIcons.draw_icon(ci, "fire", Rect2(c + Vector2(-0.55, -0.95) * s, Vector2(1.1, 1.3) * s), col)
 		_:
 			ci.draw_circle(c, s * 0.3, col)
 

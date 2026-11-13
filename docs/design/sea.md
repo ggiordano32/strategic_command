@@ -1479,3 +1479,7 @@ Shots: `~/.cache/sc_seasel/shots/select_{2d,3d}_{1280x720,844x390}.png`.
 **Open.** No group formation for ships that are not in line to begin with beyond the slot assignment (abreast takes the selection order, not the nearest
 slot, so crossing courses are possible); no formation held after arrival (each ship gets a plain course order); the summary line wraps to two lines in
 the 136 px column; no device check of the long press.
+
+**The HUD (2026-11-13).** The sea battle's HUD is the land's, with the sea's chips, cards, marks and result table:
+`docs/design/ui.md` "The sea battle HUD in line with the land's (as built, 2026-11-13)". The orders bar, the speed capsule, the left card
+column, the Leave button and the selection capsule described above are replaced by it (the orders and their handlers are the same).

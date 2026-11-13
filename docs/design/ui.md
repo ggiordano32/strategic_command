@@ -2226,3 +2226,75 @@ The owner: "yes it should call out winning and losing missile and melee deaths s
 - **Gallery**: the icons are in the icon gallery sheet, a "Status marks" strip at the bottom of `docs/screenshots/icons.png`, regenerated with `godot --script res://tests/icon_gallery.gd` (a window).
 - **Tests**: `status_marks_test` (a warrior unit winning its melee while three bowmen units shoot it shows winning plus under fire and never losing, the plate's numbers add up to the alive deltas every second, priority with four states, the hover plate appears after 0.4 s, follows, closes; the card's mark finds its unit), `hud_fit_test` (both sizes), `battle_screen_test`, `v3d_test --quality=high`, `lockstep_test`, `custom_battle_test`.
 - **Known**: the split is derived (see above), not counted by the sim; a unit shot by shooters that are themselves in melee gets those deaths as melee; the hover plate on a card shows over the unit, which can be off screen; no device check.
+
+### The sea battle HUD in line with the land's (as built, 2026-11-13)
+
+The owner: "I want to take a pass at the ship battle UI as well. We should bring it more in line with the battlefield UI."
+He approved all thirteen changes of the side-by-side page. View only: nothing under `sim/`, `campaign/` or `game/net/`;
+no hash or pin moved. The sea battle now uses **the land Hud itself** (`game/hud.gd`) over a stand-in sim, with the sea's
+content put in its places by `game/sea_hud.gd` (`SeaHud extends hud.gd`; `Shim` gives `build` the counts and sides, and the
+land's one unit type for every ship, which `SeaHud` then overrides). `game/sea_battle.gd` wires the HUD's signals to the sea's
+orders and feeds it the sea sim's state. The land HUD is unchanged: the hooks added to `hud.gd` are `extra_rows` (a chip key's
+option rows), `book_word`, `wx_sea` / `wx_extra` (the sea's weather plate), the sea chips' keys in `CLUSTER_OF`, and a `sea`
+flag on `Controls`; `status_marks.gd` gains two kinds; `unit_icons.gd` six glyphs; `battle_menu.gd` a Key entry for a battle
+that has `menu_key()`.
+
+1. **The top bar** is the land's: the wood band and gold rule, Withdraw (a confirm popover, then leave: it counts as lost),
+   Ships (the Units button, the ship book), the Key chit (the lines on the water), Keys, the map and follow chits (3D),
+   Pause, the speed button and the menu. The wind rose (drawn by `SeaBattle._draw_rose`, with the battle clock) sits at the
+   left in the readout's place, the weather chip beside it; the desktop's emblem and battle name as on land. No Orders or
+   Paths at sea.
+2. **Pause and speed** are the land's: the Pause / Play button and the speed button with its slider (0.5x to 4x; co-op: a vote,
+   released = proposed). Keys: Space or P pause, + and - step the speed, a digit 1 to 3 sets 1x, 2x, 4x while it is not a
+   control group's.
+3. **Ship cards** are the land's card strip and `CardFace` (`SeaHud.SeaFace extends CardFace`): the class glyph as the marker
+   (small sailer, ship, ship of the line, galley, canoe, fire ship), the name, the crew bar with its count, the hull as the
+   thin stone bar over it (red under a third or burning), the rigging as a line through the crew bar's top, the two broadside
+   gauges along its foot (gold when loaded, filling while reloading), the shot kind at the right ("Rnd", "Chn", "Grp"), a state
+   word (Boarding, Grappled, Ablaze, Dousing, Fire, Fleeing, Battle sail, Hove to, Struck, Sunk, Taken, Fled), the marks, the
+   control-group tab, gold brackets when picked, drag to reorder, long press for her ship-book page, hold fire as a struck
+   glyph. A struck ship is the yellow (routing) card, a fleeing one the pale blue, a burning or badly hurt one the orange.
+4. **The command bar** is the land's chips in its clusters, with More, the options popover and the long-press explanation (its
+   link reads "Ship book"): Move: **Sail** (Full sail / Battle sail / Heave to; a galley's **Stroke**: Dash / Cruise / Rest),
+   **Formation** (Line abreast / Line ahead / As they are: shown with two ships or more), **Hold**; Shoot: **Shot** (Round /
+   Chain / Grape), **Fire** (At will / Hold fire); Fight: **Board** (lit while armed), **Flee**; Kit: **Douse** (while a
+   selected ship burns), **Light her** (a fire ship), **Gift** (co-op); Groups. A chip not every selected ship has is dimmed. The
+   tips are the ship book's order help (`SeaBook.order_help`), the shot ranges those of the first selected ship's guns.
+5. **Group buttons**: All, Big (frigates and up), Small (sloops, brigantines), Oars (galleys and canoes), Fire (fire craft),
+   None, and Add (the land's toggle; the long press on a ship still enters add mode). A class with no ship of ours is hidden.
+6. **The menu** is the land's `BattleMenu` (Resume, Options, How to play, Chips, Controls, Key, Leave the battle with its
+   confirm); a solo battle waits while it, the Keys page or the ship book is open.
+7. **The Keys page** lists the sea's inputs only (`Controls.SEA_BINDINGS`, `Controls.sea`), with a sea Chips section.
+8. **The Go bar** (touch only: `UiScale.is_touch()`, or `test_touch`): a tap on the water with ships selected places a ghost
+   (a ring and a heading tick at each ship's place in the chosen formation, a dashed line from the ship) and the land's place bar
+   with **Go** and **X** (Run and Waypoint are hidden at sea); a tap on the sea again moves it; Go sends the order and the
+   selection stays; after any order batch the land's **Undo toast** names it for six seconds (up to five batches; Undo gives
+   each ship her sail setting, shot, fire, douse and course or target back by re-issuing the old orders). Attacks, boarding, the
+   chips and the placing of ships in the deployment order at once. A desktop's left click orders at once as before and a right
+   click on the sea or an enemy orders at once too (the right drag still turns the table in 3D).
+9. **Status marks** (`game/sea_marks.gd`, derived from the sea sim, nothing added to it; drawn by the land's
+   `StatusMarks.draw_mark` on the ship's marker and the card): a flame (burning, or a fire ship lit), a **drop over waves** (taking
+   water: her hull fell by 4 % of its start over the last 10 sim seconds), up and down triangles (winning or losing the
+   boarding fight she is in: the crew each side lost in the last 10 s, margin the larger of 3 men and a twentieth of her crew;
+   pulsing under a third of her crew), a **lowered flag** (struck). Hover (desktop, 0.4 s) or a long press (0.35 s) on the mark row
+   or a card's mark shows the plate with the sentences ("Taking water: her hull is at 40 % and fell 15.0 % of its start in the
+   last 10 s, sinking in about 26 s at this rate.").
+10. **The weather chip and plate**: the land's chip (always there at sea: "Clear" when the scenario has none) and plate with
+    `Weather.effects(w, true)` (guns reload slower, the lookouts' sight) and then the wind: "Wind from the east, a fresh breeze",
+    "55 % of her speed dead upwind, 75 % at 45 degrees, 100 % from the beam aft ... no tacking, she sails straight to her goal",
+    "Galleys and canoes row: the wind does not change their speed."
+11. **The result card** is the land's: Victory / Defeat over a table, one row per ship of each fleet (name, crew, crew lost, hull
+    left, hull lost, kills, fate: Afloat, Struck, Sunk, Taken, Fled) and a total row, Close and Continue.
+12. **Toasts and layout**: the status sentence and the hint are toasts above the top of the bar's content (and above the Undo
+    toast and the Go bar), never on a card or a chip; they sit under the popovers; the deployment bar is the land's panel
+    under the top bar's rule (the countdown, the formation capsule and Start battle in one row; its weather line); the Key panel
+    and the deck inset start under the bar. At 844 x 390 nothing overlaps (hud_fit_test).
+13. **Control groups**: the land's chips and keys: the digit selects (again within 0.4 s centres the camera), Ctrl+digit sets,
+    Shift+digit adds, the + chip makes the next group, a held chip sets, adds or clears.
+
+**Tests.** `tests/sea_hud_test.gd` (2D and `-- --sea-view=3d`), `hud_fit_test` (`_sea_fit`, also alone with `-- --sea-only`:
+the sea HUD at 844 x 390, 1180 x 820 and 1280 x 720), and the updated `sea_screen_test`, `sea_select_test`, `sea_help_test`,
+`sea_galley_view_test`, `battle_theme_test`. Shots: `tests/ui_sea_shot.gd`.
+
+**Known.** The ship card's second line is dense at 84 px (the gauges and the rigging are 2 to 3 px bars); the Orders overlay
+(show every ship's course) has no sea twin; no device check; the Key button's icon is the land's "details" page.

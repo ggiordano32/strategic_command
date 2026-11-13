@@ -21,6 +21,8 @@ const Kit := preload("res://game/campaign/ui_kit.gd")
 const UiScale := preload("res://game/ui_scale.gd")
 const AbilityChip := preload("res://game/ability_chip.gd")
 const Traits := preload("res://game/unit_traits.gd")
+const SeaBattle := preload("res://game/sea_battle.gd")
+const SeaChecks := preload("res://tests/sea_checks.gd")
 
 const SIZES := [[780, 360, true], [844, 390, true], [393, 851, true], [1180, 820, false], [1280, 720, false], [2560, 1440, false]]
 const GAP := 5.0
@@ -700,6 +702,13 @@ func _open_chip(c: AbilityChip) -> void:
 
 
 func _run() -> void:
+	if "--sea-only" in OS.get_cmdline_user_args():
+		await _sea_fit()   # (the sea HUD alone: a quick run)
+		UiScale._dpr_override = -1.0
+		UiScale._touch_override = -1
+		print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
+		quit(0 if failures == 0 else 1)
+		return
 	var by_role := _types_by_role()
 	_check(by_role.size() >= 8, "a row of each role found (%d roles)" % by_role.size())
 	var sc := _scenario(by_role)
@@ -769,6 +778,7 @@ func _run() -> void:
 	await _resize_check(by_role)
 	await _siege()
 	await _views_check(sc, by_role)
+	await _sea_fit()
 	UiScale._dpr_override = -1.0
 	UiScale._touch_override = -1
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
@@ -1196,3 +1206,106 @@ func _siege() -> void:
 			all_mine.append(u)
 	await _pick(all_mine)
 	await _fit("siege: everything")
+
+
+## (2026-11-13) The sea battle's HUD (the land's, game/sea_hud.gd; docs/design/ui.md "The sea battle HUD in line with the land's")
+## at the phone (844x390), a tablet (1180x820) and a desktop (1280x720): the top bar's controls inside the viewport, clear of
+## each other and of the rose and the weather chip, touch sized; with three ships selected the cards and the chips are inside the
+## viewport and apart, the status sentence and the hint (toasts) clear of both, the More popover inside; the Go bar and the
+## Undo toast clear of the chips and the cards; the deployment bar clear of the top bar.
+func _sea_fit() -> void:
+	for sz in [[844, 390, true], [1180, 820, false], [1280, 720, false]]:
+		var tag := "sea %dx%d" % [sz[0], sz[1]]
+		await _resize(sz[0], sz[1], sz[2])
+		var scn := SeaChecks.scenario("sloops_galleon")
+		scn["ai_sides"] = [0, 1]
+		scn["deploy_time"] = 30
+		var sb := SeaBattle.new()
+		sb.scenario = scn
+		sb.seed_value = 5
+		sb.view_3d = true
+		sb.speed_q = 0
+		root.add_child(sb)
+		await _frames(8)
+		var h = sb.hud
+		var vp: Vector2 = root.get_visible_rect().size
+		var full := Rect2(Vector2.ZERO, vp).grow(0.5)
+		# The deployment bar under the top bar.
+		_check(h.deploy_panel.visible and full.encloses(h.deploy_panel.get_global_rect()), "%s: the deployment bar is on screen (%s)" % [tag, str(h.deploy_panel.get_global_rect())])
+		_check(h.deploy_panel.get_global_rect().position.y >= h.bar_rule.get_global_rect().end.y, "%s: the deployment bar sits under the top bar's rule" % tag)
+		_check(h.form_seg != null and h.form_seg.get_child_count() == 3 and full.encloses(h.form_seg.get_global_rect()), "%s: its formation capsule is inside the bar" % tag)
+		sb.deploy_ready()
+		for i in 12:
+			sb.sim.step()
+		await _frames(4)
+		var mine: Array[int] = []
+		for u in sb.sim.n_units:
+			if sb.sim.u_side[u] == sb.player_side:
+				mine.append(u)
+		sb.selection = mine.duplicate()
+		sb._refresh_bar()
+		sb._show_hint("A hint that is long enough to wrap on a phone: tap the sea to sail there, tap an enemy to engage her.")
+		await _frames(6)
+		var bad: Array[String] = []
+		var prev := Rect2()
+		for c in h._top.get_children():
+			if not (c as Control).visible:
+				continue
+			var r: Rect2 = (c as Control).get_global_rect()
+			if not full.encloses(r):
+				bad.append("%s past the viewport %s" % [c.name, str(r)])
+			if prev.size != Vector2.ZERO and r.position.x < prev.end.x - 0.5:
+				bad.append("%s overlaps its left neighbour" % c.name)
+			if r.size.y < 36.0 or r.size.x < 36.0:
+				bad.append("%s under the touch minimum %s" % [c.name, str(r.size)])
+			prev = r
+		var left: Rect2 = h._left.get_global_rect()
+		var first_top: Rect2 = Rect2()
+		for c in h._top.get_children():
+			if (c as Control).visible:
+				first_top = (c as Control).get_global_rect()
+				break
+		if left.end.x > first_top.position.x + 0.5:
+			bad.append("the rose and the weather chip (%s) reach the buttons (%s)" % [str(left), str(first_top)])
+		_check(bad.is_empty(), "%s: the top bar's controls are inside the viewport, clear of each other, touch sized (%s)" % [tag, ", ".join(bad)])
+		_check(h.withdraw_sea_button.visible and h.book_button.text == "Ships" and h.controls_button.visible and h.menu_button.visible and h.pause_button.visible
+			and h.speed_button.visible and not h.orders_button.visible, "%s: Withdraw, Ships, Keys, Pause, the speed button and the menu are on the bar" % tag)
+		var cards: Rect2 = h.cards_bar.get_global_rect()
+		var chips: Rect2 = h.chips_box.get_global_rect()
+		var info: Rect2 = sb._info.get_global_rect()
+		var hint: Rect2 = sb._hint_lbl.get_global_rect()
+		_check(full.encloses(cards) and full.encloses(chips) and not cards.intersects(chips), "%s: the cards and the chips are inside the viewport and apart" % tag)
+		_check(full.encloses(info) and not info.intersects(cards) and not info.intersects(chips) and full.encloses(hint) and not hint.intersects(cards)
+			and not hint.intersects(chips) and not hint.intersects(info), "%s: the status sentence and the hint are clear of the cards and the chips" % tag)
+		var small := ""
+		for c in h._chip_order:
+			var ch := c as Control
+			if ch.is_visible_in_tree() and (ch.size.y < 34.0 or ch.size.x < 36.0):
+				small += ch.name + " "
+		_check(small == "", "%s: every chip at least 36 x 34 px (%s)" % [tag, small])
+		for k in h._cards:
+			var cr: Rect2 = (h._cards[k] as Control).get_global_rect()
+			if cr.size.x < 56.0 or cr.size.y < 30.0:
+				small += "card%d " % k
+		_check(small == "", "%s: every card at least 56 x 30 px (%s)" % [tag, small])
+		if h.more_button.visible:
+			h._set_more_open(true)
+			await _frames(2)
+			_check(h.more_panel.visible and full.encloses(h.more_panel.get_global_rect()), "%s: the More popover is inside the viewport" % tag)
+			h._set_more_open(false)
+		# The Go bar (a touch screen) and the Undo toast.
+		sb.test_touch = true
+		sb._tap(sb.v3.project(sb._pos(mine[0]) + Vector2(0, -300), 0.0))
+		await _frames(4)
+		var pb: Rect2 = h.place_bar.get_global_rect()
+		_check(sb._ghost_on and h.place_bar.visible and full.encloses(pb) and not pb.intersects(chips) and not pb.intersects(cards),
+			"%s: the Go bar is inside the viewport, clear of the chips and the cards (%s)" % [tag, str(pb)])
+		_check(not h.place_run.visible and not h.place_wp.visible and h.place_go.size.y >= 36.0 and h.place_x.size.x >= 36.0, "%s: Go and X, touch sized" % tag)
+		sb._ghost_go()
+		await _frames(4)
+		var ut: Rect2 = h.undo_toast.get_global_rect()
+		_check(h.undo_wanted() and h.undo_toast.visible and full.encloses(ut) and not ut.intersects(chips) and not ut.intersects(cards),
+			"%s: the Undo toast is clear of the chips and the cards (%s)" % [tag, str(ut)])
+		_check(h.undo_button.size.y >= 36.0, "%s: the Undo button is touch sized" % tag)
+		sb.queue_free()
+		await _frames(4)

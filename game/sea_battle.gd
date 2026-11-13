@@ -22,11 +22,13 @@ extends Node2D
 ## to sail there (a straight course, drawn; the wind changes her speed,
 ## not her course), tap an enemy to engage her (broadside on, focused fire) or,
 ## with Board armed, to lay alongside and board; one finger drags the view,
-## two pinch to zoom (the wheel zooms too). The bottom bar sets the
-## selected ships' sails (full / battle / heave to), shot (round / chain /
-## grape), fire at will, target, board, hold course, flee. The left column
-## lists your ships (hull, crew, rigging, loaded broadsides); the wind rose
-## sits top left.
+## two pinch to zoom (the wheel zooms too). Since 2026-11-13 the HUD is the
+## land's (game/sea_hud.gd, docs/design/ui.md "The sea battle HUD in line with
+## the land's"): the chips set the selected ships' sails (full / battle / heave
+## to), shot (round / chain / grape), fire at will, board, hold course, flee; the
+## card strip lists your ships (crew, hull, rigging, loaded broadsides, marks);
+## the wind rose sits top left; on a touch screen a tap on the sea places a
+## ghost and the Go bar.
 ##
 ## The 3D view (stage D1, `--sea-view=3d`, docs/design/sea.md "The sea battle in 3D, stage D1"): game/sea_view3d.gd draws the sea, the
 ## ships and the orders in a 3D room with a camera of its own in place of the layers below; the HUD, the input decisions and co-op are
@@ -66,6 +68,11 @@ const SeaBook := preload("res://game/sea_book.gd")
 const Lockstep := preload("res://sim/lockstep.gd")
 const SeaView3D := preload("res://game/sea_view3d.gd")
 const Controls := preload("res://game/controls.gd")
+const SeaHud := preload("res://game/sea_hud.gd")
+const SeaMarks := preload("res://game/sea_marks.gd")
+const StatusMarks := preload("res://game/status_marks.gd")
+const BattleMenu := preload("res://game/battle_menu.gd")
+const UiScale := preload("res://game/ui_scale.gd")
 const BrassRule := preload("res://game/brass_rule.gd")
 
 const TICK_SEC := 0.1
@@ -147,20 +154,31 @@ var _props: Node2D
 var _ships: Node2D
 var _sky: Node2D
 var _hud: CanvasLayer
-var _cards: VBoxContainer
-var _bar: HFlowContainer
+var hud: SeaHud                    # the land HUD over the sea (game/sea_hud.gd)
+var menu = null                    # the land's Menu (game/battle_menu.gd)
+var _menu_resume := -1             # solo: the speed to go back to when the menu / Keys page closes
+var _speed_back := 4               # the speed Pause goes back to
 var _info: Label
-var _clock_lbl: Label
 var _msg_lbl: Label
 var _rose: Control
-var _speed_btns: Array = []
-var _speed_seg: Kit.Segmented = null   # the speed capsule (lit: the speed in force)
-var _speed_lit := -1
-var _key_btn: Button = null
 var _key_panel: PanelContainer = null
 var _end_panel: PanelContainer
-var _leave_dlg: PanelContainer
-var _card_nodes := {}
+var marks := SeaMarks.new()        # the status marks (game/sea_marks.gd)
+var _plate: PanelContainer = null  # the mark plate (hover / long press)
+var _plate_ship := -1
+var _plate_until := 0.0
+var _mh_cand := -1                 # desktop hover on a mark row
+var _mh_since := 0.0
+var _groups := {}                  # control groups: n (1..9) -> Array[int] of ships (view state of this peer)
+var _grp_last := -1
+var _grp_last_t := -10.0
+var _undo_stack: Array = []        # batches: {"label": String, "ships": {ship: snapshot}}
+var _ghost_on := false             # the Go bar: a ghost of the ships at the tapped place (touch)
+var _ghost_pt := Vector2.ZERO      # ... that place, metres
+var _ghost_ships: Array[int] = []
+var test_touch := false            # testing aid: orders go through the Go bar as on a touch screen
+var _rmb_pos := Vector2.ZERO
+var _rmb_moved := false
 var _inset: Control                # the deck melee inset (N3b)
 var _inset_m := -1                 # the boarder (melee slot) shown
 var _inset_end := ""               # the outcome shown after it ends
@@ -205,47 +223,19 @@ var _press_shift := false          # Shift was held when this press began (a dra
 var _lp_fired := false             # the long press on a ship fired: the release is not a tap
 var _last_card := -1
 var _last_card_t := -10.0
-var _sel_capsule: PanelContainer = null
-var _cap_label: Label = null
-var _sel_sum: Label = null
-var _card_lit := {}                # ship -> the card wears the selected rim
-var _rim_on: StyleBox = null
-var _rim_off: StyleBox = null
 var _calpha := 1.0                 # co-op: interpolation between the last two ticks
-var _hud_shim = null
-var _sc: ScrollContainer = null
 var _cont_btn: Button = null
 # order help (tooltips, the long-press card, the hint line) and the Ship book
 var book: SeaBook = null
-var _book_btn: Button = null
 var _book_resume := -1             # solo: the speed to go back to when the book closes
 var _hint_lbl: Label = null
 var _hint_t := 0.0
-var _help_card: PanelContainer = null
-var _help_catch: Control = null
-var _lp_token := 0                 # long press on an order button: the press being timed
-var _lp_swallow := false           # ... fired, so the release is not a tap
 var _pct_shown := {}               # sail setting -> clock when its speed % first showed in the status line
-var _bar_fire := 0                 # (Douse) the selection's burning / dousing bits the bar was built for
+var _bar_fire := 0                 # (Douse) the selection's burning / dousing bits the chips were set for
 var input_counts := {}             # telemetry counters of this battle's inputs ("douse")
 const LONG_HELP := 0.5
 const HINT_SEC := 3.0
 const PCT_SEC := 6.0
-
-
-## What game/coop_hud.gd needs of a HUD (the land Hud's names).
-class HudShim:
-	extends RefCounted
-	var pause_button: Control
-	var speed_button: Control
-	var speed_panel: Control
-	var bottom_px := 96.0
-
-	func add_ui_control(_c: Control) -> void:
-		pass  # (its panels stop touches themselves)
-
-	func bottom_height() -> float:
-		return bottom_px
 
 
 func _ready() -> void:
@@ -392,6 +382,12 @@ func _long_press_tick() -> void:
 	var p: Vector2 = _touch.values()[0]
 	if p.distance_to(_press_pos) > DRAG_PX:
 		return
+	var mk := _mark_at(_press_pos)
+	if mk >= 0:
+		_lp_fired = true
+		_count("marks_plate")
+		_show_plate(mk, 4.5)   # (a long press on a ship's marks: what they mean)
+		return
 	var s := v3.ship_at(_press_pos) if v3 != null else _ship_at(_world(_press_pos))
 	if s < 0 or sim.u_side[s] != player_side or sim.u_state[s] != SeaSim.S_SAIL:
 		return
@@ -406,7 +402,7 @@ func _long_press_tick() -> void:
 		_refresh_bar()
 	else:
 		toggle_ship(s)
-	_update_capsule()
+	_update_selection_marks()
 
 
 func _alpha() -> float:
@@ -719,6 +715,21 @@ func _draw_ships() -> void:
 				_ships.draw_circle(sp, (1.2 + 1.5 * fl) * lw + 0.6, Color(1, 0.95, 0.6, 0.5 + 0.5 * fl))
 	# Orders: courses, targets, the selection.
 	_draw_orders(lw)
+	if _ghost_on:
+		_draw_ghost_2d(lw)
+	# Status marks over the ships.
+	var mt := Time.get_ticks_msec() / 1000.0
+	for s in sim.n_units:
+		var ms := marks.marks_of(sim, s)
+		if ms.is_empty():
+			continue
+		var md := MARK_D * lw
+		var ln2 := float(ST.stat(sim.s_type[s], "len")) * VIS
+		var mc := _draw_pos(s) + Vector2(0, -(ln2 * 0.5 + 6.0 * lw + md * 0.5))
+		var mx := mc.x - ((ms.size() * md + (ms.size() - 1) * md * 0.15) * 0.5) + md * 0.5
+		for m in ms:
+			StatusMarks.draw_mark(_ships, str(m), Vector2(mx, mc.y), md, mt)
+			mx += md * 1.15
 	if _boxing:
 		var r2 := Rect2(_box_a, _box_b - _box_a).abs()
 		_ships.draw_rect(r2, Color(1, 1, 1, 0.12))
@@ -1043,6 +1054,35 @@ func course_points(s: int) -> PackedVector2Array:
 	return PackedVector2Array([_pos(s), g])
 
 
+func _draw_rose() -> void:
+	var h := _rose.size.y if _rose.size.y > 10.0 else 42.0
+	var c := Vector2(22, h * 0.5)
+	var r := minf(h * 0.5 - 3.0, 18.0)
+	_rose.draw_circle(c, r + 3, Color(0, 0, 0, 0.45))
+	_rose.draw_arc(c, r, 0, TAU, 32, Color(1, 1, 1, 0.6), 1.5, true)
+	var yaw := v3.yaw if v3 != null else 0.0   # (3D: the rose turns with the table, north where north is)
+	for i in 4:
+		var a := i * PI / 2.0 - PI / 2.0 + yaw
+		_rose.draw_line(c + Vector2(cos(a), sin(a)) * (r - 4), c + Vector2(cos(a), sin(a)) * r, Color(1, 1, 1, 0.6), 1.5)
+	if v3 != null:
+		_rose.draw_string(ThemeDB.fallback_font, c + Vector2(0, -1).rotated(yaw) * (r - 6) + Vector2(-3.0, 3.5), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.8))
+	else:
+		_rose.draw_string(ThemeDB.fallback_font, c + Vector2(-3.5, -r + 10), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.8))
+	var wt := _wind_to().rotated(yaw)
+	var tail := c - wt * (r - 3)
+	var tip := c + wt * (r - 3)
+	_rose.draw_line(tail, tip, SeaKey.col("wind"), 2.5, true)
+	var side := Vector2(-wt.y, wt.x)
+	_rose.draw_colored_polygon(PackedVector2Array([tip + wt * 2, tip - wt * 7 + side * 5, tip - wt * 7 - side * 5]), SeaKey.col("wind"))
+	var brg := SeaSim.angle_to_bearing(sim.w_from)
+	var names := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+	var nm: String = names[int(round(brg / 45.0)) % 8]
+	var force := "light" if sim.w_str < 40 else "moderate" if sim.w_str < 65 else "fresh" if sim.w_str < 85 else "strong"
+	var secs := sim.tick / 10
+	_rose.draw_string(ThemeDB.fallback_font, Vector2(48, h * 0.5 - 2), "Wind from %s" % nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
+	_rose.draw_string(ThemeDB.fallback_font, Vector2(48, h * 0.5 + 12), "%s  %d:%02d" % [force, secs / 60, secs % 60], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.8, 0.85, 0.9))
+
+
 func _draw_sky() -> void:
 	var zoom := camera.zoom.x
 	var lw := 1.0 / maxf(zoom, 0.15)
@@ -1096,345 +1136,6 @@ func _draw_sky() -> void:
 
 
 # --------------------------------------------------------------------- HUD ---
-
-func _build_hud() -> void:
-	_hud = CanvasLayer.new()
-	_hud.layer = 5
-	add_child(_hud)
-	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud.add_child(root)
-	if v3 != null:
-		_marks = Control.new()
-		_marks.name = "sea_marks"
-		_marks.set_anchors_preset(Control.PRESET_FULL_RECT)
-		_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_marks.draw.connect(_draw_marks)
-		root.add_child(_marks)
-	# Top bar: the wind rose, title and clock, speed, leave.
-	var top := HBoxContainer.new()
-	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top.offset_left = 6
-	top.offset_right = -6
-	top.offset_top = 4
-	top.add_theme_constant_override("separation", 6)
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(top)
-	var desk := BTheme.desktop(get_viewport_rect().size.x)
-	if desk:
-		var em := Kit.emblem(CData.pack, 40.0)
-		em.name = "bar_emblem"
-		em.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		em.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		top.add_child(em)
-	_rose = Control.new()
-	_rose.custom_minimum_size = Vector2(150, 56)
-	_rose.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_rose.draw.connect(_draw_rose)
-	top.add_child(_rose)
-	var mid := VBoxContainer.new()
-	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mid.add_theme_constant_override("separation", 0)
-	top.add_child(mid)
-	# Desktop: the setting's emblem at the left of the bar and the title in the title face (18); phones as before.
-	var tl: Label = Kit.title(title_text, 18) if desk else Kit.label(title_text, Kit.FONT_SMALL, Kit.COL_GOLD)
-	tl.name = "sea_title"
-	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	tl.clip_text = true
-	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mid.add_child(tl)
-	_clock_lbl = Kit.label("0:00", Kit.FONT_SMALL, Color.WHITE)
-	_clock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_clock_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mid.add_child(_clock_lbl)
-	# The speeds: one capsule (II 1x 2x 4x, the one in force lit); each press acts, even on the lit one (II toggles).
-	_speed_lit = SPEEDS.find(speed_q)
-	_speed_seg = BTheme.capsule([["II", 0], ["1x", 1], ["2x", 2], ["4x", 3]], func(i: int): _on_speed(SPEEDS[i]), "sea_speed",
-		Kit.FONT_SMALL, 40.0, 34.0, _speed_lit)
-	var stips := [["Pause", "Hold the battle (the guns and the wind stop)."], ["Normal speed", "Real time."], ["Twice as fast", "2x."],
-		["Four times as fast", "4x, to close a long chase."]]
-	for i in SPEEDS.size():
-		var sb: Button = _speed_seg.buttons()[i]
-		Kit.tip(sb, stips[i][0], stips[i][1])
-		_speed_btns.append(sb)
-	top.add_child(_speed_seg)
-	if v3 != null:
-		# The camera's chits (3D): the map camera (N) and follow the selected ship.
-		_map_btn = Kit.icon_button("", "compass", func(): _map_toggle(), 46, Kit.FONT_SMALL)
-		_map_btn.name = "sea_map"
-		_map_btn.toggle_mode = true
-		_map_btn.custom_minimum_size = Vector2(46, 34)
-		BTheme.plate(_map_btn, true)
-		Kit.tip(_map_btn, "Map camera", "Straight down over the whole field, north up (N). Press again to go back to the camera you had. Turning or tilting leaves it.")
-		top.add_child(_map_btn)
-		_follow_btn = Kit.icon_button("", "target", func(): _follow_toggle(), 46, Kit.FONT_SMALL)
-		_follow_btn.name = "sea_follow"
-		_follow_btn.toggle_mode = true
-		_follow_btn.custom_minimum_size = Vector2(46, 34)
-		BTheme.plate(_follow_btn, true)
-		Kit.tip(_follow_btn, "Follow", "The camera follows the selected ship. Dragging the view lets go. A double tap on her card follows her too when she is your only ship or the whole fleet is selected.")
-		top.add_child(_follow_btn)
-	_book_btn = Kit.icon_button("Ships", "units", _open_book, 64, Kit.FONT_SMALL)
-	_book_btn.name = "sea_book_button"
-	Kit.tip(_book_btn, "Ship book", "Points of sail, sails, shot, boarding and every ship's numbers.")
-	_book_btn.custom_minimum_size.y = 34
-	BTheme.plate(_book_btn, false, false, false)
-	top.add_child(_book_btn)
-	_key_btn = Kit.icon_button("Key", "key", func(): _set_key(_key_panel == null or not _key_panel.visible), 60, Kit.FONT_SMALL)
-	_key_btn.name = "sea_key_button"
-	Kit.tip(_key_btn, "Key", "What each line and marker on the water means.")
-	_key_btn.custom_minimum_size.y = 34
-	BTheme.plate(_key_btn, false, false, false)
-	top.add_child(_key_btn)
-	var lv := Kit.button("Leave", _ask_leave, 64, Kit.FONT_SMALL)
-	lv.name = "sea_leave"
-	Kit.tip(lv, "Leave", "Withdraw from the battle. It counts as lost.")
-	lv.custom_minimum_size.y = 34
-	BTheme.plate(lv, false, false, false)
-	top.add_child(lv)
-	var brule := BTheme.bar_rule()
-	brule.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	brule.offset_top = 62.0
-	brule.offset_bottom = 63.0
-	root.add_child(brule)
-	# Event messages under the top bar.
-	_msg_lbl = Kit.label("", Kit.FONT_SMALL, Color.WHITE, true)
-	_msg_lbl.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_msg_lbl.offset_top = 62
-	_msg_lbl.offset_left = 170
-	_msg_lbl.offset_right = -170
-	_msg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_msg_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_msg_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	_msg_lbl.add_theme_constant_override("outline_size", 5)
-	root.add_child(_msg_lbl)
-	# (N3b) The deck melee inset, top right.
-	_inset = Control.new()
-	_inset.name = "sea_deck_inset"
-	_inset.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_inset.mouse_filter = Control.MOUSE_FILTER_STOP
-	_inset.visible = false
-	_inset.draw.connect(_draw_inset)
-	_inset.gui_input.connect(_inset_input)
-	root.add_child(_inset)
-	# Left: your ships.
-	var sc := ScrollContainer.new()
-	_sc = sc
-	sc.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	sc.offset_top = 64 if coop == null else 92  # (co-op: the roster strip above)
-	sc.offset_bottom = -92
-	sc.offset_left = 4
-	sc.offset_right = 140
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	root.add_child(sc)
-	_cards = VBoxContainer.new()
-	_cards.add_theme_constant_override("separation", 3)
-	_cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.add_child(_cards)
-	_sel_sum = Kit.label("", 12, Kit.COL_GOLD, true)
-	_sel_sum.name = "sea_sel_summary"
-	_sel_sum.visible = false
-	_sel_sum.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_cards.add_child(_sel_sum)
-	for s in sim.n_units:
-		if sim.u_side[s] == player_side:
-			var card := _ship_card(s)
-			_cards.add_child(card)
-			_card_nodes[s] = card
-	# Bottom: the selected ships' info and orders.
-	var bot := VBoxContainer.new()
-	bot.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bot.offset_left = 4
-	bot.offset_right = -4
-	bot.offset_bottom = -4
-	bot.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bot.add_theme_constant_override("separation", 2)
-	bot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(bot)
-	_info = Kit.label("", Kit.FONT_SMALL, Color.WHITE, true)
-	_info.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	_info.add_theme_constant_override("outline_size", 4)
-	_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bot.add_child(_info)
-	_hint_lbl = Kit.label("", Kit.FONT_SMALL, Color(0.85, 0.92, 1.0), true)
-	_hint_lbl.name = "sea_hint"
-	_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	_hint_lbl.add_theme_constant_override("outline_size", 4)
-	_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hint_lbl.visible = false
-	_bar = HFlowContainer.new()
-	_bar.add_theme_constant_override("h_separation", 3)
-	_bar.add_theme_constant_override("v_separation", 3)
-	_bar.alignment = FlowContainer.ALIGNMENT_CENTER
-	bot.add_child(_bar)
-	bot.add_child(_hint_lbl)  # (under the row)
-	_key_panel = SeaKey.KeyPanel.new(_side_col(player_side))
-	_key_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_key_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_key_panel.offset_top = 68.0
-	_key_panel.offset_right = -6.0
-	_key_panel.offset_left = -6.0 - minf(340.0, get_viewport_rect().size.x - 12.0)
-	_key_panel.offset_bottom = 68.0 + minf(420.0, get_viewport_rect().size.y - 160.0)
-	_key_panel.toggled.connect(_set_key)
-	_key_panel.visible = SeaKey.load_pref()
-	root.add_child(_key_panel)
-	if not _key_panel.visible and not SeaKey.hinted:
-		SeaKey.hinted = true
-		_show_hint("Not sure what a line means? Tap Key, top right.")
-	_build_select_capsule(root)
-	_build_deploy(root)
-	book = SeaBook.new()
-	book.closed.connect(_book_closed)
-	root.add_child(book)
-	_end_panel = null
-
-
-func _ship_card(s: int) -> Control:
-	var p := PanelContainer.new()
-	if _rim_off == null:
-		_rim_off = Kit.box(Color(0.08, 0.1, 0.12, 0.82), 5, 5)
-		var on := Kit.box(Color(0.12, 0.1, 0.06, 0.9), 5, 5)
-		on.border_color = Kit.COL_GOLD
-		on.set_border_width_all(2)
-		_rim_on = on
-	p.add_theme_stylebox_override("panel", _rim_off)
-	p.custom_minimum_size = Vector2(132, 0)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 1)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p.add_child(v)
-	var nm := Kit.label(_card_name(s), 12, Color.WHITE)
-	nm.name = "nm"
-	nm.clip_text = true
-	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(nm)
-	var bars := Control.new()
-	bars.name = "bars"
-	bars.custom_minimum_size = Vector2(122, 22)
-	bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bars.draw.connect(_draw_card_bars.bind(bars, s))
-	v.add_child(bars)
-	p.gui_input.connect(func(e: InputEvent): _card_input(e, s))
-	return p
-
-
-func _card_name(s: int) -> String:
-	var d: Dictionary = (scenario.get("units", []) as Array)[s]
-	var t := ST.name_of(sim.s_type[s])
-	if d.has("nm"):
-		return "%s (%s)" % [str(d["nm"]), t]
-	return t
-
-
-func _draw_card_bars(c: Control, s: int) -> void:
-	var w := c.size.x - 30.0
-	var vals := [float(sim.s_hull[s]) / sim.s_hull0[s], float(sim.s_crew[s]) / maxi(sim.s_crew0[s], 1),
-		float(sim.s_rig[s]) / maxi(sim.s_rig0[s], 1)]
-	var cols := [Color(0.45, 0.85, 0.4), Color(0.6, 0.75, 1.0), Color(0.95, 0.92, 0.8)]
-	for i in 3:
-		var y := 1.0 + i * 6.5
-		c.draw_rect(Rect2(0, y, w, 5), Color(0, 0, 0, 0.6))
-		c.draw_rect(Rect2(0, y, w * clampf(vals[i], 0.0, 1.0), 5), cols[i])
-	# Broadsides: port and starboard, full when loaded (none on a fire ship).
-	for k in (0 if ST.is_fire(sim.s_type[s]) else 2):
-		var x := w + 6.0 + k * 11.0
-		var rl := sim.s_rl[s * 2 + k]
-		var full := ST.stat(sim.s_type[s], "reload") * 10 * 1000
-		var f := 1.0 - float(rl) / maxi(full, 1)
-		c.draw_rect(Rect2(x, 2, 8, 18), Color(0, 0, 0, 0.6))
-		c.draw_rect(Rect2(x, 2 + 18 * (1.0 - f), 8, 18 * f), Color(1, 0.85, 0.4) if rl == 0 else Color(0.6, 0.55, 0.4))
-	var st := sim.u_state[s]
-	if st != SeaSim.S_SAIL:
-		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0, 0, 0, 0.45))
-	# Live co-op: whose ship this is (a band in the commander's colour once
-	# another player takes part on this side).
-	if coop != null and coop.ls != null and not coop.teammates_in(coop.me).is_empty():
-		var cmd: int = coop.ls.commander(s)
-		c.draw_rect(Rect2(c.size.x - 4.0, 0, 4.0, c.size.y), coop.player_color(cmd) if cmd >= 0 else Color(0.5, 0.5, 0.5))
-
-
-func _card_input(e: InputEvent, s: int) -> void:
-	# (a touch reaches a Control as a mouse button: the project emulates it)
-	var tapped := e is InputEventMouseButton and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT \
-		and not (e as InputEventMouseButton).pressed
-	if not tapped or sim.u_state[s] != SeaSim.S_SAIL:
-		return
-	if not _mine(s):
-		_not_mine_hint(s)
-		return
-	var mb := e as InputEventMouseButton
-	var addh := add_mode or mb.shift_pressed or mb.ctrl_pressed or _shift_held() or _ctrl_held()
-	var dbl := _last_card == s and _clock - _last_card_t < DOUBLE_TAP * 2.0
-	_last_card = s
-	_last_card_t = _clock
-	if addh:
-		toggle_ship(s)
-		_last_card = -1
-	elif dbl:
-		# A double tap takes the fleet; when the fleet is already the selection, it centres on her (follows her in 3D).
-		var fleet := _fleet_ships()
-		if _same_set(fleet, selection):
-			_center_on_ship(s, true)
-		else:
-			selection = fleet
-			arm = ""
-			_refresh_bar()
-	else:
-		selection = [s]
-		arm = ""
-		_refresh_bar()
-
-
-## The Key panel open or closed (remembered in settings).
-func _set_key(on: bool) -> void:
-	_key_panel.visible = on
-	SeaKey.save_pref(on)
-	_count("key_open" if on else "key_close")
-
-
-## The speed capsule's lit segment (restyled only when it changes).
-func _light_speed(i: int) -> void:
-	if _speed_seg == null or i == _speed_lit:
-		return
-	_speed_lit = i
-	_speed_seg.set_value(i)
-	for b in _speed_seg.buttons():
-		BTheme.trim_margins(b, 6.0)
-
-
-func _refresh_hud() -> void:
-	var secs := sim.tick / 10
-	_clock_lbl.text = "%d:%02d%s" % [secs / 60, secs % 60, "  paused" if speed_q == 0 else ""]
-	_refresh_deploy()
-	_light_speed(SPEEDS.find(speed_q))
-	var lines: Array[String] = []
-	for m in _msgs:
-		lines.append(str(m[0]))
-	_msg_lbl.text = "\n".join(lines)
-	if not _msgs.is_empty():
-		_msg_lbl.add_theme_color_override("font_color", _msgs[_msgs.size() - 1][2])
-	for s in _card_nodes:
-		var card: Control = _card_nodes[s]
-		(card.find_child("bars", true, false) as Control).queue_redraw()
-		card.modulate = Color(1, 1, 1, 1) if selection.has(int(s)) else Color(0.82, 0.82, 0.82, 0.9)
-		if not _mine(int(s)):
-			card.modulate = Color(0.7, 0.7, 0.7, 0.75)
-	_info.text = _info_text()
-	_update_selection_marks()
-	# (Douse) The bar shows Douse only while a selected ship burns: rebuild it when that changes.
-	var fk := _bar_fire_key()
-	if fk != _bar_fire:
-		_bar_fire = fk
-		_refresh_bar()
-	if _hint_lbl.visible and _clock - _hint_t > HINT_SEC:
-		_hint_lbl.visible = false
-	if coop != null:
-		_coop_hud_tick()
-
 
 func _info_text() -> String:
 	if deploying():
@@ -1496,126 +1197,6 @@ func _info_text() -> String:
 		"; Board armed: tap an enemy" if arm == "board" else ""]
 
 
-## The orders bar for the selection (rebuilt when the selection changes).
-func _refresh_bar() -> void:
-	_close_help_card()
-	for c in _bar.get_children():
-		_bar.remove_child(c)  # (out of the tree now, so the new buttons keep their names)
-		c.queue_free()
-	var mine: Array[int] = []
-	for s in selection:
-		if sim.u_state[s] == SeaSim.S_SAIL and sim.u_side[s] == player_side and _mine(s):
-			mine.append(s)
-	if mine.is_empty() or not interactive:
-		return
-	var s0 := mine[0]
-	var ty0 := sim.s_type[s0]
-	# One order: its help (title, tip, hint), the handler (a long press gives the help card, not the order).
-	var order_cb := func(h: Dictionary, cb: Callable) -> Callable:
-		return func():
-			if _lp_swallow:
-				_lp_swallow = false  # (the release of a long press: it opened the help card, not an order)
-				return
-			cb.call()
-			if str(h["hint"]) != "":
-				_show_hint(str(h["hint"]))
-	var add := func(text: String, nm: String, on: bool, cb: Callable) -> void:
-		var h := SeaBook.order_help(nm, ty0, sim.s_fire[s0] != 0)
-		var b := Kit.button(text, order_cb.call(h, cb), 62, 12)
-		b.name = nm
-		Kit.tip(b, str(h["title"]), str(h["tip"]))
-		_arm_long_help(b, h)
-		b.custom_minimum_size.y = 32
-		BTheme.plate(b, false, on, false)   # (Kit.button has the motion already; lit when the order is on)
-		_bar.add_child(b)
-	# The sail settings and the shot kinds are choices of one: a capsule each, the one in force lit, the labels as before.
-	var group := func(items: Array) -> void:   # [[text, name, on, cb], ...]
-		var opts: Array = []
-		var lit = null
-		var by := {}
-		for it in items:
-			opts.append([it[0], it[1]])
-			if it[2]:
-				lit = it[1]
-			by[it[1]] = [SeaBook.order_help(str(it[1]), ty0, sim.s_fire[s0] != 0), it[3]]
-		var sg := BTheme.capsule(opts, func(nm: String): order_cb.call(by[nm][0], by[nm][1]).call(), "", 12, 62.0, 32.0, lit)
-		for gb in sg.buttons():
-			var gn: String = str(gb.get_meta("seg_value"))
-			gb.name = gn
-			var gh: Dictionary = by[gn][0]
-			Kit.tip(gb, str(gh["title"]), str(gh["tip"]))
-			_arm_long_help(gb, gh)
-		_bar.add_child(sg)
-	# Several ships: the formation a tap on the sea gives (a choice of one, remembered for the battle).
-	if mine.size() > 1:
-		var fopts: Array = []
-		for f in FORMS:
-			fopts.append([f[0], f[1]])
-		var fseg := BTheme.capsule(fopts, func(nm: String):
-			for f in FORMS:
-				if f[1] == nm:
-					formation = f[2]
-			var fh := SeaBook.order_help(nm, ty0, true)
-			_show_hint(str(fh["hint"]))
-			_refresh_bar(), "sea_formation", 12, 62.0, 32.0, FORMS[_form_index()][1])
-		for fb in fseg.buttons():
-			var fn: String = str(fb.get_meta("seg_value"))
-			fb.name = fn
-			var fh2 := SeaBook.order_help(fn, ty0, true)
-			Kit.tip(fb, str(fh2["title"]), str(fh2["tip"]))
-			_arm_long_help(fb, fh2)
-		_bar.add_child(fseg)
-	var galley := ST.is_galley(ty0)   # (R2: a galley's sail settings are her stroke: dash, cruise, rest)
-	group.call([["Dash" if galley else "Full sail", "sea_full", sim.s_sail[s0] == 2, func(): _orders_all(SeaSim.O_SAILS, {"on": 2})],
-		["Cruise" if galley else "Battle sail", "sea_battle_sail", sim.s_sail[s0] == 1, func(): _orders_all(SeaSim.O_SAILS, {"on": 1})],
-		["Rest" if galley else "Heave to", "sea_stop", sim.s_sail[s0] == 0, func(): _orders_all(SeaSim.O_SAILS, {"on": 0})]])
-	if not galley:
-		group.call([["Round", "sea_round", sim.s_shot[s0] == ST.SHOT_ROUND, func(): _orders_all(SeaSim.O_SHOT, {"on": ST.SHOT_ROUND})],
-			["Chain", "sea_chain", sim.s_shot[s0] == ST.SHOT_CHAIN, func(): _orders_all(SeaSim.O_SHOT, {"on": ST.SHOT_CHAIN})],
-			["Grape", "sea_grape", sim.s_shot[s0] == ST.SHOT_GRAPE, func(): _orders_all(SeaSim.O_SHOT, {"on": ST.SHOT_GRAPE})]])
-	add.call(("At will" if sim.s_fire[s0] != 0 else "Hold") if galley else ("Fire at will" if sim.s_fire[s0] != 0 else "Hold fire"), "sea_fire", sim.s_fire[s0] != 0,
-		func(): _orders_all(SeaSim.O_FIRE, {"on": 0 if sim.s_fire[s0] != 0 else 1}))
-	add.call("Board", "sea_board", arm == "board", func():
-		arm = "" if arm == "board" else "board"
-		_refresh_bar())
-	add.call("Hold course", "sea_hold", sim.s_mode[s0] == SeaSim.M_FREE, func(): _orders_all(SeaSim.O_HOLD, {}))
-	add.call("Flee", "sea_flee", sim.s_mode[s0] == SeaSim.M_FLEE, func(): _orders_all(SeaSim.O_FLEE, {}))
-	# Douse: only while a selected ship burns; toggled (on for the burning ones, off for all).
-	var burning := false
-	var dousing := false
-	for s in mine:
-		if sim.s_burn[s] > 0 and not ST.is_fire(sim.s_type[s]):
-			burning = true
-			dousing = dousing or sim.s_douse[s] != 0
-	if burning:
-		add.call("Douse", "sea_douse", dousing, func():
-			if not dousing:
-				_count("douse")
-			_orders_all(SeaSim.O_DOUSE, {"on": 0 if dousing else 1}))
-	var fires := false
-	for s in mine:
-		if ST.is_fire(sim.s_type[s]) and sim.s_lit[s] < 0:
-			fires = true
-	if fires:
-		# (N3c) A fire ship: tap an enemy to send her in (lit close, when she
-		# can lie the course), or light her now.
-		add.call("Light her", "sea_light", false, func(): _orders_all(SeaSim.O_LIGHT, {}))
-	var tos := _gift_targets()
-	if not tos.is_empty():
-		add.call("Gift to " + coop.player_name(int(tos[0])) if tos.size() == 1 else "Gift to...", "sea_gift", false, _gift)
-
-
-## (Douse) Bits of the selection the bar depends on: burning (1), dousing (2) per ship.
-func _bar_fire_key() -> int:
-	var k := 0
-	for s in selection:
-		if s < 0 or s >= sim.n_units:
-			continue
-		k = k * 4 + (1 if sim.s_burn[s] > 0 and sim.u_state[s] == SeaSim.S_SAIL else 0) + (2 if sim.s_douse[s] != 0 else 0)
-		k &= 0x3FFFFFFF
-	return k
-
-
 ## A telemetry counter of this battle's inputs (view only): kept in
 ## input_counts and sent as a "sea_input" record.
 func _count(key: String) -> void:
@@ -1625,85 +1206,21 @@ func _count(key: String) -> void:
 		tele.event("sea_input", {"key": key, "n": int(input_counts[key]), "tick": sim.tick})
 
 
-## The 3 s hint line under the row.
-func _show_hint(text: String) -> void:
-	_hint_lbl.text = text
-	_hint_lbl.visible = true
-	_hint_t = _clock
-
-
-## A long press (LONG_HELP s) on an order button opens its help card instead
-## of giving the order; hovering shows its tooltip on a desktop.
-func _arm_long_help(b: Button, h: Dictionary) -> void:
-	b.set_meta("tip_host_skip", true)  # (the kit's touch long-press tip box stays out: this opens the help card)
-	b.button_down.connect(func():
-		_lp_swallow = false
-		_lp_token += 1
-		var tok := _lp_token
-		var ref: WeakRef = weakref(b)
-		get_tree().create_timer(LONG_HELP).timeout.connect(func():
-			var bb := ref.get_ref() as Button
-			if tok == _lp_token and bb != null and bb.is_pressed():
-				_lp_swallow = true
-				_open_help_card(h)))
-	b.button_up.connect(func(): _lp_token += 1)
-
-
-func _open_help_card(h: Dictionary) -> void:
-	_close_help_card()
-	var root: Control = _hud.get_child(0)
-	_help_catch = Control.new()
-	_help_catch.name = "sea_help_catch"
-	_help_catch.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_help_catch.mouse_filter = Control.MOUSE_FILTER_STOP
-	_help_catch.gui_input.connect(func(e: InputEvent):
-		if (e is InputEventMouseButton and e.pressed) or (e is InputEventScreenTouch and e.pressed):
-			_close_help_card())
-	root.add_child(_help_catch)
-	var p := Kit.trim_panel(Color(Kit.PANEL_BG, 0.97), 14)   # the kit's tip plate, with the whole help as its body
-	p.name = "sea_help_card"
-	p.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	p.offset_bottom = -(_bar.get_global_rect().size.y + _info.get_global_rect().size.y + 14)
-	var v := Kit.vbox(6)
-	p.add_child(v)
-	var ht := Kit.title(str(h["title"]), 18)
-	ht.name = "sea_help_title"
-	v.add_child(ht)
-	v.add_child(Kit.rule())
-	v.add_child(Kit.label(str(h["tip"]), Kit.FONT, Kit.COL_BONE, true))
-	if str(h["more"]) != "":
-		v.add_child(Kit.label(str(h["more"]), Kit.FONT_SMALL, Color(0.82, 0.88, 0.92), true))
-	v.add_child(Kit.label("Tap anywhere to close.", Kit.FONT_SMALL, Kit.COL_DIM))
-	p.custom_minimum_size = Vector2(minf(440.0, get_viewport_rect().size.x - 24.0), 0)
-	root.add_child(p)
-	_help_card = p
-	AudioFx.click()
-
-
-func _close_help_card() -> void:
-	if _help_card != null:
-		_help_card.queue_free()
-		_help_card = null
-	if _help_catch != null:
-		_help_catch.queue_free()
-		_help_catch = null
-
-
-func _open_book() -> void:
+func _open_book(at := -1) -> void:
 	if book.visible:
 		return
-	var s := 0
-	for x in selection:
-		s = x
-		break
-	if selection.is_empty():
+	var s := at
+	if s < 0:
+		for x in selection:
+			s = x
+			break
+	if s < 0:
 		for u in sim.n_units:
 			if sim.u_side[u] == player_side:
 				s = u
 				break
-	_close_help_card()
+	_ghost_clear()
+	_close_plate()
 	if coop == null and speed_q != 0:
 		_book_resume = speed_q  # (solo: the battle waits while the book is open)
 		speed_q = 0
@@ -1717,6 +1234,7 @@ func _book_closed() -> void:
 
 
 func _orders_all(typ: int, extra: Dictionary) -> void:
+	_undo_begin(_undo_label(typ))
 	for s in selection:
 		if sim.u_side[s] != player_side or sim.u_state[s] != SeaSim.S_SAIL or not _mine(s):
 			continue
@@ -1726,6 +1244,25 @@ func _orders_all(typ: int, extra: Dictionary) -> void:
 	AudioFx.click()
 	# The bar shows the new setting once the order is applied (next tick).
 	get_tree().create_timer(0.15).timeout.connect(_refresh_bar)
+
+
+func _undo_label(typ: int) -> String:
+	match typ:
+		SeaSim.O_SAILS:
+			return "Sail setting"
+		SeaSim.O_SHOT:
+			return "Shot"
+		SeaSim.O_FIRE:
+			return "Fire"
+		SeaSim.O_HOLD:
+			return "Hold course"
+		SeaSim.O_FLEE:
+			return "Flee"
+		SeaSim.O_DOUSE:
+			return "Douse"
+		SeaSim.O_LIGHT:
+			return "Light her"
+	return "Order"
 
 
 ## Issue a sim order (solo: straight into the sim at its current tick; live
@@ -1775,99 +1312,936 @@ func _on_speed(q: int) -> void:
 	coop.request_speed(q)
 
 
-func _draw_rose() -> void:
-	var c := Vector2(26, 28)
-	var r := 22.0
-	_rose.draw_circle(c, r + 3, Color(0, 0, 0, 0.45))
-	_rose.draw_arc(c, r, 0, TAU, 32, Color(1, 1, 1, 0.6), 1.5, true)
-	var yaw := v3.yaw if v3 != null else 0.0   # (3D: the rose turns with the table, north where north is)
-	for i in 4:
-		var a := i * PI / 2.0 - PI / 2.0 + yaw
-		_rose.draw_line(c + Vector2(cos(a), sin(a)) * (r - 5), c + Vector2(cos(a), sin(a)) * r, Color(1, 1, 1, 0.6), 1.5)
-	if v3 != null:
-		_rose.draw_string(ThemeDB.fallback_font, c + Vector2(0, -1).rotated(yaw) * (r - 7) + Vector2(-3.5, 4), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.8))
-	else:
-		_rose.draw_string(ThemeDB.fallback_font, c + Vector2(-4, -r + 12), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.8))
-	var wt := _wind_to().rotated(yaw)
-	var tail := c - wt * (r - 4)
-	var tip := c + wt * (r - 4)
-	_rose.draw_line(tail, tip, SeaKey.col("wind"), 3.0, true)
-	var side := Vector2(-wt.y, wt.x)
-	_rose.draw_colored_polygon(PackedVector2Array([tip + wt * 3, tip - wt * 8 + side * 6, tip - wt * 8 - side * 6]), SeaKey.col("wind"))
-	var brg := SeaSim.angle_to_bearing(sim.w_from)
-	var names := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-	var nm: String = names[int(round(brg / 45.0)) % 8]
-	var force := "light" if sim.w_str < 40 else "moderate" if sim.w_str < 65 else "fresh" if sim.w_str < 85 else "strong"
-	_rose.draw_string(ThemeDB.fallback_font, Vector2(54, 22), "Wind from %s" % nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
-	_rose.draw_string(ThemeDB.fallback_font, Vector2(54, 40), "%s breeze" % force, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.8, 0.85, 0.9))
-
-
 # ------------------------------------------------------------- the ending ---
 
+# ------------------------------------------------------------------- HUD ---
+# (2026-11-13) The land's HUD over the sea (game/sea_hud.gd): this script wires its signals to the sea's orders and
+# feeds it the sea sim's state. docs/design/ui.md "The sea battle HUD in line with the land's".
+
+## The wind's plate lines (after the weather's): the rose in words and the rule of the wind.
+func _wind_lines() -> PackedStringArray:
+	var brg := SeaSim.angle_to_bearing(sim.w_from)
+	var names := ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
+	var force := "light" if sim.w_str < 40 else "moderate" if sim.w_str < 65 else "fresh" if sim.w_str < 85 else "strong"
+	var out := PackedStringArray()
+	out.append("Wind from the %s, a %s breeze (the rose shows it; it can shift)." % [names[int(round(brg / 45.0)) % 8], force])
+	out.append("A ship under sail goes at 55 % of her speed dead upwind, 75 % at 45 degrees to the wind and 100 % from the beam aft, the angles between in steps. Nothing else: no tacking, she sails straight to her goal on any heading.")
+	out.append("Galleys and canoes row: the wind does not change their speed.")
+	return out
+
+
+func _build_hud() -> void:
+	hud = SeaHud.new()
+	add_child(hud)
+	_hud = hud
+	hud.build_sea(sim, player_side, interactive, title_text, CData.pack, v3 != null, str(scenario.get("weather", "")), _wind_lines())
+	var root: Control = hud._root
+	_rose = hud.rose
+	_rose.custom_minimum_size = Vector2(176, 42)
+	_rose.draw.connect(_draw_rose)
+	if v3 != null:
+		_marks = Control.new()
+		_marks.name = "sea_marks"
+		_marks.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_marks.draw.connect(_draw_marks)
+		root.add_child(_marks)
+		root.move_child(_marks, 0)
+		_map_btn = hud.map_button
+		_follow_btn = hud.follow_button
+	marks.reset(sim)
+	hud.card_pressed.connect(_on_card)
+	hud.card_long_pressed.connect(func(u: int): _open_book(u))
+	hud.cards_reordered.connect(func(): _count("card_reorder"))
+	hud.pause_pressed.connect(_pause_pressed)
+	hud.speed_pressed.connect(func(): _count("speed_open"))
+	hud.speed_chosen.connect(_on_speed_chosen)
+	hud.menu_button_pressed.connect(_open_menu)
+	hud.controls_pressed.connect(_open_controls)
+	hud.book_pressed.connect(func(): _open_book())
+	hud.chip_book_pressed.connect(func(): _open_book())
+	hud.withdraw_all_pressed.connect(_leave_now)
+	hud.menu_pressed.connect(_leave_now)
+	hud.group_pressed.connect(_select_class)
+	hud.deselect_pressed.connect(_deselect)
+	hud.add_toggled.connect(func(on: bool): set_add_mode(on))
+	hud.toggle_set.connect(_on_toggle_set)
+	hud.sea_chip.connect(_on_sea_chip)
+	hud.gift_pressed.connect(_gift)
+	hud.undo_pressed.connect(_undo)
+	hud.place_go_pressed.connect(_ghost_go)
+	hud.place_cancel_pressed.connect(_ghost_clear)
+	hud.group_tapped.connect(_group_select)
+	hud.group_new_pressed.connect(_group_new)
+	hud.group_edit.connect(_group_assign)
+	hud.ready_pressed.connect(deploy_ready)
+	hud.map_toggled.connect(func(_on: bool): _map_toggle())
+	hud.follow_toggled.connect(func(_on: bool): _follow_toggle())
+	hud.key_pressed.connect(func(): _set_key(_key_panel == null or not _key_panel.visible))
+	hud.controls.closed.connect(_hold_end)
+	# Event messages under the top bar.
+	_msg_lbl = Kit.label("", Kit.FONT_SMALL, Color.WHITE, true)
+	_msg_lbl.name = "sea_messages"
+	_msg_lbl.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_msg_lbl.offset_top = hud.top_height() + 2.0
+	_msg_lbl.offset_left = 190
+	_msg_lbl.offset_right = -190
+	_msg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_msg_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_msg_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_msg_lbl.add_theme_constant_override("outline_size", 5)
+	root.add_child(_msg_lbl)
+	# (N3b) The deck melee inset, top right.
+	_inset = Control.new()
+	_inset.name = "sea_deck_inset"
+	_inset.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_inset.mouse_filter = Control.MOUSE_FILTER_STOP
+	_inset.visible = false
+	_inset.draw.connect(_draw_inset)
+	_inset.gui_input.connect(_inset_input)
+	root.add_child(_inset)
+	# The status sentence and the hint: toasts above the bar's top (and above the Undo toast / the Go bar), never on a card or a chip.
+	_info = Kit.label("", Kit.FONT_SMALL, Color.WHITE, true)
+	_info.name = "sea_info"
+	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_info.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_info.add_theme_constant_override("outline_size", 4)
+	_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_info)
+	_hint_lbl = Kit.label("", Kit.FONT_SMALL, Color(0.85, 0.92, 1.0), true)
+	_hint_lbl.name = "sea_hint"
+	_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_hint_lbl.add_theme_constant_override("outline_size", 4)
+	_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_lbl.visible = false
+	root.add_child(_hint_lbl)
+	_key_panel = SeaKey.KeyPanel.new(_side_col(player_side))
+	_key_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_key_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	var kt := hud.top_height() + 6.0
+	_key_panel.offset_top = kt
+	_key_panel.offset_right = -6.0
+	_key_panel.offset_left = -6.0 - minf(340.0, get_viewport_rect().size.x - 12.0)
+	_key_panel.offset_bottom = kt + minf(420.0, get_viewport_rect().size.y - 160.0)
+	_key_panel.toggled.connect(_set_key)
+	_key_panel.visible = SeaKey.load_pref()
+	root.add_child(_key_panel)
+	if not _key_panel.visible and not SeaKey.hinted:
+		SeaKey.hinted = true
+		_show_hint("Not sure what a line means? Tap the Key button, top right.")
+	# The deployment bar is the land's (Start battle, the countdown, the zone's weather line); the formations sit in its row.
+	var tips := {}
+	for f in DEP_FORMS:
+		var fh := SeaBook.order_help(str(f[1]), 0, true)
+		tips[str(f[1])] = [fh["title"], fh["tip"]]
+	hud.set_deploy_forms(DEP_FORMS, func(nm: String):
+		for f in DEP_FORMS:
+			if f[1] == nm:
+				dep_form = f[2]
+		_show_hint(str(SeaBook.order_help(nm, 0, true)["hint"]))
+		dep_apply_form(), tips, DEP_FORMS[_dep_form_index()][1])
+	_dep_panel = hud.deploy_panel
+	_dep_label = hud.deploy_label
+	_dep_ready_btn = hud.ready_button
+	book = SeaBook.new()
+	book.closed.connect(_book_closed)
+	root.add_child(book)
+	# The mark plate (a long press on a ship's marks, or the pointer resting on them).
+	_plate = PanelContainer.new()
+	_plate.name = "sea_mark_plate"
+	_plate.add_theme_stylebox_override("panel", Kit.trim_box(Color(Kit.PANEL_BG, 0.97), 8.0))
+	_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_plate.visible = false
+	root.add_child(_plate)
+	_end_panel = null
+	# The toasts sit under the popovers (More, a chip's options and explanation, the weather plate, the speed panel).
+	var low := hud.place_bar.get_index()
+	for toast in [_msg_lbl, _info, _hint_lbl]:
+		root.move_child(toast, low)
+	# The pages that cover the screen draw over the toasts and the plate.
+	for top_node in [hud.result_panel, hud.controls]:
+		root.move_child(top_node, root.get_child_count() - 1)
+	root.move_child(book, root.get_child_count() - 1)
+	if coop == null:
+		_refresh_bar()
+
+
+## The card's short name: the ship's own name, else her class and number.
+func _card_short(s: int) -> String:
+	var d: Dictionary = (scenario.get("units", []) as Array)[s]
+	if d.has("nm"):
+		return str(d["nm"])
+	return "%s %d" % [ST.name_of(sim.s_type[s]), s + 1]
+
+
+func _card_name(s: int) -> String:
+	var d: Dictionary = (scenario.get("units", []) as Array)[s]
+	var t := ST.name_of(sim.s_type[s])
+	if d.has("nm"):
+		return "%s (%s)" % [str(d["nm"]), t]
+	return t
+
+
+## The sea's status sentence, the hint and the other toasts: above the top of the bar's content (and of the Undo toast and the Go
+## bar), so they never sit on a card or a chip; the hint above the sentence.
+func _layout_toasts() -> void:
+	var vp := get_viewport_rect().size
+	var w := minf(vp.x - 16.0, 760.0)
+	var y: float = hud.bar_top() - 4.0
+	if hud.undo_wanted() and hud.undo_toast.visible:
+		y = minf(y, hud.undo_toast.position.y - 4.0)
+	if hud.place_bar.visible:
+		y = minf(y, hud.place_bar.position.y - 4.0)
+	for l in [_info, _hint_lbl]:
+		var lb: Label = l
+		if not lb.visible or lb.text == "":
+			continue
+		lb.custom_minimum_size.x = w
+		lb.size = Vector2(w, 0)
+		var h := lb.get_combined_minimum_size().y
+		lb.size = Vector2(w, h)
+		lb.position = Vector2((vp.x - w) * 0.5, y - h)
+		y -= h + 2.0
+
+
+func _refresh_hud() -> void:
+	marks.update(sim)
+	hud.sea = sim
+	_refresh_deploy()
+	# The speed and pause, the land's: the button shows the speed in force (the last one while paused), the slider the same
+	# (co-op: this player's open proposal).
+	var shown := speed_q if speed_q > 0 else _speed_back
+	var slider := shown
+	var paused := speed_q == 0
+	if coop != null and coop.ls != null:
+		shown = int(coop.ls.speed_q)
+		slider = int(coop.ls.vote_speed_q) if coop.ls.vote_speed_by == coop.me else shown
+		paused = coop.ls.paused != 0
+	hud.set_speed(shown, slider)
+	var pt := "Play" if paused else "Pause"
+	if hud.pause_button.text != pt:
+		hud.pause_button.text = pt
+	var lines: Array[String] = []
+	for m in _msgs:
+		lines.append(str(m[0]))
+	_msg_lbl.text = "\n".join(lines)
+	if not _msgs.is_empty():
+		_msg_lbl.add_theme_color_override("font_color", _msgs[_msgs.size() - 1][2])
+	var mk := {}
+	for s in sim.n_units:
+		if sim.u_side[s] == player_side:
+			mk[s] = marks.marks_of(sim, s)
+	hud.update_ship_cards(_card_names(), mk, Callable(self, "_mine"))
+	if coop != null and coop.ls != null:
+		var band: bool = not coop.teammates_in(coop.me).is_empty()
+		for s in sim.n_units:
+			if sim.u_side[s] != player_side:
+				continue
+			var cmd: int = coop.ls.commander(s)
+			hud.set_card_owner(s, not _mine(s), coop.player_color(cmd) if cmd >= 0 else Color(0.5, 0.5, 0.5), band)
+	_info.text = _info_text()
+	_info.visible = _info.text != ""
+	_update_selection_marks()
+	var fk := _bar_fire_key()
+	if fk != _bar_fire:
+		_bar_fire = fk
+		_refresh_bar()
+	if _hint_lbl.visible and _clock - _hint_t > HINT_SEC:
+		_hint_lbl.visible = false
+	if coop != null:
+		_coop_hud_tick()
+	# The Undo toast (six seconds after an order) and the Go bar's place.
+	var due := _clock < _undo_until and not _undo_stack.is_empty() and interactive and not deploying()
+	if due != hud.undo_wanted() or (due and hud.undo_toast_label.text != _undo_text()):
+		hud.set_undo_toast(due, _undo_text() if due else "")
+	if _ghost_on or hud.undo_wanted():
+		var anchor := world_to_screen(_ghost_pt) if _ghost_on else Vector2.ZERO
+		var avoid := PackedVector2Array()
+		if _ghost_on:
+			for g in _ghost_slots():
+				avoid.append(world_to_screen(g))
+		hud.layout_floaters(anchor, avoid)
+	_plate_tick()
+	_layout_toasts()
+
+
+var _card_names_cache := {}
+func _card_names() -> Dictionary:
+	if _card_names_cache.size() != sim.n_units:
+		for s in sim.n_units:
+			_card_names_cache[s] = _card_short(s)
+	return _card_names_cache
+
+
+func _bar_fire_key() -> int:
+	var k := 0
+	for s in selection:
+		if s < 0 or s >= sim.n_units:
+			continue
+		k = k * 4 + (1 if sim.s_burn[s] > 0 and sim.u_state[s] == SeaSim.S_SAIL else 0) + (2 if sim.s_douse[s] != 0 else 0)
+		k &= 0x3FFFFFFF
+	return k
+
+
+## The selection to the HUD: the cards' brackets and the command bar's chips (rebuilt when the selection changes).
+func _refresh_bar() -> void:
+	if hud == null:
+		return
+	var mine: Array[int] = selected_live()
+	if _ghost_on and mine != _ghost_ships:
+		_ghost_clear()
+	var d := {"sel": mine, "orders": interactive}
+	if not mine.is_empty():
+		var s0 := mine[0]
+		var mixed := {}
+		var guns := false
+		var burning := false
+		var dousing := false
+		var fires := false
+		for s in mine:
+			if sim.s_sail[s] != sim.s_sail[s0]:
+				mixed["sail"] = true
+			if sim.s_shot[s] != sim.s_shot[s0]:
+				mixed["shot"] = true
+			if (sim.s_fire[s] != 0) != (sim.s_fire[s0] != 0):
+				mixed["atwill"] = true
+			guns = guns or (ST.stat(sim.s_type[s], "guns") > 0 and not ST.is_galley(sim.s_type[s]))
+			if sim.s_burn[s] > 0 and not ST.is_fire(sim.s_type[s]):
+				burning = true
+				dousing = dousing or sim.s_douse[s] != 0
+			if ST.is_fire(sim.s_type[s]) and sim.s_lit[s] < 0:
+				fires = true
+		d["type"] = sim.s_type[s0]
+		d["galley"] = ST.is_galley(sim.s_type[s0])
+		d["sail"] = sim.s_sail[s0]
+		d["shot"] = sim.s_shot[s0]
+		d["fire"] = 1 if sim.s_fire[s0] != 0 else 0
+		d["form"] = _form_index()
+		d["board"] = arm == "board"
+		d["burning"] = burning
+		d["dousing"] = dousing
+		d["fireship"] = fires
+		d["guns"] = guns
+		d["gift"] = not _gift_targets().is_empty()
+		d["mixed"] = mixed
+	hud.set_sea_selection(d, Callable(self, "_chip_ok"))
+	hud.set_control_groups(_groups)
+	_update_selection_marks()
+
+
+func _chip_ok(key: String, u: int) -> bool:
+	match key:
+		"shot":
+			return ST.stat(sim.s_type[u], "guns") > 0 and not ST.is_galley(sim.s_type[u])
+		"douse":
+			return sim.s_burn[u] > 0
+		"light":
+			return ST.is_fire(sim.s_type[u])
+	return true
+
+
+## The Add button's lit state follows add mode.
+func _update_selection_marks() -> void:
+	if hud.add_button.button_pressed != add_mode:
+		hud.add_button.set_pressed_no_signal(add_mode)
+
+
+## The 3 s hint (a toast above the bar's top).
+func _show_hint(text: String) -> void:
+	_hint_lbl.text = text
+	_hint_lbl.visible = true
+	_hint_t = _clock
+
+
+## The deployment bar (the land's): the countdown and who is ready, Start battle (co-op: Ready); the orders chips come back when it ends.
+func _refresh_deploy() -> void:
+	var on := deploying() and interactive
+	hud.sea_deploying = on
+	if not on:
+		if _dep_was:
+			_dep_was = false
+			hud.set_deploy("", "", false)
+			_refresh_bar()
+		return
+	_dep_was = true
+	var secs: int = sim.deploy_secs_left()
+	var text := "Deployment: waiting for every player" if secs < 0 else "Deployment  %d:%02d" % [secs / 60, secs % 60]
+	var btn := "Start battle"
+	var btn_on := true
+	if coop != null and coop.ls != null:
+		var me_ready := false
+		var parts: Array[String] = []
+		for pl in coop.ls.active_players():
+			var r: bool = (sim.dep_ready & (1 << pl)) != 0
+			if pl == coop.me:
+				me_ready = r
+			elif r:
+				parts.append("%s is ready" % coop.player_name(pl))
+			else:
+				parts.append("waiting for %s" % coop.player_name(pl))
+		text += "   " + ", ".join(parts) if not parts.is_empty() else ""
+		btn = "Ready: waiting" if me_ready else "Ready"
+		btn_on = not me_ready and coop.can_issue()
+	else:
+		var pend := false
+		for o in sim.pending_orders:
+			if int(o["type"]) == SeaSim.O_READY:
+				pend = true
+		btn_on = not pend
+	if hud.deploy_label.text != text or hud.ready_button.text != btn or hud.ready_button.disabled == btn_on:
+		hud.set_deploy(text, btn, btn_on)
+	hud.deploy_panel.visible = true
+
+
+## The result card: Victory / Defeat over a table of every ship (crew, lost, hull left and lost, kills, fate), Close and Continue.
 func _show_end() -> void:
 	_end_shown = true
 	var won := sim.winner == player_side
-	var p := Kit.trim_panel(Color(Kit.PANEL_BG, 0.97), 18)
-	p.name = "sea_end_panel"
-	p.set_anchors_preset(Control.PRESET_CENTER)
-	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	p.grow_vertical = Control.GROW_DIRECTION_BOTH
-	var v := Kit.vbox(8)
-	p.add_child(v)
-	var et := Kit.title("VICTORY" if won else "DEFEAT", 28, Kit.COL_GOOD if won else Kit.COL_BAD)
-	et.name = "sea_end_title"
-	et.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(et)
-	v.add_child(Kit.rule())
-	var r := sim.result()
-	for sd in [player_side, 1 - player_side]:
-		var t: Dictionary = r["sides"][sd]
-		v.add_child(Kit.label("%s: %d ships, %d still fighting, %d sunk, %d taken, %d escaped; crews %d of %d." % [
-			side_names[sd], int(t["ships"]), int(t["fighting"]), int(t["sunk"]), int(t["taken"]), int(t["fled"]),
-			int(t["crew"]), int(t["crew0"])], Kit.FONT_SMALL, Color.WHITE, true))
-	var b := Kit.button("Continue", func(): exit_requested.emit(), 140)
-	b.name = "sea_continue"
-	v.add_child(b)
-	_cont_btn = b
+	var names := {}
+	for s in sim.n_units:
+		names[s] = _card_short(s)
+	hud.show_sea_result(sim.result(), "Victory" if won else "Defeat", player_side, names, side_names)
+	hud.result_title.add_theme_color_override("font_color", Kit.COL_GOOD if won else Kit.COL_BAD)
+	hud.result_menu_button.text = "Continue"
+	_cont_btn = hud.result_menu_button
 	if coop != null and coop.ls != null and coop.final_frame < 0:
-		b.disabled = true  # (live co-op: the result is complete at the final frame)
-		b.text = "Finishing..."
-	p.custom_minimum_size = Vector2(minf(520.0, get_viewport_rect().size.x - 40.0), 0)
-	_hud.add_child(p)
-	_end_panel = p
+		_cont_btn.disabled = true  # (live co-op: the result is complete at the final frame)
+		_cont_btn.text = "Finishing..."
+	_end_panel = hud.result_panel
 	AudioFx.play("horn_victory" if won else "horn_defeat", 0.9, 0.0, "horn")
 
 
-func _ask_leave() -> void:
-	if sim.decided_tick >= 0:
-		exit_requested.emit()
+func _leave_now() -> void:
+	exit_requested.emit()
+
+
+## The Key panel open or closed (remembered in settings).
+func _set_key(on: bool) -> void:
+	_key_panel.visible = on
+	SeaKey.save_pref(on)
+	_count("key_open" if on else "key_close")
+
+
+## The Menu's Key entry.
+func menu_key() -> void:
+	_set_key(true)
+
+
+# -------------------------------------------------- pause, speed, menu ---
+
+## The solo battle waits while the book, the menu or the Keys page is open; a co-op battle runs on.
+func _hold_begin() -> void:
+	if coop == null and speed_q != 0 and _menu_resume < 0:
+		_menu_resume = speed_q
+		speed_q = 0
+
+
+func _hold_end() -> void:
+	if _menu_resume > 0 and speed_q == 0 and (menu == null or not menu.visible) and not hud.controls.visible:
+		speed_q = _menu_resume
+	if (menu == null or not menu.visible) and not hud.controls.visible:
+		_menu_resume = -1
+
+
+func _open_menu() -> void:
+	_count("menu_open")
+	if menu == null:
+		menu = BattleMenu.new(self, title_text, CData.pack)
+		menu.closed.connect(_hold_end)
+		hud.add_child(menu)
+		hud.add_ui_control(menu)
+	if not menu.visible:
+		_hold_begin()
+	menu.open()
+	_ghost_clear()
+	_close_plate()
+
+
+func _open_controls() -> void:
+	_count("controls_open")
+	if not hud.controls.visible:
+		_hold_begin()
+	hud.controls.open()
+	_ghost_clear()
+
+
+func _pause_pressed() -> void:
+	_count("pause_toggle")
+	_on_speed(0 if speed_q != 0 or coop != null else _speed_back)
+
+
+## The slider moved (final: released). Solo it applies at once; co-op the release is a speed vote.
+func _on_speed_chosen(q: int, final: bool) -> void:
+	if final:
+		_count("speed_change")
+	if coop != null:
+		if final:
+			_on_speed(q)
 		return
-	if _leave_dlg != null:
+	if q != speed_q:
+		speed_q = clampi(q, 2, 16)
+		_speed_back = speed_q
+
+
+## + / -: the next labelled speed (Hud.SPEED_QS) up or down.
+func _step_speed(dir: int) -> void:
+	var cur := speed_q if speed_q > 0 else _speed_back
+	if coop != null:
+		if coop.ls == null:
+			return
+		cur = int(coop.ls.vote_speed_q) if coop.ls.vote_speed_by == coop.me else int(coop.ls.speed_q)
+	var qs: Array = SeaHud.SPEED_QS.duplicate()
+	if dir < 0:
+		qs.reverse()
+	var next := cur
+	for q in qs:
+		if (dir > 0 and int(q) > cur) or (dir < 0 and int(q) < cur):
+			next = int(q)
+			break
+	_on_speed(next)
+
+
+# ------------------------------------------------------ selection, groups ---
+
+func _on_card(s: int) -> void:
+	if sim.u_state[s] != SeaSim.S_SAIL:
+		_refresh_bar()
 		return
-	var p := Kit.trim_panel(Color(Kit.PANEL_BG, 0.97), 18)
-	p.name = "sea_leave_panel"
-	p.set_anchors_preset(Control.PRESET_CENTER)
-	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	p.grow_vertical = Control.GROW_DIRECTION_BOTH
-	var v := Kit.vbox(8)
-	p.add_child(v)
-	var lt := Kit.title("Leave the battle?", 22)
-	lt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(lt)
-	v.add_child(Kit.rule())
-	var txt := "It counts as lost: your ships still fighting make their escape, the struck are taken."
-	if coop != null and _coop_others_in():
-		txt = "Your ships go to %s." % _coop_heir_name()
-	v.add_child(Kit.label(txt, Kit.FONT, Kit.COL_BONE, true))
-	var h := Kit.hbox(8)
-	h.add_child(Kit.button("Leave", func(): exit_requested.emit(), 100))
-	h.add_child(Kit.button("Stay", func():
-		_leave_dlg.queue_free()
-		_leave_dlg = null, 100))
-	v.add_child(h)
-	p.custom_minimum_size = Vector2(minf(460.0, get_viewport_rect().size.x - 40.0), 0)
-	_hud.add_child(p)
-	_leave_dlg = p
+	if not _mine(s):
+		_not_mine_hint(s)
+		_refresh_bar()
+		return
+	var addh := add_mode or hud.card_mod_add or _shift_held() or _ctrl_held()
+	hud.card_mod_add = false
+	var dbl := _last_card == s and _clock - _last_card_t < DOUBLE_TAP * 2.0
+	_last_card = s
+	_last_card_t = _clock
+	if addh:
+		toggle_ship(s)
+		_last_card = -1
+	elif dbl:
+		# A double tap takes the fleet; when the fleet is already the selection, it centres on her (follows her in 3D).
+		var fleet := _fleet_ships()
+		if _same_set(fleet, selection):
+			_center_on_ship(s, true)
+		else:
+			selection = fleet
+			arm = ""
+		_refresh_bar()
+	else:
+		selection = [s]
+		arm = ""
+		_refresh_bar()
+
+
+## The group capsule: All, or one class of ship (in the card strip's order).
+func _select_class(kind: String) -> void:
+	var ships: Array[int] = []
+	for s in hud.display_order():
+		if sim.u_side[s] != player_side or sim.u_state[s] != SeaSim.S_SAIL or not _mine(s):
+			continue
+		if kind == "all" or SeaHud.class_of(sim.s_type[s]) == kind:
+			ships.append(s)
+	if ships.is_empty():
+		return
+	selection = ships
+	arm = ""
+	_count("group_" + kind)
+	_refresh_bar()
+
+
+func _deselect() -> void:
+	selection.clear()
+	arm = ""
+	set_add_mode(false)
+	_ghost_clear()
+	_refresh_bar()
+
+
+func _group_live(n: int) -> Array[int]:
+	var out: Array[int] = []
+	for s in (_groups.get(n, []) as Array):
+		if sim.u_side[s] == player_side and sim.u_state[s] == SeaSim.S_SAIL and _mine(int(s)):
+			out.append(int(s))
+	return out
+
+
+## A control group's chip or digit: select it; the same again within 0.4 s centres the camera on it.
+func _group_select(n: int) -> void:
+	var live := _group_live(n)
+	if live.is_empty():
+		return
+	if _grp_last == n and _clock - _grp_last_t < 0.4:
+		_center_on_ship(live[0], false)
+	selection = live
+	arm = ""
+	_grp_last = n
+	_grp_last_t = _clock
+	_count("group_select")
+	_refresh_bar()
+
+
+func _group_new() -> void:
+	var live := selected_live()
+	if live.is_empty():
+		return
+	for n in range(1, SeaHud.GROUP_MAX + 1):
+		if not _groups.has(n):
+			_groups[n] = live.duplicate()
+			_show_hint("Group %d: %d ship%s." % [n, live.size(), "" if live.size() == 1 else "s"])
+			break
+	_refresh_bar()
+
+
+func _group_assign(n: int, mode: String) -> void:
+	var live := selected_live()
+	match mode:
+		"set":
+			if live.is_empty():
+				return
+			_groups[n] = live.duplicate()
+		"add":
+			var cur: Array = (_groups.get(n, []) as Array).duplicate()
+			for s in live:
+				if not cur.has(s):
+					cur.append(s)
+			if cur.is_empty():
+				return
+			_groups[n] = cur
+		"clear":
+			_groups.erase(n)
+	_count("group_" + mode)
+	_refresh_bar()
+
+
+# ------------------------------------------------------------ the orders ---
+
+## What the order's batch undoes: each selected ship's orders as they were.
+func _undo_begin(label: String) -> void:
+	var snap := {}
+	for s in selected_live():
+		snap[s] = {"mode": sim.s_mode[s], "tx": sim.s_tx[s], "ty": sim.s_ty[s], "tgt": sim.s_tgt[s], "sail": sim.s_sail[s],
+			"shot": sim.s_shot[s], "fire": sim.s_fire[s], "douse": sim.s_douse[s]}
+	if snap.is_empty():
+		return
+	_undo_stack.append({"label": label, "ships": snap})
+	while _undo_stack.size() > 5:
+		_undo_stack.pop_front()
+	_undo_until = _clock + 6.0
+
+
+var _undo_until := -1.0
+
+func _undo_text() -> String:
+	if _undo_stack.is_empty():
+		return ""
+	var b: Dictionary = _undo_stack.back()
+	var n: int = (b["ships"] as Dictionary).size()
+	return "%s: %d ship%s" % [b["label"], n, "" if n == 1 else "s"]
+
+
+## Undo: the last batch's ships go back to the orders they had (sail setting, shot, fire, then the course or the target).
+func _undo() -> void:
+	if _undo_stack.is_empty() or not interactive or deploying() or sim.decided_tick >= 0:
+		return
+	var b: Dictionary = _undo_stack.pop_back()
+	var snaps: Dictionary = b["ships"]
+	var ids: Array = snaps.keys()
+	ids.sort()
+	for s in ids:
+		if sim.u_state[s] != SeaSim.S_SAIL or not _mine(int(s)):
+			continue
+		var sn: Dictionary = snaps[s]
+		var base := {"tick": sim.tick, "unit": s}
+		if sim.s_sail[s] != int(sn["sail"]):
+			order(base.merged({"type": SeaSim.O_SAILS, "on": int(sn["sail"])}))
+		if sim.s_shot[s] != int(sn["shot"]):
+			order(base.merged({"type": SeaSim.O_SHOT, "on": int(sn["shot"])}))
+		if (sim.s_fire[s] != 0) != (int(sn["fire"]) != 0):
+			order(base.merged({"type": SeaSim.O_FIRE, "on": 1 if int(sn["fire"]) != 0 else 0}))
+		if (sim.s_douse[s] != 0) != (int(sn["douse"]) != 0):
+			order(base.merged({"type": SeaSim.O_DOUSE, "on": 1 if int(sn["douse"]) != 0 else 0}))
+		match int(sn["mode"]):
+			SeaSim.M_GOTO:
+				order(base.merged({"type": SeaSim.O_SAIL, "x": int(sn["tx"]) / 1024, "y": int(sn["ty"]) / 1024}))
+			SeaSim.M_ENGAGE:
+				order(base.merged({"type": SeaSim.O_TARGET, "target": int(sn["tgt"])}))
+			SeaSim.M_BOARD:
+				order(base.merged({"type": SeaSim.O_BOARD, "target": int(sn["tgt"])}))
+			SeaSim.M_FLEE:
+				order(base.merged({"type": SeaSim.O_FLEE}))
+			SeaSim.M_FREE, SeaSim.M_HEAD:
+				order(base.merged({"type": SeaSim.O_HOLD}))
+	_count("undo")
+	_undo_until = _clock + 6.0 if not _undo_stack.is_empty() else -1.0
+	AudioFx.click()
+	get_tree().create_timer(0.15).timeout.connect(_refresh_bar)
+
+
+## A row of a chip with choices: the sail setting, the shot, fire at will, the formation.
+func _on_toggle_set(key: String, value: int) -> void:
+	match key:
+		"sail":
+			_orders_all(SeaSim.O_SAILS, {"on": value})
+			_show_hint(str(SeaBook.order_help(["sea_stop", "sea_battle_sail", "sea_full"][clampi(value, 0, 2)], _first_type(), true)["hint"]))
+		"shot":
+			_orders_all(SeaSim.O_SHOT, {"on": value})
+			_show_hint(str(SeaBook.order_help(["sea_round", "sea_chain", "sea_grape"][clampi(value, 0, 2)], _first_type(), true)["hint"]))
+		"atwill":
+			_orders_all(SeaSim.O_FIRE, {"on": value})
+			_show_hint(str(SeaBook.order_help("sea_fire", _first_type(), value != 0)["hint"]))
+		"form":
+			formation = str(FORMS[clampi(value, 0, 2)][2])
+			_show_hint(str(SeaBook.order_help(str(FORMS[clampi(value, 0, 2)][1]), _first_type(), true)["hint"]))
+			_count("formation")
+			_refresh_bar()
+
+
+func _first_type() -> int:
+	var l := selected_live()
+	return sim.s_type[l[0]] if not l.is_empty() else 0
+
+
+## A single-action chip: Board (arms the next tap on an enemy), Hold, Flee, Douse, Light her.
+func _on_sea_chip(key: String) -> void:
+	var live := selected_live()
+	if live.is_empty():
+		return
+	var ty0: int = sim.s_type[live[0]]
+	match key:
+		"board":
+			arm = "" if arm == "board" else "board"
+			_refresh_bar()
+		"hold":
+			_orders_all(SeaSim.O_HOLD, {})
+		"flee":
+			_orders_all(SeaSim.O_FLEE, {})
+		"douse":
+			var dousing := false
+			for s in live:
+				if sim.s_burn[s] > 0 and sim.s_douse[s] != 0:
+					dousing = true
+			if not dousing:
+				_count("douse")
+			_orders_all(SeaSim.O_DOUSE, {"on": 0 if dousing else 1})
+		"light":
+			_orders_all(SeaSim.O_LIGHT, {})
+	var h := SeaBook.order_help("sea_" + key, ty0, true)
+	if str(h["hint"]) != "":
+		_show_hint(str(h["hint"]))
+
+
+# ------------------------------------------------------------- the Go bar ---
+
+func _confirm_orders() -> bool:
+	return test_touch or UiScale.is_touch()
+
+
+## Touch: a tap on the water places a ghost of the ships at their places in the chosen formation; Go sends the order.
+func _ghost_set(w: Vector2) -> void:
+	var mine := selected_live()
+	if mine.is_empty():
+		return
+	_ghost_on = true
+	_ghost_pt = w
+	_ghost_ships = mine
+	hud.set_place_bar(true, false, false, false)
+	_count("ghost_set")
+	_show_hint("The ghost shows where they will sail. Go sends it; tap the sea again to move it.")
+	AudioFx.click()
+
+
+func _ghost_slots() -> PackedVector2Array:
+	if not _ghost_on:
+		return PackedVector2Array()
+	return formation_slots(_ghost_ships, _ghost_pt, formation)
+
+
+func _ghost_clear() -> void:
+	if _ghost_on:
+		_ghost_on = false
+		_ghost_ships = []
+	if hud != null and hud.place_bar != null and hud.place_bar.visible:
+		hud.set_place_bar(false)
+
+
+func _ghost_go() -> void:
+	if not _ghost_on:
+		return
+	var w := _ghost_pt
+	var mine := selected_live()
+	_ghost_clear()
+	if mine.is_empty():
+		return
+	_count("ghost_go")
+	_sail_to(w, mine)
+
+
+## Sail there: several ships take the chosen formation (each its own course order to its slot).
+func _sail_to(w: Vector2, mine: Array[int]) -> void:
+	_undo_begin("Sail")
+	var slots := formation_slots(mine, w, formation)
+	for i in mine.size():
+		var g := slots[i]
+		order({"tick": sim.tick, "type": SeaSim.O_SAIL, "unit": mine[i], "x": int(g.x), "y": int(g.y)})
+	if mine.size() > 1:
+		_show_hint("%d ships: %s." % [mine.size(), str(FORMS[_form_index()][0]).to_lower()])
+	AudioFx.play("order_ok", 0.6, 0.0, "ui")
+	get_tree().create_timer(0.15).timeout.connect(_refresh_bar)
+
+
+## (2D) The ghost: a ring and a heading tick at each place, a dashed line from the ship.
+func _draw_ghost_2d(lw: float) -> void:
+	var slots := _ghost_slots()
+	for i in mini(slots.size(), _ghost_ships.size()):
+		var s := _ghost_ships[i]
+		var from := _pos(s)
+		var to := slots[i]
+		var r := float(ST.stat(sim.s_type[s], "len")) * VIS * 0.5
+		_dashed(from, to, Color(1, 0.92, 0.6, 0.6), 1.5 * lw, 10.0 * lw)
+		_ships.draw_arc(to, r, 0, TAU, 28, Color(1, 0.92, 0.6, 0.95), 2.0 * lw + 0.6, true)
+		var d := (to - from).normalized() if to.distance_to(from) > 1.0 else Vector2(1, 0)
+		_ships.draw_line(to, to + d * r * 1.35, Color(1, 0.92, 0.6, 0.95), 2.0 * lw + 0.6)
+
+
+## (3D) The same on the HUD from projected points.
+func _draw_ghost_3d() -> void:
+	var slots := _ghost_slots()
+	for i in mini(slots.size(), _ghost_ships.size()):
+		var s := _ghost_ships[i]
+		var a := v3.project(_pos(s), 0.0)
+		var b := v3.project(slots[i], 0.0)
+		var d := (b - a)
+		var n := maxi(int(d.length() / 14.0), 1)
+		for k in n:
+			if k % 2 == 0:
+				_marks.draw_line(a + d * (float(k) / n), a + d * (float(k + 1) / n), Color(1, 0.92, 0.6, 0.6), 1.5)
+		var ppm := v3.vp_size().y / v3.size
+		var r := maxf(float(ST.stat(sim.s_type[s], "len")) * VIS * 0.5 * ppm, 12.0)
+		_marks.draw_arc(b, r, 0, TAU, 28, Color(1, 0.92, 0.6, 0.95), 2.5, true)
+		var hd := d.normalized() if d.length() > 1.0 else Vector2(1, 0)
+		_marks.draw_line(b, b + hd * r * 1.4, Color(1, 0.92, 0.6, 0.95), 2.5)
+
+
+# --------------------------------------------------------- the mark plate ---
+
+## The ship whose mark row is under the screen point `p` (-1 none): the row sits above her hull.
+func _mark_at(p: Vector2) -> int:
+	var best := -1
+	var bd := 1e9
+	for s in sim.n_units:
+		var ms := marks.marks_of(sim, s)
+		if ms.is_empty():
+			continue
+		var c := _mark_row_pos(s)
+		var hw := (ms.size() * MARK_D + (ms.size() - 1) * 2.0) * 0.5 + 8.0
+		var off := p - c
+		if absf(off.x) <= hw and absf(off.y) <= MARK_D * 0.5 + 8.0:
+			var d := off.length_squared()
+			if d < bd:
+				bd = d
+				best = s
+	return best
+
+
+const MARK_D := 13.0
+
+## Where the middle of ship s's mark row is on the screen.
+func _mark_row_pos(s: int) -> Vector2:
+	var ln := float(ST.stat(sim.s_type[s], "len")) * VIS
+	if v3 != null:
+		var top := v3.project(_pos(s), ln * 0.46 + 4.0)
+		return top + Vector2(0.0, -12.0 - MARK_D * 0.5 - 4.0)
+	return world_to_screen(_pos(s) + Vector2(0, -(ln * 0.5 + 6.0))) + Vector2(0, -MARK_D * 0.5 - 2.0)
+
+
+func _show_plate(s: int, secs: float) -> void:
+	_plate_ship = s
+	_plate_until = _clock + secs if secs > 0.0 else 1e12
+	_fill_plate()
+
+
+func _close_plate() -> void:
+	_plate_ship = -1
+	if _plate != null:
+		_plate.visible = false
+
+
+func _fill_plate() -> void:
+	if _plate == null:
+		return
+	for k in _plate.get_children():
+		_plate.remove_child(k)
+		k.queue_free()
+	var lines := marks.lines_of(sim, _plate_ship) if _plate_ship >= 0 else []
+	if lines.is_empty():
+		_plate.visible = false
+		return
+	var v := Kit.vbox(4)
+	var t := Kit.label(_card_short(_plate_ship), Kit.FONT_SMALL + 1, Kit.COL_GOLD)
+	t.name = "sea_plate_title"
+	v.add_child(t)
+	var i := 0
+	for l in lines:
+		var lb := Kit.label(str(l), Kit.FONT_SMALL, Kit.COL_BONE, true)
+		lb.name = "sea_plate_line_%d" % i
+		lb.custom_minimum_size.x = minf(300.0, get_viewport_rect().size.x - 40.0)
+		v.add_child(lb)
+		i += 1
+	_plate.add_child(v)
+	_plate.visible = true
+	_place_plate()
+
+
+func _place_plate() -> void:
+	if _plate == null or not _plate.visible or _plate_ship < 0:
+		return
+	_plate.reset_size()
+	var sz := _plate.get_combined_minimum_size()
+	var vp := get_viewport_rect().size
+	var at := _mark_row_pos(_plate_ship)
+	_plate.size = sz
+	_plate.position = Vector2(clampf(at.x - sz.x * 0.5, 6.0, maxf(vp.x - sz.x - 6.0, 6.0)), clampf(at.y - sz.y - 12.0, 6.0, maxf(vp.y - sz.y - 6.0, 6.0)))
+
+
+## Each frame: the plate follows its ship and goes when its time is out or her marks are gone; the desktop pointer's rest on a
+## mark row (or a card's mark) shows it too.
+func _plate_tick() -> void:
+	if _plate_ship >= 0:
+		if _clock > _plate_until or marks.marks_of(sim, _plate_ship).is_empty():
+			if _mh_cand != _plate_ship:
+				_close_plate()
+		else:
+			if _plate_ship >= 0:
+				_fill_plate_if_changed()
+			_place_plate()
+	if not UiScale.is_touch():
+		var cand := _mh_cand
+		if cand >= 0 and _clock - _mh_since >= 0.4 and _plate_ship != cand:
+			_show_plate(cand, 0.0)
+		elif cand < 0 and _plate_until > 1e11:
+			_close_plate()
+
+
+var _plate_text := ""
+func _fill_plate_if_changed() -> void:
+	var t := str(marks.lines_of(sim, _plate_ship))
+	if t != _plate_text:
+		_plate_text = t
+		_fill_plate()
+
+
+## Desktop hover: the pointer resting on a ship's mark row or on a mark of her card.
+func _mark_hover_update(pos: Vector2) -> void:
+	var cand := -1
+	if not _dragging and not _boxing and _touch.is_empty():
+		cand = hud.card_mark_unit_at(pos)
+		if cand < 0 and not hud.is_over_ui(pos):
+			cand = _mark_at(pos)
+	if cand != _mh_cand:
+		_mh_cand = cand
+		_mh_since = _clock
 
 
 # ------------------------------------------------------------------ input ---
@@ -2052,8 +2426,18 @@ func _draw_marks() -> void:
 		return
 	if deploying():
 		_draw_zones_3d()
+	if _ghost_on:
+		_draw_ghost_3d()
 	var ppm := v3.vp_size().y / v3.size
+	var mt := Time.get_ticks_msec() / 1000.0
 	for s in sim.n_units:
+		var ms := marks.marks_of(sim, s)
+		if not ms.is_empty():
+			var mc := _mark_row_pos(s)
+			var mx := mc.x - ((ms.size() * MARK_D + (ms.size() - 1) * 2.0) * 0.5) + MARK_D * 0.5
+			for m in ms:
+				StatusMarks.draw_mark(_marks, str(m), Vector2(mx, mc.y), MARK_D, mt)
+				mx += MARK_D + 2.0
 		if sim.u_state[s] != SeaSim.S_SAIL:
 			continue
 		var ln := float(ST.stat(sim.s_type[s], "len")) * VIS * ppm
@@ -2080,34 +2464,70 @@ func _unhandled_input(e: InputEvent) -> void:
 			_zoom_at(mb.position, 1.12)
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_zoom_at(mb.position, 1.0 / 1.12)
-		elif v3 != null and mb.button_index == MOUSE_BUTTON_RIGHT and mb.device != InputEvent.DEVICE_ID_EMULATION:
-			# 3D: the right drag turns (across) and tilts (up and down) the table.
-			_rmb = mb.pressed
-			if not mb.pressed:
-				_turning = false
+		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.device != InputEvent.DEVICE_ID_EMULATION:
+			# A right click orders at once, as on the land (a touch screen goes through the Go bar); in 3D the right drag
+			# turns (across) and tilts (up and down) the table.
+			if mb.pressed:
+				_rmb_pos = mb.position
+				_rmb_moved = false
+			elif not _rmb_moved and interactive and _touch.is_empty():
+				_right_click(mb.position)
+			if v3 != null:
+				_rmb = mb.pressed
+				if not mb.pressed:
+					_turning = false
 		return
-	if e is InputEventMouseMotion and v3 != null and _rmb:
+	if e is InputEventMouseMotion:
 		var mm := e as InputEventMouseMotion
-		_v3_drag_turn(-mm.relative.x * deg_to_rad(0.3), mm.relative.y * 0.2, get_viewport_rect().size * 0.5)
+		_mark_hover_update(mm.position)
+		if (mm.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0 and mm.position.distance_to(_rmb_pos) > DRAG_PX:
+			_rmb_moved = true
+		if v3 != null and _rmb:
+			_v3_drag_turn(-mm.relative.x * deg_to_rad(0.3), mm.relative.y * 0.2, get_viewport_rect().size * 0.5)
 		return
 	if e is InputEventKey and (e as InputEventKey).pressed:
-		match (e as InputEventKey).keycode:
-			KEY_SPACE:
-				_on_speed(0 if speed_q != 0 or coop != null else 4)
-			KEY_1:
-				_on_speed(4)
-			KEY_2:
-				_on_speed(8)
-			KEY_3:
-				_on_speed(16)
+		var ke := e as InputEventKey
+		if hud.controls.visible or (menu != null and menu.visible):
+			return
+		if ke.ctrl_pressed and ke.keycode == KEY_Z:
+			_undo()
+			return
+		if ke.ctrl_pressed and ke.keycode == KEY_A:
+			_select_class("all")
+			return
+		if ke.keycode >= KEY_1 and ke.keycode <= KEY_9 and not ke.echo and not ke.alt_pressed:
+			# Control groups: the digit selects, Ctrl+digit sets, Shift+digit adds; a digit 1 to 3 that is no group's sets the speed.
+			var gn := ke.keycode - KEY_0
+			if ke.ctrl_pressed:
+				_group_assign(gn, "set")
+			elif ke.shift_pressed:
+				_group_assign(gn, "add")
+			elif _groups.has(gn):
+				_group_select(gn)
+			elif gn <= 3:
+				_on_speed([4, 8, 16][gn - 1])
+			return
+		match ke.keycode:
+			KEY_SPACE, KEY_P:
+				_pause_pressed()
+			KEY_EQUAL, KEY_KP_ADD:
+				_step_speed(1)
+			KEY_MINUS, KEY_KP_SUBTRACT:
+				_step_speed(-1)
+			KEY_F1:
+				_open_controls()
+			KEY_F:
+				var lv := selected_live()
+				if not lv.is_empty():
+					_on_toggle_set("atwill", 0 if sim.s_fire[lv[0]] != 0 else 1)
+			KEY_H:
+				if not selected_live().is_empty():
+					_on_sea_chip("hold")
 			KEY_ENTER, KEY_KP_ENTER:
 				if deploying():
 					deploy_ready()
 			KEY_ESCAPE:
-				selection.clear()
-				arm = ""
-				set_add_mode(false)
-				_refresh_bar()
+				_deselect()
 			_:
 				if v3 != null and not (e as InputEventKey).echo and Controls.action_for_key(e as InputEventKey, "battle") == "camera_map":
 					_map_toggle()
@@ -2252,6 +2672,8 @@ func _tap(screen: Vector2) -> void:
 		var typ := SeaSim.O_BOARD if arm == "board" else SeaSim.O_TARGET
 		if sim.u_state[s] == SeaSim.S_STRUCK:
 			typ = SeaSim.O_BOARD  # a struck ship is taken by laying her alongside
+		_undo_begin("Board" if typ == SeaSim.O_BOARD else "Engage")
+		_ghost_clear()
 		for k in mine:
 			order({"tick": sim.tick, "type": typ, "unit": k, "target": s})
 		if mine.size() > 1:
@@ -2262,15 +2684,27 @@ func _tap(screen: Vector2) -> void:
 		get_tree().create_timer(0.15).timeout.connect(_refresh_bar)
 		return
 	arm = ""
-	# The sea: sail there; several ships take the chosen formation (each its own course order to its slot).
-	var slots := formation_slots(mine, w, formation)
-	for i in mine.size():
-		var g := slots[i]
-		order({"tick": sim.tick, "type": SeaSim.O_SAIL, "unit": mine[i], "x": int(g.x), "y": int(g.y)})
-	if mine.size() > 1:
-		_show_hint("%d ships: %s." % [mine.size(), str(FORMS[_form_index()][0]).to_lower()])
-	AudioFx.play("order_ok", 0.6, 0.0, "ui")
-	get_tree().create_timer(0.15).timeout.connect(_refresh_bar)
+	# The sea: sail there. On a touch screen a ghost of the ships at their places and the Go bar come first (a right click
+	# on a desktop orders at once, as on the land).
+	if _confirm_orders() and not _tap_now:
+		_ghost_set(w)
+		return
+	_ghost_clear()
+	_sail_to(w, mine)
+
+
+var _tap_now := false
+
+## A right click: the sea or an enemy orders at once; one of our own ships is not a target.
+func _right_click(pos: Vector2) -> void:
+	if hud.is_over_ui(pos) or selected_live().is_empty():
+		return
+	var s := v3.ship_at(pos) if v3 != null else _ship_at(_world(pos))
+	if s >= 0 and sim.u_side[s] == player_side:
+		return
+	_tap_now = true
+	_tap(pos)
+	_tap_now = false
 
 
 func _form_index() -> int:
@@ -2332,53 +2766,7 @@ func set_add_mode(on: bool) -> void:
 	if add_mode == on:
 		return
 	add_mode = on
-	_update_capsule()
-
-
-## "Selecting: 3 ships. Done", top left beside the cards.
-func _build_select_capsule(root: Control) -> void:
-	_sel_capsule = Kit.panel(Color(0.12, 0.1, 0.08, 0.96), 6)
-	_sel_capsule.name = "sea_select_capsule"
-	_sel_capsule.visible = false
-	_sel_capsule.position = Vector2(146, 68 if coop == null else 96)
-	var h := Kit.hbox(8)
-	_sel_capsule.add_child(h)
-	_cap_label = Kit.label("", Kit.FONT_SMALL, Color(1, 0.92, 0.8))
-	_cap_label.name = "sea_select_label"
-	h.add_child(_cap_label)
-	var done := Kit.button("Done", func(): set_add_mode(false), 64, Kit.FONT_SMALL)
-	done.name = "sea_select_done"
-	h.add_child(done)
-	root.add_child(_sel_capsule)
-
-
-func _update_capsule() -> void:
-	if _sel_capsule == null:
-		return
-	_sel_capsule.visible = add_mode and interactive
-	if add_mode:
-		var n := selected_live().size()
-		_cap_label.text = "Selecting: %d ship%s." % [n, "" if n == 1 else "s"]
-		_sel_capsule.reset_size()
-
-
-## The column's summary line and the selected cards' rim (only on a change).
-func _update_selection_marks() -> void:
-	var live := selected_live()
-	if _sel_sum != null:
-		var guns := 0
-		var crew := 0
-		for k in live:
-			guns += ST.stat(sim.s_type[k], "guns")
-			crew += sim.s_crew[k]
-		_sel_sum.visible = live.size() > 1
-		_sel_sum.text = "%d ships, %d guns, crew %d" % [live.size(), guns, crew]
-	for s in _card_nodes:
-		var on := live.has(int(s))
-		if bool(_card_lit.get(s, false)) != on:
-			_card_lit[s] = on
-			(_card_nodes[s] as PanelContainer).add_theme_stylebox_override("panel", _rim_on if on else _rim_off)
-	_update_capsule()
+	_update_selection_marks()
 
 
 ## The slots a tap at `w` gives these ships: Line abreast (across the way, 70 m apart, the order they are in), Line ahead (a
@@ -2463,93 +2851,6 @@ func _dep_form_index() -> int:
 		if DEP_FORMS[i][2] == dep_form:
 			return i
 	return 0
-
-
-## The deployment bar, top centre under the title: the countdown and who is ready, the formations (applied to the
-## selected ships, or the whole fleet, at once) and Start battle (co-op: Ready).
-func _build_deploy(root: Control) -> void:
-	_dep_panel = Kit.panel(Color(0.12, 0.1, 0.08, 0.94), 6)
-	_dep_panel.name = "sea_deploy"
-	_dep_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_dep_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_dep_panel.offset_top = 66.0 if coop == null else 94.0
-	_dep_panel.visible = false
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 4)
-	_dep_panel.add_child(v)
-	_dep_label = Kit.label("", Kit.FONT_SMALL, Color(1, 0.92, 0.8))
-	_dep_label.name = "sea_deploy_label"
-	_dep_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(_dep_label)
-	var h := Kit.hbox(6)
-	h.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_child(h)
-	var fopts: Array = []
-	for f in DEP_FORMS:
-		fopts.append([f[0], f[1]])
-	var seg := BTheme.capsule(fopts, func(nm: String):
-		for f in DEP_FORMS:
-			if f[1] == nm:
-				dep_form = f[2]
-		var fh := SeaBook.order_help(nm, 0, true)
-		_show_hint(str(fh["hint"]))
-		dep_apply_form(), "sea_dep_form", 12, 70.0, 32.0, DEP_FORMS[_dep_form_index()][1])
-	for fb in seg.buttons():
-		var fn: String = str(fb.get_meta("seg_value"))
-		fb.name = fn
-		var fh2 := SeaBook.order_help(fn, 0, true)
-		Kit.tip(fb, str(fh2["title"]), str(fh2["tip"]))
-		_arm_long_help(fb, fh2)
-	h.add_child(seg)
-	_dep_ready_btn = Kit.button("Start battle", func(): deploy_ready(), 110, Kit.FONT_SMALL)
-	_dep_ready_btn.name = "sea_deploy_ready"
-	_dep_ready_btn.custom_minimum_size.y = 32
-	BTheme.plate(_dep_ready_btn, true, false, false)
-	var rh := SeaBook.order_help("sea_ready", 0, true)
-	Kit.tip(_dep_ready_btn, str(rh["title"]), str(rh["tip"]))
-	h.add_child(_dep_ready_btn)
-	root.add_child(_dep_panel)
-
-
-## The deployment bar's words and Ready (each frame while deploying); the orders bar rebuilt when it ends.
-func _refresh_deploy() -> void:
-	if _dep_panel == null:
-		return
-	var on := deploying() and interactive
-	if not on:
-		if _dep_panel.visible:
-			_dep_panel.visible = false
-		if _dep_was:
-			_dep_was = false
-			_refresh_bar()
-		return
-	_dep_was = true
-	_dep_panel.visible = true
-	var secs: int = sim.deploy_secs_left()
-	var text := "Deployment: waiting for every player" if secs < 0 else "Deployment  %d:%02d" % [secs / 60, secs % 60]
-	_clock_lbl.text = text
-	if coop != null and coop.ls != null:
-		var me_ready := false
-		var parts: Array[String] = []
-		for pl in coop.ls.active_players():
-			var r: bool = (sim.dep_ready & (1 << pl)) != 0
-			if pl == coop.me:
-				me_ready = r
-			elif r:
-				parts.append("%s is ready" % coop.player_name(pl))
-			else:
-				parts.append("waiting for %s" % coop.player_name(pl))
-		_dep_label.text = text + ("   " + ", ".join(parts) if not parts.is_empty() else "")
-		_dep_ready_btn.text = "Ready: waiting" if me_ready else "Ready"
-		_dep_ready_btn.disabled = me_ready or not coop.can_issue()
-	else:
-		var pend := false
-		for o in sim.pending_orders:
-			if int(o["type"]) == SeaSim.O_READY:
-				pend = true
-		_dep_label.text = text + "   Place your ships in the blue zone"
-		_dep_ready_btn.text = "Start battle"
-		_dep_ready_btn.disabled = pend
 
 
 ## Start battle (solo) / Ready (co-op).
@@ -2706,23 +3007,23 @@ func _not_mine_hint(s: int) -> void:
 
 func _coop_ready() -> void:
 	coop.auto_update = false
-	_hud_shim = HudShim.new()
-	_hud_shim.pause_button = _speed_btns[0]
-	_hud_shim.speed_button = _speed_btns[1]
-	var sp := Control.new()
-	sp.visible = false
-	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud.add_child(sp)
-	_hud_shim.speed_panel = sp
 	coop_hud = CoopHud.new()
 	coop_hud.region_name = coop_region
 	add_child(coop_hud)
-	coop_hud.build(coop, _hud_shim)
+	coop_hud.build(coop, hud)
 	coop_hud.leave_pressed.connect(func(): exit_requested.emit())
 	coop.changed.connect(_prune_selection)
 	coop.resolved.connect(func():
 		coop_hud.flash("The result is in on the server. Back to the campaign when you like.", 8.0))
 	coop.note.connect(func(text: String, _kind: String): coop_hud.flash(text, 4.0))
+
+
+## Four times a second: Continue at the end opens once the final frame is there.
+func _coop_hud_tick() -> void:
+	var ls = coop.ls
+	if _cont_btn != null and _cont_btn.disabled and (ls == null or coop.final_frame >= 0):
+		_cont_btn.disabled = false
+		_cont_btn.text = "Continue"
 
 
 ## The session runs the lockstep frames due (wall time) and the sim steps
@@ -2765,6 +3066,8 @@ func _coop_step(delta: float) -> void:
 ## The session started or restored a snapshot: follow its sim.
 func _rebind(s) -> void:
 	sim = s
+	hud.sea = s
+	marks.reset(s)
 	_snap_prev()
 	if v3 != null:
 		v3.rebind()
@@ -2787,21 +3090,6 @@ func _prune_selection() -> void:
 	if keep != selection:
 		selection = keep
 		_refresh_bar()
-
-
-## Four times a second: the speed buttons follow the lockstep's pause and
-## speed (and this player's open proposal); Continue at the end opens once
-## the final frame is there.
-func _coop_hud_tick() -> void:
-	var ls = coop.ls
-	if ls != null:
-		var mine_q: int = ls.vote_speed_q if ls.vote_speed_by == coop.me else -1
-		_light_speed(0 if ls.paused != 0 else SPEEDS.find(ls.speed_q))
-		for i in _speed_btns.size():
-			(_speed_btns[i] as Button).modulate = Color(0.7, 0.9, 1.0) if SPEEDS[i] != 0 and SPEEDS[i] == mine_q else Color.WHITE   # (this player's open vote)
-	if _cont_btn != null and _cont_btn.disabled and (ls == null or coop.final_frame >= 0):
-		_cont_btn.disabled = false
-		_cont_btn.text = "Continue"
 
 
 ## The team-mates the selection can be given to: the other players taking
@@ -2923,7 +3211,7 @@ func _inset_tick(delta: float) -> void:
 	var w := clampf(vp.x * 0.42, 220.0, 380.0)
 	var h := w * 0.66
 	_inset.size = Vector2(w, h)
-	_inset.position = Vector2(vp.x - w - 6.0, 64.0)
+	_inset.position = Vector2(vp.x - w - 6.0, hud.top_height() + 8.0)
 	# Figures ease toward their cells; smoke drifts and fades.
 	var base := _inset_m * SeaSim.FIG
 	var k := clampf(delta * 9.0 * maxf(speed_q / 4.0, 0.25), 0.0, 1.0)

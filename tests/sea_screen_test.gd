@@ -124,8 +124,8 @@ func _process(_d: float) -> bool:
 			if _sb == null:
 				_finish()
 				return true
-			_check(_sb.sim.n_units == 4 and int(_sb.player_side) == 0 and _button("sea_full") != null and _button("sea_board") != null,
-				"the sea screen: 4 ships, the player's side 0, the orders bar")
+			_check(_sb.sim.n_units == 4 and int(_sb.player_side) == 0 and _sb.hud.chip("sail").visible and _sb.hud.chip("board").visible,
+				"the sea screen: 4 ships, the player's side 0, the command bar's chips (the land HUD)")
 			# The look (game/sea_look.gd): the drawn shore stays inside the sim's land, the props are placed.
 			var lk = _sb._look
 			_check(lk != null and lk.shore_ok(), "the drawn shore lies inside the sim's land cells")
@@ -134,11 +134,11 @@ func _process(_d: float) -> bool:
 			_check(("--sea-view=3d" in OS.get_cmdline_user_args()) == (_sb.v3 != null), "the view is the 3D one exactly when --sea-view=3d is set (%s)" % ("3D" if _sb.v3 != null else "2D"))
 			_shot("sea_campaign")
 			var tips := true
-			for n in ["sea_full", "sea_battle_sail", "sea_stop", "sea_round", "sea_chain", "sea_grape", "sea_fire", "sea_board", "sea_hold", "sea_flee"]:
-				var ob := _button(n)
-				tips = tips and ob != null and ob.tooltip_text != ""
-			_check(tips, "every order button has a tooltip")
-			var bk := _button("sea_book_button")
+			for n in ["sail", "form", "hold", "shot", "atwill", "board", "flee"]:
+				var ob = _sb.hud.chip(n)
+				tips = tips and ob != null and ob.tip_title != "" and ob.tip_body != ""
+			_check(tips, "every sea chip has a title and a tip")
+			var bk: Button = _sb.hud.book_button
 			_check(bk != null, "the sea screen has the book button")
 			if bk != null:
 				bk.pressed.emit()
@@ -216,8 +216,11 @@ func _process(_d: float) -> bool:
 			_step = 2
 			_frame = 0
 		2:
-			var cont := _button("sea_continue")
-			_check(cont != null, "the sea battle's end panel has Continue")
+			var cont: Button = _sb.hud.result_menu_button
+			_check(cont != null and cont.is_visible_in_tree() and cont.text == "Continue" and _sb.hud.result_panel.visible,
+				"the sea battle's result card has Continue")
+			var nships: int = _sb.hud.result_grid.find_children("result_fate_*", "Label", true, false).size()
+			_check(nships == 4, "the result card lists every ship with its fate (%d)" % nships)
 			if cont == null:
 				_finish()
 				return true

@@ -57,42 +57,35 @@ func _process(_d: float) -> bool:
 		return false
 	match _step:
 		0:
-			var names := ["sea_full", "sea_battle_sail", "sea_stop", "sea_round", "sea_chain", "sea_grape", "sea_fire", "sea_board", "sea_hold", "sea_flee"]
+			var h = sb.hud
 			var all_tip := true
-			for n in names:
-				var b := _btn(n)
-				if b == null or b.tooltip_text.strip_edges() == "" or b.tooltip_text.contains("!"):
+			for n in ["sail", "form", "hold", "shot", "atwill", "board", "flee"]:
+				var c = h.chip(n)
+				if c == null or c.tip_title.strip_edges() == "" or c.tip_body.strip_edges() == "" or c.tip_body.contains("!"):
 					all_tip = false
-					print("  no tooltip: ", n)
-			_check(all_tip, "every order button has a tooltip")
-			_check(_btn("sea_chain").tooltip_text.contains("%d m" % int(sb.sim.shot_range(sb.selection[0], ST.SHOT_CHAIN))),
-				"the chain tooltip quotes the sim's range: " + _btn("sea_chain").tooltip_text)
+					print("  no tip: ", n)
+			_check(all_tip, "every sea chip has a title and a tip")
+			_check(h.chip("shot").tip_body.contains("%d m" % int(sb.sim.shot_range(sb.selection[0], ST.SHOT_CHAIN))),
+				"the Shot chip's tip quotes the sim's chain range: " + h.chip("shot").tip_body)
 			_check(sb._info.text.contains("(100 %)") or sb._info.text.contains("(75 %)") or sb._info.text.contains("(0 %)"),
 				"the status line gives the speed share first: " + sb._info.text)
-			_btn("sea_battle_sail").pressed.emit()
+			h.toggle_set.emit("sail", 1)   # (a row of the Sail chip: battle sail)
 			_check(sb._hint_lbl.visible and sb._hint_lbl.text.contains("75 %"), "a sail change shows the hint: " + sb._hint_lbl.text)
 			_shot("1_tooltip_bar")
-			# A long press: button_down, then wait.
-			_check(_btn("sea_douse") == null, "no Douse button while she is not burning")
-			_btn("sea_chain").button_down.emit()
+			# The long press of a chip: the land's explanation popover (the title, the state, the tip, the rows, the Ship book link).
+			_check(not h.chip("douse").visible, "no Douse chip while she is not burning")
+			h._open_explain(h.chip("shot"))
+			_check(h.explain_panel.visible and h.explain_panel.find_child("ex_title", true, false) != null and h.explain_panel.find_child("ex_book", true, false) != null
+				and (h.explain_panel.find_child("ex_book", true, false) as Button).text == "Ship book", "the long press opens the chip's explanation with the Ship book link")
 			_step = 1
 			_frame = 0
 		1:
-			if _frame < 40:
-				return false
-			# (button_down was emitted without a real press: open the card as the timer would)
-			sb._lp_swallow = true
-			sb._open_help_card(sb.SeaBook.order_help("sea_chain", sb.sim.s_type[sb.selection[0]]))
-			_check(sb._help_card != null and sb._help_card.is_inside_tree(), "the help card opens")
-			_step = 2
-			_frame = 0
-		2:
-			if _frame < 4:
+			if _frame < 6:
 				return false
 			_shot("2_help_card")
-			sb._close_help_card()
-			_check(sb._help_card == null, "the help card closes")
-			# Douse: set her alight (paused, so the fire holds); the bar shows the button with its tip.
+			sb.hud._close_explain()
+			_check(not sb.hud.explain_panel.visible, "the explanation closes")
+			# Douse: set her alight (paused, so the fire holds); the bar shows the chip with its tip.
 			sb.speed_q = 0
 			sb.sim.s_burn[sb.selection[0]] = 300
 			_step = 20
@@ -100,13 +93,10 @@ func _process(_d: float) -> bool:
 		20:
 			if _frame < 4:
 				return false
-			var db := _btn("sea_douse")
-			_check(db != null and db.tooltip_text == "Douse: all hands to the buckets. Guns silent; the fire is fought twice as fast. Off by itself when the fire is out.",
-				"burning, the bar shows Douse with its tip: " + (db.tooltip_text if db != null else "none"))
-			if db != null:
-				sb._lp_swallow = false  # (step 1 opened the help card by hand: no real release swallowed it)
-				db.pressed.emit()
-				sb.sim.step()
+			var dc = sb.hud.chip("douse")
+			_check(dc.visible and dc.tip_body.begins_with("Douse: all hands to the buckets."), "burning, the bar shows the Douse chip with its tip: " + dc.tip_body.left(50))
+			sb.hud.sea_chip.emit("douse")
+			sb.sim.step()
 			_check(sb.sim.s_douse[sb.selection[0]] == 1 and int(sb.input_counts.get("douse", 0)) == 1,
 				"a press douses her (s_douse %d, telemetry douse %d)" % [sb.sim.s_douse[sb.selection[0]], int(sb.input_counts.get("douse", 0))])
 			_shot("1b_douse_bar")
@@ -162,7 +152,7 @@ func _process(_d: float) -> bool:
 			_check(not sb.book.visible and sb.speed_q == 4, "closing the book resumes the speed")
 			# The Key (owner 2026-10-22: "what the different coloured lines mean"): a bar button, a panel with a row and a
 			# drawn sample for every kind in SeaKey.KINDS, the drawing code uses only those kinds, open / closed is remembered.
-			var kb := _btn("sea_key_button")
+			var kb: Button = sb.hud.key_button
 			_check(kb != null and kb.tooltip_text != "", "the top bar has a Key button with a tip")
 			var SK := preload("res://game/sea_key.gd")
 			var was := SK.load_pref()

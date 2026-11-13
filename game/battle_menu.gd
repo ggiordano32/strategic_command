@@ -193,6 +193,10 @@ func _build_main() -> void:
 	_entry("Controls", "menu_controls", func():
 		close()   # (the battle's pause is put back first; the controls page pauses on its own)
 		battle._open_controls())
+	if battle.has_method("menu_key"):
+		_entry("Key", "menu_key", func():
+			close()
+			battle.menu_key())   # (the sea battle: what the lines and markers on the water mean)
 	_entry("Leave the battle", "menu_leave", func():
 		page = "confirm"
 		_build())

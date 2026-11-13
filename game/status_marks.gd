@@ -284,6 +284,8 @@ const COL_BURN := Color(1.0, 0.55, 0.15)
 const COL_WIN := Color(0.35, 0.9, 0.42)
 const COL_LOSE := Color(1.0, 0.32, 0.25)
 const COL_FIRE := Color(1.0, 0.78, 0.3)
+const COL_FLOOD := Color(0.45, 0.78, 1.0)   # (the sea: taking water)
+const COL_STRUCK := Color(0.92, 0.92, 0.88)  # (the sea: struck her colours)
 const COL_RIM := Color(0.05, 0.04, 0.02, 0.9)
 
 
@@ -293,6 +295,8 @@ static func col_of(kind: String) -> Color:
 		"burn": return COL_BURN
 		"win", "fire+": return COL_WIN
 		"fire": return COL_FIRE
+		"flood": return COL_FLOOD
+		"struck": return COL_STRUCK
 	return COL_LOSE
 
 
@@ -319,6 +323,17 @@ static func draw_mark(ci: CanvasItem, kind: String, c: Vector2, d: float, t: flo
 				c + Vector2(-r * 0.24, r * 0.64), c + Vector2(-r * 0.46, r * 0.4), c + Vector2(-r * 0.5, 0.1 * r),
 				c + Vector2(-r * 0.28, -r * 0.3)]), g)
 			ci.draw_circle(c + Vector2(-r * 0.16, r * 0.18), r * 0.1, Color(1, 1, 1, 0.55))
+		"flood":
+			# the sea's taking water: a drop over two waves (the drop of "poison", in blue)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r * 0.8), c + Vector2(r * 0.32, -r * 0.2), c + Vector2(r * 0.4, r * 0.1),
+				c + Vector2(r * 0.22, r * 0.34), c + Vector2(-r * 0.22, r * 0.34), c + Vector2(-r * 0.4, r * 0.1), c + Vector2(-r * 0.32, -r * 0.2)]), g)
+			for wy in [0.55, 0.8]:
+				ci.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.65, r * wy), c + Vector2(-r * 0.3, r * (wy - 0.12)), c + Vector2(0, r * wy),
+					c + Vector2(r * 0.3, r * (wy - 0.12)), c + Vector2(r * 0.65, r * wy)]), g, maxf(1.0, r * 0.14))
+		"struck":
+			# a flag lowered: the pole, a pennant hanging from its foot
+			ci.draw_line(c + Vector2(-r * 0.3, -r * 0.75), c + Vector2(-r * 0.3, r * 0.7), g, maxf(1.2, r * 0.18))
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.3, r * 0.05), c + Vector2(r * 0.7, r * 0.3), c + Vector2(-r * 0.3, r * 0.6)]), g)
 		"burn":
 			ci.draw_colored_polygon(PackedVector2Array([
 				c + Vector2(0, -r * 0.85), c + Vector2(r * 0.22, -r * 0.4), c + Vector2(r * 0.55, -r * 0.05),

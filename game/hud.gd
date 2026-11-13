@@ -109,7 +109,10 @@ const CLUSTER_OF := {"bounds": "Move", "deploy": "Move", "waypoints": "Move", "r
 	"batter": "Shoot", "caracole": "Shoot", "fire": "Shoot", "skirmish": "Shoot", "ammo": "Shoot", "refill": "Shoot", "forage": "Shoot",
 	"countermarch": "Shoot",
 	"stance": "Fight", "occupy": "Fight", "grenades": "Fight", "pistols": "Fight",
-	"drop": "Kit", "land": "Kit", "gift": "Kit", "char_sabotage": "Kit", "char_attempt": "Kit", "char_parley": "Kit"}
+	"drop": "Kit", "land": "Kit", "gift": "Kit", "char_sabotage": "Kit", "char_attempt": "Kit", "char_parley": "Kit",
+	# the sea battle's chips (game/sea_hud.gd): sail and formation move, guns shoot, boarding and fleeing fight, the fire chips are kit
+	"sail": "Move", "form": "Move", "hold": "Move", "shot": "Shoot", "atwill": "Shoot", "board": "Fight", "flee": "Fight",
+	"douse": "Kit", "light": "Kit"}
 const CHIP2_H := 36.0     # a chip's height while the bar is double stacked (the double stack, docs/design/ui.md)
 const UP_FIRST := ["Groups", "Move", "Kit", "Fight", "Shoot"]   # the order the clusters move to the upper row
 const CHIP_LONG_SEC := 0.45   # a held chip explains itself
@@ -144,6 +147,8 @@ var _opt_chip: AbilityChip = null # the chip whose options are open
 var _opt_cur := -1                # that chip's current state value when it opened
 var _cur_val := {}                # chip key -> current state value (1 on / 0 off, stance 0..2), set by set_selection
 var chip_mixed := {}              # chip key -> true when the eligible selected units disagree (battle.gd sets it before set_selection)
+var extra_rows := {}              # chip key -> its option rows [word, icon, value] (the sea HUD's chips; empty on land)
+var book_word := "Unit book"      # the long-press explanation's link to the book (the sea HUD: Ship book)
 var _toggle_emit := {}            # multi-state toggle chip -> Callable that emits its old signal (one press = one flip)
 var ab_chips := {}                # UT.AB_* -> its chip
 var _chip_order: Array = []       # every chip, in the bar's fixed order
@@ -275,6 +280,8 @@ var wx_panel: PanelContainer
 var wx_box: VBoxContainer
 var deploy_wx: Label
 var _wx := ""
+var wx_sea := false                # the sea battle's plate: Weather.effects(w, true), and wx_extra's lines (the wind) after them
+var wx_extra := PackedStringArray()
 var _bottom: VBoxContainer
 var book: UnitBook
 var book_button: Button
@@ -980,9 +987,9 @@ func set_weather(w: String) -> void:
 	Kit.set_icon(wx_chip, Weather.icon_of(w))
 	wx_chip.visible = w != ""   # (a battle set up with no weather at all, the tutorial's, the test scenarios': no chip)
 	_wx_chip_text()
-	Kit.tip(wx_chip, Weather.rule_title(w), "\n".join(Weather.effects(w)) + "\nTap for the weather's rules.")
+	Kit.tip(wx_chip, Weather.rule_title(w), "\n".join(Weather.effects(w, wx_sea)) + "\nTap for the weather's rules.")
 	var any := Weather.has_rules(w)
-	deploy_wx.text = Weather.short_line(w)
+	deploy_wx.text = Weather.short_line(w, wx_sea)
 	deploy_wx.visible = any
 	if works_panel != null:
 		works_panel.position.y = 2 * BTN_H + 5 * MARGIN + (34.0 if any else 0.0)
@@ -1014,7 +1021,8 @@ func set_weather_open(on: bool) -> void:
 	Kit.label_icon(t, Weather.icon_of(_wx))
 	wx_box.add_child(t)
 	var i := 0
-	for line in Weather.effects(_wx):
+	var lines := Array(Weather.effects(_wx, wx_sea)) + Array(wx_extra)
+	for line in lines:
 		var l := Kit.label(line, 14, Kit.COL_BONE, true)
 		l.name = "wx_line_%d" % i
 		l.custom_minimum_size.x = 420.0 if BTheme.desktop(get_viewport().get_visible_rect().size.x) else EXPLAIN_W + 40.0
@@ -2383,6 +2391,8 @@ func legend_entries() -> Array:
 
 ## The rows of a chip: [word, icon, state value] in display order ([] for a single-action chip).
 func _chip_rows(c: AbilityChip) -> Array:
+	if extra_rows.has(c.key):
+		return extra_rows[c.key]   # (the sea battle's chips: game/sea_hud.gd)
 	if c.ab >= 0:
 		var rows := [["Auto", "", UT.AB_AUTO], ["Hold", "", UT.AB_HOLD]]
 		if c.ab != UT.AB_PISTOL:
@@ -2597,7 +2607,7 @@ func _open_explain(c: AbilityChip) -> void:
 			explain_box.add_child(l)
 	var xbook := Button.new()
 	xbook.name = "ex_book"
-	xbook.text = "Unit book"
+	xbook.text = book_word
 	xbook.focus_mode = Control.FOCUS_NONE
 	xbook.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	xbook.add_theme_font_size_override("font_size", FONT)

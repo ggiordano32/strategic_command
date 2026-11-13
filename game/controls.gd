@@ -212,6 +212,67 @@ static var BINDINGS: Array = [
 		"touch": "Menu button", "mouse": "Menu button", "keys": []},
 ]
 
+## The sea battle's page (game/sea_hud.gd sets `sea` on the Controls it shows): one section, the sea's own inputs. The same
+## table style as BINDINGS; the keys here are handled by game/sea_battle.gd (action ids in comments there).
+static var SEA_BINDINGS: Array = [
+	{"id": "sea_select", "label": "Select a ship",
+		"touch": "Tap the ship (a near miss counts) or its card; a double tap takes the whole fleet", "mouse": "Left click the ship or its card (left click the empty sea with ships selected sails there)", "keys": []},
+	{"id": "sea_add", "label": "Add / remove a ship from the selection",
+		"touch": "+ Add, then tap ships or cards (or hold a finger on a ship)", "mouse": "Shift+click or Ctrl+click", "keys": []},
+	{"id": "sea_groups", "label": "Group buttons: All, a class of ship (Big, Small, Galleys, Fire), None",
+		"touch": "The buttons at the left of the bar", "mouse": "The buttons, or Ctrl+A (all)", "keys": []},
+	{"id": "sea_ctrl_groups", "label": "Control groups (a fleet kept for the battle): the digit selects it (again within 0.4 s centres the camera); Ctrl+digit sets it; Shift+digit adds the selection",
+		"touch": "The group chips on the bar; + makes the next one; hold a chip for set / add / clear", "mouse": "Digit, Ctrl+digit, Shift+digit",
+		"keys": [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9], "key_label": "1 to 9 (Ctrl or Shift with it)"},
+	{"id": "sea_box", "label": "Select ships in a box",
+		"touch": "Hold a finger on the empty sea, then drag", "mouse": "Shift + left drag", "keys": []},
+	{"id": "sea_deselect", "label": "Deselect all / leave add mode",
+		"touch": "None button", "mouse": "None button", "keys": [KEY_ESCAPE]},
+	{"id": "sea_sail", "label": "Sail to a point (a fleet takes the chosen formation: line abreast, line ahead or as they are)",
+		"touch": "Tap the sea: a ghost of the ships at their places and a bar (Go, Run, Waypoint is not at sea, X drops it); Go sends the order, the ghost is placed again by another tap", "mouse": "Left click or right click the sea (the order is given at once)", "keys": []},
+	{"id": "sea_attack", "label": "Engage an enemy ship (broadside on, focus fire); a struck ship is boarded",
+		"touch": "Tap the enemy (at once, no ghost)", "mouse": "Click the enemy", "keys": []},
+	{"id": "sea_board", "label": "Board: lay her alongside and board",
+		"touch": "The Board chip, then tap the enemy", "mouse": "The Board chip, then click the enemy", "keys": []},
+	{"id": "sea_sail_set", "label": "Sail setting: full sail, battle sail, heave to (galleys: dash, cruise, rest)",
+		"touch": "The Sail chip", "mouse": "The Sail chip", "keys": []},
+	{"id": "sea_shot", "label": "Shot: round (the hull), chain (the rigging), grape (the crew, short range)",
+		"touch": "The Shot chip", "mouse": "The Shot chip", "keys": []},
+	{"id": "sea_fire", "label": "Fire at will / hold fire (only at the ordered target)",
+		"touch": "The Fire chip", "mouse": "The Fire chip", "keys": [KEY_F]},
+	{"id": "sea_hold", "label": "Hold course (drop the order, keep sailing as she is)",
+		"touch": "The Hold chip", "mouse": "The Hold chip", "keys": [KEY_H]},
+	{"id": "sea_flee", "label": "Flee: run for the map edge away from the enemy",
+		"touch": "The Flee chip", "mouse": "The Flee chip", "keys": []},
+	{"id": "sea_douse", "label": "Douse (while a selected ship burns): all hands to the buckets, the guns silent",
+		"touch": "The Douse chip", "mouse": "The Douse chip", "keys": []},
+	{"id": "sea_undo", "label": "Undo the last sea orders (up to 5 batches)",
+		"touch": "The Undo toast above the cards (6 s after an order)", "mouse": "Undo button, or the key", "keys": [KEY_Z | KEY_MASK_CTRL]},
+	{"id": "sea_place", "label": "Deployment: place ships inside your zone (a formation button lays the selected ships, or the fleet, out)",
+		"touch": "Tap the zone to place the selected ships, or drag a ship; the Go bar is not used here", "mouse": "Click the zone or drag a ship", "keys": []},
+	{"id": "sea_ready", "label": "Deployment: start the battle (co-op: ready)",
+		"touch": "Start battle button", "mouse": "Start battle button", "keys": [KEY_ENTER, KEY_KP_ENTER]},
+	{"id": "sea_pan", "label": "Pan the view",
+		"touch": "Drag with one finger (nothing selected) or two fingers", "mouse": "Drag; W A S D or arrow keys", "keys": []},
+	{"id": "sea_zoom", "label": "Zoom", "touch": "Pinch", "mouse": "Mouse wheel", "keys": []},
+	{"id": "sea_turn", "label": "Turn and tilt the table (the 3D view)",
+		"touch": "Twist two fingers; three fingers drag with nothing selected", "mouse": "Right drag; Q / E and Home / End held", "keys": []},
+	{"id": "sea_map", "label": "The map camera (straight down, north up) and Follow (the camera follows the selected ship)",
+		"touch": "The compass and target chips in the top bar", "mouse": "The chips, or N for the map", "keys": [KEY_N]},
+	{"id": "sea_pause", "label": "Pause / resume",
+		"touch": "Pause button", "mouse": "Pause button", "keys": [KEY_SPACE, KEY_P]},
+	{"id": "sea_speed", "label": "Faster / slower (a digit 1 to 3 sets 1x, 2x, 4x while it is not a control group's)",
+		"touch": "Speed button, then the slider", "mouse": "Speed button, then the slider; + and -", "keys": [KEY_EQUAL, KEY_KP_ADD, KEY_MINUS, KEY_KP_SUBTRACT], "key_label": "+ and -"},
+	{"id": "sea_book", "label": "Ship book (points of sail, sails, shot, boarding, every ship's numbers)",
+		"touch": "Ships button; long press a card", "mouse": "Ships button; right click a card", "keys": []},
+	{"id": "sea_key", "label": "Key: what each line and marker on the water means",
+		"touch": "Key, in the menu", "mouse": "Key, in the menu", "keys": []},
+	{"id": "sea_marks", "label": "Status marks on the ships and cards: a flame (on fire), a drop over waves (taking water), a triangle up or down (winning or losing the boarding fight), a lowered flag (struck)",
+		"touch": "Long press a mark for its plate", "mouse": "Rest the pointer on a mark for its plate", "keys": []},
+	{"id": "sea_controls", "label": "This page",
+		"touch": "Keys button", "mouse": "Keys button", "keys": [KEY_F1]},
+]
+
 static var _by_id := {}
 
 
@@ -265,6 +326,7 @@ static func key_text(b: Dictionary) -> String:
 
 var _grid_box: VBoxContainer
 var close_button: Button
+var sea := false   # the sea battle's page: SEA_BINDINGS only (set before open)
 
 
 func _init() -> void:
@@ -322,8 +384,8 @@ func _fill() -> void:
 	var names := {"touch": "Touch", "mouse": "Mouse and keyboard"}
 	_grid_box.add_child(UiKit.label("Showing %s first (this device). Keys are listed after the mouse input." % names[cols[0]].to_lower(),
 		13, UiKit.COL_DIM, true))
-	for sec in SECTIONS:
-		_grid_box.add_child(UiKit.label(SECTION_NAMES[sec], 18, UiKit.COL_GOLD))
+	for sec in (["sea"] if sea else SECTIONS):
+		_grid_box.add_child(UiKit.label("Sea battle" if sea else SECTION_NAMES[sec], 18, UiKit.COL_GOLD))
 		var g := GridContainer.new()
 		g.columns = 3
 		g.add_theme_constant_override("h_separation", 14)
@@ -333,8 +395,8 @@ func _fill() -> void:
 		g.add_child(UiKit.label("Action", 14, UiKit.COL_DIM))
 		for c in cols:
 			g.add_child(UiKit.label(names[c], 14, Color(1, 0.95, 0.7) if c == cols[0] else UiKit.COL_DIM))
-		for b in BINDINGS:
-			if str(b["s"]) != sec or b.get("hidden", false):
+		for b in (SEA_BINDINGS if sea else BINDINGS):
+			if (not sea and str(b["s"]) != sec) or b.get("hidden", false):
 				continue
 			g.add_child(_cell(str(b["label"]), Color.WHITE))
 			for c in cols:
@@ -342,8 +404,31 @@ func _fill() -> void:
 				if c == "mouse" and not (b["keys"] as Array).is_empty():
 					text = (text + "; " if text != "-" else "") + "key " + key_text(b)
 				g.add_child(_cell(text, Color(1, 0.95, 0.8) if c == cols[0] else Color(0.8, 0.8, 0.78)))
+	if sea:
+		_fill_sea_chips()
+		return
 	_fill_chips()
 	_fill_roles()
+
+
+## The sea's Chips section: the bar's chips and the card's marks in words.
+func _fill_sea_chips() -> void:
+	var head := UiKit.label("Chips", 18, UiKit.COL_GOLD)
+	head.name = "chips_head"
+	_grid_box.add_child(head)
+	for line in [
+		["The bar", "With ships selected the bar shows a chip per order, in clusters: Move (Sail, Formation, Hold), Shoot (Shot, Fire), Fight (Board, Flee), Kit (Douse, Light her, Gift), Groups. A chip with a state word opens its choices when tapped; hold any chip for what it does. What does not fit is under More."],
+		["Sail", "Full sail, battle sail or heave to (a galley's: dash, cruise, rest). The wind only changes the speed: 55 % dead upwind, 75 % at 45 degrees, 100 % from the beam aft. A ship sails straight to her goal on any heading."],
+		["Shot", "Round shot breaks the hull, chain shot the rigging (speed), grape the crew at short range."],
+		["The card", "A ship's card: her class, name, the crew bar with the hull bar over it, a thin rigging line, the two broadside gauges (port, starboard: lit when loaded) and the sail state; the marks at the right end; a gold frame when picked. Drag a card to reorder the strip."],
+		["Marks", "Flame: on fire. Drop over waves: taking water (her hull is falling fast). Triangle up or down: winning or losing the boarding fight. Lowered flag: struck, she has surrendered. Hover or long press a mark for its sentence."]]:
+		var row := UiKit.hbox(10)
+		var v := UiKit.vbox(2)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(v)
+		v.add_child(UiKit.label(str(line[0]), 15, Color(1, 0.95, 0.7)))
+		v.add_child(UiKit.label(str(line[1]), 14, Color(0.9, 0.9, 0.85), true))
+		_grid_box.add_child(row)
 
 
 ## The Chips section (battle HUD pass): what the bottom bar's chips and fixed buttons mean.
