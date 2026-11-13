@@ -155,6 +155,16 @@ extends RefCounted
 ## MSL_STAND; galleys flee straight away from the nearest enemy. The galley
 ## arrays (GAL_ARRAYS) are hashed only in a battle with a galley (gal_on), so
 ## every battle without one hashes as before.
+##
+## Collisions and the deployment (2026-11-12, docs/design/sea.md "Ship
+## collisions and the sea deployment"): every ship under way keeps clear of
+## other hulls by a look-ahead and the rule of the road (_give_way, section
+## "collisions"), touching hulls bear away after UNSTICK_TICKS, deliberate
+## contact (boarding, fire ships, rams) is never avoided; the fleets start in
+## their order of battle by class, in ranks when wide, a hull and a half
+## apart and clear of land (_layout); a scenario "deploy_time" starts in
+## PH_DEPLOY (O_PLACE, O_READY; section "deployment"); the broadsides of a
+## tick are chosen before any lands (_gunnery).
 
 const FM := preload("res://sim/fixed_math.gd")
 const ST := preload("res://sim/sea_types.gd")
@@ -198,8 +208,12 @@ const O_BOARD := 9      # unit, target: lay her alongside and board
 const O_HEAD := 10      # unit, facing (angle 0..1023): hold that heading
 const O_DECK := 11      # unit (boarder), target, on (1 boarders won), a, b (crews left): N3b deck result (outside melee, "deck" 1)
 const O_LIGHT := 12     # unit (a fire ship): light her now (her crew take to the boat)
+const O_READY := 13     # who: player `who` is ready to start (the deployment; BattleSim.ORDER_READY's number, as lockstep sends it)
 const O_DOUSE := 14     # unit, on: 1 all hands to the buckets (only while she burns), 0 back to the guns
-const O_LAST := 14
+const O_PLACE := 15     # unit, x, y (m), facing (angle 0..1023, -1 keep): her start place (the deployment, inside her side's zone)
+const O_LAST := 15
+const PH_BATTLE := 0    # phase (2026-11-12, the sea deployment)
+const PH_DEPLOY := 1
 
 const ARC := 120                 # half-width of a broadside's arc (angle units, ~42 deg)
 const SAIL_PCT := [0, 75, 100]
@@ -267,6 +281,14 @@ const CANOE_BOARD_PCT := 100   # (2026-11-01) a native dugout boards at this % (
 const CANOE_PACK_PCT := 100      # (2026-11-01) the dugout pack goes for a gunned ship its free dugouts can carry at this %
 const BOARD_PCT := 160          # the battle AI boards when its boarding strength is this % of hers (or more)
 const HOLD_TICKS := 1800         # a rallied fleet holds at most this long (3 min; the flight rule)
+const AV_T := 120                # (2026-11-12, collisions) ticks a ship looks ahead for hulls on her course (12 s)
+const AV_STEP := 48              # ... the headings tried either way in steps of this (17 degrees) ...
+const AV_STEPS := 6              # ... up to this many (100 degrees)
+const AV_CLR_PCT := 40           # clear water kept between two hulls: this % of their two lengths ...
+const AV_CLR_M := 12             # ... plus this (the contact rule touches at 30 %)
+const AV_SLOW := 35              # % of her speed while no heading is clear
+const AV_HYST_PCT := 125         # a ship giving way goes back to her course only with this % of the clearance
+const UNSTICK_TICKS := 30        # two hulls touching this long (not grappled) back off and bear away
 const LEE_ROOM_M := 500          # the leeward fleet starts with this much clear water to leeward and on both beams
 # The flight rule (sea balance, 2026-10-21; docs/AI.md "Sea battle AI: the flight rule"): the battle AI judges its
 # fleet every FL_EVERY ticks and breaks off when it is losing.
@@ -311,8 +333,13 @@ var u_hand := PackedInt32Array()     # always -1 (no war dogs at sea)
 var u_pack := PackedInt32Array()
 var u_char := PackedInt32Array()
 var ch_on := 0
-var dep_on := 0
-var dep_need := 0
+var dep_on := 0          # (2026-11-12) the battle starts with a deployment (scenario "deploy_time"); hashed only then
+var dep_need := 0        # bit per player who must be ready (lockstep keeps it: the players taking part)
+var phase := PH_BATTLE
+var dep_ticks := 0       # the countdown's length (ticks; -1 none: it waits for every player's Ready)
+var dep_left := 0        # ticks left while deploying
+var dep_ready := 0       # bit per player who is ready
+var dep_z := PackedInt32Array([0, FM.TRIG_ONE, START_APART_M / 2, 0, FM.TRIG_ONE, START_APART_M / 2])  # per side: the layout axis x, y (side 0 toward +axis), metres off the middle
 var ai_sides := PackedInt32Array([0, 1])
 var ai_skill := PackedInt32Array([AVERAGE, AVERAGE])
 var fl_on := PackedInt32Array([0, 0])      # the flight rule, per side: 1 the fleet is fleeing
@@ -395,6 +422,10 @@ var s_lit := PackedInt32Array()      # fire ship: tick she was lit (-1 not)
 var s_aband := PackedInt32Array()    # fire ship: 1 once her crew took to the boat
 var s_fsg := PackedInt32Array()      # fire ship: the ship she is grappled to (-1)
 var s_fs_t := PackedInt32Array()     # ... since this tick
+var s_av := PackedInt32Array()       # (collisions) giving way: the side she turned to (1 starboard, -1 port), 0 on her course
+var s_avs := PackedInt32Array()      # ... her speed cap % while no heading is clear (0: none)
+var s_touch := PackedInt32Array()    # ticks her hull has touched another's (not grappled); 0 apart
+var s_tw := PackedInt32Array()       # ... the ship she touches
 var s_douse := PackedInt32Array()    # 1: all hands fighting her fire (O_DOUSE; off by itself when it is out)
 var s_ck_atk := PackedInt32Array()   # crew kit (deck melee): atk, def, shot %, range, volleys, reload
 var s_ck_def := PackedInt32Array()
@@ -595,6 +626,7 @@ func setup(scn: Dictionary, p_seed: int) -> void:
 		s_want[s] = -1
 		s_hit_t[s] = -1000
 		s_flee_x[s] = -1
+		s_tw[s] = -1
 		s_flee_y[s] = -1
 		s_lit[s] = -1
 		s_fsg[s] = -1
@@ -617,6 +649,7 @@ func setup(scn: Dictionary, p_seed: int) -> void:
 	_layout(str(scn.get("layout", "ns")), units)
 	for s in n_units:
 		s_want[s] = s_h16[s] >> 4
+	_setup_deploy(scn)
 	fl_s0 = PackedInt32Array([_fl_strength(0), _fl_strength(1)])
 	ev_t.resize(EV_CAP)
 	ev_k.resize(EV_CAP)
@@ -631,7 +664,7 @@ const SHIP_ARRAYS: Array[String] = ["u_side", "u_state", "s_type", "s_x", "s_y",
 	"s_sail", "s_hull", "s_hull0", "s_crew", "s_crew0", "s_rig", "s_rig0", "s_troops", "s_q", "s_bq", "s_mor", "s_mode",
 	"s_tx", "s_ty", "s_tgt", "s_fire", "s_shot", "s_grap", "s_boarder", "s_join", "s_jw", "k_jl", "k_dw", "s_bd_t", "s_bd_wait", "s_by", "s_burn",
 	"s_ground", "s_hit_t", "s_end_t", "s_kills", "s_blown", "s_flee_x", "s_flee_y", "s_ffl",
-	"s_lit", "s_aband", "s_fsg", "s_fs_t", "s_douse", "s_ck_atk", "s_ck_def", "s_ck_shot", "s_ck_rng", "s_ck_sh", "s_ck_rl", "s_cq",
+	"s_lit", "s_aband", "s_fsg", "s_fs_t", "s_douse", "s_av", "s_avs", "s_touch", "s_tw", "s_ck_atk", "s_ck_def", "s_ck_shot", "s_ck_rng", "s_ck_sh", "s_ck_rl", "s_cq",
 	"k_on", "k_t0", "k_w", "k_hb", "k_ht", "k_ax0", "k_la", "k_bx0", "k_lb", "k_step"]
 const DECK2_ARRAYS: Array[String] = ["k2_mor", "k2_men0", "k2_cap"]
 const GAL_ARRAYS: Array[String] = ["s_dash", "s_ram_t", "s_msl", "s_cv_t", "k_cv"]
@@ -720,6 +753,7 @@ func _layout(kind: String, units: Array) -> void:
 		ax = FM.cos_a(up)
 		ay = FM.sin_a(up)
 		half = mini(field_w, field_h) / 2 * U - 280 * U
+	dep_z = PackedInt32Array([ax, ay, START_APART_M / 2, ax, ay, START_APART_M / 2])
 	var lists: Array = [[], []]
 	for side in 2:
 		for s in n_units:
@@ -762,6 +796,7 @@ func _layout(kind: String, units: Array) -> void:
 		_place_line(side, list, units, ax, ay, half, int(bs[0]), int(bs[1]) * flip)
 		for s in list:
 			done.append(s)
+	_start_fix(done, ax, ay)
 	# No shoal within START_CLEAR_M of a start line.
 	var cleared := false
 	var r := START_CLEAR_M / CELL_M
@@ -778,6 +813,13 @@ func _layout(kind: String, units: Array) -> void:
 
 
 const START_APART_M := 600
+const START_FRONT_PCT := 50      # (2026-11-12) a rank's frontage at most this % of the field across (else ranks in depth)
+const START_GAP_PCT := 150       # ships in a rank this % of the longest hull apart ...
+const START_GAP_M := 25          # ... plus this
+const START_RANK_M := 50         # ranks the longest hull + this apart
+const START_SIDE_M := 120        # no ship nearer an edge at the start
+const START_LAND_M := 50         # no land or shoal this close (the probes of _clear_area)
+const START_HULLS_PCT := 150     # no two ships nearer than this % of the longer hull
 
 
 ## The shifts tried for a start line, [toward the middle, along the line]
@@ -792,34 +834,182 @@ static func _start_shifts() -> Array:
 	return out
 
 
-## Side `side`'s ships in `list` in a line abreast at its end of the layout
-## axis (ax, ay) `half` from the middle, moved du m toward the middle and dc
-## m along the line, each on the nearest clear water, facing the enemy (or
-## the nearest point of sail, or her scenario heading).
+## The start rank of ship s's class (2026-11-12, the fleet formation): 0 the
+## line (frigates, galleons, ships of the line, the big galleys), 1 the light
+## ships (sloops, brigantines, the lembos), 2 the dugouts, fire ships and
+## unarmed hulls (the corbita).
+func _start_tier(s: int) -> int:
+	var ty := s_type[s]
+	if ST.stat(ty, "canoe") != 0 or ST.is_fire(ty) or (ST.stat(ty, "guns") == 0 and not ST.is_galley(ty)):
+		return 2
+	return 1 if ST.stat(ty, "len") < 30 else 0
+
+
+## The ranks side `side`'s ships in `list` start in: an Array of Arrays of
+## ships, the front rank first, by class (_start_tier: the line in front,
+## the light ships behind it, the dugouts and fire ships at the back; one
+## rank, the line in the middle and the light ships on its wings, when the
+## whole fleet fits), each rank at most START_FRONT_PCT % of the field's
+## width across (`across`, metres) at START_GAP_PCT % of its longest hull
+## (+ START_GAP_M) apart, wider when the depth would not fit in `room` m.
+func _start_ranks(list: Array, across: int, room: int) -> Array:
+	var tiers: Array = [[], [], []]
+	for s: int in list:
+		(tiers[_start_tier(s)] as Array).append(s)
+	var front := across * START_FRONT_PCT / 100
+	var ranks: Array = []
+	while true:
+		ranks = []
+		var all_sp := _start_sp(list)
+		if (list.size() - 1) * all_sp <= front:
+			# One rank: the line in the middle, the lighter ships out on the wings.
+			var row: Array = []
+			for t in 3:
+				for s: int in tiers[t]:
+					if row.size() % 2 == 0:
+						row.append(s)
+					else:
+						row.push_front(s)
+			ranks.append(row)
+		else:
+			for t in 3:
+				var tl: Array = tiers[t]
+				if tl.is_empty():
+					continue
+				var sp := _start_sp(tl)
+				var cap := maxi(front / sp + 1, 1)
+				var nr := (tl.size() + cap - 1) / cap
+				var per := (tl.size() + nr - 1) / nr
+				var k := 0
+				while k < tl.size():
+					ranks.append(tl.slice(k, mini(k + per, tl.size())))
+					k += per
+		if _start_depth(ranks) <= room or front >= across - 2 * START_SIDE_M:
+			break
+		front = mini(front + across / 10, across - 2 * START_SIDE_M)
+	return ranks
+
+
+## Metres between neighbours in a rank of the ships in `l`.
+func _start_sp(l: Array) -> int:
+	var mx := 0
+	for s: int in l:
+		mx = maxi(mx, ST.stat(s_type[s], "len"))
+	return mx * START_GAP_PCT / 100 + START_GAP_M
+
+
+## Metres from the front rank to the rear one.
+func _start_depth(ranks: Array) -> int:
+	var d := 0
+	for r in range(1, ranks.size()):
+		d += _rank_gap(ranks[r - 1], ranks[r])
+	return d
+
+
+func _rank_gap(a: Array, b: Array) -> int:
+	var mx := 0
+	for s: int in a + b:
+		mx = maxi(mx, ST.stat(s_type[s], "len"))
+	return mx + START_RANK_M
+
+
+## Side `side`'s ships in `list` in fleet formation (_start_ranks) at its end
+## of the layout axis (ax, ay), the rear rank `half` from the middle (farther
+## back, to START_SIDE_M from the edge, when the ranks need the room; the front
+## rank no nearer the middle than START_APART_M / 2), moved du m toward the
+## middle and dc m along the line; every other rank staggered by half a
+## place; each facing the enemy (or her scenario heading). The places are
+## the formation's own: _start_fix moves the ships on land, on a shoal or too
+## close to another.
 func _place_line(side: int, list: Array, units: Array, ax: int, ay: int, half: int, du: int, dc: int) -> void:
 	var cx := field_w * U / 2
 	var cy := field_h * U / 2
 	var sgn := 1 if side == 0 else -1
-	var hh := half - du * U
-	var bx := cx + sgn * ((ax * (hh >> 6)) >> 6) + ((-ay * (dc * U >> 6)) >> 6)
-	var by := cy + sgn * ((ay * (hh >> 6)) >> 6) + ((ax * (dc * U >> 6)) >> 6)
-	# Across the axis: (-ay, ax).
-	for i in list.size():
-		var s: int = list[i]
-		var off := (i * 2 - (list.size() - 1)) * 55 * U
-		var px := bx + ((-ay * (off >> 6)) >> 6)
-		var py := by + ((ax * (off >> 6)) >> 6)
-		# Stagger: every other ship a little back.
-		if i % 2 == 1:
-			px += sgn * ((ax * (40 * U >> 6)) >> 6)
-			py += sgn * ((ay * (40 * U >> 6)) >> 6)
-		var p := _clear_spot(px, py)
-		s_x[s] = p[0]
-		s_y[s] = p[1]
-		var face := FM.atan2_a(-sgn * ay, -sgn * ax)
-		if (units[s] as Dictionary).has("head"):
-			face = bearing_to_angle(int((units[s] as Dictionary)["head"]))
-		s_h16[s] = face * 16
+	var across := mini(field_w, field_h)
+	var along := across
+	if absi(ax) >= absi(ay) * 2:
+		across = field_h
+		along = field_w
+	elif absi(ay) >= absi(ax) * 2:
+		across = field_w
+		along = field_h
+	# The rear rank where the old single line stood (`half`), or farther back (to START_SIDE_M from the edge) for a deep
+	# fleet; the front rank no nearer the middle than START_APART_M / 2.
+	var rear := half / U - du
+	var max_rear := maxi(along / 2 - START_SIDE_M - du, rear)
+	var room := maxi(max_rear - START_APART_M / 2, 0)
+	var ranks := _start_ranks(list, across, room)
+	var front := maxi(mini(rear, max_rear) - _start_depth(ranks), START_APART_M / 2)
+	var face := FM.atan2_a(-sgn * ay, -sgn * ax)
+	var dist := front
+	for r in ranks.size():
+		var row: Array = ranks[r]
+		if r > 0:
+			dist += _rank_gap(ranks[r - 1], row)
+		var sp := _start_sp(row) if row.size() > 1 else 0
+		var stag := (sp / 2) if r % 2 == 1 else 0
+		var bx := cx + sgn * ((ax * (dist * U >> 6)) >> 6) + ((-ay * ((dc + stag) * U >> 6)) >> 6)
+		var by := cy + sgn * ((ay * (dist * U >> 6)) >> 6) + ((ax * ((dc + stag) * U >> 6)) >> 6)
+		for i in row.size():
+			var s: int = row[i]
+			var off := (i * 2 - (row.size() - 1)) * sp / 2 * U
+			s_x[s] = clampi(bx + ((-ay * (off >> 6)) >> 6), START_SIDE_M * U, (field_w - START_SIDE_M) * U)
+			s_y[s] = clampi(by + ((ax * (off >> 6)) >> 6), START_SIDE_M * U, (field_h - START_SIDE_M) * U)
+			s_h16[s] = face * 16
+			if (units[s] as Dictionary).has("head"):
+				s_h16[s] = bearing_to_angle(int((units[s] as Dictionary)["head"])) * 16
+
+
+## (2026-11-12) Every ship placed by the layout (`done`, in that order) on
+## clear water: no land or shoal within START_LAND_M, START_SIDE_M inside the
+## field, and no ship placed before her within START_HULLS_PCT % of the longer
+## hull. One that is not is moved to the nearest place that is (rings of
+## 20 m out to 1,600 m, 16 to 96 bearings, never nearer the middle line than
+## START_APART_M / 2 on her own side; none: a hull apart instead): no ship on another, none pulled onto
+## the far shore (the old pull toward the middle stacked them).
+func _start_fix(done: Array, ax: int, ay: int) -> void:
+	var ok: Array = []
+	for s: int in done:
+		if not _start_ok(s, s_x[s], s_y[s], ok, ax, ay, START_HULLS_PCT):
+			# (Crowded by the shore: farther out, then a hull apart rather than a hull and a half.)
+			var found := false
+			for pct: int in [START_HULLS_PCT, 100]:
+				for rr in range(1, 81):
+					var nb := clampi(rr * 3, 16, 96)
+					for k in nb:
+						var a := (k * FM.ANGLE_FULL / nb + (rr % 2) * 512 / nb) & FM.ANGLE_MASK
+						var px := s_x[s] + ((FM.cos_a(a) * rr * 20) >> 12) * U
+						var py := s_y[s] + ((FM.sin_a(a) * rr * 20) >> 12) * U
+						if _start_ok(s, px, py, ok, ax, ay, pct):
+							s_x[s] = px
+							s_y[s] = py
+							found = true
+							break
+					if found:
+						break
+				if found:
+					break
+		ok.append(s)
+
+
+func _start_ok(s: int, x: int, y: int, ok: Array, ax: int, ay: int, pct: int) -> bool:
+	if x < START_SIDE_M * U or y < START_SIDE_M * U or x > (field_w - START_SIDE_M) * U or y > (field_h - START_SIDE_M) * U:
+		return false
+	# Her own side of the middle.
+	var sgn := 1 if u_side[s] == 0 else -1
+	var proj := (((x - field_w * U / 2) / U) * ax + ((y - field_h * U / 2) / U) * ay) >> 12
+	if proj * sgn < START_APART_M / 2 - 50:
+		return false
+	if not _clear_area(x, y, START_LAND_M):
+		return false
+	var ls := ST.stat(s_type[s], "len")
+	for o: int in ok:
+		var lim := maxi(ls, ST.stat(s_type[o], "len")) * U * pct / 100
+		var dx := s_x[o] - x
+		var dy := s_y[o] - y
+		if absi(dx) < lim and absi(dy) < lim and dx * dx + dy * dy < lim * lim:
+			return false
+	return true
 
 
 ## True if every ship in `list` is START_APART_M from every ship in `other`.
@@ -855,20 +1045,6 @@ func _start_bad(list: Array, leeward: bool) -> int:
 						bad += 1
 					m += 40
 	return bad
-
-
-## The nearest clear water to (x, y) (spiralling toward the centre).
-func _clear_spot(x: int, y: int) -> Array:
-	var px := x
-	var py := y
-	var cx := field_w * U / 2
-	var cy := field_h * U / 2
-	for k in 40:
-		if _clear_area(px, py, 50):
-			return [px, py]
-		px += (cx - px) / 12
-		py += (cy - py) / 12
-	return [px, py]
 
 
 func _clear_area(x: int, y: int, r_m: int) -> bool:
@@ -1027,12 +1203,19 @@ func _apply_orders() -> void:
 
 
 func _order(o: Dictionary) -> void:
+	if int(o.get("type", 0)) == O_READY:
+		if phase == PH_DEPLOY:
+			dep_ready |= 1 << clampi(int(o.get("who", 0)), 0, 30)
+		return
 	var s := int(o.get("unit", -1))
 	if s < 0 or s >= n_units:
 		return
 	var typ := int(o.get("type", 0))
 	if typ == O_DECK:
 		_deck_result(s, int(o.get("target", -1)), int(o.get("on", 0)), int(o.get("a", 0)), int(o.get("b", 0)))
+		return
+	if typ == O_PLACE:
+		_place(s, int(o.get("x", 0)), int(o.get("y", 0)), int(o.get("facing", -1)))
 		return
 	if u_state[s] != S_SAIL or s_lit[s] >= 0:
 		return  # (a lit fire ship goes where her helm is lashed)
@@ -1086,6 +1269,9 @@ func _order(o: Dictionary) -> void:
 # ------------------------------------------------------------------- step ---
 
 func step() -> void:
+	if phase == PH_DEPLOY:
+		_deploy_step()
+		return
 	_apply_orders()
 	_wind()
 	if tick % FL_EVERY == 0 and decided_tick < 0:
@@ -1165,6 +1351,8 @@ func target_speed(s: int) -> int:
 	else:
 		v = v * (250 + 750 * s_rig[s] / s_rig0[s]) / 1000
 		v = v * mini(450 + w_str * 7, 1100) / 1000
+	if s_avs[s] > 0:
+		v = v * s_avs[s] / 100  # (collisions: no clear heading, she shortens sail)
 	var hp := s_hull[s] * 100 / s_hull0[s]
 	if hp < 50 and s_lit[s] < 0:
 		v = v * (50 + hp) / 100  # (a blazing fire ship runs on till she goes)
@@ -1280,7 +1468,201 @@ func _steer(s: int) -> void:
 		M_FIRE:
 			want = _fire_heading(s)
 	want = _avoid(s, want, edge_ok)
+	want = _give_way(s, want, edge_ok)
 	s_want[s] = want
+
+
+# ------------------------------------------------------------- collisions ---
+# (2026-11-12) Every ship under way looks AV_T ticks ahead on the heading she
+# wants for hulls she would pass closer than the clearance (AV_CLR_PCT % of
+# the two lengths + AV_CLR_M; the closest point of approach of the two
+# straight runs, she on her wanted heading, the other as she sails). Who
+# gives way (_gives_way, the rule of the road): a ship that is stopped,
+# grappled, struck or aground is kept clear of by everyone; head on both
+# turn to starboard; the overtaking ship keeps clear; crossing, the ship
+# with the other on her starboard side gives way (the other stands on,
+# unless they would touch within 4 s). The ship giving way takes the
+# nearest heading (AV_STEP steps, starboard first head on and crossing,
+# else away from the other) that is clear of every hull near her and of
+# land; none: the clearest one, at AV_SLOW % of her speed. She goes back
+# to her course only with AV_HYST_PCT % of the clearance (no weaving).
+# Deliberate contact is never avoided: a ship's own boarding, fire ship or
+# ram mark, a ship grappled to that mark, whoever is coming to board, burn
+# or ram her, friends going alongside the same ship, and any enemy of a ram
+# galley at ramming speed (she steers off nobody on a run); a lit fire ship
+# and a ship hove to steer for nobody. The unstick rule spares only a
+# boarding or a fire ship (_grip). Hulls touching
+# for UNSTICK_TICKS (not grappled) bear away from each other (_contacts
+# counts it).
+
+## Ship s's deliberate contact with o (either way): her boarding / fire /
+## ram mark, a ship grappled to that mark, or o coming for her.
+func _meant(s: int, o: int) -> bool:
+	if u_side[s] != u_side[o]:
+		if (_rammer(s) and s_sail[s] == 2) or (_rammer(o) and s_sail[o] == 2 and s_tgt[o] == s):
+			return true  # (a ram galley at ramming speed steers off no enemy; the ship she runs at does not dodge her)
+	elif s_mode[s] == M_BOARD and s_mode[o] == M_BOARD and s_tgt[s] == s_tgt[o]:
+		return true  # (two going alongside the same ship: they lie on her two sides)
+	return _meant1(s, o) or _meant1(o, s)
+
+
+func _rammer(s: int) -> bool:
+	return ST.stat(s_type[s], "ram") > 0 and ST.is_galley(s_type[s])
+
+
+func _meant1(s: int, o: int) -> bool:
+	var t := s_tgt[s]
+	if t < 0:
+		return false
+	var m := s_mode[s]
+	if m == M_BOARD or m == M_FIRE or (m == M_ENGAGE and _rammer(s)):
+		return t == o or s_grap[o] == t
+	return false
+
+
+## Ship s means to grapple or burn o (boarding, a fire ship): touching her is the point, not a jam (the unstick rule
+## leaves it alone; a ram is a blow, so two hulls still touching after one are a jam).
+func _grip(s: int, o: int) -> bool:
+	return (s_mode[s] == M_BOARD or s_mode[s] == M_FIRE) and (s_tgt[s] == o or s_grap[o] == s_tgt[s])
+
+
+## The clearance (m) between the hulls of s and o.
+func _clr(s: int, o: int) -> int:
+	return (ST.stat(s_type[s], "len") + ST.stat(s_type[o], "len")) * AV_CLR_PCT / 100 + AV_CLR_M
+
+
+## Ship o's velocity in cm a tick (0 when she is not under way).
+func _vel_cm(o: int) -> Vector2i:
+	if u_state[o] != S_SAIL and u_state[o] != S_STRUCK:
+		return Vector2i.ZERO
+	var h := heading(o)
+	return Vector2i(FM.cos_a(h) * s_spd[o] * 100 / (4096 * U), FM.sin_a(h) * s_spd[o] * 100 / (4096 * U))
+
+
+## Ticks to the closest point of approach of s on heading h at speed v (U
+## a tick) and o as she sails (-1 when they draw apart); its distance
+## squared (cm2) left in _cpa_d2.
+var _cpa_d2 := 0
+
+
+func _cpa(s: int, h: int, v: int, o: int) -> int:
+	var px := (s_x[o] - s_x[s]) * 100 / U
+	var py := (s_y[o] - s_y[s]) * 100 / U
+	var vo := _vel_cm(o)
+	var vx := vo.x - FM.cos_a(h) * v * 100 / (4096 * U)
+	var vy := vo.y - FM.sin_a(h) * v * 100 / (4096 * U)
+	var pv := px * vx + py * vy
+	if pv >= 0:
+		_cpa_d2 = 0
+		return -1
+	var vv := maxi(vx * vx + vy * vy, 1)
+	var t := mini(-pv / vv, AV_T)
+	var cx := px + vx * t
+	var cy := py + vy * t
+	_cpa_d2 = cx * cx + cy * cy
+	return t
+
+
+## True if ship s keeps clear of o (o stands on): see the section's head.
+func _gives_way(s: int, o: int) -> bool:
+	if u_state[o] != S_SAIL or s_grap[o] >= 0 or s_spd[o] * 6 < _vmax(o) or s_lit[o] >= 0:
+		return true
+	var hs := heading(s)
+	var ho := heading(o)
+	var rb := FM.angle_diff(hs, FM.atan2_a(s_y[o] - s_y[s], s_x[o] - s_x[s]))     # o off her bow (+ starboard)
+	var rb2 := FM.angle_diff(ho, FM.atan2_a(s_y[s] - s_y[o], s_x[s] - s_x[o]))    # she off o's bow
+	if absi(rb) < 40 and absi(rb2) < 40:
+		return true  # (head on: both)
+	if absi(FM.angle_diff(hs, ho)) < 200:
+		# Much the same way: the one astern (o ahead of her) keeps clear.
+		if absi(rb) < 256 and absi(rb2) > 256:
+			return true
+		if absi(rb2) < 256 and absi(rb) > 256:
+			return false
+	return rb > 0 and rb < 330
+
+
+## The heading ship s steers, `want` or one that keeps clear of the hulls
+## near her (see the section's head); sets s_av, s_avs.
+func _give_way(s: int, want: int, edge_ok: bool) -> int:
+	s_avs[s] = 0
+	if u_state[s] != S_SAIL or s_grap[s] >= 0 or s_fsg[s] >= 0 or s_lit[s] >= 0 or (s_sail[s] == 0 and s_spd[s] * 6 < _vmax(s)):
+		s_av[s] = 0   # (hove to, or resting on her oars: she has no way to steer with)
+		return want
+	var reach := 120 + ST.stat(s_type[s], "len") * 2
+	if s_touch[s] >= UNSTICK_TICKS and s_tw[s] >= 0 and not _grip(s, s_tw[s]) and not _grip(s_tw[s], s):
+		# Stuck against another hull: bear away, within 56 degrees of straight away from her.
+		var o0 := s_tw[s]
+		var away := FM.atan2_a(s_y[s] - s_y[o0], s_x[s] - s_x[o0])
+		var c0 := (away + clampi(FM.angle_diff(away, want), -160, 160)) & FM.ANGLE_MASK
+		return _avoid(s, c0, edge_ok)
+	var v := maxi(s_spd[s], _vmax(s) / 3)
+	var near: Array[int] = []
+	var fac := AV_HYST_PCT if s_av[s] != 0 else 100
+	var hard := false   # a ship she must keep clear of is in the way of `want`
+	var pref := 0
+	var first_t := AV_T + 1
+	var vmx := (v + 1200) * AV_T / U + 80
+	for o in n_units:
+		if o == s or u_state[o] == S_SUNK or u_state[o] == S_FLED:
+			continue
+		var dx := absi(s_x[o] - s_x[s]) / U
+		var dy := absi(s_y[o] - s_y[s]) / U
+		if dx > vmx or dy > vmx or _meant(s, o):
+			continue
+		near.append(o)
+		var t := _cpa(s, want, v, o)
+		if t < 0:
+			continue
+		var d2 := _cpa_d2
+		var c := _clr(s, o) * 100 * fac / 100
+		if d2 >= c * c:
+			continue
+		var gw := _gives_way(s, o) or (t < 40 and d2 * 4 < c * c)
+		if gw and t < first_t:
+			first_t = t
+			hard = true
+			var rb := FM.angle_diff(heading(s), FM.atan2_a(s_y[o] - s_y[s], s_x[o] - s_x[s]))
+			if absi(rb) < 40 or (rb > 0 and rb < 330 and absi(FM.angle_diff(heading(s), heading(o))) >= 200):
+				pref = 1  # (head on, or crossing from starboard: to starboard, passing astern of her)
+			else:
+				pref = -1 if rb > 0 else 1
+	if not hard:
+		s_av[s] = 0
+		return want
+	if s_av[s] != 0:
+		pref = s_av[s]
+	var best := want
+	var best_m := -1
+	for k in range(1, AV_STEPS + 1):
+		for sg: int in [pref, -pref]:
+			var c := (want + sg * k * AV_STEP) & FM.ANGLE_MASK
+			var m := _cpa_margin(s, c, v, near)
+			if m >= 100 and _probe_clear(s, c, reach, edge_ok):
+				s_av[s] = sg
+				return c
+			if m > best_m and _probe_clear(s, c, reach, edge_ok):
+				best_m = m
+				best = c
+	# No heading clear: the clearest one, slowly.
+	s_avs[s] = AV_SLOW
+	s_av[s] = pref
+	return best
+
+
+## The least clearance % (100: clear) ship s keeps from the ships in `near`
+## on heading h at speed v (U a tick).
+func _cpa_margin(s: int, h: int, v: int, near: Array[int]) -> int:
+	var worst := 100
+	for o in near:
+		if _cpa(s, h, v, o) < 0:
+			continue
+		var c := _clr(s, o) * 100
+		var d2 := _cpa_d2
+		if d2 >= c * c:
+			continue
+		worst = mini(worst, FM.isqrt(d2) * 100 / c)
+	return worst
 
 
 ## The range (m) ship s engages at: the loaded shot's (the next one's while
@@ -1646,6 +2028,9 @@ func _fs_alongside(s: int) -> void:
 func _contacts() -> void:
 	if gal_on != 0:
 		_rams()
+	var tw := PackedInt32Array()
+	tw.resize(n_units)
+	tw.fill(-1)
 	for a in n_units:
 		if u_state[a] == S_SUNK or u_state[a] == S_FLED:
 			continue
@@ -1671,8 +2056,24 @@ func _contacts() -> void:
 				if not _blocked(b, s_x[b] + px, s_y[b] + py) and s_grap[b] < 0:
 					s_x[b] += px
 					s_y[b] += py
-				s_spd[a] = s_spd[a] * 9 / 10
-				s_spd[b] = s_spd[b] * 9 / 10
+				# (2026-11-12) Friends slide past with a little way lost; enemies foul each other more. A ship
+				# bearing away after touching (UNSTICK_TICKS) loses none.
+				var keep := 49 if u_side[a] == u_side[b] else 47
+				if s_touch[a] < UNSTICK_TICKS:
+					s_spd[a] = s_spd[a] * keep / 50
+				if s_touch[b] < UNSTICK_TICKS:
+					s_spd[b] = s_spd[b] * keep / 50
+				if tw[a] < 0:
+					tw[a] = b
+				if tw[b] < 0:
+					tw[b] = a
+	for s in n_units:
+		if tw[s] >= 0:
+			s_touch[s] += 1
+			s_tw[s] = tw[s]
+		else:
+			s_touch[s] = 0
+			s_tw[s] = -1
 	for s in n_units:
 		if u_state[s] != S_SAIL or s_mode[s] != M_BOARD or s_grap[s] >= 0:
 			continue
@@ -2339,7 +2740,14 @@ func guns_working(s: int) -> int:
 	return maxi(gn * (40 + 60 * s_hull[s] / s_hull0[s]) / 100, 1 if s_hull[s] > 0 else 0)
 
 
+## (2026-11-12) The broadsides of a tick are fired together: every ship's
+## reload, target and guns are read before any shot of the tick lands, then
+## the broadsides land in index order (a ship sunk by an earlier one of the
+## tick is not hit again). The lower index used to fire first with a full
+## crew and hull while the other answered with what was left (a mirrored
+## frigate duel: the first-listed won 62 %).
 func _gunnery() -> void:
+	var fire := PackedInt32Array()   # ship, side, target, guns working
 	for s in n_units:
 		if u_state[s] != S_SAIL or ST.stat(s_type[s], "guns") == 0 or s_douse[s] != 0:
 			continue  # (dousing: the gun crews are at the buckets; loaded guns keep their load)
@@ -2353,7 +2761,10 @@ func _gunnery() -> void:
 				continue
 			var t := _pick_target(s, k)
 			if t >= 0:
-				_broadside(s, k, t)
+				fire.append_array(PackedInt32Array([s, k, t, guns_working(s)]))
+	for j in range(0, fire.size(), 4):
+		if u_state[fire[j + 2]] != S_SUNK:
+			_broadside(fire[j], fire[j + 1], fire[j + 2], fire[j + 3])
 
 
 ## The target for ship s's broadside k (0 port, 1 starboard): the ordered
@@ -2409,7 +2820,7 @@ func _masked(s: int, t: int, d: int) -> bool:
 	return false
 
 
-func _broadside(s: int, k: int, t: int) -> void:
+func _broadside(s: int, k: int, t: int, guns: int) -> void:
 	var i := s * 2 + k
 	var shot := s_ld[i]
 	var ty := s_type[s]
@@ -2421,7 +2832,6 @@ func _broadside(s: int, k: int, t: int) -> void:
 	if shot == ST.SHOT_GRAPE:
 		p = p * 120 / 100
 	p = clampi(p, 3, 95)
-	var guns := guns_working(s)
 	var hits := 0
 	for n in guns:
 		if _roll(100) < p:
@@ -3392,6 +3802,224 @@ func _event(k: int, a: int, b: int, c: int, d: int, e: int) -> void:
 	ev_n += 1
 
 
+# ------------------------------------------------------------- deployment ---
+# (2026-11-12) A scenario with "deploy_time" (seconds; -1: no countdown)
+# starts in PH_DEPLOY, as the land battle does: nothing moves, fires or
+# thinks; each side's ships stand in their start formation (_layout, the
+# AI's deployment too) and its players move them inside the side's zone
+# (O_PLACE, applied at once) and say they are ready (O_READY). The battle
+# starts at tick 0 once every player in dep_need is ready (lockstep keeps
+# it: the players taking part) or the countdown runs out; `tick` stays 0
+# meanwhile, so the battle's clocks start with the battle. Other orders
+# given meanwhile wait for the battle's first step. The zone of a side: its
+# end of the layout axis from START_APART_M / 2 off the middle line to
+# START_SIDE_M inside the edges ("deploy_zones" [[side, ax, ay, m], ...]
+# may give other axes / distances; dep_z). Scenario keys: "deploy_time",
+# "deploy_need" (default 1 = player 0, or 0 when both sides are AI).
+
+func _setup_deploy(scn: Dictionary) -> void:
+	phase = PH_BATTLE
+	dep_on = 0
+	dep_ticks = 0
+	dep_left = 0
+	dep_ready = 0
+	dep_need = 0
+	var secs := int(scn.get("deploy_time", 0))
+	if secs == 0:
+		return
+	dep_on = 1
+	dep_ticks = secs * 10 if secs > 0 else -1
+	dep_left = dep_ticks
+	dep_need = int(scn.get("deploy_need", 0 if ai_sides[0] != 0 and ai_sides[1] != 0 else 1))
+	var zs: Array = scn.get("deploy_zones", []) if scn.get("deploy_zones") is Array else []
+	for z in zs:
+		if z is Array and (z as Array).size() >= 4:
+			var sd := clampi(int(z[0]), 0, 1)
+			dep_z[sd * 3] = int(z[1])
+			dep_z[sd * 3 + 1] = int(z[2])
+			dep_z[sd * 3 + 2] = int(z[3])
+	phase = PH_DEPLOY
+
+
+func _deploy_step() -> void:
+	if not pending_orders.is_empty():
+		var due: Array = []
+		var rest: Array = []
+		for o in pending_orders:
+			var ty := int(o["type"])
+			if ty == O_PLACE or ty == O_READY:
+				due.append(o)
+			else:
+				rest.append(o)
+		if not due.is_empty():
+			pending_orders = rest
+			due.sort_custom(_order_less)
+			for o in due:
+				_order(o)
+	if dep_left > 0:
+		dep_left -= 1
+	if (dep_ticks >= 0 and dep_left <= 0) or dep_need == 0 or (dep_ready & dep_need) == dep_need:
+		phase = PH_BATTLE
+		dep_left = 0
+		for s in n_units:
+			s_want[s] = heading(s)
+
+
+## Seconds of the countdown left while deploying (-1: no countdown), else 0.
+func deploy_secs_left() -> int:
+	if phase != PH_DEPLOY:
+		return 0
+	if dep_ticks < 0:
+		return -1
+	return (dep_left + 9) / 10
+
+
+## Metres (x, y) inside side's zone nearest (x, y) (metres).
+func deploy_clamp(side: int, x: int, y: int) -> Vector2i:
+	var ax := dep_z[side * 3]
+	var ay := dep_z[side * 3 + 1]
+	var mn := dep_z[side * 3 + 2]
+	var sgn := 1 if side == 0 else -1
+	var cx := field_w / 2
+	var cy := field_h / 2
+	var px := x
+	var py := y
+	var proj := ((px - cx) * ax + (py - cy) * ay) * sgn >> 12
+	if proj < mn:
+		px += sgn * ax * (mn - proj) >> 12
+		py += sgn * ay * (mn - proj) >> 12
+		px += sgn * (1 if ax > 0 else (-1 if ax < 0 else 0))
+		py += sgn * (1 if ay > 0 else (-1 if ay < 0 else 0))
+	return Vector2i(clampi(px, START_SIDE_M, field_w - START_SIDE_M), clampi(py, START_SIDE_M, field_h - START_SIDE_M))
+
+
+## True if (x, y) (metres) is inside side's zone.
+func in_zone(side: int, x: int, y: int) -> bool:
+	return deploy_clamp(side, x, y) == Vector2i(x, y)
+
+
+## The zone of `side` as a polygon (metres; the view draws it): the field
+## inside START_SIDE_M cut by the line START_APART_M / 2 off the middle.
+func deploy_poly(side: int) -> PackedVector2Array:
+	var m := float(START_SIDE_M)
+	var pts := PackedVector2Array([Vector2(m, m), Vector2(field_w - m, m), Vector2(field_w - m, field_h - m), Vector2(m, field_h - m)])
+	var sgn := 1.0 if side == 0 else -1.0
+	var n := Vector2(dep_z[side * 3], dep_z[side * 3 + 1]) / float(FM.TRIG_ONE) * sgn
+	var c := Vector2(field_w / 2.0, field_h / 2.0)
+	var mn := float(dep_z[side * 3 + 2])
+	var out := PackedVector2Array()
+	for i in pts.size():
+		var a := pts[i]
+		var b := pts[(i + 1) % pts.size()]
+		var da := (a - c).dot(n) - mn
+		var db := (b - c).dot(n) - mn
+		if da >= 0.0:
+			out.append(a)
+		if (da >= 0.0) != (db >= 0.0):
+			out.append(a + (b - a) * (da / (da - db)))
+	return out
+
+
+## O_PLACE: ship s to (x, y) metres inside her side's zone (clamped), on the
+## nearest clear water within 200 m with no other hull within 75 % of the
+## two lengths (rings of 10 m); facing f (angle) unless -1. Only while
+## deploying; a place with no such water near it is refused.
+func _place(s: int, x: int, y: int, f: int) -> void:
+	if phase != PH_DEPLOY or s < 0 or s >= n_units or u_state[s] != S_SAIL:
+		return
+	var side := u_side[s]
+	var p := deploy_clamp(side, x, y)
+	for rr in 21:
+		for k in (1 if rr == 0 else 16):
+			var a := (k * 64 + (rr % 2) * 32) & FM.ANGLE_MASK
+			var q := deploy_clamp(side, p.x + ((FM.cos_a(a) * rr * 10) >> 12), p.y + ((FM.sin_a(a) * rr * 10) >> 12))
+			if _place_ok(s, q.x * U, q.y * U):
+				s_x[s] = q.x * U
+				s_y[s] = q.y * U
+				if f >= 0:
+					s_h16[s] = (f & FM.ANGLE_MASK) * 16
+				s_want[s] = heading(s)
+				return
+
+
+func _place_ok(s: int, x: int, y: int) -> bool:
+	if not _clear_area(x, y, START_LAND_M):
+		return false
+	var ls := ST.stat(s_type[s], "len")
+	for o in n_units:
+		if o == s or u_state[o] == S_SUNK or u_state[o] == S_FLED:
+			continue
+		var lim := (ls + ST.stat(s_type[o], "len")) * U * 75 / 100
+		var dx := s_x[o] - x
+		var dy := s_y[o] - y
+		if absi(dx) < lim and absi(dy) < lim and dx * dx + dy * dy < lim * lim:
+			return false
+	return true
+
+
+## The places (metres [x, y, facing angle]) of the ships in `list` (side
+## `side`) in formation `kind` centred on (x, y) inside the side's zone:
+## "abreast" one rank facing the enemy, "ahead" a column across the field
+## (parallel to the enemy's front, broadsides toward it), "lines" two ranks
+## by class (the start formation's rule, _start_ranks, the light ships behind).
+## The view sends one O_PLACE each (the sim clamps and clears them).
+func form_places(list: Array, kind: String, side: int, x: int, y: int) -> Array:
+	var ax := dep_z[side * 3]
+	var ay := dep_z[side * 3 + 1]
+	var sgn := 1 if side == 0 else -1
+	var face := FM.atan2_a(-sgn * ay, -sgn * ax)
+	var out: Array = []
+	if list.is_empty():
+		return out
+	var ranks: Array = []
+	if kind == "ahead":
+		var mx := 0
+		for s: int in list:
+			mx = maxi(mx, ST.stat(s_type[s], "len"))
+		var gap := mx + 30
+		var along := (face + FM.ANGLE_QUARTER) & FM.ANGLE_MASK
+		for i in list.size():
+			var off := (i * 2 - (list.size() - 1)) * gap / 2
+			out.append([x + ((-ay * off) >> 12), y + ((ax * off) >> 12), along])
+		return out
+	if kind == "abreast":
+		ranks = [list.duplicate()]
+	else:
+		var tiers: Array = [[], []]
+		for s: int in list:
+			(tiers[0 if _start_tier(s) == 0 else 1] as Array).append(s)
+		if (tiers[0] as Array).is_empty() or (tiers[1] as Array).is_empty():
+			var all: Array = list.duplicate()
+			var h := (all.size() + 1) / 2
+			ranks = [all.slice(0, h), all.slice(h)]
+			if (ranks[1] as Array).is_empty():
+				ranks.pop_back()
+		else:
+			ranks = tiers
+	var dist := 0
+	for r in ranks.size():
+		var row: Array = ranks[r]
+		if r > 0:
+			dist += _rank_gap(ranks[r - 1], row)
+		var sp := _start_sp(row)
+		var stag := (sp / 2) if r % 2 == 1 else 0
+		for i in row.size():
+			var off := (i * 2 - (row.size() - 1)) * sp / 2 + stag
+			# (the ranks behind: away from the enemy, + sgn along the axis)
+			out.append([x + ((-ay * off) >> 12) + ((sgn * ax * dist) >> 12), y + ((ax * off) >> 12) + ((sgn * ay * dist) >> 12), face])
+	# (in the list's order)
+	var by := {}
+	var k := 0
+	for r in ranks.size():
+		for s: int in ranks[r]:
+			by[s] = out[k]
+			k += 1
+	var res: Array = []
+	for s: int in list:
+		res.append(by[s])
+	return res
+
+
 # ----------------------------------------------------------------- result ---
 
 func is_decided() -> bool:
@@ -3432,7 +4060,7 @@ func result() -> Dictionary:
 
 # --------------------------------------------------------------- snapshot ---
 
-const _SNAP_SKIP := {"g": true, "g_w": true, "g_h": true}
+const _SNAP_SKIP := {"g": true, "g_w": true, "g_h": true, "_cpa_d2": true}
 const _SNAP_MAGIC := 0x31414553  # "SEA1"
 
 
@@ -3510,4 +4138,8 @@ func state_hash() -> int:
 			ctx.update((get(nm) as PackedInt32Array).to_byte_array())
 	if wx_on != 0:
 		ctx.update(wx_t.to_byte_array())  # (the weather, 2026-11-09: only when some rule applies)
+	if dep_on != 0:
+		# (2026-11-12) The deployment (battles without one hash as before).
+		ctx.update(PackedInt64Array([phase, dep_ticks, dep_left, dep_need, dep_ready]).to_byte_array())
+		ctx.update(dep_z.to_byte_array())
 	return ctx.finish().decode_u32(0)

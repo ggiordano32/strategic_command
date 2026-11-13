@@ -66,6 +66,7 @@ const SeaBook := preload("res://game/sea_book.gd")
 const Lockstep := preload("res://sim/lockstep.gd")
 const SeaView3D := preload("res://game/sea_view3d.gd")
 const Controls := preload("res://game/controls.gd")
+const BrassRule := preload("res://game/brass_rule.gd")
 
 const TICK_SEC := 0.1
 const MAX_STEPS := 4
@@ -185,6 +186,17 @@ const LONG_ADD := 0.48             # a long press on a ship enters add mode
 const FORM_ABREAST_M := 70.0       # the formations' spacing, metres
 const FORM_AHEAD_M := 90.0
 const FORMS := [["Line abreast", "sea_form_abreast", "abreast"], ["Line ahead", "sea_form_ahead", "ahead"], ["As they are", "sea_form_asis", "asis"]]
+## (2026-11-12) The deployment (sim PH_DEPLOY; docs/design/sea.md "Ship collisions and the sea deployment"): the bar's
+## formations, applied to the selected ships (or the whole fleet) at once, each ship one O_PLACE.
+const DEP_FORMS := [["Two lines", "sea_dep_lines", "lines"], ["Line abreast", "sea_dep_abreast", "abreast"], ["Line ahead", "sea_dep_ahead", "ahead"]]
+var dep_form := "lines"
+var _dep_panel: PanelContainer = null
+var _dep_label: Label = null
+var _dep_ready_btn: Button = null
+var _dep_drag := -1                # the ship a press began on while deploying (a drag moves her, and the set she is in)
+var _dep_dragging := false
+var _dep_to := Vector2.ZERO        # the drag's point on the sea (metres)
+var _dep_was := false              # the deployment was showing (the bar is rebuilt when it ends)
 var add_mode := false              # taps add or remove ships (the capsule's Done ends it)
 var formation := "abreast"         # a tap on the sea with several ships selected: abreast / ahead / asis (remembered for the battle)
 var test_shift := false            # testing aids: Shift / Ctrl count as held
@@ -344,7 +356,9 @@ func _process(delta: float) -> void:
 		_wake_t = 0.0
 		for s in sim.n_units:
 			var w: PackedVector2Array = _wake[s]
-			if sim.u_state[s] == SeaSim.S_SUNK or sim.u_state[s] == SeaSim.S_FLED:
+			if deploying():
+				w.clear()   # (ships placed in the deployment jump: no wake)
+			elif sim.u_state[s] == SeaSim.S_SUNK or sim.u_state[s] == SeaSim.S_FLED:
 				if not w.is_empty():
 					w.remove_at(0)
 			else:
@@ -373,7 +387,7 @@ func _process(delta: float) -> void:
 
 ## A finger held on one of our ships for LONG_ADD seconds without moving: add mode, and she joins the set.
 func _long_press_tick() -> void:
-	if _touch.size() != 1 or _dragging or _boxing or _lp_fired or not interactive or _clock - _press_t < LONG_ADD:
+	if _touch.size() != 1 or _dragging or _boxing or _lp_fired or _dep_dragging or not interactive or _clock - _press_t < LONG_ADD:
 		return
 	var p: Vector2 = _touch.values()[0]
 	if p.distance_to(_press_pos) > DRAG_PX:
@@ -639,6 +653,8 @@ func _view_rect() -> Rect2:
 func _draw_ships() -> void:
 	var zoom := camera.zoom.x
 	var lw := 1.0 / maxf(zoom, 0.15)
+	if deploying():
+		_draw_zones_2d(zoom, lw)
 	# Wakes first.
 	for s in sim.n_units:
 		var wk: PackedVector2Array = _wake[s]
@@ -1270,6 +1286,7 @@ func _build_hud() -> void:
 		SeaKey.hinted = true
 		_show_hint("Not sure what a line means? Tap Key, top right.")
 	_build_select_capsule(root)
+	_build_deploy(root)
 	book = SeaBook.new()
 	book.closed.connect(_book_closed)
 	root.add_child(book)
@@ -1392,6 +1409,7 @@ func _light_speed(i: int) -> void:
 func _refresh_hud() -> void:
 	var secs := sim.tick / 10
 	_clock_lbl.text = "%d:%02d%s" % [secs / 60, secs % 60, "  paused" if speed_q == 0 else ""]
+	_refresh_deploy()
 	_light_speed(SPEEDS.find(speed_q))
 	var lines: Array[String] = []
 	for m in _msgs:
@@ -1419,6 +1437,12 @@ func _refresh_hud() -> void:
 
 
 func _info_text() -> String:
+	if deploying():
+		var nsel := selected_live().size()
+		if nsel == 0:
+			return "Deployment: tap a ship of yours (a double tap takes the fleet), then tap inside the blue zone to place her, or drag her there."
+		return "Deployment: %d ship%s selected. Tap inside the blue zone to place %s (%s), drag a ship to move her, or pick a formation in the bar." % [
+			nsel, "" if nsel == 1 else "s", "her" if nsel == 1 else "them", "her own heading" if nsel == 1 else str(DEP_FORMS[_dep_form_index()][0]).to_lower()]
 	var mine: Array[int] = []
 	for s in selection:
 		if sim.u_state[s] == SeaSim.S_SAIL:
@@ -2026,6 +2050,8 @@ func _sync_chits() -> void:
 func _draw_marks() -> void:
 	if v3 == null:
 		return
+	if deploying():
+		_draw_zones_3d()
 	var ppm := v3.vp_size().y / v3.size
 	for s in sim.n_units:
 		if sim.u_state[s] != SeaSim.S_SAIL:
@@ -2074,6 +2100,9 @@ func _unhandled_input(e: InputEvent) -> void:
 				_on_speed(8)
 			KEY_3:
 				_on_speed(16)
+			KEY_ENTER, KEY_KP_ENTER:
+				if deploying():
+					deploy_ready()
 			KEY_ESCAPE:
 				selection.clear()
 				arm = ""
@@ -2094,6 +2123,12 @@ func _unhandled_input(e: InputEvent) -> void:
 				_boxing = false
 				_press_shift = _shift_held()
 				_lp_fired = false
+				_dep_drag = -1
+				_dep_dragging = false
+				if deploying() and interactive:
+					var ds := v3.ship_at(t.position) if v3 != null else _ship_at(_world(t.position))
+					if ds >= 0 and sim.u_side[ds] == player_side and _mine(ds):
+						_dep_drag = ds
 			elif _touch.size() == 2:
 				var ps: Array = _touch.values()
 				_pinch_d = (ps[0] as Vector2).distance_to(ps[1])
@@ -2110,7 +2145,9 @@ func _unhandled_input(e: InputEvent) -> void:
 				_twist_acc = 0.0
 				_c3 = Vector2(-1e9, -1e9)
 			if was == 1:
-				if _lp_fired:
+				if _dep_dragging:
+					_dep_drop()
+				elif _lp_fired:
 					pass   # (the long press on a ship entered add mode: not a tap)
 				elif _boxing:
 					_box_select()
@@ -2118,6 +2155,8 @@ func _unhandled_input(e: InputEvent) -> void:
 					_tap(t.position)
 				_boxing = false
 				_dragging = false
+				_dep_drag = -1
+				_dep_dragging = false
 	elif e is InputEventScreenDrag:
 		var d := e as InputEventScreenDrag
 		var prev: Vector2 = _touch.get(d.index, d.position)
@@ -2135,6 +2174,12 @@ func _unhandled_input(e: InputEvent) -> void:
 			_pinch_d = nd
 			_pan_px((d.position - prev) * 0.5)
 			_dragging = true
+			return
+		if _dep_drag >= 0 and not _dragging and not _boxing and (_dep_dragging or d.position.distance_to(_press_pos) > DRAG_PX):
+			# (The deployment: a drag that began on a ship of ours moves her.)
+			_dep_dragging = true
+			_lp_fired = true
+			_dep_to = _world(d.position)
 			return
 		if not _dragging and not _boxing and d.position.distance_to(_press_pos) > DRAG_PX:
 			if _press_shift or _clock - _press_t >= LONG_PRESS:
@@ -2195,6 +2240,12 @@ func _tap(screen: Vector2) -> void:
 		return
 	var mine := selected_live()
 	if mine.is_empty():
+		return
+	if deploying():
+		if s >= 0:
+			_show_hint("The battle has not begun: place your ships, then Start battle.")
+			return
+		_dep_place(mine, w, dep_form if mine.size() > 1 else "")
 		return
 	if s >= 0:
 		# An enemy: engage her, or board her when Board is armed.
@@ -2361,10 +2412,19 @@ func formation_slots(mine: Array[int], w: Vector2, kind: String) -> PackedVector
 			for i in mine.size():
 				out[i] = (w + _pos(mine[i]) - c).clamp(lo, hi)
 		_:
+			# (2026-11-12) The places across the way go to the ships in the order they lie across it, so no two courses
+			# cross (the selection order used to send the left-hand ship to the right-hand place).
 			var dir2 := (w - c).normalized() if w.distance_to(c) > 1.0 else Vector2.RIGHT
 			var across := Vector2(-dir2.y, dir2.x)
+			var by_across: Array[int] = []
 			for i in mine.size():
-				out[i] = (w + across * ((i - (mine.size() - 1) * 0.5) * FORM_ABREAST_M)).clamp(lo, hi)
+				by_across.append(i)
+			by_across.sort_custom(func(a: int, b: int) -> bool:
+				var pa := _pos(mine[a]).dot(across)
+				var pb := _pos(mine[b]).dot(across)
+				return pa < pb if pa != pb else mine[a] < mine[b])
+			for r in by_across.size():
+				out[by_across[r]] = (w + across * ((r - (mine.size() - 1) * 0.5) * FORM_ABREAST_M)).clamp(lo, hi)
 	return out
 
 
@@ -2389,6 +2449,246 @@ func _box_select() -> void:
 			selection = got
 		arm = ""
 		_refresh_bar()
+
+
+# ------------------------------------------------------------- deployment ---
+
+## True while the battle is in its deployment (sim PH_DEPLOY).
+func deploying() -> bool:
+	return sim != null and sim.phase == SeaSim.PH_DEPLOY
+
+
+func _dep_form_index() -> int:
+	for i in DEP_FORMS.size():
+		if DEP_FORMS[i][2] == dep_form:
+			return i
+	return 0
+
+
+## The deployment bar, top centre under the title: the countdown and who is ready, the formations (applied to the
+## selected ships, or the whole fleet, at once) and Start battle (co-op: Ready).
+func _build_deploy(root: Control) -> void:
+	_dep_panel = Kit.panel(Color(0.12, 0.1, 0.08, 0.94), 6)
+	_dep_panel.name = "sea_deploy"
+	_dep_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_dep_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_dep_panel.offset_top = 66.0 if coop == null else 94.0
+	_dep_panel.visible = false
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	_dep_panel.add_child(v)
+	_dep_label = Kit.label("", Kit.FONT_SMALL, Color(1, 0.92, 0.8))
+	_dep_label.name = "sea_deploy_label"
+	_dep_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_dep_label)
+	var h := Kit.hbox(6)
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(h)
+	var fopts: Array = []
+	for f in DEP_FORMS:
+		fopts.append([f[0], f[1]])
+	var seg := BTheme.capsule(fopts, func(nm: String):
+		for f in DEP_FORMS:
+			if f[1] == nm:
+				dep_form = f[2]
+		var fh := SeaBook.order_help(nm, 0, true)
+		_show_hint(str(fh["hint"]))
+		dep_apply_form(), "sea_dep_form", 12, 70.0, 32.0, DEP_FORMS[_dep_form_index()][1])
+	for fb in seg.buttons():
+		var fn: String = str(fb.get_meta("seg_value"))
+		fb.name = fn
+		var fh2 := SeaBook.order_help(fn, 0, true)
+		Kit.tip(fb, str(fh2["title"]), str(fh2["tip"]))
+		_arm_long_help(fb, fh2)
+	h.add_child(seg)
+	_dep_ready_btn = Kit.button("Start battle", func(): deploy_ready(), 110, Kit.FONT_SMALL)
+	_dep_ready_btn.name = "sea_deploy_ready"
+	_dep_ready_btn.custom_minimum_size.y = 32
+	BTheme.plate(_dep_ready_btn, true, false, false)
+	var rh := SeaBook.order_help("sea_ready", 0, true)
+	Kit.tip(_dep_ready_btn, str(rh["title"]), str(rh["tip"]))
+	h.add_child(_dep_ready_btn)
+	root.add_child(_dep_panel)
+
+
+## The deployment bar's words and Ready (each frame while deploying); the orders bar rebuilt when it ends.
+func _refresh_deploy() -> void:
+	if _dep_panel == null:
+		return
+	var on := deploying() and interactive
+	if not on:
+		if _dep_panel.visible:
+			_dep_panel.visible = false
+		if _dep_was:
+			_dep_was = false
+			_refresh_bar()
+		return
+	_dep_was = true
+	_dep_panel.visible = true
+	var secs: int = sim.deploy_secs_left()
+	var text := "Deployment: waiting for every player" if secs < 0 else "Deployment  %d:%02d" % [secs / 60, secs % 60]
+	_clock_lbl.text = text
+	if coop != null and coop.ls != null:
+		var me_ready := false
+		var parts: Array[String] = []
+		for pl in coop.ls.active_players():
+			var r: bool = (sim.dep_ready & (1 << pl)) != 0
+			if pl == coop.me:
+				me_ready = r
+			elif r:
+				parts.append("%s is ready" % coop.player_name(pl))
+			else:
+				parts.append("waiting for %s" % coop.player_name(pl))
+		_dep_label.text = text + ("   " + ", ".join(parts) if not parts.is_empty() else "")
+		_dep_ready_btn.text = "Ready: waiting" if me_ready else "Ready"
+		_dep_ready_btn.disabled = me_ready or not coop.can_issue()
+	else:
+		var pend := false
+		for o in sim.pending_orders:
+			if int(o["type"]) == SeaSim.O_READY:
+				pend = true
+		_dep_label.text = text + "   Place your ships in the blue zone"
+		_dep_ready_btn.text = "Start battle"
+		_dep_ready_btn.disabled = pend
+
+
+## Start battle (solo) / Ready (co-op).
+func deploy_ready() -> void:
+	if not deploying() or not interactive:
+		return
+	_count("deploy_ready")
+	AudioFx.click()
+	if coop != null:
+		if coop.can_issue():
+			coop.issue({"type": SeaSim.O_READY})
+		return
+	sim.queue_order({"tick": sim.tick, "type": SeaSim.O_READY, "who": 0})
+	if speed_q == 0:
+		_set_speed(4)  # (a ready player wants the battle to run)
+
+
+## Ships `ships` placed at w (metres): one keeps her heading; several take formation `kind` ("" keeps their shape).
+func _dep_place(ships: Array[int], w: Vector2, kind: String) -> void:
+	if ships.is_empty():
+		return
+	if kind == "":
+		var c := Vector2.ZERO
+		for k in ships:
+			c += _pos(k)
+		c /= ships.size()
+		for k in ships:
+			var p := w + _pos(k) - c
+			order({"tick": sim.tick, "type": SeaSim.O_PLACE, "unit": k, "x": int(p.x), "y": int(p.y), "facing": -1})
+	else:
+		var pl: Array = sim.form_places(ships, kind, player_side, int(w.x), int(w.y))
+		for i in ships.size():
+			var q: Array = pl[i]
+			order({"tick": sim.tick, "type": SeaSim.O_PLACE, "unit": ships[i], "x": int(q[0]), "y": int(q[1]), "facing": int(q[2])})
+	AudioFx.play("order_ok", 0.6, 0.0, "ui")
+
+
+## The formation picked in the bar, applied at once to the selected ships (two or more), else to the whole fleet, about
+## their middle (kept inside the zone).
+func dep_apply_form() -> void:
+	if not deploying():
+		return
+	var ships := selected_live()
+	if ships.size() < 2:
+		ships = _fleet_ships()
+	if ships.is_empty():
+		return
+	var c := Vector2.ZERO
+	for k in ships:
+		c += _pos(k)
+	c /= ships.size()
+	var z: Vector2i = sim.deploy_clamp(player_side, int(c.x), int(c.y))
+	_dep_place(ships, Vector2(z), dep_form)
+
+
+## The end of a drag that began on a ship of ours: she goes where it ended; when she is one of the selected ships, the
+## set moves with her, each keeping its place.
+func _dep_drop() -> void:
+	var s := _dep_drag
+	_dep_drag = -1
+	_dep_dragging = false
+	if s < 0 or not deploying():
+		return
+	var ships: Array[int] = [s]
+	var live := selected_live()
+	if live.has(s) and live.size() > 1:
+		ships = live
+	var off := _dep_to - _pos(s)
+	for k in ships:
+		var p := _pos(k) + off
+		order({"tick": sim.tick, "type": SeaSim.O_PLACE, "unit": k, "x": int(p.x), "y": int(p.y), "facing": -1})
+	if not selection.has(s):
+		selection = [s]
+		_refresh_bar()
+	AudioFx.play("order_ok", 0.6, 0.0, "ui")
+
+
+## (2D) Each side's deployment zone: ours tinted blue with the brass rule round it, the enemy's faint red; the dragged
+## ships' places as rings.
+func _draw_zones_2d(zoom: float, lw: float) -> void:
+	for side in 2:
+		var poly: PackedVector2Array = sim.deploy_poly(side)
+		if poly.size() < 3:
+			continue
+		var mine := side == player_side
+		var col := SeaKey.col("zone") if mine else Color(1.0, 0.4, 0.3)
+		_ships.draw_colored_polygon(poly, Color(col, 0.16 if mine else 0.06))
+		var ring := poly.duplicate()
+		ring.append(poly[0])
+		if mine:
+			BrassRule.band(_ships, ring, 1.0, zoom)
+		else:
+			_ships.draw_polyline(ring, Color(col, 0.5), lw)
+	for g in dep_ghosts():
+		_ships.draw_arc(g, 14.0 * lw + 4.0, 0, TAU, 24, Color(1, 0.92, 0.6, 0.9), 2.0 * lw)
+
+
+## The places a drag in progress would give (metres; empty when none).
+func dep_ghosts() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if not _dep_dragging or _dep_drag < 0:
+		return out
+	var ships: Array[int] = [_dep_drag]
+	var live := selected_live()
+	if live.has(_dep_drag) and live.size() > 1:
+		ships = live
+	var off := _dep_to - _pos(_dep_drag)
+	for k in ships:
+		var p := _pos(k) + off
+		out.append(Vector2(sim.deploy_clamp(player_side, int(p.x), int(p.y))))
+	return out
+
+
+## (3D) The zones on the HUD from projected points (the sea is flat at 0).
+func _draw_zones_3d() -> void:
+	for side in 2:
+		var poly: PackedVector2Array = sim.deploy_poly(side)
+		if poly.size() < 3:
+			continue
+		var mine := side == player_side
+		var col := SeaKey.col("zone") if mine else Color(1.0, 0.4, 0.3)
+		var pts := PackedVector2Array()
+		for i in poly.size():
+			var a := poly[i]
+			var b := poly[(i + 1) % poly.size()]
+			var n := maxi(int(a.distance_to(b) / 60.0), 1)
+			for k in n:
+				pts.append(v3.project(a.lerp(b, float(k) / n), 0.0))
+		if Geometry2D.triangulate_polygon(pts).size() > 0:
+			_marks.draw_colored_polygon(pts, Color(col, 0.12 if mine else 0.06))
+		var ring := pts.duplicate()
+		ring.append(pts[0])
+		if mine:
+			_marks.draw_polyline(ring, Color(BrassRule.BRASS_LO, 0.8), 5.0)
+			_marks.draw_polyline(ring, Color(BrassRule.BRASS, 0.95), 3.0)
+		else:
+			_marks.draw_polyline(ring, Color(col, 0.55), 1.5)
+	for g in dep_ghosts():
+		_marks.draw_arc(v3.project(g, 0.0), 16.0, 0, TAU, 24, Color(1, 0.92, 0.6, 0.9), 2.0)
 
 
 # ------------------------------------------------------------------ co-op ---

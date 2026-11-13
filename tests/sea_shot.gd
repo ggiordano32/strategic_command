@@ -1,6 +1,6 @@
 extends SceneTree
 ## The sea battle screen's shots and frame cost (docs/design/sea.md "The sea battle in 3D"; needs a window):
-##   godot --script res://tests/sea_shot.gd -- --out=PNG [--sc=frigates|coast|line|havana|fireship|galleys] [--view=3d|2d]
+##   godot --script res://tests/sea_shot.gd -- --out=PNG [--sc=frigates|coast|line|havana|fireship|galleys|deploy20] [--view=3d|2d]
 ##     [--size=1280x720] [--ticks=N] [--yaw=DEG] [--tilt=DEG] [--map] [--follow] [--select=all|none] [--size-m=METRES]
 ##     [--quality=high|low] [--bench=SECONDS] ("SEA_BENCH {...}": the mean / p95 frame time and the draw calls over that many seconds
 ##     after a 3 s warm-up, the battle running at 1 x)
@@ -71,6 +71,20 @@ static func line_scenario() -> Dictionary:
 	return scn
 
 
+## (2026-11-12) The owner's bad start (Miskito against Tierra Firme off Santa Marta): 20 a side by a coast to the south and
+## east, the attacker's dugouts and sloops against a Spanish squadron, in the deployment (60 s).
+static func deploy20_scenario() -> Dictionary:
+	var u: Array = []
+	var a := ["piragua", "piragua", "sloop", "brigantine", "brigantine", "sloop"]
+	for i in 20:
+		u.append({"side": 0, "t": a[i] if i < a.size() else "war_canoe"})
+	var b := ["galleon", "frigate", "frigate", "brigantine", "sloop"]
+	for i in 20:
+		u.append({"side": 1, "t": b[i % b.size()]})
+	return {"sea": 1, "wind_deg": 90, "wind_str": 80, "ai_sides": [0, 1], "layout": "we", "units": u, "deploy_time": 60,
+		"land": {"kind": 2, "dirs": (1 << 0) | (1 << 1) | (1 << 2), "mseed": 4242}}
+
+
 func _run() -> void:
 	var phone := size.x < 1000 or size.y < 500
 	UiScale._dpr_override = 3.0 if phone else 1.0
@@ -90,6 +104,8 @@ func _run() -> void:
 	match sc:
 		"line":
 			b.scenario = line_scenario()
+		"deploy20":
+			b.scenario = deploy20_scenario()
 		"havana":
 			PackView.use_pack("west")
 			for i in CData.REGIONS.size():

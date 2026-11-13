@@ -20,7 +20,7 @@ const Kit := preload("res://game/campaign/ui_kit.gd")
 const BTheme := preload("res://game/battle_theme.gd")
 const TouchScroll := preload("res://game/touch_scroll.gd")
 
-const PAGES := ["Points of sail", "Sails", "Shot", "Fighting", "Fire", "Galleys", "Ships", "Selecting"]
+const PAGES := ["Points of sail", "Sails", "Shot", "Fighting", "Fire", "Galleys", "Ships", "Selecting", "Deployment"]
 const KT := 1.94   # the status line's knots per unit (game/sea_battle.gd)
 
 var sim: SeaSim = null
@@ -145,6 +145,8 @@ func show_page(i: int) -> void:
 			_page_ships()
 		7:
 			_page_selecting()
+		8:
+			_page_deploy()
 	_scroll.scroll_vertical = 0
 
 
@@ -158,6 +160,19 @@ func _page_selecting() -> void:
 	_h("Orders for the set")
 	_p("Sails, shot, Hold fire, Board, Hold course, Flee, Douse and a tap on an enemy go to every selected ship, each with its own order. A tap on the sea sends them to the formation you chose in the bar:")
 	_p("Line abreast: side by side across the way, 70 m apart (the default). Line ahead: a column 90 m apart behind the ship nearest your tap. As they are: each keeps its place in the group. The choice is remembered for the battle.")
+
+
+## The start formation, the deployment and keeping clear of other hulls (2026-11-12; sim/sea_sim.gd).
+func _page_deploy() -> void:
+	_h("The start")
+	_p("Each fleet comes in at its own end of the field in its order of battle: the frigates, galleons and ships of the line in front, the sloops and brigantines behind them, the canoes and fire ships at the back (a small fleet in one line, the light ships on its wings). A line never takes more than half the field's width: a bigger fleet forms ranks one behind the other. No two ships start nearer than a hull and a half, and none on a shoal or by the shore.")
+	_h("Deploying")
+	_p("A battle you fight starts with a deployment (the campaign's or the setup's Deployment time): the clock and the ships stand still. Your zone is the blue one, your end of the field up to %d m short of the middle; the enemy's is the red one. Drag a ship to move her (drag one of a selected set and the set moves with her), or select ships and tap the zone to place them. A place beyond the zone goes to its edge; a place on another ship or by the shore goes to the nearest clear water." % (SeaSim.START_APART_M / 2))
+	_p("Two lines, Line abreast and Line ahead in the bar form the selected ships, or the whole fleet when none or one is selected, about their middle: two ranks with the heavy ships in front; one rank with the bows toward the enemy; a column across the field with the broadsides toward the enemy. Orders given while deploying (sails, shot, a target) are kept for the start.")
+	_p("Start battle (Enter) begins at once. In co-op it is Ready: the battle starts when every player is ready or the time runs out. The enemy deploys by its own rule: its order of battle as it came in.")
+	_h("Keeping clear")
+	_p("Ships under way keep clear of each other by themselves. Each looks %d seconds ahead along her course; when she would pass closer than about two fifths of the two lengths, one of them gives way, as by the rule of the road: meeting head on both turn to starboard, the overtaking ship keeps clear, a ship with another on her starboard side gives way, and everyone keeps clear of a ship that is stopped, grappled or struck. She turns the least that clears every hull near her and the shore, and shortens sail when nothing does; she comes back to her course once clear." % (SeaSim.AV_T / 10))
+	_p("Friends that touch slide past with a little way lost; enemies foul a little more. Two hulls touching for %d seconds bear away from each other. Contact you mean is never avoided: a ship going alongside to board, a fire ship sent at her mark, and a war galley's ram (she steers off no enemy, and no enemy off her)." % (SeaSim.UNSTICK_TICKS / 10))
 
 
 func _p(text: String, col: Color = Color(0.9, 0.9, 0.88)) -> void:
@@ -472,6 +487,18 @@ static func order_help(key: String, ship_type: int, fire_on: bool = true) -> Dic
 		"sea_form_asis":
 			return {"title": "As they are", "tip": "As they are: a tap on the sea sends every selected ship to the tap, each keeping its place from the middle of the group.",
 				"more": "Use it to move a fleet that is already where you want it without shuffling the ships.", "hint": "As they are: each keeps its place in the group."}
+		"sea_dep_lines":
+			return {"title": "Two lines", "tip": "Two lines: the selected ships (or the whole fleet) form two ranks facing the enemy, the frigates and heavier ships in front, the light ships and canoes behind.",
+				"more": "The deployment's own order of battle, as the fleet came in. Ships keep a hull and a half apart; the zone and the shore keep them where they can go.", "hint": "Two lines: the heavy ships in front, the light behind."}
+		"sea_dep_abreast":
+			return {"title": "Line abreast", "tip": "Line abreast: the selected ships (or the whole fleet) side by side facing the enemy, one rank.",
+				"more": "Bows toward the enemy: the quickest way to close, but the guns do not bear until she turns.", "hint": "Line abreast: one rank, bows toward the enemy."}
+		"sea_dep_ahead":
+			return {"title": "Line ahead", "tip": "Line ahead: the selected ships (or the whole fleet) in a column across the field, broadsides toward the enemy.",
+				"more": "The line of battle: every ship's guns bear at once, and each follows the one ahead.", "hint": "Line ahead: a column, broadsides toward the enemy."}
+		"sea_ready":
+			return {"title": "Start battle", "tip": "Start battle: the deployment ends and the fleets sail (Enter). In co-op it says you are ready; the battle starts when everyone is, or when the time runs out.",
+				"more": "Orders given while deploying (sails, shot, a target) are kept for the start.", "hint": ""}
 		"sea_gift":
 			return {"title": "Gift", "tip": "Gift: hands the selected ships to a team-mate, who then commands them.", "more": "", "hint": ""}
 	return {"title": "", "tip": "", "more": "", "hint": ""}

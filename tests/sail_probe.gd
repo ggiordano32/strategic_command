@@ -15,7 +15,8 @@ extends SceneTree
 ##   battles decided only on the clock, the mean length; heading reversals and full circles (360 degrees one way since
 ##   the last reversal) per ship-minute of sailing; ships that fled (any flight: a ship's own or the fleet's) and of
 ##   those the ones that turned away in the first 2 minutes while their fleet still had 80 % or more of its starting
-##   strength (the flight rule's _fl_strength), and ships struck in that window. --modes=ai,order: "order" plays side 0
+##   strength (the flight rule's _fl_strength), and ships struck in that window; the first broadside's time (2026-11-12:
+##   how soon the fleets meet) and the ships struck within 60 s of it (how abrupt the fight is once joined). --modes=ai,order: "order" plays side 0
 ##   as a player who sends each ship without a target at the nearest enemy every 10 s (never flees), side 1 the AI;
 ##   "Side 0 wins" is then the player's. --swap lists side 1's ships first (the index-order check of sea_probe).
 
@@ -182,12 +183,12 @@ class Turns:
 func _fight(mode: String) -> void:
 	print("## fight (%s): %s, %d seeds x 2 (the fleets swapping sides), the campaign's waters" % [mode,
 		"AI v AI" if mode == "ai" else "a player who engages (side 0) v the AI", seeds])
-	print("| Match-up | Battles | A wins | B wins | Side 0 wins | On the clock | Mean length | Reversals / ship-min | Circles / ship-min | Fled (ships) | Fled early at 80 %+ (ships / battles) | Struck early |")
-	print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+	print("| Match-up | Battles | A wins | B wins | Side 0 wins | On the clock | Mean length | Reversals / ship-min | Circles / ship-min | Fled (ships) | Fled early at 80 %+ (ships / battles) | Struck early | First broadside (s) | Struck within 60 s of it |")
+	print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 	for up in ups:
 		var fl: Array = UPS[str(up)]
 		var agg := {"n": 0, "a": 0, "b": 0, "clock": 0, "len": 0, "rev": 0, "loops": 0, "smin": 0, "fled": 0,
-			"early": 0, "early_b": 0, "struck": 0, "w0": 0}
+			"early": 0, "early_b": 0, "struck": 0, "w0": 0, "first": 0, "quick": 0}
 		for sd in range(1, seeds + 1):
 			for flip in 2:
 				var r := _battle(sd, fl[flip], fl[1 - flip], mode)
@@ -197,15 +198,15 @@ func _fight(mode: String) -> void:
 					var a_won := (w == 0) == (flip == 0)
 					agg["a" if a_won else "b"] += 1
 					agg["w0"] += 1 if w == 0 else 0
-				for k in ["clock", "len", "rev", "loops", "smin", "fled", "early", "struck"]:
+				for k in ["clock", "len", "rev", "loops", "smin", "fled", "early", "struck", "first", "quick"]:
 					agg[k] += int(r[k])
 				agg["early_b"] += 1 if int(r["early"]) > 0 else 0
 		var n := maxi(int(agg["n"]), 1)
 		var sm := maxf(float(agg["smin"]) / 6.0, 1.0)  # (ship-samples of 10 s) to ship-minutes
 		var ml := float(agg["len"]) / n / 600.0
-		print("| %s | %d | %d | %d | %d | %d | %d:%02d | %.2f | %.3f | %d | %d / %d | %d |" % [up, n, agg["a"], agg["b"], agg["w0"], agg["clock"],
+		print("| %s | %d | %d | %d | %d | %d | %d:%02d | %.2f | %.3f | %d | %d / %d | %d | %d | %d |" % [up, n, agg["a"], agg["b"], agg["w0"], agg["clock"],
 			int(ml), int(ml * 60.0) % 60, float(agg["rev"]) / sm, float(agg["loops"]) / sm, agg["fled"], agg["early"],
-			agg["early_b"], agg["struck"]])
+			agg["early_b"], agg["struck"], int(agg["first"]) / n / 10, agg["quick"]])
 
 
 func _battle(sd: int, f0: Array, f1: Array, mode: String) -> Dictionary:
@@ -225,11 +226,14 @@ func _battle(sd: int, f0: Array, f1: Array, mode: String) -> Dictionary:
 	var str0 := [maxi(sim._fl_strength(0), 1), maxi(sim._fl_strength(1), 1)]
 	var fled := PackedInt32Array()
 	fled.resize(sim.n_units)
-	var r := {"clock": 0, "len": 0, "rev": 0, "loops": 0, "smin": 0, "fled": 0, "early": 0, "struck": 0, "winner": -1}
+	var r := {"clock": 0, "len": 0, "rev": 0, "loops": 0, "smin": 0, "fled": 0, "early": 0, "struck": 0, "winner": -1, "first": -1,
+		"quick": 0}
 	for i in 9200:
 		if player and i % 100 == 0 and sim.decided_tick < 0:
 			_player_orders(sim)
 		sim.step()
+		if int(r["first"]) < 0 and int(sim.stats["broadsides"]) > 0:
+			r["first"] = sim.tick
 		if i % 10 == 9 and sim.decided_tick < 0:
 			for s in sim.n_units:
 				if sim.u_state[s] != SeaSim.S_SAIL:
@@ -250,7 +254,11 @@ func _battle(sd: int, f0: Array, f1: Array, mode: String) -> Dictionary:
 		r["loops"] += (turns[s] as Turns).loops
 		if sim.s_end_t[s] >= 0 and sim.s_end_t[s] < EARLY and sim.u_state[s] in [SeaSim.S_STRUCK, SeaSim.S_TAKEN]:
 			r["struck"] += 1
+		if int(r["first"]) >= 0 and sim.s_end_t[s] >= 0 and sim.s_end_t[s] < int(r["first"]) + 600 and sim.u_state[s] in [SeaSim.S_STRUCK, SeaSim.S_TAKEN]:
+			r["quick"] += 1
 	r["winner"] = sim.winner
+	if int(r["first"]) < 0:
+		r["first"] = 0
 	r["len"] = sim.decided_tick if sim.decided_tick >= 0 else 9000
 	r["clock"] = 1 if sim.decided_tick >= sim.time_limit else 0
 	return r

@@ -146,6 +146,11 @@ static func build(st: Dictionary, b: Dictionary, human_f: int = -1) -> Dictionar
 	var player_side := 0 if ai[0] == 0 else (1 if ai[1] == 0 else 0)
 	if str(b.get("weather", "")) != "":
 		scn["weather"] = str(b["weather"])  # (the pending battle's weather: the guns' reload and reach, sim/sea_sim.gd)
+	var dt := int((st.get("settings", {}) as Dictionary).get("deploy_time", 0))
+	if human_f >= 0 and dt != 0:
+		# (2026-11-12) A sea battle fought by players gets the campaign's deployment as a land battle does (settings
+		# "deploy_time"; -1 waits for every Ready; sim/sea_sim.gd PH_DEPLOY); auto-resolved battles never.
+		scn["deploy_time"] = dt
 	return {"sea": 1, "scenario": scn, "seed": sd, "ships": ships, "map": ships, "player_side": player_side,
 		"bid": int(b["id"]), "battle": int(b["id"]), "x": int(b["x"]), "y": int(b["y"]), "sim_side": [0, 1],
 		"unit_faction": ufac, "controller": controllers(st, units, ufac)}

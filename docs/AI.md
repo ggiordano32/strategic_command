@@ -5292,3 +5292,27 @@ circles or fleeing very early." The sea sim no longer tacks (docs/design/sea.md 
   an unequal match-up (three sloops against a galleon) flew under the ratio as soon as the exchange turned (150
   damage points, a sixth of a sloop), and battered sloops under the 75 % outgunned bar, both within the first minutes.
 - **Measured**: `tests/sail_probe.gd`, 72 seeds x 2 (sea.md "Sailing without tacking" has the tables): AI ships turning away in the first 2 minutes at 80 %+ strength 25 -> 0 (21 of them the sloops against a galleon); battles 6:08 -> 4:16 (frigate duel), 10:24 -> 4:41 (three-ship fleets, 36 -> 0 on the clock); ships struck in the first 2 minutes up in every gunned match-up (sloops v galleon 13 -> 74); the lighter, more numerous fleets gain (brigantines + sloop v frigate + sloop 14 -> 57 of 144, ship of the line v two frigates 140 -> 98); a scripted player who never flees wins 72 -> 96 of 144 frigate duels (mostly the index order: the lower-index frigate wins 52 -> 62 %); mirrored trireme battles 6:08 -> 8:57, 2 -> 14 of 144 on the clock (the galleys changed only by the turn rule and the flight bar). Not retuned.
+
+## 84. Sea battle AI: keeping clear of other hulls, the order of battle, the deployment (2026-11-12)
+
+The owner: "Ships don't seem to try to avoid each other, they just crash into each other and get stuck in the ocean",
+and the start: "Fleets should show up in fleet formation ... We should also add a deploy time for fleets." The rules
+are docs/design/sea.md "Ship collisions and the sea deployment (as built, 2026-11-12)"; this note is the AI's side. The
+same steering serves the player's ships: it is below the orders, not an AI choice.
+
+- **Keeping clear** (`SeaSim._give_way`, after the land check in `_steer`): every ship under way looks 12 s ahead on
+  the heading her order wants (the engagement heading, the boarding approach, the sail order's course) for hulls she
+  would pass closer than 40 % of the two lengths + 12 m; the rule of the road decides who gives way (head on both to
+  starboard, the overtaking ship, the one with the other on her starboard side; everyone round a stopped, grappled or
+  struck hull); the one giving way takes the nearest clear heading in 17-degree steps up to 100 degrees and shortens
+  sail (35 %) when none is clear, coming back to her order's heading only with 25 % to spare. The AI's decisions
+  (targets, boarding, flight) are unchanged; only the heading they produce is bent round hulls in the way.
+- **Deliberate contact**: never avoided: her boarding, fire ship or ram mark (and ships grappled to it), whoever comes to
+  board, burn or ram her, friends boarding the same ship (the dugout pack still joins), any enemy of a ram galley at
+  ramming speed. The galleys' ram runs and the corvus close as before.
+- **Unstick**: two hulls touching 3 s (not a boarding or a fire ship at her mark) bear away from each other.
+- **The order of battle** (`_layout`): the AI's fleet starts in its order of battle by class (the line in front, light
+  ships behind, dugouts and fire ships at the back; ranks when a line would pass half the field); in a deployment that
+  is the AI's deployment (it does not re-place its ships).
+- **Fire**: the broadsides of a tick are chosen before any lands (no first-in-index edge).
+- **Measured** (`tests/contact_probe.gd`, `tests/sail_probe.gd`, sea.md's tables): ships sailing through each other's lanes, 4 to 40 a side: hull contacts 54,306 -> 5,312, stuck ship-seconds 96,068 -> 797; the start: no two ships within a hull and a half, none touching, by land or at an edge for 4 to 40 ships a side on 60 maps (before, at 20 a side: 125 close pairs, 31 touching, 609 at an edge, the fleets as near as 31 m); the trireme battles 8:57 -> 5:35 (14 -> 6 on the clock); the lower-index frigate 62 -> 56 %; ships struck within 60 s of the first broadside about as before (the abrupt fights are the straight closing's, not the avoidance's).

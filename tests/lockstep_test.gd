@@ -644,11 +644,14 @@ func _test_file() -> void:
 ## (SeaChecks.lockstep_coop): two players on one side with a deck melee and
 ## a fire ship, a ship given and ordered by its new commander, pause and
 ## speed votes, a drop and re-admission, a joiner from a snapshot; every
-## frame equal on all three.
+## frame equal on all three. The deployment (SeaChecks.lockstep_deploy, 2026-11-12): placements and Readies alike,
+## a joiner mid-deployment, a restored sim hashing alike.
 func _test_sea() -> void:
 	if SeaChecks.lockstep() > 0:
 		_ok = false
 	if SeaChecks.lockstep_coop() > 0:
+		_ok = false
+	if SeaChecks.lockstep_deploy() > 0:
 		_ok = false
 
 

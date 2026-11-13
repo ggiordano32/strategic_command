@@ -151,7 +151,7 @@ func _why(sim: SeaSim, land_pct: int) -> String:
 ## sea battle at a lane cell), CBattle.build makes the scenario, the sim fights it AI against AI, and the
 ## outcome is written back (CTurn.apply_battle). Over RAID_SEEDS campaigns: how many battles Rome won,
 ## how many corvus boardings the sim logged, and the ones Rome won with a corvus boarding.
-const RAID_SEEDS := 12
+const RAID_SEEDS := 24   # (2026-11-12: 12 -> 24; the corvus wins are rare: 1 of the first 12 before the collision pass, 0 after, 3 of 24 either way)
 
 
 func _raid_battles() -> void:

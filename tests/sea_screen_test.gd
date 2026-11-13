@@ -56,6 +56,9 @@ func _state() -> Dictionary:
 	var e4 := {"id": 903, "f": sp, "x": CGrid.cx(open) - 4, "y": CGrid.cy(open) + 14, "ships": [{"t": "frigate", "h": 100, "c": 100}],
 		"carry": [], "moved": 0}
 	st["fleets"] = [e1, e2, e3, e4]
+	var sets: Dictionary = st.get("settings", {})
+	sets["deploy_time"] = 60   # (2026-11-12: a fought sea battle starts with the campaign's deployment)
+	st["settings"] = sets
 	var orders := [{"t": "fmove", "fleet": 900, "x": int(e2["x"]), "y": int(e2["y"]), "tgt": 901},
 		{"t": "fmove", "fleet": 902, "x": int(e4["x"]), "y": int(e4["y"]), "tgt": 903}]
 	return CTurn.resolve_turn(st, [CTurn.submission(st, eng, orders)])
@@ -141,6 +144,61 @@ func _process(_d: float) -> bool:
 				bk.pressed.emit()
 				_check(_sb.book.visible, "the Ship book opens (tests/sea_help_test.gd covers its pages)")
 				_sb.book.close()
+			# (2026-11-12) The deployment: the bar and its countdown, a tap in the zone places the selected ship (her
+			# own heading), a tap beyond it is clamped into it, the formation applies to the fleet, Start battle ends it.
+			var dsim = _sb.sim
+			_check(_sb.deploying() and _sb._dep_panel.visible and _sb._dep_label.text.contains("Deployment"),
+				"the sea battle opens in its deployment (\"%s\")" % _sb._dep_label.text)
+			var sd: int = _sb.selection[0]
+			var zc: Vector2i = dsim.deploy_clamp(0, dsim.field_w / 2 + 200, 0 if dsim.dep_z[1] < 0 else dsim.field_h)
+			var hd0: int = dsim.heading(sd)
+			_sb._tap(_sb.world_to_screen(Vector2(zc)))
+			dsim.step()
+			var at := Vector2i(dsim.s_x[sd] / SeaSim.U, dsim.s_y[sd] / SeaSim.U)
+			_check(dsim.in_zone(0, at.x, at.y) and Vector2(at).distance_to(Vector2(zc)) < 60.0 and dsim.heading(sd) == hd0 and dsim.tick == 0,
+				"a tap in the zone places the ship there (%s, asked %s), her heading kept, the clock stopped" % [at, zc])
+			var far := Vector2(dsim.field_w / 2.0, dsim.field_h / 2.0)
+			_sb._tap(_sb.world_to_screen(far))
+			dsim.step()
+			at = Vector2i(dsim.s_x[sd] / SeaSim.U, dsim.s_y[sd] / SeaSim.U)
+			_check(dsim.in_zone(0, at.x, at.y), "a tap beyond the zone: clamped into it (%s)" % at)
+			_sb.selection = _sb._fleet_ships()
+			_sb.dep_form = "ahead"
+			_sb.dep_apply_form()
+			dsim.step()
+			var col := true
+			for k in _sb.selection:
+				col = col and dsim.in_zone(0, dsim.s_x[k] / SeaSim.U, dsim.s_y[k] / SeaSim.U)
+			_check(col and _sb.selection.size() >= 2, "Line ahead applied to the fleet: every ship placed in the zone")
+			_shot("sea_deploy")
+			# A drag that begins on a ship of ours moves her (the press, two drag steps, the release).
+			_sb.selection.assign([sd])
+			var from: Vector2 = _sb.world_to_screen(_sb._pos(sd))
+			var goal := Vector2(dsim.deploy_clamp(0, int(_sb._pos(sd).x) - 150, int(_sb._pos(sd).y) + 40))
+			var to: Vector2 = _sb.world_to_screen(goal)
+			var ev := InputEventScreenTouch.new()
+			ev.index = 0
+			ev.position = from
+			ev.pressed = true
+			_sb._unhandled_input(ev)
+			for k in 2:
+				var dr := InputEventScreenDrag.new()
+				dr.index = 0
+				dr.position = from.lerp(to, 0.5 * (k + 1))
+				_sb._unhandled_input(dr)
+			var up := InputEventScreenTouch.new()
+			up.index = 0
+			up.position = to
+			up.pressed = false
+			_sb._unhandled_input(up)
+			dsim.step()
+			var got := Vector2(dsim.s_x[sd] / SeaSim.U, dsim.s_y[sd] / SeaSim.U)
+			_check(got.distance_to(goal) < 60.0, "a drag on a ship of ours moves her (to %s, asked %s)" % [got, goal])
+			_sb.deploy_ready()
+			dsim.step()
+			_check(not _sb.deploying() and dsim.tick == 0, "Start battle ends the deployment (phase %d)" % dsim.phase)
+			_sb._refresh_hud()
+			_check(not _sb._dep_panel.visible, "the deployment bar is gone")
 			# A tap on the sea: the selected ship gets a sail order.
 			var s0: int = _sb.selection[0]
 			var p: Vector2 = _sb._pos(s0) + Vector2(0, -300)

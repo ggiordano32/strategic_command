@@ -451,6 +451,14 @@ static func flight() -> int:
 	for sd in range(1, 5):
 		var scn := scenario("flight")
 		scn["ai_sides"] = [0, 1]
+		# (2026-11-12: the start formation closed the line to 85 m and the beaten fleet broke off sooner and nearer the
+		# edge, so its runner left the field before it could rally; the rally is checked from the old start places.)
+		var at := [[1145, 1340, 0], [1255, 1380, 0], [1255, 260, 180], [1145, 220, 180]]
+		for k in 4:
+			var ud: Dictionary = scn["units"][k]
+			ud["x"] = at[k][0]
+			ud["y"] = at[k][1]
+			ud["head"] = at[k][2]
 		var sim := SeaSim.new()
 		sim.setup(scn, sd)
 		var stopped := false
@@ -1652,4 +1660,115 @@ static func canoes() -> int:
 		printerr("FAIL sea canoes at equal gold: %d boardings in 8 battles (the dugouts should close and board)" % eq_b)
 	else:
 		print("PASS sea canoes at equal gold over 8 seeds: %d boardings, the canoes won %d" % [eq_b, eq_won])
+	return fails
+
+
+## (2026-11-12, the sea deployment; docs/design/sea.md "Ship collisions and the sea deployment") Two peers sharing side 0
+## of a 12-a-side battle by a coast with a 40 s deployment against the AI: each drags its own ships about the zone
+## (O_PLACE, some outside it: clamped; some for the other's ships: refused alike), A says Ready early, a third peer joins
+## from A's snapshot mid-deployment and follows, B says Ready; the battle starts on the same frame on all three (before the
+## countdown), every frame's hash equal, every ship of side 0 inside its zone with no hull on another, and a fresh sim
+## restored from the snapshot hashes alike.
+static func lockstep_deploy() -> int:
+	var fails := 0
+	var u: Array = []
+	var keys := ["frigate", "sloop", "brigantine", "war_canoe", "galleon", "sloop"]
+	for side in 2:
+		for i in 12:
+			u.append({"side": side, "t": keys[(i + side) % keys.size()]})
+	var scn := {"sea": 1, "wind_deg": 80, "wind_str": 80, "ai_sides": [0, 1], "layout": "ns", "units": u,
+		"land": {"kind": 2, "dirs": 1 << 0, "mseed": 77}, "deploy_time": 40}
+	var home: Array = []
+	var k := 0
+	for d in u:
+		if int(d["side"]) == 0:
+			home.append(k % 2)
+			k += 1
+		else:
+			home.append(-1)
+	var peers: Array = []
+	for i in 2:
+		var p := Peer.new()
+		p.ls = Lockstep.new()
+		p.ls.setup(scn, 4242, home, [0, 1], 0)
+		p.me = i
+		p.rng = 7 + i * 13
+		peers.append(p)
+	var sent: Array = [[], []]
+	var observer: Peer = null
+	var obs_from := -1
+	var start_f := [-1, -1, -1]
+	for step in 400:
+		for p: Peer in peers:
+			var fr: int = p.ls.frame + 2
+			p.n += 1
+			var os: Array = []
+			if p.ls.sim.phase == SeaSim.PH_DEPLOY:
+				if _rnd(p, 4) == 0:
+					var s: int = _rnd(p, p.ls.sim.n_units)
+					os.append({"f": fr, "type": SeaSim.O_PLACE, "unit": s, "x": 150 + _rnd(p, 2100), "y": 700 + _rnd(p, 900),
+						"facing": _rnd(p, 1024)})
+				if (p.me == 0 and step == 20) or (p.me == 1 and step == 70):
+					os.append({"f": fr, "type": SeaSim.O_READY})
+			else:
+				os = _orders(p, fr)
+			var msg := {"p": p.me, "n": p.n, "k": fr, "o": os}
+			(sent[p.me] as Array).append(msg)
+			for q in peers + ([observer] if observer != null else []):
+				(q as Peer).ls.receive(msg)
+		var i3 := 0
+		for p in peers + ([observer] if observer != null else []):
+			while (p as Peer).ls.can_advance():
+				(p as Peer).ls.advance()
+				(p as Peer).hashes[(p as Peer).ls.frame] = (p as Peer).ls.state_hash()
+				if int(start_f[i3]) < 0 and (p as Peer).ls.sim.phase == SeaSim.PH_BATTLE:
+					start_f[i3] = (p as Peer).ls.frame
+			i3 += 1
+		if step == 40:
+			observer = Peer.new()
+			observer.me = 2
+			observer.ls = Lockstep.new()
+			observer.ls.setup(scn, 4242, home, [0, 1], 0)
+			var snap: PackedByteArray = (peers[0] as Peer).ls.snapshot()
+			if not observer.ls.restore(snap):
+				fails += 1
+				printerr("FAIL sea deploy lockstep: the joiner could not restore A's snapshot")
+			if observer.ls.sim.phase != SeaSim.PH_DEPLOY:
+				fails += 1
+				printerr("FAIL sea deploy lockstep: the joiner did not join mid-deployment")
+			obs_from = observer.ls.frame
+			var fresh := SeaSim.new()
+			fresh.setup(scn, 4242)
+			if not fresh.restore((peers[0] as Peer).ls.sim.snapshot()) or fresh.state_hash() != (peers[0] as Peer).ls.sim.state_hash():
+				fails += 1
+				printerr("FAIL sea deploy lockstep: a restored sim hashes differently mid-deployment")
+			for pl in 2:
+				for m in sent[pl]:
+					observer.ls.receive(m)
+	var a: Peer = peers[0]
+	var n_cmp := 0
+	for q in [peers[1], observer]:
+		for f in (q as Peer).hashes:
+			if a.hashes.has(f) and int(f) > obs_from:
+				n_cmp += 1
+				if int(a.hashes[f]) != int((q as Peer).hashes[f]):
+					fails += 1
+					printerr("FAIL sea deploy lockstep: peer %d differs at frame %d" % [(q as Peer).me, int(f)])
+					break
+	var sim = a.ls.sim
+	if int(start_f[0]) < 0 or start_f[0] != start_f[1] or start_f[0] != start_f[2]:
+		fails += 1
+		printerr("FAIL sea deploy lockstep: the battle started on frames %s" % [start_f])
+	elif int(start_f[0]) >= 390:
+		fails += 1
+		printerr("FAIL sea deploy lockstep: the countdown ran out (frame %d): the Readies did not end it" % int(start_f[0]))
+	if int(a.ls.rejected) <= 0 or int(a.ls.rejected) != int((peers[1] as Peer).ls.rejected):
+		fails += 1
+		printerr("FAIL sea deploy lockstep: foreign placements refused %d / %d" % [a.ls.rejected, (peers[1] as Peer).ls.rejected])
+	if sim.tick <= 0:
+		fails += 1
+		printerr("FAIL sea deploy lockstep: the battle never ran")
+	if fails == 0:
+		print("PASS sea deploy lockstep: placements and Readies alike on three peers (a joiner mid-deployment from frame %d), the battle from frame %d on all, %d frames compared, %d foreign placements refused alike, a restored sim hashes alike" % [
+			obs_from, int(start_f[0]), n_cmp, int(a.ls.rejected)])
 	return fails

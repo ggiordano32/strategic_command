@@ -25,6 +25,7 @@ const KINDS: Array = [
 	["wind", "Wind", "White arrow in the top-left rose: the way the wind blows.", "arrow"],
 	["wake", "Wake", "White foam behind a moving ship.", "foam"],
 	["grapple", "Grapples", "Dark lines between ships fighting hand to hand.", "line"],
+	["zone", "Deployment zone", "Only while deploying: yours tinted blue inside a brass rule, where your ships may be placed; the enemy's faint red.", "line"],
 ]
 
 static var hinted := false   # the 3 s pointer at the Key is shown once per session
@@ -55,6 +56,8 @@ static func col(id: String, flag: Color = Color(0.25, 0.55, 0.95), a: float = 1.
 			c = Color(0.35, 0.9, 0.85)
 		"wind":
 			c = Color(1, 1, 1)
+		"zone":
+			c = Color(0.35, 0.65, 1.0)
 		"wake":
 			c = Color(0.95, 0.98, 1.0)
 		"grapple":

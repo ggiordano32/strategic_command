@@ -1244,6 +1244,154 @@ clock); in exchange more ships strike in the first two minutes (the fight is joi
 in it), and the many-hulled fleets gain on the big ship (brigantines v frigate 14 -> 57 of 144 for the brigantines,
 the ship of the line 140 -> 98 against two frigates). The galleys, which never tacked, changed only by the turn rule and the flight bar, and their mirrored battles grew longer (6:08 -> 8:57, 2 -> 14 of 144 on the clock; Rome's corvus lane raids: 4 -> 1 Rome win of 12). Not retuned here.
 
+### Ship collisions and the sea deployment (as built, 2026-11-12)
+
+The owner: "Ships don't seem to try to avoid each other, they just crash into each other and get stuck in the ocean"; and
+of the start (his screenshot of the Miskito attacking Tierra Firme off Santa Marta: twenty-odd ships in one file down
+the middle of the field, some stacked on each other, the rest strung to the shore): "large fleets are spawned grouped at
+the edge of the map. We should group them in depth if they get very wide. Fleets should show up in fleet formation. Also
+this makes it impossible for them to attack, as there is no setup time for fleets. We should also add a deploy time for
+fleets." Sea sim (hashed, lockstep), the sea AI's steering, both sea views; `campaign/cseabattle.gd` and the custom
+setup pass the deployment time; nothing under `game/net/`. Hashes of every sea battle move (none pinned); the campaign's
+sea formula is not fitted to the sim, so no campaign pin moves (`pack_test` PASS).
+
+**Why ships jammed (the diagnosis).** Nothing steered round a hull: `_steer` avoided only land and the field's edge,
+and the course and engagement orders aimed straight through whatever lay between. Two hulls closer than 30 % of their
+two lengths were pushed apart by half the overlap each and both lost a tenth of their speed every tick (`_contacts`);
+two ships whose courses ran into each other (friends converging on one point or crossing in a formation, enemies on
+reciprocal courses) kept driving into the push, bled their way to a standstill within a second, and at a crawl turned
+at a quarter rate (`_turn_rate16`), so they lay locked, each holding the other, until a new order turned one away; the
+player's line-abreast slots went to the ships in selection order, so the left-hand ship could be sent to the right-hand
+place across the others. At the start `_place_line` strung each fleet in one line abreast 110 m apart whatever its size
+(20 ships: 2,200 m, wider than the 1,600 m field of a "we" start) and `_clear_spot` pulled every ship on land or off the
+field toward the middle in steps, stacking them on each other (the screenshot).
+
+**Avoidance (`_give_way`, every steer).** A ship under way looks `AV_T` 12 s ahead on the heading she wants: for every
+hull near her, the closest point of approach of the two straight runs (she at her speed, at least a third of her top
+speed, on the wanted heading; the other as she sails), integers in cm. A pass closer than the clearance (`AV_CLR_PCT`
+40 % of the two lengths + `AV_CLR_M` 12 m: two frigates 44 m, two canoes 22 m) is a conflict. Who gives way
+(`_gives_way`, the rule of the road): everyone keeps clear of a ship that is stopped, grappled, struck or a lit fire
+ship; meeting head on (each within 14 degrees of the other's bow) both turn to starboard; the overtaking ship keeps
+clear; crossing, the ship with the other on her starboard side gives way and the other stands on, unless they would
+touch within 4 s (then both act). The ship giving way takes the nearest heading in `AV_STEP` 17-degree steps, up to
+100 degrees, starboard first head on and crossing, else away from the other, that clears every hull near her and the
+land probes (`_probe_clear`); none does: the clearest one at `AV_SLOW` 35 % of her speed (`s_avs`). She goes back to
+her course only when it clears by `AV_HYST_PCT` 125 % of the clearance (`s_av`: no weaving between the two). A ship hove
+to (or a galley resting) does not steer. **Deliberate contact is kept**: a ship's own boarding, fire ship or ram mark
+and any ship grappled to that mark, whoever is coming to board, burn or ram her, friends going alongside the same ship
+(joint boarding), and every enemy of a ram galley at ramming speed (she steers off nobody on a run) are never avoided;
+a lit fire ship steers for nobody.
+
+**Touching hulls (`_contacts`).** The push is unchanged; the way lost is 2 % a tick between friends (they slide past)
+and 6 % between enemies (was 10 % for both). Hulls touching for `UNSTICK_TICKS` 3 s (`s_touch`, `s_tw`; not grappled,
+not a boarding or a fire ship at her mark: `_grip`) bear away: her heading within 56 degrees of straight away from the
+other, no way lost while she does.
+
+**Formation slots (view).** Line abreast now gives the places across the way to the ships in the order they lie across
+it (no two courses cross); line ahead keeps the nearest-first order behind the leader.
+
+**The start formation (`_layout`, `_place_line`, `_start_ranks`, `_start_fix`).** Each fleet comes in at its end of the
+layout axis in its order of battle by class (`_start_tier`): the line (frigates, galleons, ships of the line, the big
+galleys) in front, the light ships (sloops, brigantines, the lembos) behind, the dugouts, fire ships and unarmed hulls at
+the back; a fleet whose whole line fits in one rank stands in one, the line in the middle and the lighter ships out on
+its wings. A rank is at most `START_FRONT_PCT` 50 % of the field across; its ships `START_GAP_PCT` 150 % of its longest
+hull + `START_GAP_M` 25 m apart (frigates 85 m, canoes 52 m); ranks the longest hull + `START_RANK_M` 50 m apart, every
+other one staggered half a place; a fleet too deep for its end (the front rank no nearer the middle than
+`START_APART_M` / 2, the rear back to `START_SIDE_M` 120 m from the edge) widens its ranks instead. The rear rank stands
+where the old single line stood, so a small fleet starts where it did. The sea-room shifts are unchanged. Then every
+ship, in order, must have no land or shoal within `START_LAND_M` 50 m, be 120 m inside the edges, on her own side and no
+nearer any ship placed before her than `START_HULLS_PCT` 150 % of the longer hull (an exact distance); one that is not
+goes to the nearest place that is (rings of 20 m out to 1,600 m, 16 to 96 bearings; failing that a hull apart). The old
+pull toward the middle (`_clear_spot`) is gone. The attacker is not yet put to windward of the
+campaign's approach (the layout axis is the coast's, as before).
+
+**The deployment (`PH_DEPLOY`).** A scenario with `deploy_time` (seconds; -1 waits for every Ready) starts in a
+deployment, as the land battle does: the clock (`tick`) stays at 0, nothing moves, fires, thinks or judges; the ships
+stand in their start formation (the AI's deployment: its order of battle as it came in). A side's zone (`dep_z`,
+`deploy_clamp`, `deploy_poly`) is its end of the layout axis from `START_APART_M` / 2 = 300 m off the middle line to
+`START_SIDE_M` inside the edges (the scenario's `deploy_zones` may give others). `O_PLACE` (15: unit, x, y, facing or
+-1) puts a ship at once: clamped into her side's zone, then on the nearest clear water within 200 m with no land or
+shoal within 50 m and no hull within 75 % of the two lengths, else refused; refused outside the deployment. `O_READY`
+(13, BattleSim's number, so `Lockstep` passes it as for land) sets the issuer's bit; the battle starts at tick 0 when
+every player in `dep_need` is ready (Lockstep keeps it: the players taking part), when the countdown runs out, at once
+when both sides are AI. Other orders given meanwhile wait in `pending_orders` for the battle's first step. Hashed
+(`phase`, `dep_ticks`, `dep_left`, `dep_need`, `dep_ready`, `dep_z`) only when the scenario has a deployment; script
+variables, so snapshots carry them. `form_places(list, kind, side, x, y)` gives the formations' places (integers):
+"lines" two ranks by class (the start rule), "abreast" one rank bows to the enemy, "ahead" a column across the field
+broadsides to the enemy. The campaign gives a fought sea battle its deployment setting (`settings.deploy_time`, as land
+battles; auto-resolved battles none); the custom battle its Deployment pick.
+
+**The deployment in the views** (2D and 3D alike, `game/sea_battle.gd`): the bar under the title, "Deployment 0:45
+Place your ships in the blue zone", with Two lines / Line abreast / Line ahead (applied at once to the selected ships,
+or the whole fleet when one or none is selected, about their middle) and Start battle (Enter; co-op: Ready, "Ready:
+waiting", who is ready and who is awaited); the clock line shows the countdown. Our zone is tinted blue inside the land
+battle's brass rule (`BrassRule.band`, the 2D sea's metres; the 3D view draws it on the HUD from projected points), the
+enemy's faint red; the Key's new line "Deployment zone". A drag that begins on a ship of ours moves her (a ring shows
+where she goes; one of a selected set moves the set, each keeping her place); a tap in the zone with ships selected
+places them (one keeps her heading, several take the formation); a tap on an enemy says the battle has not begun. The
+orders bar stays (sails, shot, fire set now apply at the start). Wakes are cleared while ships jump. The Ship book's
+new page "Deployment" (the start, deploying, keeping clear), the How to play line `sea_5`, the buttons' tips and long
+presses (`SeaBook.order_help` `sea_dep_*`, `sea_ready`).
+
+**Fire in one volley (`_gunnery`).** Every broadside of a tick is chosen (reload, target, guns working) before any of
+the tick's shot lands, then they land in index order (a ship sunk by an earlier one of the tick is not hit again). The
+lower index used to fire first with a full crew and hull while the other answered with what was left.
+
+Measured with `tests/contact_probe.gd` (new; `--sim=` runs an older sim), `tests/sail_probe.gd` (a first-broadside and a
+struck-within-60-s column added) and `tests/sea_deploy_test.gd` (new); the before figures from `--sim=` on a scratch copy
+of HEAD 12752ac's sim (and of 29e04b4's, the tacking model, for one column), not in the tree:
+
+**Ships sailing through each other's lanes** (`contact_probe.gd` sail: N ships a side placed by the probe on open water, guns held, each ordered across the field; 4 seeds a cell; before -> after):
+
+| Lanes | Ships a side | Hull contacts | Stuck ship-seconds | Never arrived (6 min) | Time / straight line |
+|---|---|---|---|---|---|
+| cross | 4 | 15 -> 2 | 30 -> 0 | 8 -> 8 | 1.23 -> 1.23 |
+| cross | 10 | 374 -> 39 | 688 -> 2 | 21 -> 20 | 1.23 -> 1.23 |
+| cross | 20 | 2471 -> 127 | 4889 -> 5 | 43 -> 40 | 1.25 -> 1.25 |
+| cross | 40 | 9162 -> 474 | 16996 -> 50 | 100 -> 85 | 1.29 -> 1.23 |
+| head | 4 | 67 -> 14 | 101 -> 7 | 6 -> 6 | 1.24 -> 1.24 |
+| head | 10 | 505 -> 30 | 929 -> 11 | 14 -> 14 | 1.24 -> 1.25 |
+| head | 20 | 1606 -> 52 | 2669 -> 1 | 28 -> 29 | 1.24 -> 1.25 |
+| head | 40 | 4937 -> 301 | 8893 -> 51 | 56 -> 69 | 1.24 -> 1.24 |
+| point | 4 | 454 -> 17 | 745 -> 4 | 0 -> 0 | 1.47 -> 1.35 |
+| point | 10 | 2702 -> 58 | 4964 -> 6 | 6 -> 0 | 1.53 -> 1.33 |
+| point | 20 | 7933 -> 533 | 14925 -> 56 | 22 -> 0 | 1.60 -> 1.46 |
+| point | 40 | 24080 -> 3665 | 40239 -> 604 | 84 -> 17 | 1.70 -> 1.72 |
+| all | | 54306 -> 5312 | 96068 -> 797 | 388 -> 288 | |
+
+**The start** (`contact_probe.gd` start: the sim's own layout for N ships a side of mixed classes on 15 maps x 4 layouts; before -> after):
+
+| Ships a side | Pairs of a side within 1.5 hulls | Hulls touching | Ships within 90 m of an edge | Fleets' nearest ships (m) | Widest fleet (m) | Deepest fleet (m) |
+|---|---|---|---|---|---|---|
+| 4 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 252 -> 820 | 332 -> 318 | 268 -> 109 |
+| 8 | 0 -> 0 | 0 -> 0 | 12 -> 0 | 252 -> 610 | 770 -> 750 | 590 -> 254 |
+| 12 | 3 -> 0 | 0 -> 0 | 95 -> 0 | 39 -> 601 | 1210 -> 1166 | 915 -> 392 |
+| 20 | 125 -> 0 | 31 -> 0 | 609 -> 0 | 31 -> 562 | 2090 -> 1841 | 1542 -> 658 |
+| 30 | 263 -> 0 | 59 -> 0 | 1744 -> 0 | 84 -> 556 | 3190 -> 1184 | 1962 -> 534 |
+| 40 | 261 -> 0 | 63 -> 0 | 2945 -> 0 | 77 -> 550 | 4290 -> 1588 | 3034 -> 685 |
+
+**AI against AI** (`sail_probe.gd`, 72 seeds x 2 with the fleets swapping sides, the campaign's waters; before -> after; the tacking model 29e04b4 in brackets where measured):
+
+| Match-up (A v B) | A wins of 144 | Mean length | On the clock | Ships fled | First broadside (s) | Struck in the first 2 min | Struck within 60 s of the first broadside |
+|---|---|---|---|---|---|---|---|
+| frigates | 72 -> 72 | 4:16 -> 4:18 (6:08) | 0 -> 0 (0) | 144 -> 146 | 76 -> 78 (157) | 2 -> 0 (0) | 0 -> 0 (0) |
+| pairs | 72 -> 72 | 4:22 -> 4:10 (5:57) | 0 -> 0 (0) | 252 -> 236 | 70 -> 71 (110) | 60 -> 50 (14) | 60 -> 66 (36) |
+| mixed | 72 -> 72 | 4:41 -> 4:36 (10:24) | 0 -> 0 (36) | 226 -> 232 | 69 -> 71 (107) | 112 -> 136 (42) | 142 -> 168 (76) |
+| sloops_galleon | 0 -> 0 | 4:20 -> 4:31 (6:40) | 0 -> 0 (5) | 386 -> 395 | 80 -> 82 (157) | 74 -> 62 (13) | 133 -> 114 (56) |
+| brigs_frigate | 57 -> 42 | 3:45 -> 4:00 | 0 -> 0 | 220 -> 239 | 69 -> 70 | 103 -> 78 | 114 -> 121 |
+| line_frigates | 98 -> 122 | 2:47 -> 3:04 | 0 -> 0 | 179 -> 210 | 79 -> 81 | 78 -> 77 | 127 -> 119 |
+| triremes | 72 -> 72 | 8:57 -> 5:35 | 14 -> 6 | 310 -> 276 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+
+Index order (`--swap`, side 1's ships listed first): the lower-index frigate of a mirrored duel wins 178 -> 160 of 288 (62 -> 56 %; the rest is within two standard deviations of even, and phase-aligning the ships' steering and thinking ticks did not move it: 160 again); frigate + sloop 140 -> 136 of 288. The trireme battles are shorter again (8:57 -> 5:35, 14 -> 6 of 144 on the clock): the galleys no longer jam on each other's hulls. The many-hulled fleets lose some of what the sailing pass gave them (brigantines + sloop v frigate + sloop 57 -> 42 of 144 for the brigantines, the tacking model 14; the ship of the line v two frigates 98 -> 122, the tacking model 140): the volley rule takes away the first-in-index broadside. Rome's corvus lane raids (`sea_lanes_test`, its 24 seeds; the test's seeds raised from 12): Rome won 3 -> 2, corvus boardings 22 -> 29.
+
+**Ships struck early, read again.** The fleets meet as soon as before (the first broadside at 69-82 s, before and after; the rear rank stands where the single line stood, and the AI against AI has no deployment): the struck-early count is a clock effect of the sailing pass (the tacking model's first broadside came at 107-157 s) plus fights that are more abrupt once joined: the ships struck within 60 s of the first broadside were 36 / 76 / 56 (frigate + sloop / galleon + frigate + sloop / sloops v galleon) in the tacking model, 60 / 142 / 133 before this pass and 66 / 168 / 114 after. Not a strike-rule change: with straight courses a whole fleet arrives at once and a light ship meets two or three broadsides in her first minute (a frigate's broadside costs a sloop about a quarter of her crew). Proposals, not built: the AI keeps its light ships behind the line until the heavies are engaged (a lever in `_think`), or the AI engages at its round shot's long range (RANGE_PREF 165 -> 200 m) so the opening exchange is slower; the strike rule itself looks right.
+
+Cost: a 40-a-side AI battle costs 10.6 -> 12.8 ms a sim tick (+20 %; 10 a side 1.05 -> 1.43 ms) on a loaded machine: the look-ahead runs in the 5-tick steer, over the hulls within its reach only.
+
+Open: the attacker is not put to windward of the campaign's approach; a fleet anchored in a crowded bay can still end
+up a hull (not a hull and a half) apart; ships that all sail to the very same point still touch there (the formations'
+places avoid it); the AI does not reposition in the deployment (its order of battle stands); the fights are abrupt once joined (above: a proposal, not built); the lower-index frigate still wins 56 % of mirrored duels; the start leaves the fleets as far apart as before (the player closes in the deployment, the AI does not); the 3D zone is drawn on the HUD (no brass on the water); on a phone the deployment bar covers the top of the field; no device check of the drag.
+
 ### Sail and blockade (as built, 2026-11-11, view only)
 
 The owner: "On the overworld, it is difficult to 'blockade' a port from the water ... In Rome, simply right clicking on a city moves and blockades exactly like a siege on land. It should be easier to choose a fleet, then right click a city to sail there and blockade it", then "same for landing on the shorelines or docking at your own port".

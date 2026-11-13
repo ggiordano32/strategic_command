@@ -650,6 +650,9 @@ static func build_sea(st: Dictionary) -> Dictionary:
 	var wx := weather_of(st)
 	if wx != "":
 		scn["weather"] = wx  # (the guns' reload and reach: sim/sea_sim.gd)
+	var dt := int(st.get("deploy", 0))
+	if dt != 0:
+		scn["deploy_time"] = dt  # (2026-11-12: the setup's Deployment, as a land battle's)
 	return {"sea": 1, "scenario": scn, "seed": int(st.get("seed", 1))}
 
 
