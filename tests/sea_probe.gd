@@ -15,9 +15,9 @@ extends SceneTree
 ## first broadside per side, the leeward fleet (by the start positions along
 ## the wind) and the ground it made to windward by its first broadside,
 ## boardings. Summaries per mode and layout. --rows prints the points of
-## sail by ship row (no-go, close-hauled course and drive, speed made good
-## to windward). Also (the flight rule, 2026-10-21): ships lost (sunk +
-## taken) and escaped per side, the mean battle length, the damage each
+## sail by ship row (the speed dead upwind, close-hauled and on the beam:
+## no tacking since 2026-11-12). Also (the flight rule, 2026-10-21): ships
+## lost (sunk + taken) and escaped per side, the mean battle length, the damage each
 ## side took (hull % + crew %) and the AI side's (1) exchange; --exch the
 ## exchange minute by minute; --skill=0|1|2 the AI sides' sea skill.
 ## Fire (the Douse order, 2026-10-22): fires started and put out, ships
@@ -475,23 +475,23 @@ static func _sum(a: Array) -> int:
 	return n
 
 
-## The points of sail by ship row at wind 80.
+## The points of sail by ship row at wind 80 (sailing without tacking, 2026-11-12: every heading sails; speed dead
+## upwind, close-hauled at 45 degrees and on the beam).
 func _rows() -> void:
 	var sim := SeaSim.new()
 	var u: Array = []
 	for i in ST.ROWS.size():
 		u.append({"side": i % 2, "t": str(ST.ROWS[i]["key"]), "x": 300 + i * 200, "y": 800})
 	sim.setup({"sea": 1, "wind_deg": 90, "wind_str": 80, "ai_sides": [0, 0], "units": u}, 1)
-	print("| Row | No-go | Tack at | Close-hauled | Drive there | Speed m/s | Made good to windward m/s | Turn deg/s |")
-	print("|---|---|---|---|---|---|---|---|")
+	print("| Row | Upwind m/s | Close-hauled m/s | Beam m/s | Turn deg/s |")
+	print("|---|---|---|---|---|")
 	for s in sim.n_units:
 		var ty := sim.s_type[s]
 		if ST.stat(ty, "oars") != 0:
 			continue
-		var ch := sim._sailable(s, sim.w_from)
-		var off := sim.off_wind(ch)
-		var dr := sim.drive(s, ch)
-		var v := ST.stat(ty, "vmax") * dr / 100 * mini(450 + 80 * 7, 1100) / 1000
-		var vmg := v * FM.cos_a(off) / FM.TRIG_ONE
-		print("| %s | %d deg | %d %% | %d deg | %d %% | %d.%d | %d.%d | %d |" % [ST.row(ty)["key"], ST.stat(ty, "irons"),
-			ST.stat(ty, "tack"), off * 360 / 1024, dr, v / 10, v % 10, vmg / 10, vmg % 10, ST.stat(ty, "turn") / 10])
+		var line := "| %s |" % ST.row(ty)["key"]
+		for deg: int in [0, 45, 90]:
+			var dr := sim.drive(s, (sim.w_from + deg * 1024 / 360) & FM.ANGLE_MASK)
+			var v := ST.stat(ty, "vmax") * dr / 100 * mini(450 + 80 * 7, 1100) / 1000
+			line += " %d.%d |" % [v / 10, v % 10]
+		print(line + " %d |" % (ST.stat(ty, "turn") / 10))

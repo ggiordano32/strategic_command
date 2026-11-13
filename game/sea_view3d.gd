@@ -815,8 +815,6 @@ func _draw_orders() -> void:
 				for i in range(1, pts.size()):
 					L.dashed(pts[i - 1], pts[i], SeaKey.col("course", flag, al), 2.4, 10.0)
 				L.arc(g, 9.0 * L.mpp + 3.0, 0, TAU, 20, SeaKey.col("waypoint", flag, al), 2.4)
-				if pts.size() > 2:
-					L.dot(pts[1], 4.0, SeaKey.col("course", flag, al))
 			SeaSim.M_ENGAGE, SeaSim.M_BOARD:
 				var t: int = sim.s_tgt[s]
 				if t >= 0:

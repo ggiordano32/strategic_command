@@ -10,11 +10,10 @@ extends RefCounted
 ##
 ## Fields:
 ##   len, beam   metres (drawing, collision, target size)
-##   vmax        top speed in dm/s on the best point of sail, full sail
+##   vmax        top speed in dm/s on the best point of sail, full sail (the
+##               wind scales it by the angle off it: sim/sea_sim.gd drive;
+##               no tacking since 2026-11-12, so no no-go zone)
 ##   turn        rate of turn in deg/s x 10 with steerage way
-##   irons       half-angle of the no-go zone, degrees off the wind (0: rowed)
-##   tack        % of top speed needed to tack (turn through the wind);
-##               slower, a ship wears (turns away through downwind)
 ##   guns        guns a side (a broadside)
 ##   gun         damage of one hit (shot weight)
 ##   range       metres (round shot; chain at CHAIN_RANGE_PCT, grape at
@@ -47,57 +46,57 @@ extends RefCounted
 ##               `vmax` always, as the war canoe)
 
 const ROWS: Array[Dictionary] = [
-	{"key": "sloop", "name": "Sloop", "len": 20, "beam": 6, "vmax": 95, "turn": 90, "irons": 42, "tack": 25,
+	{"key": "sloop", "name": "Sloop", "len": 20, "beam": 6, "vmax": 95, "turn": 90,
 		"guns": 4, "gun": 4, "range": 220, "hull": 300, "crew": 60, "rig": 200, "reload": 10, "draft": 0, "oars": 0,
 		"board": 105, "ram": 0, "corvus": 0, "marines": 0, "dash": 0, "masts": 1},
-	{"key": "brigantine", "name": "Brigantine", "len": 26, "beam": 7, "vmax": 88, "turn": 72, "irons": 50, "tack": 30,
+	{"key": "brigantine", "name": "Brigantine", "len": 26, "beam": 7, "vmax": 88, "turn": 72,
 		"guns": 7, "gun": 5, "range": 240, "hull": 450, "crew": 90, "rig": 280, "reload": 11, "draft": 0, "oars": 0,
 		"board": 105, "ram": 0, "corvus": 0, "marines": 0, "dash": 0, "masts": 2},
-	{"key": "frigate", "name": "Frigate", "len": 40, "beam": 10, "vmax": 82, "turn": 55, "irons": 62, "tack": 35,
+	{"key": "frigate", "name": "Frigate", "len": 40, "beam": 10, "vmax": 82, "turn": 55,
 		"guns": 15, "gun": 8, "range": 280, "hull": 700, "crew": 200, "rig": 420, "reload": 12, "draft": 1, "oars": 0,
 		"board": 100, "ram": 0, "corvus": 0, "marines": 0, "dash": 0},
-	{"key": "galleon", "name": "Galleon", "len": 44, "beam": 13, "vmax": 60, "turn": 34, "irons": 70, "tack": 45,
+	{"key": "galleon", "name": "Galleon", "len": 44, "beam": 13, "vmax": 60, "turn": 34,
 		"guns": 20, "gun": 9, "range": 270, "hull": 1100, "crew": 300, "rig": 520, "reload": 17, "draft": 1, "oars": 0,
 		"board": 110, "ram": 0, "corvus": 0, "marines": 0, "dash": 0},
-	{"key": "ship_of_the_line", "name": "Ship of the line", "len": 54, "beam": 15, "vmax": 68, "turn": 40, "irons": 66,
-		"tack": 40, "guns": 35, "gun": 12, "range": 300, "hull": 1500, "crew": 500, "rig": 700, "reload": 14, "draft": 1,
-		"oars": 0, "board": 100, "ram": 0, "corvus": 0, "marines": 0, "dash": 0},
-	{"key": "war_canoe", "name": "War canoe", "len": 13, "beam": 3, "vmax": 98, "turn": 120, "irons": 0, "tack": 0,
+	{"key": "ship_of_the_line", "name": "Ship of the line", "len": 54, "beam": 15, "vmax": 68, "turn": 40,
+		"guns": 35, "gun": 12, "range": 300, "hull": 1500, "crew": 500, "rig": 700, "reload": 14, "draft": 1, "oars": 0,
+		"board": 100, "ram": 0, "corvus": 0, "marines": 0, "dash": 0},
+	{"key": "war_canoe", "name": "War canoe", "len": 13, "beam": 3, "vmax": 98, "turn": 120,
 		"guns": 1, "gun": 3, "range": 120, "hull": 100, "crew": 40, "rig": 0, "reload": 8, "draft": 0, "oars": 1,
 		"board": 120, "ram": 0, "corvus": 0, "marines": 0, "dash": 0, "canoe": 1},
 	# (N3c) An old hull filled with tar, brimstone and brushwood, crewed by a
 	# dozen volunteers who light her and take to the boat.
-	{"key": "fire_ship", "name": "Fire ship", "len": 22, "beam": 6, "vmax": 95, "turn": 70, "irons": 50, "tack": 30,
+	{"key": "fire_ship", "name": "Fire ship", "len": 22, "beam": 6, "vmax": 95, "turn": 70,
 		"guns": 0, "gun": 0, "range": 0, "hull": 420, "crew": 14, "rig": 180, "reload": 10, "draft": 0, "oars": 0,
 		"board": 60, "fire": 1, "ram": 0, "corvus": 0, "marines": 0, "dash": 0, "masts": 2},
 	# (R1, Rome's navy) Oared war galleys: no guns; deck missiles before
 	# contact, the ram, and (Rome's quinquereme) the corvus.
-	{"key": "lembos", "name": "Lembos", "len": 20, "beam": 4, "vmax": 100, "turn": 110, "irons": 0, "tack": 0,
+	{"key": "lembos", "name": "Lembos", "len": 20, "beam": 4, "vmax": 100, "turn": 110,
 		"guns": 0, "gun": 0, "range": 0, "hull": 120, "crew": 50, "rig": 0, "reload": 8, "draft": 0, "oars": 1,
 		"board": 100, "ram": 0, "corvus": 0, "marines": 50, "dash": 45},
-	{"key": "trireme", "name": "Trireme", "len": 37, "beam": 6, "vmax": 92, "turn": 80, "irons": 0, "tack": 0,
+	{"key": "trireme", "name": "Trireme", "len": 37, "beam": 6, "vmax": 92, "turn": 80,
 		"guns": 0, "gun": 0, "range": 0, "hull": 260, "crew": 200, "rig": 0, "reload": 8, "draft": 0, "oars": 1,
 		"board": 100, "ram": 100, "corvus": 0, "marines": 20, "dash": 40},
-	{"key": "quinquereme", "name": "Quinquereme", "len": 45, "beam": 7, "vmax": 84, "turn": 60, "irons": 0, "tack": 0,
+	{"key": "quinquereme", "name": "Quinquereme", "len": 45, "beam": 7, "vmax": 84, "turn": 60,
 		"guns": 0, "gun": 0, "range": 0, "hull": 420, "crew": 300, "rig": 0, "reload": 8, "draft": 1, "oars": 1,
 		"board": 110, "ram": 140, "corvus": 1, "marines": 120, "dash": 35},
-	{"key": "quinquereme_p", "name": "Punic quinquereme", "len": 45, "beam": 7, "vmax": 84, "turn": 60, "irons": 0,
-		"tack": 0, "guns": 0, "gun": 0, "range": 0, "hull": 440, "crew": 300, "rig": 0, "reload": 8, "draft": 1,
-		"oars": 1, "board": 105, "ram": 140, "corvus": 0, "marines": 40, "dash": 35},
+	{"key": "quinquereme_p", "name": "Punic quinquereme", "len": 45, "beam": 7, "vmax": 84, "turn": 60,
+		"guns": 0, "gun": 0, "range": 0, "hull": 440, "crew": 300, "rig": 0, "reload": 8, "draft": 1, "oars": 1,
+		"board": 105, "ram": 140, "corvus": 0, "marines": 40, "dash": 35},
 	# (R2) The sailing merchantman: no guns, a handful of sailors; sailed, not rowed.
-	{"key": "corbita", "name": "Corbita", "len": 28, "beam": 9, "vmax": 55, "turn": 40, "irons": 60, "tack": 40,
+	{"key": "corbita", "name": "Corbita", "len": 28, "beam": 9, "vmax": 55, "turn": 40,
 		"guns": 0, "gun": 0, "range": 0, "hull": 300, "crew": 30, "rig": 300, "reload": 10, "draft": 0, "oars": 0,
 		"board": 60, "ram": 0, "corvus": 0, "marines": 0, "dash": 0},
 	# (2026-11-01) The natives' heavier dugouts (campaign/data/west_ships.gd): appended, so every older row
 	# keeps its index (a battle's s_type). The piragua between the war canoe and the sloop, the great canoe a
 	# trunk as long as a galley with no gun, the fire canoe the fire ship's numbers in a dugout.
-	{"key": "piragua", "name": "Piragua", "len": 18, "beam": 3, "vmax": 100, "turn": 110, "irons": 0, "tack": 0,
+	{"key": "piragua", "name": "Piragua", "len": 18, "beam": 3, "vmax": 100, "turn": 110,
 		"guns": 1, "gun": 3, "range": 120, "hull": 180, "crew": 60, "rig": 1, "reload": 8, "draft": 0, "oars": 1,
 		"board": 160, "ram": 0, "corvus": 0, "marines": 0, "dash": 0, "canoe": 1},
-	{"key": "great_canoe", "name": "Great canoe", "len": 24, "beam": 3, "vmax": 92, "turn": 100, "irons": 0, "tack": 0,
+	{"key": "great_canoe", "name": "Great canoe", "len": 24, "beam": 3, "vmax": 92, "turn": 100,
 		"guns": 0, "gun": 0, "range": 0, "hull": 260, "crew": 80, "rig": 0, "reload": 8, "draft": 0, "oars": 1,
 		"board": 150, "ram": 0, "corvus": 0, "marines": 0, "dash": 0, "canoe": 1},
-	{"key": "fire_canoe", "name": "Fire canoe", "len": 13, "beam": 3, "vmax": 95, "turn": 70, "irons": 0, "tack": 0,
+	{"key": "fire_canoe", "name": "Fire canoe", "len": 13, "beam": 3, "vmax": 95, "turn": 70,
 		"guns": 0, "gun": 0, "range": 0, "hull": 60, "crew": 10, "rig": 0, "reload": 10, "draft": 0, "oars": 1,
 		"board": 60, "fire": 1, "ram": 0, "corvus": 0, "marines": 0, "dash": 0, "canoe": 1},
 ]

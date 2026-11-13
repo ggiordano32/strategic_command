@@ -5269,3 +5269,26 @@ AB_BATTER Use now) is not given again while the battery is on its way to a
 spot with a line to the same building (`BattleSim.art_resiting`): re-giving it every think would cancel the move each
 time. No knob changed. The harness (96 a level, not retuned): Rome walls 1 60 -> 60 %, West walls 0 74 -> 75 %,
 walls 1 41 -> 47 %; Havana walls 0 -31 and Portobelo walls 0 +31 beyond their own intervals.
+## 82. Sea battle AI without tacking: closing straight, fighting until clearly beaten (2026-11-12)
+
+The owner: "The ship battles are frustrating. The tacking mechanics don't work properly and ships end up going in
+circles or fleeing very early." The sea sim no longer tacks (docs/design/sea.md "Sailing without tacking (as built,
+2026-11-12)"); this note is the AI's side of it. Replaces the closing half of note 30 and tightens note 32.
+
+- **Closing** (`SeaSim._closing`): from beyond her range + 220 m a ship sails straight for her range on the target's
+  windward side when that takes at most `WINDWARD_PCT` 125 % of the time to its lee side (distance over her drive on
+  each bearing), else its lee side. Gone: taking the gauge on one board, the lee-bow approach, and the leeward fleet
+  hove to in line for up to 3 minutes (`_closing` kind 2, `_beat_reach`). The wind rose stays information: the
+  windward ship closes at full speed, the one working up to her at 55-75 %.
+- **Sail**: full sail; battle sail within 320 m of the enemy only with land close ahead (the lee-shore test is gone:
+  a lee shore no longer traps a ship).
+- **Fire ships** go straight at the biggest enemy (no wait to windward for the wind to serve).
+- **Escape** (`_escape_goal`): the quickest way off by her drive; the Skilled fleet's gauge preference is gone.
+- **Flight** (note 32's rule, the bar raised): the fleet breaks off only under `FL_SPENT_PCT` 70 % of its starting
+  fighting strength (`fl_s0`) as well as under its skill's ratio and losing the exchange; no AI ship or fleet turns
+  away in the first `FL_EARLY_TICKS` 2 minutes while its fleet keeps `FL_FULL_PCT` 80 % of that strength
+  (`_may_flee`: the fleet rule, a ship's own flight, a light galley keeping clear); a ship is hopelessly outgunned (3 x
+  the enemy's power) only under 60 % hull or crew (was 75 %). Measured cause of the early flights: the weaker fleet of
+  an unequal match-up (three sloops against a galleon) flew under the ratio as soon as the exchange turned (150
+  damage points, a sixth of a sloop), and battered sloops under the 75 % outgunned bar, both within the first minutes.
+- **Measured**: `tests/sail_probe.gd`, 72 seeds x 2 (sea.md "Sailing without tacking" has the tables): AI ships turning away in the first 2 minutes at 80 %+ strength 25 -> 0 (21 of them the sloops against a galleon); battles 6:08 -> 4:16 (frigate duel), 10:24 -> 4:41 (three-ship fleets, 36 -> 0 on the clock); ships struck in the first 2 minutes up in every gunned match-up (sloops v galleon 13 -> 74); the lighter, more numerous fleets gain (brigantines + sloop v frigate + sloop 14 -> 57 of 144, ship of the line v two frigates 140 -> 98); a scripted player who never flees wins 72 -> 96 of 144 frigate duels (mostly the index order: the lower-index frigate wins 52 -> 62 %); mirrored trireme battles 6:08 -> 8:57, 2 -> 14 of 144 on the clock (the galleys changed only by the turn rule and the flight bar). Not retuned.

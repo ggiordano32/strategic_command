@@ -23,20 +23,17 @@ extends RefCounted
 ##
 ## The wind blows from w_from (an angle) at w_str (0-100); it shifts a
 ## little every WIND_EVERY ticks (seeded, within WIND_SPAN of the start).
-## Points of sail (_drive): no drive inside the no-go zone (the row's
-## "irons", off the wind), then rising to the best on a broad reach;
-## rowed ships ignore the wind. The navigator (_course) beats to windward
-## in two tacks (laylines) and turns through the wind when the ship has
-## the way for it ("tack" % of its top speed), else wears round; turning
-## through the wind she carries her way (TACK_WAY), head to wind otherwise
-## she loses it fast; a ship caught in irons without way falls off. Land
-## and shoals (a grid from "land": open sea, an island, a coast on the
-## sides the campaign cell has land) stop ships; deep-draught ships run
-## aground on shoals. Sea room (sea pass 4): probes look down a lane her
-## beam wide; a new board is the one with SEA_ROOM_M of clear water ahead,
-## she tacks LAYLINE_M short of land or the edge, within LEE_SHORE_M of a
-## lee shore she sails along it and never in toward it, and a ship aground
-## amidships works off once her bow points at open water. The fleets start
+## Sailing without tacking (2026-11-12, docs/design/sea.md "Sailing without
+## tacking"): a ship sails straight to where she is ordered on any heading;
+## the wind only scales her speed by her angle off it (drive: DRIVE_UP %
+## dead upwind, DRIVE_CLOSE % close-hauled at 45 degrees, 100 % from the
+## beam to dead downwind, straight lines between); rowed ships ignore the
+## wind. She turns the short way at her row's turn rate (less without
+## steerage way). Land and shoals (a grid from "land": open sea, an island,
+## a coast on the sides the campaign cell has land) stop ships; deep-draught
+## ships run aground on shoals. Probes look down a lane her beam wide (sea
+## pass 4) and steer round land, and a ship aground amidships works off
+## once her bow points at open water. The fleets start
 ## clear of shoals and land (START_CLEAR_M, the leeward fleet LEE_ROOM_M to
 ## leeward and on both beams; _layout shifts the lines).
 ##
@@ -91,9 +88,7 @@ extends RefCounted
 ## within FS_LIGHT_M, her crew lash the helm and take to the boat at
 ## FS_ABANDON_M; whatever she touches she grapples (FS_STICK_TICKS) and sets
 ## alight at FS_FIRE, feeding the blaze while alongside; she burns down
-## and sinks. The battle AI sends her at the biggest enemy when the wind
-## serves (the mark lies at least FS_SERVES off the wind), else keeps her
-## up to windward of it.
+## and sinks. The battle AI sends her at the biggest enemy.
 ##
 ## Morale: hits, losses and raking lower it, quiet time restores it; a ship
 ## strikes her colours at 0, or when her crew or hull is nearly gone with an
@@ -107,12 +102,10 @@ extends RefCounted
 ## staggered): flee to the far edge when beaten, else pick the nearest
 ## weakest enemy; board (coming up under her stern) when its boarding
 ## strength, with friends already boarding her, is BOARD_PCT % of the
-## target's or more; else engage: from far off by the engagement rule
-## (_closing: the weather gauge only for a ship that has it or can take it
-## in one board, and she bears down to her range; a leeward ship makes for
-## the enemy's lee bow, on a reach when she can, never beating past her;
-## a leeward AI fleet whose enemy lies beyond two boards to windward holds
-## its line hove to for up to HOLD_TICKS), then keep the broadside on at
+## target's or more; else engage: from far off straight for her range on
+## the target's windward side when that costs little (_closing: no more
+## than WINDWARD_PCT % of the time to her lee side), else her lee side,
+## then keep the broadside on at
 ## the shot's range, presenting the loaded side, rake when the geometry
 ## offers it; grape close, chain to cripple (boarders), round otherwise;
 ## flee when beaten or hopelessly outgunned. Full sail in the fight; no
@@ -126,13 +119,16 @@ extends RefCounted
 ## and losing the exchange, or half its ships crippled and under the ratio +
 ## FL_CRIP_ADD, the fleet flees (fl_on 1): every ship that can sail away
 ## (s_ffl) runs for the edge on the heading she leaves the field soonest by
-## her polar before the enemy can get there (_escape_goal; a Skilled fleet
-## with the gauge keeps it), firing at pursuers as she bears; a dismasted ship
+## her polar before the enemy can get there (_escape_goal), firing at
+## pursuers as she bears; a dismasted ship
 ## fights on. A ship off the edge has escaped (S_FLED). No enemy within
 ## FL_RALLY_M for a minute: it rallies (fl_on 2) and holds, hove to, until one
 ## comes within FL_HOLD_M (at most HOLD_TICKS); FL_CAP_TICKS of flight with no
 ## enemy within FL_CLEAR_M: withdrawn (every runner escaped). At the time
-## limit a fleet in flight does not hold the field.
+## limit a fleet in flight does not hold the field. The bar (2026-11-12): a
+## fleet flees only under FL_SPENT_PCT % of its starting fighting
+## strength (fl_s0), and no AI ship or fleet turns away in the first
+## FL_EARLY_TICKS while its fleet has FL_FULL_PCT % of it (_may_flee).
 ##
 ## Galleys (R1, Rome's navy; docs/design/sea.md "Rome's navy"): rows with
 ## oars and no guns (ST.is_galley). The sail order (O_SAILS) is the stroke:
@@ -236,7 +232,6 @@ const FS_FEED := 80
 const FS_SPREAD_M := 25          # sparks: ships this close to a burning fire ship catch (FS_SPREAD_PCT % a second)
 const FS_SPREAD_PCT := 25
 const FS_BURN_PCT := 2           # % of her hull a burning fire ship loses a second
-const FS_SERVES := 300           # angle units off the wind the bearing to her mark must be (the wind serves)
 # Deck melee (N3b).
 const DECK_CELL_M := 2           # metres a deck cell
 const DECK_FIG := 24             # figures a side at most (one is the captain)
@@ -259,18 +254,19 @@ const WIND_EVERY := 300
 const WIND_SPAN := 100           # angle units either side of the start wind (~35 deg)
 const EDGE_M := 90               # ships keep this far from the edge unless fleeing
 const RANGE_PREF := [165, 140, 70]   # metres: the range a ship engages at, by shot
-const TACK_WAY := 300            # ticks: how slowly a ship turning through the wind loses her way (12 when she is not turning)
-const CLOSE_MARGIN := 24         # angle units off the no-go zone a ship sails close-hauled (~8 deg)
-const GAUGE_M := 220             # the weather gauge: a point this far to windward of the enemy
-const BOARD_M := 400             # a board (one leg of a beat): the battle AI beats at most two to reach an enemy
-const SEA_ROOM_M := 400          # a new board leads the way with this much clear water ahead (if either does)
-const LAYLINE_M := 200           # she tacks this far short of land or the field's edge ahead
-const LEE_SHORE_M := 250         # land this close to leeward: she sails along it, never in toward it
+# Points of sail (sailing without tacking, 2026-11-12): drive % by the angle off the wind, straight lines between.
+const DRIVE_UP := 55             # dead upwind
+const DRIVE_CLOSE := 75          # close-hauled, DRIVE_CLOSE_A off the wind
+const DRIVE_CLOSE_A := 128       # angle units (45 deg); 100 % from DRIVE_REACH_A (the beam) to dead downwind
+const DRIVE_REACH_A := 256
+const TURN_ASTERN := 448        # angle units (157 deg): a turn this far round goes to starboard whichever way is shorter
+const WINDWARD_PCT := 125        # the battle AI closes on the windward side when that takes at most this % of the time to the lee side
+const SEA_ROOM_M := 400          # the battle AI shortens sail close to the enemy with less clear water than this ahead
 const START_CLEAR_M := 300       # no shoal (nor land, where the field allows) this close to a start line
 const CANOE_BOARD_PCT := 100   # (2026-11-01) a native dugout boards at this % (she has no broadside to trade)
 const CANOE_PACK_PCT := 100      # (2026-11-01) the dugout pack goes for a gunned ship its free dugouts can carry at this %
 const BOARD_PCT := 160          # the battle AI boards when its boarding strength is this % of hers (or more)
-const HOLD_TICKS := 1800         # the battle AI's leeward fleet holds its line at most this long (3 min) before it beats up
+const HOLD_TICKS := 1800         # a rallied fleet holds at most this long (3 min; the flight rule)
 const LEE_ROOM_M := 500          # the leeward fleet starts with this much clear water to leeward and on both beams
 # The flight rule (sea balance, 2026-10-21; docs/AI.md "Sea battle AI: the flight rule"): the battle AI judges its
 # fleet every FL_EVERY ticks and breaks off when it is losing.
@@ -288,6 +284,9 @@ const FL_RALLY_TICKS := 600      # ... for this long (1 minute): the fleet stops
 const FL_CAP_TICKS := 2400       # fleeing this long (4 minutes) with no enemy within FL_CLEAR_M: withdrawn
 const FL_CLEAR_M := 300
 const FL_HOLD_M := 800           # rallied, the fleet holds until an enemy comes this close (at most HOLD_TICKS)
+const FL_SPENT_PCT := 70         # (2026-11-12) the fleet flees only under this % of its starting strength (fl_s0)
+const FL_EARLY_TICKS := 1200     # ... and no AI ship or fleet turns away this early (2 minutes) ...
+const FL_FULL_PCT := 80          # ... while its fleet has this % of its starting strength or more
 # Galleys (R1, Rome's navy). Speeds in the sim's units (1/1024 m a tick: 100 is about 1 m/s).
 const CRUISE_PCT := 65           # the cruising stroke (O_SAILS 1), % of vmax; 2 is vmax while the dash meter lasts
 const DASH_FILL := 3             # dash meter (1/10 s) refilled a second off ramming speed (it drains 10 a second at it)
@@ -320,6 +319,7 @@ var fl_on := PackedInt32Array([0, 0])      # the flight rule, per side: 1 the fl
 var fl_t := PackedInt32Array([-1, -1])     # ... since this tick
 var fl_far := PackedInt32Array([-1, -1])   # ... with no enemy within FL_RALLY_M since this tick (-1: one is)
 var fl_hist := PackedInt32Array()          # FL_HIST damage samples per side (side x FL_HIST + slot)
+var fl_s0 := PackedInt32Array([0, 0])      # (2026-11-12) each side's fighting strength at the start (_fl_strength)
 var gal_on := 0                            # (R1) 1: a galley in the battle (the galley arrays are hashed)
 var stat_fl := PackedInt32Array([0, 0, 0, 0])  # view / probe: fleet flights, rallies, withdrawals, wins on the clock refused
 var pending_orders: Array = []
@@ -346,7 +346,6 @@ var s_x := PackedInt32Array()
 var s_y := PackedInt32Array()
 var s_h16 := PackedInt32Array()
 var s_want := PackedInt32Array()
-var s_tdir := PackedInt32Array()
 var s_spd := PackedInt32Array()
 var s_sail := PackedInt32Array()
 var s_hull := PackedInt32Array()
@@ -374,7 +373,6 @@ var wx_on: int = 0
 var wx_rl: int = 0       # the guns' reload, % longer
 var wx_sight: int = 0    # metres a ship's guns reach at most (0: no limit)
 var s_rl := PackedInt32Array()       # 2 per ship: reload work left (ticks x 1000)
-var s_tack := PackedInt32Array()
 var s_grap := PackedInt32Array()
 var s_boarder := PackedInt32Array()
 var s_join := PackedInt32Array()     # (joint boarding) the first boarder whose melee this dugout joined, -1
@@ -477,7 +475,7 @@ var ev_c := PackedInt32Array()
 var ev_d := PackedInt32Array()
 var ev_e := PackedInt32Array()
 var stats := {"broadsides": 0, "hits": 0, "rakes": 0, "boardings": 0, "captured": 0, "repelled": 0, "struck": 0,
-	"sunk": 0, "fires": 0, "blown": 0, "tacks": 0, "wears": 0, "grounded": 0, "fled": 0, "chain": 0, "grape": 0,
+	"sunk": 0, "fires": 0, "blown": 0, "grounded": 0, "fled": 0, "chain": 0, "grape": 0,
 	"deck_fights": 0, "deck_taken": 0, "deck_repelled": 0, "deck_spent": 0, "deck_shots": 0, "deck_ticks": 0,
 	"captains_fallen": 0, "fireships": 0, "fire_contacts": 0, "fs_spread": 0, "fire_sunk": 0, "fire_out": 0,
 	"douse": 0, "douse_out": 0, "joins": 0}
@@ -619,6 +617,7 @@ func setup(scn: Dictionary, p_seed: int) -> void:
 	_layout(str(scn.get("layout", "ns")), units)
 	for s in n_units:
 		s_want[s] = s_h16[s] >> 4
+	fl_s0 = PackedInt32Array([_fl_strength(0), _fl_strength(1)])
 	ev_t.resize(EV_CAP)
 	ev_k.resize(EV_CAP)
 	ev_a.resize(EV_CAP)
@@ -628,9 +627,9 @@ func setup(scn: Dictionary, p_seed: int) -> void:
 	ev_e.resize(EV_CAP)
 
 
-const SHIP_ARRAYS: Array[String] = ["u_side", "u_state", "s_type", "s_x", "s_y", "s_h16", "s_want", "s_tdir", "s_spd",
+const SHIP_ARRAYS: Array[String] = ["u_side", "u_state", "s_type", "s_x", "s_y", "s_h16", "s_want", "s_spd",
 	"s_sail", "s_hull", "s_hull0", "s_crew", "s_crew0", "s_rig", "s_rig0", "s_troops", "s_q", "s_bq", "s_mor", "s_mode",
-	"s_tx", "s_ty", "s_tgt", "s_fire", "s_shot", "s_tack", "s_grap", "s_boarder", "s_join", "s_jw", "k_jl", "k_dw", "s_bd_t", "s_bd_wait", "s_by", "s_burn",
+	"s_tx", "s_ty", "s_tgt", "s_fire", "s_shot", "s_grap", "s_boarder", "s_join", "s_jw", "k_jl", "k_dw", "s_bd_t", "s_bd_wait", "s_by", "s_burn",
 	"s_ground", "s_hit_t", "s_end_t", "s_kills", "s_blown", "s_flee_x", "s_flee_y", "s_ffl",
 	"s_lit", "s_aband", "s_fsg", "s_fs_t", "s_douse", "s_ck_atk", "s_ck_def", "s_ck_shot", "s_ck_rng", "s_ck_sh", "s_ck_rl", "s_cq",
 	"k_on", "k_t0", "k_w", "k_hb", "k_ht", "k_ax0", "k_la", "k_bx0", "k_lb", "k_step"]
@@ -820,7 +819,7 @@ func _place_line(side: int, list: Array, units: Array, ax: int, ay: int, half: i
 		var face := FM.atan2_a(-sgn * ay, -sgn * ax)
 		if (units[s] as Dictionary).has("head"):
 			face = bearing_to_angle(int((units[s] as Dictionary)["head"]))
-		s_h16[s] = _sailable(s, face) * 16
+		s_h16[s] = face * 16
 
 
 ## True if every ship in `list` is START_APART_M from every ship in `other`.
@@ -1044,8 +1043,6 @@ func _order(o: Dictionary) -> void:
 			s_mode[s] = M_FIRE
 			s_tgt[s] = tf
 			s_sail[s] = 2
-			s_tack[s] = 0
-			s_tdir[s] = 0
 		return
 	match typ:
 		O_LIGHT:
@@ -1057,19 +1054,14 @@ func _order(o: Dictionary) -> void:
 			s_mode[s] = M_GOTO
 			s_tx[s] = clampi(int(o.get("x", 0)), 0, field_w) * U
 			s_ty[s] = clampi(int(o.get("y", 0)), 0, field_h) * U
-			s_tack[s] = 0
-			s_tdir[s] = 0
 		O_TARGET:
 			var t := int(o.get("target", -1))
 			if t >= 0 and t < n_units and u_side[t] != u_side[s] and u_state[t] == S_SAIL:
 				s_mode[s] = M_ENGAGE
 				s_tgt[s] = t
-				s_tack[s] = 0
-				s_tdir[s] = 0
 		O_HOLD:
 			s_mode[s] = M_FREE
 			s_tgt[s] = -1
-			s_tdir[s] = 0
 		O_SAILS:
 			s_sail[s] = clampi(int(o.get("on", 2)), 0, 2)
 		O_FIRE:
@@ -1080,19 +1072,15 @@ func _order(o: Dictionary) -> void:
 			s_mode[s] = M_FLEE
 			s_flee_x[s] = -1
 			s_sail[s] = 2
-			s_tdir[s] = 0
 		O_BOARD:
 			var t2 := int(o.get("target", -1))
 			if t2 >= 0 and t2 < n_units and u_side[t2] != u_side[s] and (u_state[t2] == S_SAIL or u_state[t2] == S_STRUCK) \
 					and s_lit[t2] < 0:
 				s_mode[s] = M_BOARD
 				s_tgt[s] = t2
-				s_tack[s] = 0
-				s_tdir[s] = 0
 		O_HEAD:
 			s_mode[s] = M_HEAD
 			s_tx[s] = int(o.get("facing", 0)) & FM.ANGLE_MASK
-			s_tdir[s] = 0
 
 
 # ------------------------------------------------------------------- step ---
@@ -1141,54 +1129,24 @@ func _vmax(s: int) -> int:
 	return ST.stat(s_type[s], "vmax") * U / 100
 
 
-func _irons(s: int) -> int:
-	return ST.stat(s_type[s], "irons") * FM.ANGLE_FULL / 360
-
-
 ## Angle off the wind of heading h (0: head to wind, 512: dead downwind).
 func off_wind(h: int) -> int:
 	return absi(FM.angle_diff(h, w_from))
 
 
-## Drive % on heading h for ship s (the points of sail).
+## Drive % on heading h for ship s (the points of sail, sailing without
+## tacking): DRIVE_UP dead upwind rising to DRIVE_CLOSE close-hauled
+## (DRIVE_CLOSE_A off the wind), to 100 on the beam, 100 down to dead
+## downwind. Rowed ships: 100 on every heading.
 func drive(s: int, h: int) -> int:
 	if ST.stat(s_type[s], "oars") != 0:
 		return 100
-	var i := _irons(s)
 	var off := off_wind(h)
-	if off < i:
-		return 0
-	if off < i + 40:
-		return 45 + (off - i) * 35 / 40
-	if off < 256:
-		return 80 + (off - i - 40) * 20 / maxi(256 - i - 40, 1)
-	if off <= 400:
-		return 100
-	return 100 - (off - 400) * 18 / 112
-
-
-## Angle off the wind ship s sails close-hauled (as close as the navigator
-## lies: CLOSE_MARGIN off her no-go zone).
-func close_hauled(s: int) -> int:
-	return _irons(s) + CLOSE_MARGIN
-
-
-## True if ship s can lie a course for (tx, ty) without beating.
-func _lies(s: int, tx: int, ty: int) -> bool:
-	if ST.stat(s_type[s], "oars") != 0:
-		return true
-	return absi(FM.angle_diff(w_from, FM.atan2_a(ty - s_y[s], tx - s_x[s]))) >= close_hauled(s)
-
-
-## A heading near h that ship s can sail (out of the no-go zone).
-func _sailable(s: int, h: int) -> int:
-	if ST.stat(s_type[s], "oars") != 0:
-		return h & FM.ANGLE_MASK
-	var c := close_hauled(s)
-	var d := FM.angle_diff(w_from, h)
-	if absi(d) >= c:
-		return h & FM.ANGLE_MASK
-	return (w_from + (c if d >= 0 else -c)) & FM.ANGLE_MASK
+	if off < DRIVE_CLOSE_A:
+		return DRIVE_UP + off * (DRIVE_CLOSE - DRIVE_UP) / DRIVE_CLOSE_A
+	if off < DRIVE_REACH_A:
+		return DRIVE_CLOSE + (off - DRIVE_CLOSE_A) * (100 - DRIVE_CLOSE) / (DRIVE_REACH_A - DRIVE_CLOSE_A)
+	return 100
 
 
 func target_speed(s: int) -> int:
@@ -1215,36 +1173,9 @@ func target_speed(s: int) -> int:
 
 # ------------------------------------------------------------- navigation ---
 
-## The heading ship s steers for a point: straight there when it can lie
-## that course, else close-hauled on a tack until the point bears on the
-## other tack's layline. Sea room: a new board is the one with clear water
-## SEA_ROOM_M ahead (the one she is on when both or neither have it, else
-## the longer), and she tacks LAYLINE_M short of land or the edge ahead
-## when the other board has more room.
+## The heading ship s steers for a point: straight there, on any heading.
 func _course(s: int, tx: int, ty: int) -> int:
-	var b := FM.atan2_a(ty - s_y[s], tx - s_x[s])
-	if ST.stat(s_type[s], "oars") != 0:
-		s_tack[s] = 0
-		return b
-	var c := close_hauled(s)
-	var d := FM.angle_diff(w_from, b)
-	if absi(d) >= c:
-		s_tack[s] = 0
-		return b
-	if s_tack[s] == 0:
-		var dh := FM.angle_diff(w_from, heading(s))
-		var cur := 1 if dh >= 0 else -1
-		var r_cur := _clear_run(s, (w_from + cur * c) & FM.ANGLE_MASK, SEA_ROOM_M, false)
-		var r_oth := _clear_run(s, (w_from - cur * c) & FM.ANGLE_MASK, SEA_ROOM_M, false)
-		s_tack[s] = cur if r_cur >= SEA_ROOM_M or r_cur >= r_oth else -cur
-	var hd := (w_from + s_tack[s] * c) & FM.ANGLE_MASK
-	var r_on := _clear_run(s, hd, LAYLINE_M, false)
-	if r_on < LAYLINE_M:
-		var ot := (w_from - s_tack[s] * c) & FM.ANGLE_MASK
-		if _clear_run(s, ot, LAYLINE_M, false) > r_on:
-			s_tack[s] = -s_tack[s]
-			hd = ot
-	return hd
+	return FM.atan2_a(ty - s_y[s], tx - s_x[s])
 
 
 ## Clear water along heading h for `dist` metres (probes every 40 m) and
@@ -1276,51 +1207,6 @@ func _clear_run(s: int, h: int, dist: int, edge_ok: bool) -> int:
 	return dist
 
 
-## The bearing of the nearest land (or shoal she cannot cross) within
-## LEE_SHORE_M to leeward of ship s (within 60 degrees of dead downwind),
-## or -1.
-func _lee_shore(s: int) -> int:
-	if ST.stat(s_type[s], "oars") != 0:
-		return -1
-	var dn := (w_from + FM.ANGLE_HALF) & FM.ANGLE_MASK
-	var best := -1
-	var bd := LEE_SHORE_M + 1
-	for k: int in [0, -85, 85, -170, 170]:
-		var a := (dn + k) & FM.ANGLE_MASK
-		var cs := FM.cos_a(a)
-		var sn := FM.sin_a(a)
-		var m := 30
-		while m <= LEE_SHORE_M and m < bd:
-			if _blocked(s, s_x[s] + ((cs * m) >> 12) * U, s_y[s] + ((sn * m) >> 12) * U):
-				bd = m
-				best = a
-				break
-			m += 30
-	return best
-
-
-## Heading `want` for ship s, kept off a lee shore: within LEE_SHORE_M of
-## land to leeward she never steers in toward it but sails along it (the
-## shore abeam, on the side nearer to `want` and her heading) until she is
-## clear.
-func _off_lee_shore(s: int, want: int) -> int:
-	var ls := _lee_shore(s)
-	if ls < 0 or absi(FM.angle_diff(want, ls)) >= 300:
-		return want
-	var best := want
-	var bs := 1 << 30
-	var h := heading(s)
-	for sg: int in [1, -1]:
-		var c := _sailable(s, (ls + sg * FM.ANGLE_QUARTER) & FM.ANGLE_MASK)
-		var sc := absi(FM.angle_diff(want, c)) + absi(FM.angle_diff(h, c))
-		if absi(FM.angle_diff(c, ls)) < 224:
-			sc += 1024  # (still in toward it: only if the other is worse)
-		if sc < bs:
-			bs = sc
-			best = c
-	return best
-
-
 func _outward(s: int, h: int) -> bool:
 	var cx := field_w * U / 2 - s_x[s]
 	var cy := field_h * U / 2 - s_y[s]
@@ -1340,7 +1226,7 @@ func _avoid(s: int, h: int, edge_ok: bool) -> int:
 	for k in range(1, 9):
 		for sg: int in [first, -first]:
 			var c := (h + sg * k * 57) & FM.ANGLE_MASK
-			if drive(s, c) > 0 and _probe_clear(s, c, reach, edge_ok):
+			if _probe_clear(s, c, reach, edge_ok):
 				return c
 	return h
 
@@ -1359,11 +1245,12 @@ func _steer(s: int) -> void:
 		M_FREE:
 			want = h
 		M_HEAD:
-			want = _sailable(s, s_tx[s])
+			want = s_tx[s]
 		M_GOTO:
 			var dx := s_tx[s] - s_x[s]
 			var dy := s_ty[s] - s_y[s]
-			if FM.approx_len(dx, dy) < 35 * U:
+			var dg := FM.approx_len(dx, dy)
+			if dg < 35 * U or (dg < _turn_r(s) * U and absi(FM.angle_diff(h, FM.atan2_a(dy, dx))) > FM.ANGLE_QUARTER):
 				s_mode[s] = M_FREE
 			else:
 				want = _course(s, s_tx[s], s_ty[s])
@@ -1392,11 +1279,7 @@ func _steer(s: int) -> void:
 			want = _course(s, s_flee_x[s], s_flee_y[s])
 		M_FIRE:
 			want = _fire_heading(s)
-	if s_lit[s] < 0:
-		want = _off_lee_shore(s, want)
 	want = _avoid(s, want, edge_ok)
-	if absi(FM.angle_diff(want, s_want[s])) > 28:
-		s_tdir[s] = 0
 	s_want[s] = want
 
 
@@ -1409,55 +1292,26 @@ func _want_range(s: int) -> int:
 	return mini(int(RANGE_PREF[s_ld[s * 2]]) if s_rl[s * 2] == 0 else int(RANGE_PREF[s_shot[s]]), rng * 8 / 10)
 
 
-## Metres ship s lies to windward of ship t (negative: to leeward).
-func _upwind_m(s: int, t: int) -> int:
-	var dx := (s_x[s] - s_x[t]) / U
-	var dy := (s_y[s] - s_y[t]) / U
-	return (dx * FM.cos_a(w_from) + dy * FM.sin_a(w_from)) >> 12
-
-
-## How far to windward (m) side `side` can beat in two boards: BOARD_M x 2
-## close-hauled, for its worst sailer to windward (the fleet keeps together).
-func _beat_reach(side: int) -> int:
-	var r := 1 << 30
-	for f in n_units:
-		if u_side[f] == side and u_state[f] == S_SAIL and s_lit[f] < 0 and ST.stat(s_type[f], "oars") == 0 \
-				and not ST.is_fire(s_type[f]):
-			r = mini(r, (2 * BOARD_M * FM.cos_a(close_hauled(f))) >> 12)
-	return r if r < (1 << 30) else 0
-
-
-## Where ship s closes on target t from far off (the engagement rule):
-## [kind, x, y]. Kind 0, she has the weather gauge (or can take it in one
-## board): she bears down to her range on t's windward side (a point
-## GAUGE_M to windward of t when she still has to take the gauge). Kind 1,
-## she is to leeward: she makes for t's lee bow (her range off t's lee
-## side, a little ahead of her), on a reach when she can lie it, else
-## beating, never past t. Kind 2, the battle AI's leeward ship whose enemy
-## lies to windward beyond its fleet's two boards' reach: she stops
-## beating and holds her line close-hauled, hove to, to receive t (for the
-## first HOLD_TICKS: an enemy who keeps the gauge and never comes down is
-## then sought out after all, not left to win on the clock).
+## Where ship s closes on target t from far off (the engagement rule,
+## 2026-11-12): [x, y], her range off t on its windward side when she gets
+## there in no more than WINDWARD_PCT % of the time to its lee side (by
+## the distance over her drive on each bearing), else on its lee side.
+## Rowed ships: straight at t.
 func _closing(s: int, t: int) -> Array:
-	var want_r := _want_range(s)
 	if ST.stat(s_type[s], "oars") != 0:
-		return [0, s_x[t], s_y[t]]
-	var cs := FM.cos_a(w_from)
-	var sn := FM.sin_a(w_from)
-	var up := _upwind_m(s, t)
-	if up >= 0:
-		return [0, s_x[t] + ((cs * want_r) >> 12) * U, s_y[t] + ((sn * want_r) >> 12) * U]
-	var gx := s_x[t] + ((cs * GAUGE_M) >> 12) * U
-	var gy := s_y[t] + ((sn * GAUGE_M) >> 12) * U
-	if _lies(s, gx, gy):
-		return [0, gx, gy]
-	var th := heading(t)
-	var k := want_r * 7 / 10
-	var lx := s_x[t] - ((cs * k) >> 12) * U + ((FM.cos_a(th) * k) >> 12) * U
-	var ly := s_y[t] - ((sn * k) >> 12) * U + ((FM.sin_a(th) * k) >> 12) * U
-	if not _lies(s, lx, ly) and ai_sides[u_side[s]] != 0 and tick < HOLD_TICKS and -up - want_r > _beat_reach(u_side[s]):
-		return [2, lx, ly]
-	return [1, lx, ly]
+		return [s_x[t], s_y[t]]
+	var want_r := _want_range(s)
+	var ox := ((FM.cos_a(w_from) * want_r) >> 12) * U
+	var oy := ((FM.sin_a(w_from) * want_r) >> 12) * U
+	var wx := s_x[t] + ox
+	var wy := s_y[t] + oy
+	var lx := s_x[t] - ox
+	var ly := s_y[t] - oy
+	var tw := FM.approx_len(wx - s_x[s], wy - s_y[s]) / U * 100 / maxi(drive(s, FM.atan2_a(wy - s_y[s], wx - s_x[s])), 1)
+	var tl := FM.approx_len(lx - s_x[s], ly - s_y[s]) / U * 100 / maxi(drive(s, FM.atan2_a(ly - s_y[s], lx - s_x[s])), 1)
+	if tw * 100 <= tl * WINDWARD_PCT:
+		return [wx, wy]
+	return [lx, ly]
 
 
 ## Engage target t: close on it from far off by the engagement rule
@@ -1473,10 +1327,7 @@ func _engage_heading(s: int, t: int) -> int:
 	var want_r := _want_range(s)
 	if d > want_r + 220:
 		var cl := _closing(s, t)
-		if int(cl[0]) == 2:
-			s_tack[s] = 0
-			return _sailable(s, bt)  # close-hauled, her broadside toward t's approach
-		return _course(s, int(cl[1]), int(cl[2]))
+		return _course(s, int(cl[0]), int(cl[1]))
 	var cands: Array[int] = []
 	if d > want_r + 60:
 		cands = [(bt + 160) & FM.ANGLE_MASK, (bt - 160) & FM.ANGLE_MASK]
@@ -1488,13 +1339,11 @@ func _engage_heading(s: int, t: int) -> int:
 	var best := h
 	var bs := 1 << 30
 	for i in 2:
-		var c := _sailable(s, cands[i])
+		var c := cands[i]
 		# cands[0] (bt + x) puts the target to port, cands[1] to starboard.
 		var score := absi(FM.angle_diff(h, c))
 		if s_rl[s * 2 + i] > 0:
 			score += 160
-		if c != cands[i]:
-			score += 60
 		if score < bs:
 			bs = score
 			best = c
@@ -1535,13 +1384,12 @@ func _board_heading(s: int, t: int) -> int:
 	else:
 		s_sail[s] = 2
 	if d > 30:
-		return _sailable(s, FM.atan2_a(ty - s_y[s], tx - s_x[s]))
-	return _sailable(s, th)
+		return FM.atan2_a(ty - s_y[s], tx - s_x[s])
+	return th
 
 
-## A fire ship at her mark: at the mark's place a little ahead (when she can
-## lie the course to it, else the tacks); lit inside FS_LIGHT_M when the
-## course serves, abandoned (the helm lashed on that heading) inside
+## A fire ship at her mark: at the mark's place a little ahead; lit inside
+## FS_LIGHT_M, abandoned (the helm lashed on that heading) inside
 ## FS_ABANDON_M or FS_ABANDON_TICKS after.
 func _fire_heading(s: int) -> int:
 	var t := s_tgt[s]
@@ -1556,14 +1404,13 @@ func _fire_heading(s: int) -> int:
 	var tx := s_x[t] + ((FM.cos_a(th) * s_spd[t]) >> 12) * lead
 	var ty := s_y[t] + ((FM.sin_a(th) * s_spd[t]) >> 12) * lead
 	var b := FM.atan2_a(ty - s_y[s], tx - s_x[s])
-	var lies := absi(FM.angle_diff(w_from, b)) >= close_hauled(s)
 	s_sail[s] = 2
 	var rowed := ST.stat(s_type[s], "oars") != 0
-	if s_lit[s] < 0 and d < (FS_LIGHT_OARS_M if rowed else FS_LIGHT_M) and lies:
+	if s_lit[s] < 0 and d < (FS_LIGHT_OARS_M if rowed else FS_LIGHT_M):
 		_light(s)
 	var ab_m := FS_ABANDON_OARS_M if rowed else FS_ABANDON_M
 	if s_lit[s] >= 0 and s_aband[s] == 0 and (d < ab_m or tick - s_lit[s] >= FS_ABANDON_TICKS):
-		_abandon(s, _sailable(s, b))
+		_abandon(s, b)
 		return heading(s) if s_mode[s] != M_HEAD else s_tx[s]
 	return _course(s, tx, ty)
 
@@ -1591,7 +1438,6 @@ func _abandon(s: int, h: int) -> void:
 	s_crew[s] = 0
 	s_mode[s] = M_HEAD
 	s_tx[s] = h & FM.ANGLE_MASK
-	s_tdir[s] = 0
 	_event(EV_ABANDON, s, 0, s_tgt[s], 0, 0)
 
 
@@ -1633,6 +1479,12 @@ func _flee_goal(s: int) -> void:
 
 # --------------------------------------------------------------- movement ---
 
+## Metres of her turning circle's radius at her speed and turn rate (the
+## goal she passed inside it counts as reached: no circling round it).
+func _turn_r(s: int) -> int:
+	return s_spd[s] * 2546 / (1000 * _turn_rate16(s))
+
+
 func _turn_rate16(s: int) -> int:
 	var ty := s_type[s]
 	var r := ST.stat(ty, "turn") * 16384 / 36000
@@ -1654,38 +1506,18 @@ func _move(s: int) -> void:
 	if s_fsg[s] >= 0:
 		_fs_alongside(s)
 		return
-	# Turning.
+	# Turning: the short way at her turn rate; a heading nearly astern
+	# (TURN_ASTERN or more off) always to starboard, so a goal wavering
+	# either side of dead astern never has her swing back and forth.
 	var h := heading(s)
 	var want := s_want[s]
-	var oars := ST.stat(ty, "oars") != 0
-	var stalled := not oars and off_wind(h) < _irons(s) and s_spd[s] < _vmax(s) * 8 / 100
-	if stalled and st == S_SAIL:
-		# In irons without way: the wind pushes her bow off.
-		var side := 1 if FM.angle_diff(w_from, h) >= 0 else -1
-		s_h16[s] = (s_h16[s] + side * 9) & 16383
-		s_tdir[s] = 0
-	elif st == S_SAIL and want >= 0 and want != h:
+	if st == S_SAIL and want >= 0 and want != h:
 		var diff := FM.angle_diff(h, want)
-		if s_tdir[s] == 0:
-			var dir := 1 if diff > 0 else -1
-			if not oars and _crosses_wind(h, diff):
-				if s_spd[s] < _vmax(s) * ST.stat(ty, "tack") / 100:
-					dir = -dir  # wear round
-					stats["wears"] = int(stats["wears"]) + 1
-				else:
-					stats["tacks"] = int(stats["tacks"]) + 1
-			s_tdir[s] = dir
 		var rate := _turn_rate16(s)
-		var rem16 := 0
-		if (diff > 0) == (s_tdir[s] > 0):
-			rem16 = absi(diff) * 16
-		else:
-			rem16 = (FM.ANGLE_FULL - absi(diff)) * 16
-		if rem16 <= rate:
+		if absi(diff) * 16 <= rate:
 			s_h16[s] = want * 16
-			s_tdir[s] = 0
 		else:
-			s_h16[s] = (s_h16[s] + s_tdir[s] * rate) & 16383
+			s_h16[s] = (s_h16[s] + (rate if diff > 0 or absi(diff) >= TURN_ASTERN else -rate)) & 16383
 	h = heading(s)
 	# Speed.
 	var tv := target_speed(s)
@@ -1693,12 +1525,7 @@ func _move(s: int) -> void:
 	if tv > v:
 		v += maxi((tv - v) / 40, 1)
 	elif tv < v:
-		var k := 25
-		if not oars and off_wind(h) < _irons(s):
-			# Head to wind she loses her way fast, unless she is turning
-			# through it (a tack carries her round on her way).
-			k = TACK_WAY if s_tdir[s] != 0 else 12
-		v -= maxi((v - tv) / k, 1)
+		v -= maxi((v - tv) / 25, 1)
 	s_spd[s] = maxi(v, 0)
 	# Way and leeway.
 	var lee := 31 * w_str / 100
@@ -1758,15 +1585,6 @@ func _move(s: int) -> void:
 		return
 	s_x[s] = nx
 	s_y[s] = ny
-
-
-## True if turning from h by the signed diff (the short way) crosses the
-## wind's eye.
-func _crosses_wind(h: int, diff: int) -> bool:
-	var a := FM.angle_diff(h, w_from)
-	if diff > 0:
-		return a > 0 and a < diff
-	return a < 0 and a > diff
 
 
 ## A grappled pair: the defender drifts, the boarder lies alongside her.
@@ -2921,6 +2739,13 @@ func _fl_near(side: int, m: int) -> bool:
 	return false
 
 
+## (2026-11-12) True if the battle AI's side `side` may turn away (a ship
+## or the fleet): after FL_EARLY_TICKS, or sooner once its fighting strength
+## is under FL_FULL_PCT % of its start (fl_s0).
+func _may_flee(side: int) -> bool:
+	return tick >= FL_EARLY_TICKS or _fl_strength(side) * 100 < fl_s0[side] * FL_FULL_PCT
+
+
 ## The battle AI's fleet judgement (every FL_EVERY ticks): the damage
 ## samples for the trend (the last FL_HIST, 2 minutes), then for each AI
 ## side: fleeing, it rallies when no enemy came within FL_RALLY_M for
@@ -2962,7 +2787,8 @@ func _fleet_judge() -> void:
 					or s_crew[s] * 100 / maxi(s_crew0[s], 1) < 30:
 				crip += 1
 		var lim: int = SEA_FLEE_RATIO[ai_skill[side]]
-		if losing and (ratio < lim or (crip * 2 >= tot and ratio < lim + FL_CRIP_ADD)):
+		var spent := mine * 100 < fl_s0[side] * FL_SPENT_PCT
+		if losing and spent and _may_flee(side) and (ratio < lim or (crip * 2 >= tot and ratio < lim + FL_CRIP_ADD)):
 			fl_on[side] = 1
 			fl_t[side] = tick
 			fl_far[side] = -1
@@ -2978,8 +2804,6 @@ func _fl_send(side: int) -> void:
 			s_ffl[s] = 1
 			s_flee_x[s] = -1
 			s_sail[s] = 2
-			s_tack[s] = 0
-			s_tdir[s] = 0
 
 
 func _fl_fleeing(side: int, now: Array) -> void:
@@ -3018,24 +2842,12 @@ func _fl_fleeing(side: int, now: Array) -> void:
 ## Where a ship fleeing with her fleet runs (the flight rule): of 16
 ## headings she can sail, the one whose way off the field she reaches
 ## soonest (her drive there, by her polar) before the nearest enemy can,
-## with clear water all the way (else the longest run); a Skilled fleet that has the weather gauge keeps
-## it (a heading to windward of the beam is preferred).
+## with clear water all the way (else the longest run).
 func _escape_goal(s: int) -> void:
 	if ST.is_galley(s_type[s]) and _galley_flee(s):
 		return
 	var xm := s_x[s] / U
 	var ym := s_y[s] / U
-	var gauge := false
-	if ai_skill[u_side[s]] == SKILLED:
-		var near := -1
-		var nd := 1 << 40
-		for e in n_units:
-			if u_side[e] != u_side[s] and u_state[e] == S_SAIL and s_lit[e] < 0:
-				var d := FM.approx_len(s_x[e] - s_x[s], s_y[e] - s_y[s])
-				if d < nd:
-					nd = d
-					near = e
-		gauge = near >= 0 and _upwind_m(s, near) > 0
 	var best_x := 0
 	var best_y := 0
 	var found := false
@@ -3043,8 +2855,6 @@ func _escape_goal(s: int) -> void:
 	for k in 16:
 		var h := (k * 64) & FM.ANGLE_MASK
 		var dr := drive(s, h)
-		if dr <= 0:
-			continue
 		var c := FM.cos_a(h)
 		var sn := FM.sin_a(h)
 		var l := 1 << 20
@@ -3067,8 +2877,6 @@ func _escape_goal(s: int) -> void:
 		var run := _clear_run(s, h, maxi(l - 60, 40), true)
 		if run < l - 60:
 			v -= (1 << 20) - run
-		if gauge and off_wind(h) < 256:
-			v += 200
 		if v > bv:
 			bv = v
 			best_x = ex
@@ -3102,8 +2910,9 @@ func _think(s: int) -> void:
 		return
 	var mine := power(u_side[s])
 	var theirs := power(1 - u_side[s])
-	var outgunned := theirs > mine * 3 and (hull_pct < 75 or crew_pct < 75)
-	if ((hull_pct < 28 or crew_pct < 32 or s_mor[s] < 22) and theirs * 10 > mine * 12) or outgunned:
+	var outgunned := theirs > mine * 3 and (hull_pct < 60 or crew_pct < 60)
+	if (((hull_pct < 28 or crew_pct < 32 or s_mor[s] < 22) and theirs * 10 > mine * 12) or outgunned) \
+			and _may_flee(u_side[s]):
 		s_mode[s] = M_FLEE
 		s_flee_x[s] = -1
 		s_sail[s] = 2
@@ -3155,7 +2964,7 @@ func _think(s: int) -> void:
 			best = t
 	if best < 0:
 		s_mode[s] = M_FREE
-		if light and _nearest_enemy(s) >= 0:
+		if light and _nearest_enemy(s) >= 0 and _may_flee(u_side[s]):
 			# (R1) Nothing a light galley can take on: she keeps clear, off the field.
 			s_mode[s] = M_FLEE
 			s_flee_x[s] = -1
@@ -3185,24 +2994,18 @@ func _think(s: int) -> void:
 		if s_mode[s] != M_BOARD or s_tgt[s] != t2:
 			s_mode[s] = M_BOARD
 			s_tgt[s] = t2
-			s_tack[s] = 0
-			s_tdir[s] = 0
 		return
 	if s_mode[s] != M_ENGAGE or s_tgt[s] != t2:
 		s_mode[s] = M_ENGAGE
 		s_tgt[s] = t2
-		s_tack[s] = 0
-		s_tdir[s] = 0
 	s_fire[s] = 1
 	if galley:
 		if s_sail[s] == 0:
 			s_sail[s] = 1  # (the stroke is set by the run: _ram_heading)
 		return
 	# Full sail in the fight (battle sail only slowed her: flight rule pass); close to the enemy, battle
-	# sail with land close to leeward or ahead.
-	s_sail[s] = 1 if dist < 320 and (_lee_shore(s) >= 0 or _clear_run(s, heading(s), SEA_ROOM_M, true) < SEA_ROOM_M) else 2
-	if dist > _want_range(s) + 220 and int(_closing(s, t2)[0]) == 2:
-		s_sail[s] = 1 if _lee_shore(s) >= 0 else 0  # (hove to; under sail near a lee shore)
+	# sail with land close ahead.
+	s_sail[s] = 1 if dist < 320 and _clear_run(s, heading(s), SEA_ROOM_M, true) < SEA_ROOM_M else 2
 	# Shot: chain to cripple a ship it means to board, else round. (No grape: a broadside loaded with
 	# grape cannot fire beyond its short range, and the probe's AI lost more with it at any range.)
 	if s_bq[s] >= 110 and s_rig[t2] * 100 / s_rig0[t2] > 50 and my_b * 100 > her_b * 90 \
@@ -3552,9 +3355,8 @@ func _board_threat(s: int) -> bool:
 	return false
 
 
-## The battle AI's fire ship: at the biggest enemy when the wind serves (her
-## mark lies FS_SERVES or more off the wind, within reach), else up to
-## windward of it, waiting.
+## The battle AI's fire ship: at the biggest enemy (2026-11-12: on any
+## heading; she no longer waits to windward for the wind to serve).
 func _think_fire(s: int) -> void:
 	var best := -1
 	var bv := -1
@@ -3569,30 +3371,11 @@ func _think_fire(s: int) -> void:
 		s_mode[s] = M_FREE
 		s_tgt[s] = -1
 		return
-	var dx := s_x[best] - s_x[s]
-	var dy := s_y[best] - s_y[s]
-	var d := FM.approx_len(dx, dy) / U
-	var serves := off_wind(FM.atan2_a(dy, dx)) >= FS_SERVES
-	if s_mode[s] == M_FIRE and s_tgt[s] == best and (serves or d < FS_LIGHT_M * 2):
+	if s_mode[s] == M_FIRE and s_tgt[s] == best:
 		return
-	if serves and d < 1200:
-		s_mode[s] = M_FIRE
-		s_tgt[s] = best
-		s_sail[s] = 2
-		s_tack[s] = 0
-		s_tdir[s] = 0
-		return
-	# Wait up to windward of her for the wind to serve.
-	var gx := clampi(s_x[best] + ((FM.cos_a(w_from) * 420) >> 12) * U, (EDGE_M + 40) * U, (field_w - EDGE_M - 40) * U)
-	var gy := clampi(s_y[best] + ((FM.sin_a(w_from) * 420) >> 12) * U, (EDGE_M + 40) * U, (field_h - EDGE_M - 40) * U)
-	if s_mode[s] != M_GOTO:
-		s_tack[s] = 0
-		s_tdir[s] = 0
-	s_mode[s] = M_GOTO
+	s_mode[s] = M_FIRE
 	s_tgt[s] = best
-	s_tx[s] = gx
-	s_ty[s] = gy
-	s_sail[s] = 1 if d < 700 else 2
+	s_sail[s] = 2
 
 
 # ----------------------------------------------------------------- events ---

@@ -331,6 +331,9 @@ fought", the co-op, deck melee and fire ship bullets).
 
 ### Sea battles: the leeward fleet (sea pass 4, as built 2026-10-17)
 
+(Superseded 2026-11-12 by "Sailing without tacking": no tacking, no lee-shore rule, no gauge approach; the deployment
+rules below still hold.)
+
 The owner's tablet report: tacking is fun but too extreme; the downwind
 ships keep running aground and never really engage. Measured first
 (`tests/sea_probe.gd`, STATUS "Sea pass 4"), then these rules (they
@@ -1152,6 +1155,94 @@ phone and the Tab S7: the swell grid, the 35 MB download), D5 (delete the 2D dra
 fire ship, piragua, great canoe, corbita and fire canoe models; the brass compass; a shot with the Havana forts at the harbour's mouth; the
 swell's painted crests do not follow the displaced crests (the fragment's own trains are separate; a live-eye check at the owner's
 desk with `--sea-swell=`).
+
+### Sailing without tacking (as built, 2026-11-12)
+
+The owner: "The ship battles are frustrating. The tacking mechanics don't work properly and ships end up going in
+circles or fleeing very early. I think we should drop the tacking or reduce it severely"; he approved the proposal
+below. Sea sim, sea AI and view; nothing under `campaign/` or `game/net/`. This replaces the points of sail, the
+navigator and the engagement rule of "Sea battles: the leeward fleet (sea pass 4)" and the fire ship's wait to
+windward of N3c; the deployment (`LEE_ROOM_M`, `START_CLEAR_M`) is unchanged.
+
+- **The wind sets speed, never the course.** A ship sails straight to where she is ordered on any heading
+  (`_course` is the bearing). Drive by the angle off the wind (`drive`, integers, straight lines between):
+  `DRIVE_UP` 55 % dead upwind, `DRIVE_CLOSE` 75 % close-hauled at 45 degrees (`DRIVE_CLOSE_A`), 100 % from the beam
+  (`DRIVE_REACH_A`) to dead downwind; the same for every sailing row (the rows' `irons` and `tack` fields are gone).
+  Rowed ships ignore the wind as before. The wind still shifts and still blows ships to leeward a little (leeway).
+- **Turning is a plain turn rate**: the short way at the row's `turn` (less without steerage way, as before); a turn of
+  `TURN_ASTERN` (157 degrees) or more goes to starboard, so a goal wavering about dead astern never swings her back
+  and forth. Gone: the no-go zone, tacking and wearing, the way carried through the wind (`TACK_WAY`), the irons push,
+  the turn direction kept between steers (`s_tdir`: a goal that moved a unit back across her heading sent her the long
+  way round, a full circle; the probe's galleon never reached a point dead downwind), the planned boards (`s_tack`,
+  `LAYLINE_M`, the sea-room choice of a board) and the lee-shore rule (`LEE_SHORE_M`: it kept a ship ordered near a
+  coast to leeward from ever getting there). Land and shoals are still avoided by the probes (`_avoid`).
+- **Arrival**: a sail order is done within 35 m, or when she has passed the point inside her turning circle (`_turn_r`:
+  speed over turn rate) with it abaft the beam; she no longer circles a point she cannot turn tight enough to touch.
+- **The engagement rule** (`_closing`, beyond her range + 220 m): her range off the target on its windward side when
+  she gets there in no more than `WINDWARD_PCT` 125 % of the time to its lee side (distance over her drive on each
+  bearing), else its lee side, sailed straight. Gone: the gauge point, the lee-bow approach, the leeward fleet hove to
+  in line (`_closing` kind 2, `_beat_reach`, `BOARD_M`, `GAUGE_M`); `HOLD_TICKS` is now only the rallied fleet's hold.
+  The AI's sail: full sail, battle sail within 320 m of the enemy with land close ahead. A fleeing ship takes the
+  quickest way off the field by her drive (`_escape_goal`; the Skilled fleet's gauge preference is gone). A fire ship
+  is lit within `FS_LIGHT_M` on any course and the AI sends her straight at the biggest enemy (no `FS_SERVES` wait).
+- **Flight: a fleet fights unless clearly beaten.** The flight rule's fleet judgement also needs the fleet under
+  `FL_SPENT_PCT` 70 % of its starting fighting strength (`fl_s0`, `_fl_strength` at setup); and no AI ship or fleet
+  turns away (the fleet's flight, a ship's own flight when battered, morale-broken or hopelessly outgunned, a light
+  galley keeping clear) in the first `FL_EARLY_TICKS` 2 minutes while its fleet keeps `FL_FULL_PCT` 80 % of that
+  strength (`_may_flee`). A ship counts as hopelessly outgunned at three times the enemy's power only under 60 % hull
+  or crew (was 75 %). Striking (morale 0, crew or hull nearly gone with an enemy near) is unchanged.
+- **The view and the rules text**: the 2D and 3D course lines are one straight dash to the goal (`course_points`, no
+  tack point); the ship book's Points of sail page draws the new polar with no no-go wedge and says the wind sets
+  speed and not the course, the Ships page gives each sailing row's upwind and close-hauled shares, Full sail says
+  "work up to windward", Engaging and Ending say how the AI closes and when it breaks off; the Key's course line.
+- **Determinism**: integers only; `s_tack` and `s_tdir` left the hashed ship arrays, `fl_s0` is hashed and
+  snapshotted (a script variable). Every sea battle's hash moves (no sea hash is pinned; `determinism_test --only=sea`
+  prints the new finals). The campaign auto-resolves sea battles by its own formula (`CSeaBattle.formula_outcome`,
+  not fitted to the sim), so no campaign pin moves; fought sea battles in a campaign play the new rules.
+
+Measured with `tests/sail_probe.gd` (kept; the before figures from `--sim=` on a scratch copy of the old sim, not in the tree):
+
+**Reaching an ordered point** (one ship on open water, wind from 090 at 80, a point 600 m off): time over the
+straight line at her best speed, mean of five rows (sloop, brigantine, frigate, galleon, ship of the line):
+
+| Off the wind | 0 | 20 | 45 | 60 | 90 | 135 | 180 |
+|---|---|---|---|---|---|---|---|
+| Tacking (before) | 5.10 (2 of 5 never arrived) | 4.65 (2 never) | 4.79 (2 never) | 3.37 (1 never) | 1.04 | 1.01 | 2.23 (the galleon circled the point) |
+| No tacking (after) | 1.91 | 1.65 | 1.39 | 1.24 | 1.04 | 1.01 | 1.00 |
+
+Before, 8 of the 35 orders never arrived (the galleon at 0, 20, 45, 60 and 180 degrees, the ship of the line at 0,
+20 and 45) and the 35 made 15 heading reversals; after, all arrive straight, no reversal; mean 3.17 -> 1.32 x the
+straight-line time, worst 7.28 -> 1.94 (dead upwind: 55 % speed).
+
+**AI against AI** (72 seeds, each played twice with the fleets swapping sides, the campaign's waters; A the first
+fleet; reversals and circles per ship-minute; "early" = ships turning away in the first 2 minutes with their fleet at
+80 % or more of its starting strength; "struck early" = struck in the first 2 minutes), before -> after:
+
+| Match-up (A v B) | A wins of 144 | Mean length | On the clock | Reversals | Circles | Ships fled | Early (ships / battles) | Struck early |
+|---|---|---|---|---|---|---|---|---|
+| frigate v frigate | 72 -> 72 (side 0: 80 -> 90) | 6:08 -> 4:16 | 0 -> 0 | 0.05 -> 0.02 | 0.006 -> 0.009 | 138 -> 144 | 0 -> 0 | 0 -> 2 |
+| frigate + sloop, mirrored | 72 -> 72 (side 0: 74 -> 80) | 5:57 -> 4:22 | 0 -> 0 | 0.05 -> 0.02 | 0.007 -> 0.011 | 198 -> 252 | 2 / 2 -> 0 | 14 -> 60 |
+| galleon + frigate + sloop, mirrored | 72 -> 72 (side 0: 106 -> 52) | 10:24 -> 4:41 | 36 -> 0 | 0.05 -> 0.03 | 0.008 -> 0.002 | 204 -> 226 | 0 -> 0 | 42 -> 112 |
+| 3 sloops v galleon | 0 -> 0 | 6:40 -> 4:20 | 5 -> 0 | 0.04 -> 0.03 | 0.007 -> 0.001 | 404 -> 386 | 21 / 11 -> 0 | 13 -> 74 |
+| 2 brigantines + sloop v frigate + sloop | 14 -> 57 | 5:35 -> 3:45 | 2 -> 0 | 0.05 -> 0.04 | 0.008 -> 0.006 | 278 -> 220 | 0 -> 0 | 34 -> 103 |
+| ship of the line v 2 frigates | 140 -> 98 | 5:30 -> 2:47 | 3 -> 0 | 0.03 -> 0.02 | 0.005 -> 0.000 | 245 -> 179 | 2 / 2 -> 0 | 34 -> 78 |
+| 3 triremes, mirrored (no wind) | 72 -> 72 (side 0: 100 -> 80) | 6:08 -> 8:57 | 2 -> 14 | 0.06 -> 0.04 | 0.007 -> 0.006 | 292 -> 310 | 0 -> 0 | 0 -> 0 |
+
+**A scripted player who engages the nearest enemy and never flees** (side 0) against the AI, the same seeds: the
+player's wins of 144, before -> after: frigate duel 72 -> 96, frigate + sloop 80 -> 90, the three-ship fleets 76 ->
+70, 3 sloops v galleon 72 -> 72 (the galleon's side always wins), brigantines v frigate 71 -> 104, ship of the line v
+frigates 77 -> 97, triremes 104 -> 88; the AI's early flights at full strength 9 -> 0 (all in 3 sloops v galleon).
+
+**Index order** (`--swap`, side 1's ships listed first): the lower-index frigate of a mirrored duel wins 150 -> 178 of
+288 (52 -> 62 %); frigate + sloop 152 -> 140 of 288. The duel's edge grew: the two ships now close on the same
+symmetric straight lines, so the first ship in the update order fires first more often (`--swap` before 74, after 56
+of 144 for side 0).
+
+Reading it: the circling and the orders that never arrived are gone; nobody turns away in the first two minutes at
+full strength; battles are about a third shorter (no beat to windward: the three-ship fleets no longer run to the
+clock); in exchange more ships strike in the first two minutes (the fight is joined sooner and the light ships stay
+in it), and the many-hulled fleets gain on the big ship (brigantines v frigate 14 -> 57 of 144 for the brigantines,
+the ship of the line 140 -> 98 against two frigates). The galleys, which never tacked, changed only by the turn rule and the flight bar, and their mirrored battles grew longer (6:08 -> 8:57, 2 -> 14 of 144 on the clock; Rome's corvus lane raids: 4 -> 1 Rome win of 12). Not retuned here.
 
 ### Sail and blockade (as built, 2026-11-11, view only)
 

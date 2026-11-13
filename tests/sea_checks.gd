@@ -9,14 +9,18 @@ extends RefCounted
 ## an island) run twice with identical hashes on every tick, the same from
 ## snapshots restored at several ticks, a different seed diverges; across
 ## them broadsides, raking, chain, a boarding and a capture, a
-## ship striking, tacking or wearing all happened. A table of each battle
-## (time to decide, winner, ships sunk / taken / escaped) is printed.
-## sea_room() (sea pass 4): a tack carries her way; lee-coast starts clear
-## and the leeward fleet neither grounds nor hangs back.
+## ship striking all happened. A table of each battle (time to decide,
+## winner, ships sunk / taken / escaped) is printed.
+## sea_room() (sea pass 4; sailing without tacking, 2026-11-12): a frigate
+## sent dead upwind sails straight there at DRIVE_UP % of her best speed
+## (no tacks, no circles); lee-coast starts clear and the leeward fleet
+## neither grounds nor hangs back.
 ## flight() (the flight rule, 2026-10-21): a beaten AI fleet flees and its
 ## ships escape, let go it rallies and holds, a fleet in flight loses on the
 ## clock, a player's ship ordered to load grape fires it (the battle AI no
-## longer loads grape, so grape is not in the AI coverage list).
+## longer loads grape, so grape is not in the AI coverage list); (2026-11-12)
+## no AI ship turns away in the first 2 minutes while its fleet keeps
+## FL_FULL_PCT % of its strength, over 8 seeds of each scenario.
 ## douse() (the Douse order, 2026-10-22): a burning frigate with a thin
 ## crew, an enemy abeam in range: left alone her magazine blows; doused the
 ## fire is out, her guns silent meanwhile (loaded guns keep their load), the
@@ -51,6 +55,7 @@ extends RefCounted
 
 const SeaSim := preload("res://sim/sea_sim.gd")
 const ST := preload("res://sim/sea_types.gd")
+const FM := preload("res://sim/fixed_math.gd")
 const Lockstep := preload("res://sim/lockstep.gd")
 
 const SCENARIOS: Array[String] = ["frigates", "sloops_galleon", "boarding", "upwind", "downwind", "coast", "melee",
@@ -313,9 +318,6 @@ static func determinism() -> int:
 		printerr("FAIL sea fire ships: lit %d of 8, reached the mark %d, magazines %d" % [lit, reach, blasts])
 	else:
 		print("PASS sea fire ships over 8 seeds: lit %d, reached and fired the mark in %d, magazines blown %d" % [lit, reach, blasts])
-	if int(cover.get("tacks", 0)) + int(cover.get("wears", 0)) <= 0:
-		fails += 1
-		printerr("FAIL sea coverage: nobody tacked or wore")
 	print("sea coverage: ", cover)
 	for line in table:
 		print(line)
@@ -327,8 +329,9 @@ static func determinism() -> int:
 	return fails
 
 
-## (Sea pass 4) The leeward fleet: a frigate turning through the wind
-## carries her way round (a tack, not a wear); fleets start clear of
+## (Sea pass 4) The leeward fleet: (sailing without tacking, 2026-11-12) a
+## frigate ordered 600 m dead upwind sails there on one straight heading at
+## DRIVE_UP % of her best speed; fleets start clear of
 ## shoals (START_CLEAR_M) and the leeward fleet with LEE_ROOM_M of clear
 ## water to leeward and on both beams, a lee coast and an island in the
 ## way; the leeward fleet runs aground at most once over the set and fires
@@ -337,22 +340,34 @@ static func sea_room() -> int:
 	var fails := 0
 	var t := SeaSim.new()
 	t.setup({"sea": 1, "wind_deg": 90, "wind_str": 80, "ai_sides": [0, 0],
-		"units": [{"side": 0, "t": "frigate", "x": 800, "y": 900, "head": 20}, {"side": 1, "t": "sloop", "x": 2200, "y": 150}]}, 5)
-	t.queue_order({"type": SeaSim.O_SAILS, "unit": 0, "on": 2, "tick": 0})
-	for i in 60:
+		"units": [{"side": 0, "t": "frigate", "x": 1000, "y": 800, "head": 70}, {"side": 1, "t": "sloop", "x": 150, "y": 1450}]}, 5)
+	t.queue_order({"type": SeaSim.O_SAILS, "unit": 1, "on": 0, "tick": 0})
+	t.queue_order({"type": SeaSim.O_SAIL, "unit": 0, "x": 1600, "y": 800, "tick": 0})
+	var wide := 0
+	var arrived := -1
+	var top := 0
+	var dmax := 0
+	for i in 3000:
 		t.step()
-	t.queue_order({"type": SeaSim.O_HEAD, "unit": 0, "facing": SeaSim.bearing_to_angle(160)})
-	var slow := 1 << 30
-	for i in 400:
-		t.step()
-		slow = mini(slow, t.s_spd[0])
-	var hb := SeaSim.angle_to_bearing(t.heading(0))
-	if int(t.stats["tacks"]) != 1 or int(t.stats["wears"]) != 0 or absi(hb - 160) > 3:
+		var dx := t.s_tx[0] - t.s_x[0]
+		var dy := t.s_ty[0] - t.s_y[0]
+		if i > 100 and FM.approx_len(dx, dy) > 100 * SeaSim.U:
+			# After her first turn (20 degrees, to the east) she holds the bearing to the point.
+			wide = maxi(wide, absi(FM.angle_diff(t.heading(0), FM.atan2_a(dy, dx))))
+			top = maxi(top, t.s_spd[0])
+			dmax = maxi(dmax, t.drive(0, t.heading(0)))  # (the wind shifts a little: her drive by it)
+		if t.s_mode[0] == SeaSim.M_FREE:
+			arrived = i
+			break
+	var best := t._vmax(0) * mini(450 + 80 * 7, 1100) / 1000
+	var pct := top * 100 / maxi(best, 1)
+	if arrived < 0 or wide > 12 or pct < SeaSim.DRIVE_UP - 3 or pct > dmax + 3 or dmax > SeaSim.DRIVE_CLOSE:
 		fails += 1
-		printerr("FAIL sea tack: tacks %d wears %d, heading %d (wanted 160)" % [int(t.stats["tacks"]), int(t.stats["wears"]), hb])
+		printerr("FAIL sea upwind: arrived at tick %d, widest off her bearing %d units, top speed %d %% (her drive at most %d)" % [
+			arrived, wide, pct, dmax])
 	else:
-		print("PASS sea tack: a frigate tacks through the wind to 160, slowest %d %% of her top speed" % [
-			slow * 100 / maxi(t._vmax(0), 1)])
+		print("PASS sea upwind: a frigate sent 600 m dead upwind sails straight there (within %d units of the bearing) at %d %% of her best speed (drive %d %% at most as the wind shifts), in %d s" % [
+			wide, pct, dmax, arrived / 10])
 	var lee_ground := 0
 	var lines: Array[String] = []
 	for k in 6:
@@ -423,7 +438,9 @@ static func flight() -> int:
 		for s in sim.n_units:
 			if sim.u_side[s] == 1 and sim.u_state[s] == SeaSim.S_FLED:
 				esc += 1
-	if fled < 6 or esc < 4 or won < 6:
+	# (2026-11-12, sailing without tacking: the fleet breaks off only under 70 % of its strength and the pursuer no
+	# longer beats up after it, so fewer runners get away: 1 of the 8 seeds' ships, was 4 or more.)
+	if fled < 6 or esc < 1 or won < 6:
 		fails += 1
 		printerr("FAIL sea flight: the beaten fleet fled in %d of 8, ships escaped %d, the stronger held the field %d" % [fled, esc, won])
 	else:
@@ -481,6 +498,29 @@ static func flight() -> int:
 		printerr("FAIL sea flight clock: winner %d (the fleeing side 0 kept the field?)" % c.winner)
 	else:
 		print("PASS sea flight clock: at the time limit the fleet in flight loses the field")
+	# (2026-11-12) No AI ship turns away in the first 2 minutes with its fleet at FL_FULL_PCT % or more.
+	var early := 0
+	var runs := 0
+	for key in ["frigates", "sloops_galleon", "flight", "coast", "galleys"]:
+		for sd in range(1, 9):
+			var e := SeaSim.new()
+			e.setup(scenario(key), sd)
+			var s0 := [e.fl_s0[0], e.fl_s0[1]]
+			for i in SeaSim.FL_EARLY_TICKS:
+				e.step()
+				for s in e.n_units:
+					if e.ai_sides[e.u_side[s]] != 0 and e.s_mode[s] == SeaSim.M_FLEE \
+							and e._fl_strength(e.u_side[s]) * 100 >= int(s0[e.u_side[s]]) * SeaSim.FL_FULL_PCT:
+						early += 1
+				if e.decided_tick >= 0:
+					break
+			runs += 1
+	if early > 0:
+		fails += 1
+		printerr("FAIL sea early flight: %d ship-ticks fleeing in the first 2 minutes at full strength over %d battles" % [early, runs])
+	else:
+		print("PASS sea early flight: no AI ship turned away in the first 2 minutes at %d %%+ strength (%d battles)" % [
+			SeaSim.FL_FULL_PCT, runs])
 	# Grape by a player's order.
 	var gscn := scenario("frigates")
 	gscn["ai_sides"] = [0, 1]
@@ -1305,7 +1345,7 @@ static func lockstep_coop() -> int:
 	if bad >= 0 or bad_j >= 0:
 		fails += 1
 		printerr("FAIL sea co-op: hashes differ (players at frame %d, joiner at %d)" % [bad, bad_j])
-	elif n_cmp < 400 or n_j < 200:
+	elif n_cmp < 300 or n_j < 60:  # (2026-11-12: with no tacking this battle ends at about frame 376, was over 400)
 		fails += 1
 		printerr("FAIL sea co-op: too few frames compared (%d, joiner %d)" % [n_cmp, n_j])
 	else:

@@ -172,7 +172,6 @@ func _h(text: String) -> void:
 
 func _page_sail() -> void:
 	var ty := sim.s_type[ship]
-	var irons := ST.stat(ty, "irons")
 	var nm := ST.name_of(ty)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
@@ -185,7 +184,7 @@ func _page_sail() -> void:
 	var col := Kit.vbox(6)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(col)
-	col.add_child(Kit.label("Drive for a %s, wind from the top. The shape is the share of her top speed each heading gives (the ring is 100 %%); the red wedge is the no-go zone." % nm, 15, Color(0.85, 0.9, 0.95), true))
+	col.add_child(Kit.label("Drive for a %s, wind from the top. The shape is the share of her top speed each heading gives (the ring is 100 %%)." % nm, 15, Color(0.85, 0.9, 0.95), true))
 	if ST.stat(ty, "oars") != 0:
 		col.add_child(Kit.label("Rowed ships ignore the wind: 100 % on every heading.", 15, Color.WHITE, true))
 		return
@@ -193,12 +192,9 @@ func _page_sail() -> void:
 		return sim.drive(ship, (sim.w_from + deg * FM.ANGLE_FULL / 360) & FM.ANGLE_MASK)
 	col.add_child(Kit.label("Heading, degrees off the wind: drive", 15, Kit.COL_GOLD))
 	var rows := [
-		["0 to %d  (no-go zone, in irons)" % (irons - 1), "%d %%" % f.call(0)],
-		["%d  (as close as she lies)" % irons, "%d %%" % f.call(irons)],
-		["%d  (close-hauled)" % (irons + 14), "%d %%" % f.call(irons + 14)],
-		["90  (beam reach)", "%d %%" % f.call(90)],
-		["90 to 140  (reaching, the best)", "%d %%" % f.call(115)],
-		["180  (running dead before it)", "%d %%" % f.call(180)],
+		["0  (dead into the wind)", "%d %%" % f.call(0)],
+		["45  (close-hauled)", "%d %%" % f.call(45)],
+		["90 to 180  (beam reach to running before it)", "%d %%" % f.call(90)],
 	]
 	for r in rows:
 		var hb := Kit.hbox(8)
@@ -207,12 +203,11 @@ func _page_sail() -> void:
 		hb.add_child(a)
 		hb.add_child(Kit.label(str(r[1]), 14, Kit.COL_GOLD))
 		col.add_child(hb)
-	_p("The wind: inside the no-go zone (%d degrees either side of the wind for a %s) a ship has no drive and slows to a stop. The navigator beats to windward in two tacks. She turns through the wind (tacks) when she carries at least %d %% of her top speed, else she wears round the other way, through downwind. Turning through the wind she carries her way round; head to wind and not turning she loses it in seconds, and a ship caught in irons without way falls off. The wind strength changes the speed too: a calm gives 45 %% of top speed, and each point of strength adds 0.7 %% up to a cap of 110 %%. The wind shifts a little every %d s." % [
-		irons, nm, ST.stat(ty, "tack"), SeaSim.WIND_EVERY / 10])
-	_p("Planning a course to a point: tap the sea and the course is drawn with its tacks. She keeps sea room: she starts each board on the tack with clear water ahead, tacks %d m short of land or the map edge, and within %d m of a shore to leeward she sails along it, never in toward it." % [
-		SeaSim.LAYLINE_M, SeaSim.LEE_SHORE_M])
-	_p("A ship sent to engage from far off takes the weather gauge only when she has it or can fetch it on one board, and then bears down to her range. From to leeward she makes for the enemy's lee bow, on a reach when she can, and never beats up past her. An enemy fleet to leeward of yours with you more than two boards to windward heaves to in line to receive you (for the first %d minutes), and comes to you after that." % [
-		SeaSim.HOLD_TICKS / 600])
+	_p("The wind sets her speed, never her course: she sails straight to where you send her on any heading. With the wind on the beam or behind her she makes her full speed; close-hauled (45 degrees off the wind) %d %%; dead into the wind %d %%, with straight steps between. There is no tacking. The wind strength changes the speed too: a calm gives 45 %% of top speed, and each point of strength adds 0.7 %% up to a cap of 110 %%. The wind shifts a little every %d s." % [
+		SeaSim.DRIVE_CLOSE, SeaSim.DRIVE_UP, SeaSim.WIND_EVERY / 10])
+	_p("Planning a course to a point: tap the sea and the course is drawn, a straight line. She turns the short way at her own rate (a %s turns %.1f degrees a second at speed, slower with little way on) and steers round land and shoals in her path." % [
+		nm, ST.stat(ty, "turn") / 10.0])
+	_p("The weather gauge still counts: the ship to windward closes and runs faster than the one beating up to her. A ship sent to engage from far off makes for her range on the enemy's windward side when that costs her little time, else on the lee side.")
 
 
 func _draw_polar(c: Control) -> void:
@@ -221,8 +216,6 @@ func _draw_polar(c: Control) -> void:
 	c.draw_circle(ctr, r + 6, Color(0.05, 0.08, 0.1))
 	c.draw_arc(ctr, r, 0, TAU, 48, Color(1, 1, 1, 0.45), 1.5, true)
 	c.draw_arc(ctr, r * 0.5, 0, TAU, 32, Color(1, 1, 1, 0.18), 1.0, true)
-	var ty := sim.s_type[ship]
-	var irons := ST.stat(ty, "irons")
 	# Headings from the top (0 = into the wind) round to the right and left.
 	var pts := PackedVector2Array()
 	var steps := 36
@@ -241,15 +234,6 @@ func _draw_polar(c: Control) -> void:
 	for k in range(1, pts.size() - 1):
 		c.draw_colored_polygon(PackedVector2Array([pts[0], pts[k], pts[k + 1]]), Color(0.35, 0.7, 0.9, 0.55))
 	c.draw_polyline(pts, Color(0.6, 0.9, 1.0), 2.0, true)
-	# The no-go wedge.
-	var a0 := deg_to_rad(irons)
-	var wedge := PackedVector2Array([ctr])
-	for k in 13:
-		var a := -a0 + 2.0 * a0 * k / 12.0
-		wedge.append(ctr + Vector2(sin(a), -cos(a)) * r)
-	c.draw_colored_polygon(wedge, Color(0.9, 0.25, 0.2, 0.45))
-	for sgn in [-1.0, 1.0]:
-		c.draw_line(ctr, ctr + Vector2(sin(a0) * sgn, -cos(a0)) * r, Color(1, 0.5, 0.4), 1.5, true)
 	# The wind arrow, blowing down from the top.
 	c.draw_line(Vector2(125, 2), Vector2(125, 30), Color(0.7, 0.9, 1.0), 3.0, true)
 	c.draw_colored_polygon(PackedVector2Array([Vector2(125, 38), Vector2(118, 26), Vector2(132, 26)]), Color(0.7, 0.9, 1.0))
@@ -257,19 +241,19 @@ func _draw_polar(c: Control) -> void:
 	c.draw_colored_polygon(PackedVector2Array([ctr + Vector2(0, -9), ctr + Vector2(5, 7), ctr + Vector2(-5, 7)]), Color(0.95, 0.9, 0.8))
 	var font := ThemeDB.fallback_font
 	c.draw_string(font, Vector2(132, 14), "wind", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.7, 0.9, 1.0))
-	c.draw_string(font, ctr + Vector2(-34, -r * 0.55), "no-go", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 0.7, 0.6))
-	for e in [[irons + 14, "close"], [90, "beam"], [125, "broad"], [180, "run"]]:
+	for e in [[0, "upwind"], [45, "close"], [90, "beam"], [180, "run"]]:
 		var ang := deg_to_rad(float(e[0]))
 		var dd := sim.drive(ship, (sim.w_from + int(round(float(e[0]) * FM.ANGLE_FULL / 360.0))) & FM.ANGLE_MASK)
 		var p := ctr + Vector2(sin(ang), -cos(ang)) * (r * dd / 100.0)
 		c.draw_circle(p, 3.0, Color.WHITE)
-		c.draw_string(font, p + Vector2(-70 if int(e[0]) == 90 else 5, 4 if e[0] != 180 else -4), "%s %d%%" % [e[1], dd], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+		var off := Vector2(-70, 4) if int(e[0]) == 90 else (Vector2(6, 12) if int(e[0]) == 0 else Vector2(5, 4 if int(e[0]) != 180 else -4))
+		c.draw_string(font, p + off, "%s %d%%" % [e[1], dd], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 
 
 func _page_sails() -> void:
 	_p("Three sail settings, set per ship from the orders row. They change speed and nothing else: aim, reload and the guns are the same under any of them.")
 	_h("Full sail  (%d %%)" % SeaSim.SAIL_PCT[2])
-	_p("All the speed the wind and her rigging allow. Use it to close, to run, and to beat to windward.")
+	_p("All the speed the wind and her rigging allow. Use it to close, to run, and to work up to windward.")
 	_h("Battle sail  (%d %%)" % SeaSim.SAIL_PCT[1])
 	_p("A quarter slower. Use it to hold your station near an enemy, or to match a slower ship so you can lie alongside.")
 	_h("Heave to  (%d %%)" % SeaSim.SAIL_PCT[0])
@@ -299,14 +283,15 @@ func _page_shot() -> void:
 
 func _page_fight() -> void:
 	_h("Engaging")
-	_p("Tap an enemy to engage her. Your ship sails to keep her broadside on at the range of the shot she holds (round %d m, chain %d m, grape %d m, never more than four fifths of her gun range). From far off she closes by the wind (the Points of sail page): from to windward she bears down, from to leeward she makes for the enemy's lee bow. Her guns fire as the target comes into the arc." % [SeaSim.RANGE_PREF[0], SeaSim.RANGE_PREF[1], SeaSim.RANGE_PREF[2]])
+	_p("Tap an enemy to engage her. Your ship sails to keep her broadside on at the range of the shot she holds (round %d m, chain %d m, grape %d m, never more than four fifths of her gun range). From far off she sails straight for her range, on the enemy's windward side when that costs her little time (the Points of sail page). Her guns fire as the target comes into the arc." % [SeaSim.RANGE_PREF[0], SeaSim.RANGE_PREF[1], SeaSim.RANGE_PREF[2]])
 	_h("Boarding")
 	_p("Arm Board, then tap an enemy (a struck ship too). She sails alongside, coming up under the stern when far. When the two ships' centres are within 40 %% of their lengths added together plus 8 m, and they are moving slowly relative to each other (or the target is nearly stopped), she grapples; both stop. A boarded ship is taken at once if she has struck. Otherwise the boarding party (%d %% of the boarder's crew and every soldier aboard) fights the defenders on the decks; the defenders, on their own deck, fight at %d %% strength. The defenders strike when their morale is gone or they are under %d %% of the boarders; the boarders are thrown back when theirs is gone or they are under %d %% of the defenders; if both crews are spent the ships part. Chain for a ship you mean to board (with her rigging gone she sails at a quarter speed and cannot run); round to sink her. Grape kills crew at short range only (%d %% of round shot's range), and a broadside loaded with it cannot fire beyond that, so it will not soften a ship as you close; the battle AI never loads it." % [
 		SeaSim.DECK_BOARD_PCT, SeaSim.DECK_BONUS_PCT, SeaSim.DECK_BREAK_DEF, SeaSim.DECK_BREAK_ATT, ST.GRAPE_RANGE_PCT])
 	_h("Striking")
 	_p("Hits, losses and raking lower a ship's morale; quiet time restores it. She strikes her colours at 0 morale, or when her crew is under 18 % of its full number (or her hull under 12 % with her rigging under 25 %) and an enemy lies within 400 m. A struck ship stops and is out of the fight; the winner takes her when the battle is decided. A fire ship's crew never strike: they fire her.")
 	_h("Ending")
-	_p("The battle is decided when a side has no ship fighting (sunk, struck, taken or off the map edge), or after %d minutes by the fighting power left (a tie goes to the defender). Flee sets full sail for the map edge farthest from the enemy; a ship that leaves the map escapes and is out of the battle." % (SeaSim.TIME_LIMIT / 600))
+	_p("The battle is decided when a side has no ship fighting (sunk, struck, taken or off the map edge), or after %d minutes by the fighting power left (a tie goes to the defender). Flee sets full sail for the map edge farthest from the enemy; a ship that leaves the map escapes and is out of the battle. The enemy breaks off only when it is clearly beaten: never in the first %d minutes while its fleet is near full strength, and as a fleet only once it has lost %d %% of its fighting strength, is losing the exchange of fire and is outmatched." % [
+		SeaSim.TIME_LIMIT / 600, SeaSim.FL_EARLY_TICKS / 600, 100 - SeaSim.FL_SPENT_PCT])
 	_h("Fire ships")
 	_p("A fire ship (no guns) is sailed at an enemy and lit within %d m of her mark when she can lie the course; her crew take to the boat at %d m; what she touches is grappled and set alight and she burns down. Tap an enemy to send her in, or press Light her. Ships within %d m of a burning fire ship catch fire too. Fires and Douse: the Fire page." % [
 		SeaSim.FS_LIGHT_M, SeaSim.FS_ABANDON_M, SeaSim.FS_SPREAD_M])
@@ -354,7 +339,7 @@ func _page_galleys() -> void:
 
 
 func _page_ships() -> void:
-	_p("Every ship row, from the battle's own table. Speeds are in the status line's knots at full sail on the best heading; turn is degrees a second; tack is the share of top speed she needs to go through the wind.")
+	_p("Every ship row, from the battle's own table. Speeds are in the status line's knots at full sail on the best heading; turn is degrees a second. A sailing ship makes her top speed with the wind on the beam or behind her, %d %% close-hauled and %d %% dead into it; there is no tacking." % [SeaSim.DRIVE_CLOSE, SeaSim.DRIVE_UP])
 	_p("On the campaign map a fleet can dock in a port city of yours (or an ally's): tap Dock, then the city. Docked, it lies at the quay with its sails furled: no storm touches it, no enemy fleet fights it, and the yard repairs it fast. Cast off to sail; its troops may land straight into the city. If the city falls, the fleet in its port is taken as a prize.")
 	for i in ST.ROWS.size():
 		var r: Dictionary = ST.row(i)
@@ -391,7 +376,7 @@ func _page_ships() -> void:
 		if int(r["oars"]) != 0:
 			mv += " Rowed: the wind does not drive her; speed falls with her crew." + (" Cruises at %d %% of top speed." % SeaSim.CRUISE_PCT if ST.is_galley(i) else "")
 		else:
-			mv += " No-go zone %d degrees either side of the wind; tacks at %d %% of top speed." % [int(r["irons"]), int(r["tack"])]
+			mv += " Sails on any heading: %d %% of top speed dead into the wind, %d %% close-hauled." % [SeaSim.DRIVE_UP, SeaSim.DRIVE_CLOSE]
 		mv += " " + ("Deep draught: runs aground on shoals." if int(r["draft"]) != 0 else "Shallow draught: crosses shoals.")
 		lines.append(mv)
 		for t in lines:
@@ -433,7 +418,7 @@ static func order_help(key: String, ship_type: int, fire_on: bool = true) -> Dic
 					"hint": "At will: the corvus drops on any enemy within reach." if fire_on else "Hold: the corvus drops only on her ordered target."}
 	match key:
 		"sea_full":
-			return {"title": "Full sail", "tip": "Full sail: 100 % of the speed the wind allows. Use it to close, to run and to beat to windward.",
+			return {"title": "Full sail", "tip": "Full sail: 100 % of the speed the wind allows. Use it to close, to run and to work up to windward.",
 				"more": "The sail setting changes speed only; aim and reload are the same. Torn rigging, a light wind and a battered hull slow her too.",
 				"hint": "Full sail: 100 % speed. The guns are not affected."}
 		"sea_battle_sail":

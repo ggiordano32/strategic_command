@@ -15,7 +15,7 @@ const SETTINGS := "user://settings.cfg"
 ## [id, name, one line, sample style]; styles: ring, dash, dashring, line, wedge, arrow, foam, ringdash
 const KINDS: Array = [
 	["selected", "Selected ship", "A ring in her flag's colour. Her course is drawn in the same colour.", "ring"],
-	["course", "Course", "Dashed, in her flag's colour: the path she will sail, tacking if the wind is against her.", "dash"],
+	["course", "Course", "Dashed, in her flag's colour: the straight course she will sail (the wind changes her speed, not her course).", "dash"],
 	["waypoint", "Destination", "A ring where her course ends.", "ring"],
 	["attack", "Attack order", "Red: the enemy she is sent to engage.", "dashring"],
 	["board", "Boarding", "Gold: the ship she will board, and the pulsing ring round two ships locked together.", "dashring"],

@@ -19,8 +19,8 @@ extends Node2D
 ## Touch first (phones and tablets; the mouse emulates touch): tap a ship
 ## of yours to select it (tap it again: only it; double-tap: the whole
 ## fleet), long-press and drag for a box; with ships selected tap the sea
-## to sail there (the course is planned by the wind and drawn: tacks
-## included), tap an enemy to engage her (broadside on, focused fire) or,
+## to sail there (a straight course, drawn; the wind changes her speed,
+## not her course), tap an enemy to engage her (broadside on, focused fire) or,
 ## with Board armed, to lay alongside and board; one finger drags the view,
 ## two pinch to zoom (the wheel zooms too). The bottom bar sets the
 ## selected ships' sails (full / battle / heave to), shot (round / chain /
@@ -972,8 +972,6 @@ func _draw_orders(lw: float) -> void:
 				for i in range(1, pts.size()):
 					_dashed(pts[i - 1], pts[i], SeaKey.col("course", flag, al), 1.6 * lw, 10.0 * lw)
 				_ships.draw_arc(g, 9.0 * lw + 3.0, 0, TAU, 20, SeaKey.col("waypoint", flag, al), 1.6 * lw)
-				if pts.size() > 2:
-					_ships.draw_circle(pts[1], 3.0 * lw + 1.0, SeaKey.col("course", flag, al))
 			SeaSim.M_ENGAGE, SeaSim.M_BOARD:
 				var t := sim.s_tgt[s]
 				if t >= 0:
@@ -1020,44 +1018,13 @@ func _dashed(a: Vector2, b: Vector2, c: Color, w: float, dash: float) -> void:
 		_ships.draw_line(a.lerp(b, t0), a.lerp(b, t1), c, w)
 
 
-## The course ship s will sail to its goal (the navigator's: straight when
-## it can lie the course, else close-hauled on its tack to the layline,
-## then the other tack), as points in metres.
+## The course ship s will sail to its goal, as points in metres: straight
+## there on any heading (sailing without tacking, 2026-11-12).
 func course_points(s: int) -> PackedVector2Array:
-	var p := _pos(s)
 	var g := Vector2(sim.s_tx[s], sim.s_ty[s]) / 1024.0
 	if sim.s_mode[s] == SeaSim.M_FLEE:
 		g = Vector2(sim.s_flee_x[s], sim.s_flee_y[s]) / 1024.0
-	var out := PackedVector2Array([p])
-	if ST.stat(sim.s_type[s], "oars") != 0:
-		out.append(g)
-		return out
-	var b := FM.atan2_a(int(g.y - p.y), int(g.x - p.x))
-	var c := ST.stat(sim.s_type[s], "irons") * 1024 / 360 + 24
-	var dd := FM.angle_diff(sim.w_from, b)
-	if absi(dd) >= c:
-		out.append(g)
-		return out
-	var tack := sim.s_tack[s]
-	if tack == 0:
-		tack = 1 if FM.angle_diff(sim.w_from, sim.heading(s)) >= 0 else -1
-	var a1 := (sim.w_from + tack * c) * TAU / 1024.0
-	var a2 := (sim.w_from - tack * c) * TAU / 1024.0
-	var d1 := Vector2(cos(a1), sin(a1))
-	var d2 := Vector2(cos(a2), sin(a2))
-	# p + t d1 + u d2 = g
-	var det := d1.x * d2.y - d1.y * d2.x
-	if absf(det) < 1e-4:
-		out.append(g)
-		return out
-	var r := g - p
-	var t := (r.x * d2.y - r.y * d2.x) / det
-	if t <= 0.0:
-		out.append(g)
-		return out
-	out.append(p + d1 * t)
-	out.append(g)
-	return out
+	return PackedVector2Array([_pos(s), g])
 
 
 func _draw_sky() -> void:
