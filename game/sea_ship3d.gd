@@ -9,7 +9,9 @@ extends RefCounted
 const ST := preload("res://sim/sea_types.gd")
 const FM := preload("res://sim/fixed_math.gd")
 
-const COL_SAIL := Color(0.96, 0.94, 0.86)
+const COL_SAIL := Color(0.93, 0.88, 0.75)   # weathered canvas (the finish pass, 2026-11-13: pure white read as one mass)
+const SAIL_CLOTH := 0.09    # every other cloth this much darker
+const SAIL_ROW := 0.05      # each band down a sail this much darker (the head catches the light)
 const COL_HULL := Color(0.42, 0.27, 0.16)
 const COL_DECK := Color(0.68, 0.55, 0.37)
 const COL_MAST := Color(0.25, 0.17, 0.10)
@@ -437,7 +439,7 @@ static func rig(b: Buf, ty: int, vis: float, rigf: float, furled: bool, rel: flo
 					var q11 := c0 + (a.lerp(e, t1) - c0) * w1 + belly_dir * amp * sin(t1 * PI) * f1
 					# (the cloths: every other panel a shade darker, as a sail's seams read on a model)
 					b.quad(Vector3(q00.x, y_0, q00.y), Vector3(q10.x, y_0, q10.y), Vector3(q11.x, y_1, q11.y), Vector3(q01.x, y_1, q01.y),
-							sail if c % 2 == 0 else sail.darkened(0.045))
+							(sail if c % 2 == 0 else sail.darkened(SAIL_CLOTH)).darkened(SAIL_ROW * float(r) + 0.03 * float(rows.size() - 1 - ri)))
 	if galley:
 		return
 	# The head sails: the stays from the foremast to the bowsprit, a jib on each (the outer ones go first).
@@ -461,7 +463,20 @@ static func rig(b: Buf, ty: int, vis: float, rigf: float, furled: bool, rel: flo
 		if holes > 0.0 and fposmod(float(seed_i * 17 + j * 5) * 0.6180339, 1.0) < holes:
 			continue
 		var clew := Vector3(fore_x + ln * 0.05, fb + top0 * (0.2 + 0.1 * float(j)), lee_dir * bm * 0.16 * clampf(0.3 + drv, 0.0, 1.3))
-		b.tri(head.lerp(tack, 0.06), tack, clew, sail if j % 2 == 0 else sail.darkened(0.045))
+		# The jib in four cloths from the luff, bellied to leeward halfway to the clew (a flat triangle read as card).
+		var luff0 := head.lerp(tack, 0.06)
+		var belly := Vector3(0, 0, lee_dir * bm * 0.22 * clampf(0.3 + drv, 0.0, 1.3))
+		var js := 4
+		for k in js:
+			var u0 := float(k) / js
+			var u1 := float(k + 1) / js
+			var l0 := luff0.lerp(tack, u0)
+			var l1 := luff0.lerp(tack, u1)
+			var m0 := l0.lerp(clew, 0.55) + belly * sin(u0 * PI)
+			var m1 := l1.lerp(clew, 0.55) + belly * sin(u1 * PI)
+			var jc := (sail if (k + j) % 2 == 0 else sail.darkened(SAIL_CLOTH)).darkened(0.03 * float(j))
+			b.quad(l0, l1, m1, m0, jc)
+			b.tri(m0, m1, clew, jc.darkened(SAIL_ROW))
 	if bool(plan["spritsail"]) and not furled and rigf >= 0.55:
 		var q := base.lerp(tip, 0.62) + Vector3(0, -0.6, 0)
 		b.quad(Vector3(q.x, q.y, -bm * 0.4), Vector3(q.x, q.y, bm * 0.4), Vector3(q.x - ln * 0.02, q.y - ln * 0.075, bm * 0.36),
@@ -530,7 +545,7 @@ static func _gaff(b: Buf, mx: float, fb: float, top: float, bl: float, mw: float
 		var a1 := Vector3(mx, y0, 0).lerp(boom, t1) + Vector3(o1.x, 0, o1.y)
 		var g0 := Vector3(mx, yg, 0).lerp(peak, t0) + Vector3(o0.x, 0, o0.y) * 0.6
 		var g1 := Vector3(mx, yg, 0).lerp(peak, t1) + Vector3(o1.x, 0, o1.y) * 0.6
-		b.quad(a0, a1, g1, g0, sail if k % 2 == 0 else sail.darkened(0.045))
+		b.quad(a0, a1, g1, g0, sail if k % 2 == 0 else sail.darkened(SAIL_CLOTH))
 
 
 ## The ensign (at the stern) and a pennant at the masthead, flying downwind (`wtl`), in `ens` / `pen` colours; `t` the clock.
