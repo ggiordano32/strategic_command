@@ -1565,6 +1565,7 @@ func _draw_markers(r: float, lw: float) -> void:
 ## discs centred over the marker, at least 10 CSS px across, growing with the marker when zoomed in. Zoomed far out
 ## (MARKS_FAR_ZOOM) only the losing mark stays. View only.
 const MARKS_FAR_ZOOM := 0.18
+var fit_zoom := 0.0        # the zoom the battle's opening fit last computed (set by Battle._fit_camera; 0 = unset)
 const StatusMarks := preload("res://game/status_marks.gd")
 var marks := StatusMarks.new()
 var marks_on := true       # (tests: a run with the marks off must hash like one with them on)
@@ -1583,12 +1584,17 @@ func mark_row_dy(r: float) -> float:
 	return r * 1.75 + mark_size(r) * 0.5
 
 
+## The far-out line: MARKS_FAR_ZOOM, or 0.8 of the battle's own fit when that is lower (the opening view shows every mark).
+func marks_far_zoom() -> float:
+	return MARKS_FAR_ZOOM if fit_zoom <= 0.0 else minf(MARKS_FAR_ZOOM, 0.8 * fit_zoom)
+
+
 ## The marks of unit u that show at this zoom (the far-out view keeps only the losing mark).
 func marks_shown(u: int) -> Array:
 	if (sim.ch_on != 0 or sim.vis_on != 0) and sim.hidden_from(u, player_side):
 		return []   # (the fog rule: a unit we do not see shows nothing, as its marker)
 	var ms: Array = marks.marks_of(sim, u)
-	if zoom < MARKS_FAR_ZOOM:
+	if zoom < marks_far_zoom():
 		ms = ms.filter(func(m): return str(m).begins_with("lose"))
 	return ms
 

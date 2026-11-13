@@ -1319,6 +1319,7 @@ func _fit_camera(with_zones := false) -> void:
 	var z := minf(clear.size.x / (size.x * 1.15), clear.size.y / (size.y * 1.25))
 	z = clampf(z, ZOOM_MIN, ZOOM_MAX)
 	camera.zoom = Vector2.ONE * z
+	overlay.fit_zoom = z   # (the status marks' far-out line follows this fit, Overlay.marks_far_zoom)
 	# camera.position is the board (world, in the top view) point at the viewport centre.
 	camera.position = (lo + hi) * 0.5 + (vp * 0.5 - clear.get_center()) / z
 
