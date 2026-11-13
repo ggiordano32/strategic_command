@@ -5022,8 +5022,6 @@ below.
   men about twice as fast (the probe's 2,000-men field and siege cases, 17-23 s on the card's frame, to about the
   1,000-men ones'); the outcome statistics drift as for the big
   battles (tests/campaign_battles.gd to re-check). The biggest single lever for the owner's complaint.
-- *Not result-changing, the card's frame:* with `--frame=6` the probe's walls are 1.4-2x the headless ones (the sim
-  gets about 44 ms of a 50-67 ms frame: `TARGET_FRAME_MS` 50, the vsync wait); a 100 ms target (a 10 fps card) would
-  cut the wall by perhaps 15-20 % with no change to any result: a look-and-feel call for the owner.
+- *Built 2026-11-13 (the owner's choice), not result-changing, the card's frame:* the card is a 10 fps card: `AutoResolve.TARGET_FRAME_MS` 50 -> 100 and `SLICE_MAX_MS` 44 -> 90 (the slice is still the frame's budget less its other costs, so a click, Skip or Fight it myself, waits one frame, about 100 ms), and `AutoCard.refresh` updates the bars, labels and ticker at most every `CARD_MS` 100 ms, with one forced update when the run finishes (`campaign_screen._on_auto_done`). The sim is stepped exactly as before (no thread, no Engine setting: the web export runs the same path). The frame cap or vsync was what held the old frame (50 ms budget, a 60 Hz vsync wait and the card's own cost every frame); the runner's own per-frame budget is the lever. Probe with `--frame=6`, wall seconds before -> after: rome_field_1 (602 men) 3.35 -> 2.82 (-16 %), rome_field_2 (2,024, field) 14.8 -> 11.8 (-20 %), west_town_2 (1,830) 19.4 -> 15.5 (-20 %); outcome hash, winner, campaign state hash, stop tick and the sim's final `state_hash()` equal in all three (the probe now prints `simhash=`).
 - *Not result-changing, outside this pass's files:* `BattleAI` / `SiegeAI` take the sim untyped (`sim.x` is a dynamic
   lookup each time); typing it would cut the AI's 3-6 % share by perhaps a third (care with the preload cycle).

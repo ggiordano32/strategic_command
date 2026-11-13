@@ -2173,6 +2173,8 @@ auto-resolve (the die is gone; it still governs the battle dive). Rules and timi
 battle is decided (as built, 2026-11-12)"); it redraws about 20 times a second (was 30) so the sim gets more of each frame. Nothing on the
 card changed: the clock stops where the run stopped, the result card is the completed outcome's.
 
+(2026-11-13) The card updates at most every 100 ms (about 10 a second) and once at the end; the runner's frame budget is 100 ms, so the sim gets about 90 % of the time and a battle auto-resolves 16-20 % sooner with the same result (battle_sim.md "Speed pass").
+
 ### Unit status marks (as built, 2026-11-11)
 
 The owner: "it would be nice to see which units are poisoned, which are losing vs winning a battle on the battlefield." View only: nothing under `sim/`, `campaign/` or `game/net/`, no new sim state, no hash moves (`game/status_marks.gd` reads the sim and writes nothing back).

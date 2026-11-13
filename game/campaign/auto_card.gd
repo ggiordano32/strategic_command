@@ -11,6 +11,7 @@ const Weather := preload("res://game/weather.gd")
 const Ticker := preload("res://game/campaign/auto_ticker.gd")
 
 const LINE_MS := 1000
+const CARD_MS := 100       # the card's own update (bars, labels, ticker) runs at most this often, and once more at the end (force)
 const KEEP_LINES := 3
 
 var resolver: Node = null
@@ -23,6 +24,7 @@ var ticker_labels: Array = []
 var shown: Array = []      # the ticker's lines on screen, newest first (strings)
 var _seen := 0             # lines of the resolver's ticker taken so far
 var _last_ms := -100000
+var _card_ms := -100000    # when the card last updated
 var _rows: Array = [0, 1]  # row -> sim side
 
 
@@ -109,10 +111,15 @@ func setup(res: Node, b: Dictionary, cs: int, weather: String) -> void:
 	refresh()
 
 
-## Bring the card up to the resolver's state (every frame; cheap).
-func refresh() -> void:
+## Bring the card up to the resolver's state: called every frame, it updates at most every CARD_MS (the first call and
+## `force`, the last one, always).
+func refresh(force := false) -> void:
 	if resolver == null or resolver.sim == null:
 		return
+	var now := Time.get_ticks_msec()
+	if not force and now - _card_ms < CARD_MS:
+		return
+	_card_ms = now
 	var r: Dictionary = resolver.readout()
 	var alive: Array = r["alive"]
 	var started: Array = r["started"]

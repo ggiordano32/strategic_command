@@ -38,9 +38,10 @@ const CBattle := preload("res://campaign/cbattle.gd")
 const Ticker := preload("res://game/campaign/auto_ticker.gd")
 const UT := preload("res://sim/unit_types.gd")
 
-const TARGET_FRAME_MS := 50     # a frame of the card: about 20 a second (2026-11-12: was 33, the sim's share of a frame 79 -> 88 %)
+const TARGET_FRAME_MS := 100    # a frame of the card: about 10 a second (2026-11-13: was 50; 2026-11-12: was 33). The card redraws once a
+								# frame (auto_card.gd CARD_MS) and the rest of the frame is the sim's; a click waits at most one frame
 const SLICE_MIN_MS := 12
-const SLICE_MAX_MS := 44        # (was 26)
+const SLICE_MAX_MS := 90        # (2026-11-13: was 44; 26 before 2026-11-12)
 const FAST_ABOVE := 2600
 const FAST_SCALE := 50
 const MAX_TICKS := 12000

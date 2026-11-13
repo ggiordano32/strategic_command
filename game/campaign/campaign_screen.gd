@@ -3808,6 +3808,8 @@ func _on_auto_done(outcome: Dictionary) -> void:
 	var win_sim := -1 if int(outcome.get("draw", 0)) != 0 else int(ss[0 if int(outcome["winner"]) == 0 else 1])
 	if _battle_snap.has("bid") and int(_battle_snap["bid"]) == _battle_id:
 		_battle_snap["cause"] = ticker.cause(ours, win_sim, _resolver.sim.tick >= _resolver.sim.time_limit)
+	if _auto_card != null and is_instance_valid(_auto_card):
+		_auto_card.refresh(true)  # (the card's last update: the end state)
 	_resolver.queue_free()
 	_resolver = null
 	_auto_card = null

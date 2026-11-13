@@ -154,10 +154,10 @@ func _done(outcome: Dictionary) -> void:
 	oc.erase("wall_ms")
 	var ohash := JSON.stringify(oc).hash()
 	var st2 := CTurn.apply_battle(CState.copy(_st), 1, outcome)
-	var line := "%s men=%d scale=%d ticks=%d wall_ms=%.0f frames=%d ms_tick=%.2f outcome=%d winner=%d state=%d decided=%d stop=%s@%d setup_ms=%.0f" % [
+	var line := "%s men=%d scale=%d ticks=%d wall_ms=%.0f frames=%d ms_tick=%.2f outcome=%d winner=%d state=%d decided=%d stop=%s@%d simhash=%d setup_ms=%.0f" % [
 		_case[0], _men, int(outcome.get("scale", 100)), ticks, ms, _frames, ms / maxi(ticks, 1), ohash,
 		int(outcome["winner"]), CState.state_hash(st2), int(_cur.sim.decided_tick), str(_cur.get("stopped")) if str(_cur.get("stopped")) not in ["", "<null>"] else "end",
-		int(_cur.get("stop_tick")) if _cur.get("stop_tick") != null else -1, _setup_ms]
+		int(_cur.get("stop_tick")) if _cur.get("stop_tick") != null else -1, _cur.sim.state_hash(), _setup_ms]
 	print(line)
 	_out.append(line)
 	_cur.queue_free()
