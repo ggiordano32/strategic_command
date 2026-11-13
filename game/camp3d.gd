@@ -5,6 +5,7 @@ extends Node3D
 ## - a breastwork module (work_*) along every rampart section, the enemy side out, scaled along the section to fill it, on the
 ##   board's ground; a section burnt down shows work_burnt (the sim's q_state, checked every frame);
 ## - a gate post (gate_*) each side of every opening between the sections of a face, its fire toward the opening;
+## - the openings framed (lights, the standard, on High a guard group; `_gate_dress`), a ring scatter and a lane of lights;
 ## - the free ground: tents in rows along the faces (doors to the middle), fires in front of their doors, the big tent and the
 ##   standard at the rear, lights along the lanes through the openings, the army's gear beside the tents.
 ## The layout is a pure function of the sim's start (its seed, the rampart sections, the units' boxes, the map's water and
@@ -39,6 +40,7 @@ const FLAT_Y := 0.05        # a piece men stand on drops to this height scale
 const OCC_MEN := 3.0        # men on a footprint that drop it ...
 const OCC_BACK := 1.5       # ... and let it up again
 const OCC_MS := 250
+const LANE_STRAIGHT := 12.0   # the lane runs straight in from its opening this far (m) before it bends to the middle
 const LIGHT_RESERVE := 2    # lights of the flash pool the gates' fires keep (High)
 
 static var _done := false
@@ -85,6 +87,9 @@ var aabb := AABB()
 ## For the tests: the counts of what was laid, per piece.
 var counts: Dictionary = {}
 var rebuilds := 0
+## False lays the camp as before the gate-dressing pass (the test's budget reference; `--camp-nofill`).
+var fill := true
+var _gd := false                      # laying the gate dressing (its items carry "gd": the test checks their lane clearance)
 
 
 static func models_ok() -> bool:
@@ -157,6 +162,7 @@ func setup(p_view, theme_over := "", low_over := -1) -> bool:
 			CAMP_SCALE = float(str(a).get_slice("=", 1))
 		elif str(a).begins_with("--camp-off="):
 			work_off = float(str(a).get_slice("=", 1))
+	fill = not ("--camp-nofill" in OS.get_cmdline_user_args())
 	_collect()
 	if secs.is_empty():
 		return false
@@ -298,9 +304,7 @@ func is_free(p: Vector2, r: float, laid := true) -> bool:
 		if br.has_point(p):
 			return false
 	for g in gaps:
-		var seg_a: Vector2 = g["mid"]
-		var d := _seg_dist(p, seg_a, centre)
-		if d < LANE_HALF + r:
+		if lane_dist(p, g) < LANE_HALF + r:
 			return false
 	if not _ground_ok(p):
 		return false
@@ -312,6 +316,17 @@ func is_free(p: Vector2, r: float, laid := true) -> bool:
 			if (it["p"] as Vector2).distance_to(p) < float(it["r"]) + r + 0.4:
 				return false
 	return true
+
+
+## The distance from p to an opening's lane: straight in from the opening for LANE_STRAIGHT m (men file through, the dressing pass), then
+## on toward the camp's middle (before the dressing pass the lane was the one line to the middle).
+func lane_dist(p: Vector2, g: Dictionary) -> float:
+	var mid: Vector2 = g["mid"]
+	if not fill:
+		return _seg_dist(p, mid, centre)
+	var inward: Vector2 = -(g["f"] as Vector2)
+	var knee := mid + inward * LANE_STRAIGHT
+	return minf(_seg_dist(p, mid, knee), _seg_dist(p, knee, centre))
 
 
 static func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
@@ -358,6 +373,8 @@ func _layout() -> void:
 	items.clear()
 	_work_layout()
 	_gate_layout()
+	if fill:
+		_gate_dress()
 	if low:
 		_dress_low()
 	else:
@@ -413,6 +430,141 @@ func _gate_layout() -> void:
 			items[idx]["fire_at"] = _v3(p + d * 0.5, 1.2)
 
 
+## Lay one piece if its disc is free; true when laid.
+func _put(k: String, p: Vector2, dir: Vector2, kind: String, r := -1.0, occ := true) -> bool:
+	var rr := _radius(k) if r < 0.0 else r
+	if not is_free(p, rr):
+		return false
+	var idx := _add(k, p, _stand(k, p, dir), kind, rr, occ)
+	if _gd:
+		items[idx]["gd"] = true
+	return true
+
+
+## Each opening framed (both levels: a light each side just inside the posts, the army's standard beside one of them) and, on High,
+## a guard group a few metres inside on the other side of the lane: the arms stand facing the lane, a fire and one or two supplies,
+## never nearer the lane than its width plus 2 m. Laid before the tents so they keep the ground.
+func _gate_dress() -> void:
+	var lk: String = theme["light"]
+	var sk: String = theme["std"]
+	var gear: Array = theme["gear"]
+	var fires: Array = theme["fire"]
+	var rs := _radius(sk)
+	_gd = true
+	for g in gaps:
+		var a: Vector2 = g["a"]
+		var inward: Vector2 = -(g["f"] as Vector2)
+		var mid: Vector2 = g["mid"]
+		for sgn in [-1.0, 1.0]:
+			var lp: Vector2 = mid + a * sgn * (LANE_HALF + 0.9) + inward * (RIM + 0.6)
+			_put(lk, lp, -a * sgn, "light", 0.4)
+		var s0 := 1.0 if _rng.randi() % 2 == 0 else -1.0
+		var std_side := 0.0
+		for sgn in [s0, -s0]:
+			for dep in [3.0, 5.0, 7.0]:
+				var sp: Vector2 = mid + a * sgn * (LANE_HALF + rs + 0.7) + inward * (RIM + dep + rs)
+				if _put(sk, sp, -a * sgn, "std", rs, false):
+					std_side = sgn
+					break
+			if std_side != 0.0:
+				break
+		if low or gear.is_empty():
+			continue
+		var gs := -std_side if std_side != 0.0 else s0
+		var ak: String = gear[0]
+		var ra := _radius(ak)
+		var lat := LANE_HALF + 2.0 + ra
+		var placed := -1.0
+		var ap := Vector2.ZERO
+		for dep in [4.5, 7.0, 9.5]:
+			ap = mid + a * gs * lat + inward * (RIM + dep)
+			if _put(ak, ap, -a * gs, "gear", ra):
+				placed = dep
+				break
+		if placed < 0.0:
+			continue
+		var fk: String = fires[_rng.randi() % fires.size()]
+		var fr := _radius(fk)
+		var lat_out: Vector2 = a * gs * (ra + fr + 0.7)
+		var d_in: Vector2 = inward * (ra + fr + 0.7)
+		for off in [lat_out, d_in, -d_in, lat_out + d_in, lat_out - d_in]:
+			if _put(fk, ap + off, Vector2(1, 0), "fire", fr):
+				break
+		var sup := "supplies" if "supplies" in gear else str(gear[mini(1, gear.size() - 1)])
+		var rp := _radius(sup)
+		for q in 2:
+			var ang := _rng.randf() * TAU
+			var off: Vector2 = a * gs * (ra + rp + 0.5 + float(q) * (2.0 * rp + 0.5)) + inward * (0.8 - float(q) * 0.4)
+			_put(sup, ap + off, Vector2(cos(ang), sin(ang)), "gear", rp)
+	_gd = false
+
+
+## The ring just inside the breastwork between the openings: a sparse scatter every 15 to 20 m, the lane and the other pieces kept clear,
+## `RIM` + 2 m off the line so men on the rampart are not crowded; every third is an arms stand.
+func _ring_scatter() -> void:
+	var gear: Array = theme["gear"]
+	if gear.is_empty():
+		return
+	var pool: Array = []
+	for k in gear:
+		if k != gear[0] and not (str(k) in ["boat", "canoe", "cart", "gun"]):
+			pool.append(k)
+	if pool.is_empty():
+		pool = [gear[0]]
+	var n := 0
+	for g in faces:
+		var f: Vector2 = g["f"]
+		var a: Vector2 = g["a"]
+		var base: Vector2 = g["base"]
+		var t: float = float(g["t0"]) + RIM + 4.0 + _rng.randf() * 6.0
+		while t <= float(g["t1"]) - RIM - 3.0:
+			var k: String = gear[0] if n % 3 == 2 else pool[_rng.randi() % pool.size()]
+			var r := _radius(k)
+			var p: Vector2 = base + a * t - f * (RIM + 2.0 + r)
+			var ang := _rng.randf() * TAU
+			var dir := -f if n % 3 == 2 else Vector2(cos(ang), sin(ang))
+			if _put(k, p, dir, "gear", r):
+				n += 1
+			t += 15.0 + _rng.randf() * 5.0
+
+
+## From each opening toward the camp's middle, a light every 8 to 10 m on alternating sides, after the pair at the posts, stopping
+## where the tents begin.
+func _lane_lights() -> void:
+	var lk: String = theme["light"]
+	for g in gaps:
+		var inward: Vector2 = -(g["f"] as Vector2)
+		var mid: Vector2 = g["mid"]
+		var knee := mid + inward * LANE_STRAIGHT
+		var l1 := LANE_STRAIGHT
+		var l2 := knee.distance_to(centre)
+		var dep := RIM + 0.6
+		var sgn := 1.0 if _rng.randi() % 2 == 0 else -1.0
+		while true:
+			dep += 8.0 + _rng.randf() * 2.0
+			if dep > l1 + l2:
+				break
+			var at: Vector2
+			var dir: Vector2
+			if dep <= l1:
+				dir = inward
+				at = mid + inward * dep
+			else:
+				dir = (centre - knee).normalized()
+				at = knee + dir * (dep - l1)
+			var nrm := Vector2(-dir.y, dir.x)
+			var lp: Vector2 = at + nrm * sgn * (LANE_HALF + 0.9)
+			var stop := false
+			for it in items:
+				if it["kind"] == "tent" and (it["p"] as Vector2).distance_to(lp) < float(it["r"]) + 1.6:
+					stop = true
+					break
+			if stop:
+				break
+			_put(lk, lp, -nrm * sgn, "light", 0.4)
+			sgn = -sgn
+
+
 ## Rear direction: away from the enemy's units (the dominant axis).
 func _rear() -> Vector2:
 	var e := Vector2.ZERO
@@ -443,6 +595,8 @@ func _dress() -> void:
 	var tents: Array = []
 	var fires: Array = theme["fire"]
 	var gear: Array = theme["gear"]
+	if fill:
+		_ring_scatter()
 	_rows(func(k: String, p: Vector2, dir: Vector2, r: float):
 		_add(k, p, _stand(k, p, dir), "tent", r, true)
 		tents.append(items.size() - 1)
@@ -468,6 +622,9 @@ func _dress() -> void:
 			if is_free(gp, gr):
 				var ang := _rng.randf() * TAU
 				_add(gk, gp, _stand(gk, gp, Vector2(cos(ang), sin(ang))), "gear", gr, true)
+	if fill:
+		_lane_lights()
+		return
 	# Lights along the lanes: at the lane's edge, spaced inward from the rampart.
 	var lk: String = theme["light"]
 	var lr := 0.4

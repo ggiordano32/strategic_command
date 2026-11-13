@@ -108,10 +108,7 @@ func _violations(c) -> Array:
 			if Vector2(cx, cy).distance_to(p) < r - 0.001:
 				bad.append("%s in a start box" % it["piece"])
 		for g in c.gaps:
-			var a: Vector2 = g["mid"]
-			var ab: Vector2 = c.centre - a
-			var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
-			if p.distance_to(a + ab * t) < Camp3D.LANE_HALF + r - 0.001:
+			if c.lane_dist(p, g) < Camp3D.LANE_HALF + r - 0.001:
 				bad.append("%s in a lane" % it["piece"])
 		var nav: int = sim.nav_at(int(p.x * 1024.0), int(p.y * 1024.0))
 		if nav == 0 or (nav & (MapGen.NAV_WALL | MapGen.NAV_DITCH | BattleSim.NAV_WATER)) != 0 or sim.river_at(int(p.x * 1024.0), int(p.y * 1024.0)) != MapGen.R_LAND:
@@ -128,6 +125,69 @@ func _violations(c) -> Array:
 			if (a["p"] as Vector2).distance_to(b["p"]) < float(a["r"]) + float(b["r"]) - 0.001:
 				bad.append("%s overlaps %s" % [a["piece"], b["piece"]])
 	return bad
+
+
+## The gate dressing (High): each opening has a light each side or near it, a standard somewhere in the camp near it, the lane clear
+## straight through for 12 m, the guard group never nearer the lane than its width plus 2 m; most openings have a guard fire.
+func _gate_checks(c, fk: String) -> void:
+	var n_light := 0
+	var n_fire := 0
+	var n_std := 0
+	var bad_lane := 0
+	var bad_guard := 0
+	for g in c.gaps:
+		var mid: Vector2 = g["mid"]
+		var inward: Vector2 = -(g["f"] as Vector2)
+		var end: Vector2 = mid + inward * 12.0
+		var lights := 0
+		var fire := 0
+		var std := 0
+		for it in c.items:
+			var p: Vector2 = it["p"]
+			if it["kind"] in ["work", "gate"]:
+				continue
+			var d := Camp3D._seg_dist(p, mid, end)
+			if d < Camp3D.LANE_HALF + float(it["r"]) - 0.001:
+				bad_lane += 1
+			if it.has("gd") and it["kind"] != "light" and it["kind"] != "std" and p.distance_to(mid) < 16.0:
+				if d < Camp3D.LANE_HALF + 2.0 + float(it["r"]) * 0.0 - 0.001 and (p - mid).dot(inward) < 12.0:
+					bad_guard += 1
+			if p.distance_to(mid) > 16.0:
+				continue
+			if it["kind"] == "light":
+				lights += 1
+			elif it["kind"] == "std" and it.has("gd"):
+				std += 1
+			elif it["kind"] == "fire" and it.has("gd"):
+				fire += 1
+		n_light += 1 if lights >= 2 else 0
+		n_std += 1 if std >= 1 else 0
+		n_fire += 1 if fire >= 1 else 0
+	var ng: int = c.gaps.size()
+	_check(bad_lane == 0, "%s: every lane straight through for 12 m (%d in it)" % [fk, bad_lane])
+	_check(bad_guard == 0, "%s: the guard groups keep the lane's width plus 2 m (%d nearer)" % [fk, bad_guard])
+	_check(n_light >= (ng + 1) / 2, "%s: lights at the openings (%d of %d have a pair)" % [fk, n_light, ng])
+	_check(n_std >= (ng + 1) / 2, "%s: a standard by the openings (%d of %d)" % [fk, n_std, ng])
+	_check(n_fire >= (ng + 1) / 2, "%s: a guard fire at the openings (%d of %d)" % [fk, n_fire, ng])
+
+
+## The layout's piece count when the gate dressing is left out (`fill` false), the budget's reference.
+func _count_nofill(lv: int) -> int:
+	var v = battle.view3d
+	var c := Camp3D.new()
+	v.add_child(c)
+	c.fill = false
+	# (setup reads the flag itself: lay it again by hand with the dressing off)
+	c.view = v
+	c.low = lv == 1
+	c._collect()
+	c._pick_theme("")
+	c._geometry()
+	c._rng.seed = (int(c.sim.seed_value) * 2654435761 + 0x5CA3F) & 0x7FFFFFFF
+	c._layout()
+	var n: int = c.items.size()
+	c.free()
+	return n
 
 
 func _run() -> void:
@@ -157,6 +217,7 @@ func _run() -> void:
 		var bad: Array = _violations(c)
 		_check(bad.is_empty(), "%s: no piece in a box, a lane, on water or over another (%s)" % [fk, str(bad.slice(0, 3))])
 		_check(battle.works.hide_ramparts, "%s: the flat layer gives up its bank" % fk)
+		_gate_checks(c, fk)
 		layouts[fk] = _sig(c)
 		print("  %s: %d pieces, %d draws" % [fk, c.items.size(), c.mmis.size()])
 	# The same seed twice, another seed another.
@@ -202,6 +263,21 @@ func _run() -> void:
 	cl.setup(battle.view3d, "", 1)
 	_check(cl.items.size() < hi and cl.mmis.size() < hi_draws and not cl.counts.has(cl.theme["fire"][0]), "Low draws fewer (%d pieces, %d kinds against %d, %d)" % [cl.items.size(), cl.mmis.size(), hi, hi_draws])
 	cl.queue_free()
+	# The budget: the dressing adds at most a quarter on High, a light pair and a standard an opening (about four) on Low.
+	for th in ["rome", "england", "brethren", "itza"]:
+		await _open(th, 9)
+		var cb = battle.view3d.camp
+		var nh: int = cb.items.size()
+		var nb_hi := _count_nofill(0)
+		_check(nh <= int(ceil(float(nb_hi) * 1.25)), "%s High: %d pieces against %d before (limit %d)" % [th, nh, nb_hi, int(ceil(float(nb_hi) * 1.25))])
+		var cl2 := Camp3D.new()
+		battle.view3d.add_child(cl2)
+		cl2.setup(battle.view3d, "", 1)
+		var nb_lo := _count_nofill(1)
+		var lim: int = nb_lo + 4 * cl2.gaps.size()
+		_check(cl2.items.size() <= lim and not cl2.counts.has(cl2.theme["fire"][0]), "%s Low: %d pieces against %d before (limit %d), no fires" % [th, cl2.items.size(), nb_lo, lim])
+		cl2.queue_free()
+	await _open("england", 9)
 	# A tent men stand on drops flat.
 	var ch = battle.view3d.camp
 	var tent := -1

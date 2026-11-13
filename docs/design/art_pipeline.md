@@ -2624,8 +2624,24 @@ big tent and the standard), nothing in a lane, a start box, outside the rampart,
 another seed another; a burnt section swaps its modules; rain puts the fires out and overcast does not; Low draws fewer pieces and kinds; a
 tent with men on it drops flat and comes back up; a ford's and a bridge's camp build; no camp without a fortified side.
 
-**Open.** No device check (phone or Tab S7; the breastwork's triangles are the cost to watch there); the lanes leave a face sparse near the
-gates; the mirrored gate post and the door side of the lean-to were judged from shots only; a tent's disc test is coarse (a lean-to's
+**Gate dressing (as built, 2026-11-13).** The owner's review of the shots: the camp read sparse near its gates. View only (`game/camp3d.gd`; the
+models, `sim/`, `campaign/` and `game/net/` untouched, no hash moved). The lane through an opening is now straight in from it for
+`LANE_STRAIGHT` 12 m and then on to the camp's middle (`lane_dist`; it was the one diagonal line to the middle, which cut across one side of an
+opening), `LANE_HALF` each side as before. `_gate_dress` (before the tents, so they keep the ground): a theme light each side just inside the
+posts (the posts were already laid on both sides), the army's standard beside one of them, and on High a guard group on the other side of the
+lane, never nearer than its width plus 2 m: the theme's arms stand facing the lane (4.5 to 9.5 m in), a fire beside it and one or two supplies.
+`_ring_scatter` (High): every 15 to 20 m along each face a wood pile, supplies, kegs and so on, every third an arms stand, `RIM` + 2 m off the
+line. `_lane_lights` (High): from the pair on, a light every 8 to 10 m on alternating sides along the lane, stopping where a tent is near. A
+spot that is not free (a start box, water) is skipped, never forced. The same seeded RNG, drawn in a new order, so every camp's layout changed.
+`--camp-nofill` lays the camp as before this pass (the test's budget reference). Pieces (tests/camp3d_test.gd seed 9, High, before -> after):
+rome 168 -> 200, euro 167 -> 195, pirate 203 -> 217, native 216 -> 219 (a quarter more at most); Low (posts, a light pair and a standard an opening
+only) 133 -> 143, 131 -> 141, 146 -> 158, 155 -> 164, no fires. Frame cost (`tests/v3d_shot.gd --fort=rome --men=1.45 --bench=8`, 1280 x 720, avg
+ms, `--camp-nofill` -> now): High 4.35 -> 4.32, Low 4.11 -> 4.14, within the noise. Shots by `tests/camp_fill_shots.gd` (default camera and low at a gate).
+Tests: `camp3d_test` gains per theme the lane clear straight through, the guard group's 2 m, a light pair, a standard and a guard fire at the
+openings, and the budget. Open: the units' start boxes sit at the faces, so a gate beside a deployed line gets fewer pieces; the standard's
+banner is large against the breastwork; no device check.
+
+**Open.** No device check (phone or Tab S7; the breastwork's triangles are the cost to watch there); the gates are dressed now (above); the mirrored gate post and the door side of the lean-to were judged from shots only; a tent's disc test is coarse (a lean-to's
 corner can overlap a neighbour's); the scale 1.4 is by eye; smoke is two puffs a fire, not a weather-driven plume; the burnt section's
 ditch stays whole.
 
