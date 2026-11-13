@@ -2370,6 +2370,26 @@ kept, the single flash's near house 0.184 / 0.141); houses 40-75 m from the near
 flash alone showed no leak at 300 m even before. Cost (siege west_fort_storm, 6 lights, frame / render CPU / GPU ms): 4.25 / 1.33 / 0.76
 before, 4.55 / 1.43 / 0.71 after (noise). Shots: ~/.cache/sc_flash/shots/before.png and after.png (the same flash frame over the town).
 
+## Impact effects (as built, 2026-11-13)
+
+The owner: "We should also add some impact effects to the cannon balls and to the rock thrower projectile impact." View only (`game/impacts3d.gd`, 3D view; nothing under `sim/`, `campaign/` or `game/net/`; no hash, golden or pin moved).
+
+**Where the view learns of a landing.** The sim's fx ring (`BattleSim.fx_x / fx_y / fx_t / fx_k / fx_r / fx_h`, written by `_fx_add`, never hashed, never read by the sim) was already the source of the dust ring, the ball's hop and run and the stone's break (see "Men on the walk surface and stones with depth"). `Impacts3D._landed` now registers each ring slot the first time it sees it (`_regt` remembers the slot's `fx_t`) in a fixed pool of `IMP_MAX` = 24 records (the oldest dropped), each a kind, a size (ball or stone), the sim tick, the place, the height up a face and the shot's direction. Everything drawn from a record is a function of `sim.tick` minus its tick (10 ticks a second, as for the rest of the layer), so a replay or a joiner sees the same frames.
+
+**What each kind shows.**
+- Ball or stone on open ground (`IK_EARTH`): 7 (ball) or 10 (stone) dark clods thrown in a ring on ballistic arcs (`Overlay.FX_G`, 0.6-1.3 s up and down, then fading), one dust puff drifting with the weather's wind, a scar (soft dark blot with a darker core) that fades over 20 s (`SCAR_TICKS` 200; ball radius 1.8 m, stone 3.0 m). The stone's clods are bigger and a second, wider dust ring races out over the ground (to 6 m); its run, break into pieces and sinking are the existing `_stone_run`. The ball's hop and its puff are the sim's own (`fx_r`), unchanged.
+- In water (`IK_WATER`; the sea by the veg grid's `V_WATER`, the sea gate's `C_WATER`, a river's channel outside its ford): a white column of seven stacked spheres rising and thinning, six droplets falling round it, a foam ring and a foam puff; the tan dust ring and the resting ball or stone are not drawn there (it sank).
+- On a work's face (`FXK_STRIKE`, `FXK_BALL_STRIKE`; and a stone or ball landing on a wall's walk): the material is the obstacle cell just past the face (`obs_kind`): a gate or building gives brown splinters (8), stone (walls, towers, rock, cliff) pale chips (6), both thrown back and sideways and falling to the foot, with the existing dust burst. A ball stopped by open ground (`FXK_BALL_STRIKE` with no work) gives the earth burst. A stone striking open ground on its way shows nothing new. On men: the existing dust kick only, no gore.
+- Explosive stones (`FXK_BURST`, `FX_BLAST`): unchanged (flash, ring, smoke), already in the game's look.
+- Weather (`battle.wx_spec`, read once): mud darkens the clods (and whitens them under snow cover), and shrinks the dust (`dust_k` = 1 - 0.9 mud: a downpour has almost none; the existing dust ring is dimmed with it).
+- Sound: the existing `stone_impact` / `bolt_impact` / `burst` clips (`Battle._au_land`); nothing added. No screen shake.
+
+**Budgets.** Clods, chips and the column are spheres in the existing sphere MultiMesh (`SPH_MAX` 360 to 560), scars and rings are ground discs in the disc MultiMesh (`DISC_MAX` 300 to 360), dust the billboard puffs (`PUFF_MAX` 140 to 200): no node per impact. Records outside the view rect (grown 6 m) are skipped. Graphics Low draws only the cheap dust puff (and a single foam puff in water), no clods, scars or chips. `--impact-fx=0` turns the new records off (the bench's "before" and a testing aid).
+
+**Measured** (`tests/impact_shot.gd --sc=guns --pre=250 --bench=15`, 16 field guns against six pike blocks, 1280 x 720, vsync off, frame ms mean / p95, before -> after): High 5.61 / 7.58 -> 5.81 / 7.75, Low 5.21 / 7.03 -> 5.08 / 6.68 (24 records live at the peak; the layer's CPU 0.11 -> 0.34 ms a frame on High, 0.10 -> 0.13 on Low; the phone about 3-4 x). Shots: `~/.cache/sc_fx/shots/` (`tests/impact_shot.gd`: a landing found in the sim, or `--inject=water|wood|stone`).
+
+Open: the clods and column are plain spheres (a miniature's painted blobs, not particles); the ball's second and third bounces show only the sim's hop puff; a palisade reads as stone or wood by its cell kind only; the wind blows along +x as the rain's streaks lean (the sim has no wind); no device check.
+
 ## Organic wood edges (as built, 2026-11-12)
 
 The owner: "We have square corner cutouts of the forest when we are out in the field. This looks really unnatural." (a field

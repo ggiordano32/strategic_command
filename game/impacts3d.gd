@@ -19,10 +19,12 @@ const BoardView := preload("res://game/board_view.gd")
 const BattleSim := preload("res://sim/battle_sim.gd")
 const Overlay := preload("res://game/overlay.gd")
 const SoldierLayer := preload("res://game/soldier_layer.gd")
+const MapGen := preload("res://sim/mapgen.gd")
+const Quality := preload("res://game/quality.gd")
 
-const SPH_MAX := 360
-const DISC_MAX := 300
-const PUFF_MAX := 140
+const SPH_MAX := 560
+const DISC_MAX := 360
+const PUFF_MAX := 200
 const PUFF_STRIDE := 6
 const COL_STONE := Color(0.5, 0.47, 0.42)
 const COL_IRON := Color(0.17, 0.16, 0.16)
@@ -45,6 +47,34 @@ var n_disc := 0
 var n_puff := 0
 var n_fly := 0
 var us_total := 0
+## The impact pool (2026-11-13, "Impact effects"): the clods, splashes, splinters and scars of the balls and stones that landed, a fixed
+## ring of IMP_MAX records the view fills the first time it sees a sim landing (never state, never read by the sim: a replay or a late
+## joiner sees the same from the same ticks).
+const IMP_MAX := 24
+const IK_EARTH := 0        # a ball or stone on open ground (size: 0 ball, 1 stone)
+const IK_WATER := 1        # ... in the water: a white column
+const IK_STONE := 2        # a work's stone face: pale chips
+const IK_WOOD := 3         # a gate, a palisade or a building: splinters
+const SCAR_TICKS := 200.0  # a scar fades over 20 s
+var _ik := PackedInt32Array()
+var _isz := PackedInt32Array()
+var _it := PackedInt32Array()
+var _isd := PackedInt32Array()
+var _ipos := PackedVector3Array()   # x, z m; y the face height m (a strike) or 0
+var _idir := PackedVector2Array()
+var _ihead := 0
+var _regt := PackedInt32Array()
+var _wetk := PackedByteArray()
+var n_imp := 0                      # live records drawn the last frame (tests)
+var n_regd := 0                     # landings registered since the layer began (tests)
+var _low := false
+var _on := true   # --impact-fx=0 (a testing aid, and the bench's "before"): the 2026-11-13 effects off
+var _low_n := 0
+## The weather's reading (View-side: Battle.wx_spec): mud 0-1 darkens the clods and shrinks the dust, cover 0-1 whitens them, wind drifts the dust.
+var _mud := 0.0
+var _cover := 0.0
+var _wind := 0.0
+var dust_k := 1.0
 
 
 func setup(p_view) -> void:
@@ -80,6 +110,24 @@ func setup(p_view) -> void:
 	_disc.resize(DISC_MAX * 20)
 	disc_mmi = _mmi(dq, DISC_MAX, true, true, disc_mat, aabb)
 	puffs.resize(PUFF_MAX * PUFF_STRIDE)
+	_ik.resize(IMP_MAX)
+	_isz.resize(IMP_MAX)
+	_it.resize(IMP_MAX)
+	_isd.resize(IMP_MAX)
+	_ipos.resize(IMP_MAX)
+	_idir.resize(IMP_MAX)
+	_it.fill(-100000)
+	_regt.resize(maxi(ov.sim.fx_t.size(), 1))
+	_regt.fill(-99999)
+	_wetk.resize(_regt.size())
+	_low = Quality.is_low()
+	_on = not ("--impact-fx=0" in OS.get_cmdline_user_args())
+	var ws: Dictionary = view.battle.wx_spec if view.battle != null and view.battle.get("wx_spec") is Dictionary else {}
+	if not ws.is_empty():
+		_mud = clampf(float(ws.get("mud", 0.0)), 0.0, 1.0)
+		_cover = clampf(float(ws.get("cover", 0.0)), 0.0, 1.0)
+		_wind = clampf(float(ws.get("wind", 0.0)), 0.0, 1.0)
+	dust_k = clampf(1.0 - 0.9 * _mud, 0.0, 1.0) if _on else 1.0
 	ov.impacts3d = true
 
 
@@ -194,7 +242,12 @@ func update() -> void:
 	if sl != null:
 		now = float(sim.tick) - 1.0 + float(sl.alpha)
 	var vr: Rect2 = ov._view_rect()
+	_low_n += 1
+	if _low_n % 45 == 0:
+		_low = Quality.is_low()
 	_landed(sim, now, vr)
+	if _on:
+		_impacts(now, vr)
 	_effects(vr)
 	if sl != null:
 		_flights(sim, sl, now)
@@ -247,6 +300,16 @@ func _landed(sim, now: float, vr: Rect2) -> void:
 		var land_dm := 0
 		if sim.obs_on != 0 and (kind == BattleSim.FXK_STONE or kind == BattleSim.FXK_BURST):
 			land_dm = SoldierLayer.point_dm(sim, sim.fx_x[k], sim.fx_y[k])
+		var wet := false
+		if k < _regt.size():
+			if _regt[k] != sim.fx_t[k]:
+				_regt[k] = sim.fx_t[k]
+				_wetk[k] = 1 if (age <= 30.0 and _on and _register(sim, k, p, dir, kind, sd, land_dm)) else 0
+				if age > 30.0 and kind != BattleSim.FXK_STRIKE and kind != BattleSim.FXK_BALL_STRIKE and kind != BattleSim.FXK_BURST:
+					_wetk[k] = 1 if _water_at(sim, p) else 0
+			wet = _wetk[k] != 0
+		if wet and (kind == BattleSim.FXK_STONE or kind == BattleSim.FXK_BALL):
+			continue   # (it sank: the splash is the whole show)
 		if age <= Overlay.FX_TICKS and kind != BattleSim.FXK_STRIKE and kind != BattleSim.FXK_BALL_STRIKE:
 			_ring(p, age / Overlay.FX_TICKS, land_dm)
 		match kind:
@@ -268,12 +331,16 @@ func _landed(sim, now: float, vr: Rect2) -> void:
 func _ring(p: Vector2, f: float, land_dm: int) -> void:
 	var a := 0.85 * (1.0 - f)
 	var y := _gm(p.x, p.y) + float(land_dm) * 0.1
+	var dk := 0.35 + 0.65 * dust_k   # (rain and mud: a damp ring, less dust)
 	_plate(Vector3(p.x, y, p.y), 0.6 + 1.8 * f, Color(0.55, 0.45, 0.32, a * 0.55))
-	_plate(Vector3(p.x, y, p.y), 1.0 + 2.5 * f, Color(0.85, 0.75, 0.55, a), true)
+	_plate(Vector3(p.x, y, p.y), 1.0 + 2.5 * f, Color(0.85, 0.75, 0.55, a * dk), true)
+	if _low:
+		_puff(Vector3(p.x, y + 0.5 + 0.9 * f, p.y), 0.7 + 1.1 * f, 0.5 * (1.0 - f) * dust_k, 4.0)
+		return
 	for j in 3:
 		var ang := float(j) * 2.1 + p.x
 		var o := Vector2(cos(ang), sin(ang)) * (0.5 + 1.6 * f)
-		_puff(Vector3(p.x + o.x, y + 0.5 + 0.9 * f, p.y + o.y), 0.7 + 1.1 * f, 0.5 * (1.0 - f), 4.0 + float(j))
+		_puff(Vector3(p.x + o.x, y + 0.5 + 0.9 * f, p.y + o.y), (0.7 + 1.1 * f) * (0.6 + 0.4 * dust_k), 0.5 * (1.0 - f) * dust_k, 4.0 + float(j))
 
 
 ## A landed stone's (ball's) run (Overlay._stone_run in the scene).
@@ -412,3 +479,203 @@ func _effects(vr: Rect2) -> void:
 						var ang := float((sd + k * 7) % 11) * 0.57
 						var o := Vector2(cos(ang), sin(ang)) * r0 * (0.4 + 2.2 * minf(a * 3.0, 1.0))
 						_ball(Vector3(p.x + o.x, gy + 0.3 + 0.5 * (1.0 - minf(a * 3.0, 1.0)), p.y + o.y), 0.12, Color(0.35, 0.3, 0.24, 0.9 * (1.0 - a / 0.5)))
+
+
+# ------------------------------------------------------------------------------------------------ the impact effects (2026-11-13)
+
+## Is (p, metres) water: the sea (the settlement maps' 4 m cells) or the river's channel outside its ford. Read only.
+func _water_at(sim, p: Vector2) -> bool:
+	if sim.obs_on != 0 and sim.obs_kind(int(p.x * 1024.0), int(p.y * 1024.0)) == MapGen.C_WATER:
+		return true
+	if sim.riv_on != 0:
+		var g: Dictionary = sim.riv
+		var rl: Dictionary = sim.map_info["river"]
+		if int(rl["kind"]) == 0 and p.x >= float(int(rl["x0"])) and p.x <= float(int(rl["x1"])):
+			return false
+		return absf(p.y - MapGen.river_cy(g, int(p.x)) / 100.0) < float(int(g["hw"]))
+	if sim.veg_w > 0 and sim.riv_on == 0 and sim.veg.size() >= sim.veg_w * sim.veg_h:
+		var i := int(p.x) >> 2
+		var j := int(p.y) >> 2
+		if i >= 0 and j >= 0 and i < sim.veg_w and j < sim.veg_h:
+			return (sim.veg[j * sim.veg_w + i] & MapGen.V_WATER) != 0
+	return false
+
+
+## Enters a sim landing into the pool the first time the view sees it. Returns true when it came down in water.
+func _register(sim, k: int, p: Vector2, dir: Vector2, kind: int, sd: int, land_dm: int) -> bool:
+	if kind == BattleSim.FXK_BURST:
+		return false   # (an explosive stone has its blast: Overlay.FX_BLAST)
+	var ik := IK_EARTH
+	var sz := 1 if kind == BattleSim.FXK_STONE else 0
+	var h := 0.0
+	var water := false
+	match kind:
+		BattleSim.FXK_STONE, BattleSim.FXK_BALL:
+			if land_dm > 0:
+				ik = IK_STONE   # (on a wall's walk: chips)
+				h = float(land_dm) * 0.1
+			elif _water_at(sim, p):
+				ik = IK_WATER
+				water = true
+		_:
+			h = float(sim.fx_h[k]) * 0.1
+			sz = 0 if kind == BattleSim.FXK_BALL_STRIKE else 1
+			var q := p + dir * 1.0
+			var ok: int = sim.obs_kind(int(q.x * 1024.0), int(q.y * 1024.0)) if sim.obs_on != 0 else MapGen.C_OPEN
+			if ok == MapGen.C_OPEN or ok == MapGen.C_RUBBLE or ok == MapGen.C_DITCH:
+				if kind == BattleSim.FXK_STRIKE:
+					return false
+				ik = IK_EARTH
+			elif MapGen.is_gate(ok) or ok == MapGen.C_BUILDING:
+				ik = IK_WOOD
+			else:
+				ik = IK_STONE
+	add_record(ik, sz, sim.fx_t[k], p, h, dir, sd)
+	return water
+
+
+## One record into the pool (the oldest goes when it is full): kind IK_*, size 0 ball / 1 stone, the sim tick it landed, where (m), how
+## high on a face (m), the shot's direction, a seed. Also the tests' and the shot script's way in.
+func add_record(ik: int, sz: int, tick: int, p: Vector2, h: float, dir: Vector2, sd: int) -> void:
+	var f := _ihead
+	_ihead = (f + 1) % IMP_MAX
+	_ik[f] = ik
+	_isz[f] = sz
+	_it[f] = tick
+	_isd[f] = sd
+	_ipos[f] = Vector3(p.x, p.y, h)
+	_idir[f] = dir
+	n_regd += 1
+
+
+func _clod_col(j: int) -> Color:
+	var base := Color(0.34, 0.25, 0.16).lerp(Color(0.2, 0.15, 0.1), _mud)
+	base = base.lerp(Color(0.8, 0.82, 0.86), _cover * 0.7)
+	var v := 1.0 + 0.12 * float(posmod(j * 5, 3) - 1)
+	return Color(base.r * v, base.g * v, base.b * v)
+
+
+## Draws every live record (age in ticks, 10 a second): clods and a scar on open ground, a column in water, chips off a work's face.
+func _impacts(now: float, vr: Rect2) -> void:
+	var live := 0
+	for f in IMP_MAX:
+		var age := now - float(_it[f])
+		if age < 0.0 or age > SCAR_TICKS + 5.0:
+			continue
+		var pz := _ipos[f]
+		var p := Vector2(pz.x, pz.y)
+		if not vr.grow(6.0 * ppm).has_point(p * ppm):
+			continue
+		live += 1
+		var big := _isz[f] == 1
+		var sd := _isd[f]
+		var dir := _idir[f]
+		var gy := _gm(p.x, p.y)
+		match _ik[f]:
+			IK_EARTH:
+				_earth(p, gy, age, sd, big)
+			IK_WATER:
+				if not _low:
+					_splash(p, gy, age, sd, big)
+				else:
+					_puff(Vector3(p.x, gy + 0.6 + 0.04 * age, p.y), (1.0 if big else 0.7) * (1.0 + 0.1 * age), 0.55 * clampf(1.0 - age / 14.0, 0.0, 1.0), 1.0)
+			IK_STONE, IK_WOOD:
+				if not _low:
+					_chips(p, gy + pz.z, dir, age, sd, _ik[f] == IK_WOOD, big)
+	n_imp = live
+
+
+## A ball or stone on open ground: dark clods thrown up in a ring and falling, a drifting dust puff, a scar that fades over 20 s.
+func _earth(p: Vector2, gy: float, age: float, sd: int, big: bool) -> void:
+	var sk := 1.0 if big else 0.6
+	# the dust puff drifts with the wind (the weather's x axis, as the rain's streaks lean)
+	if age < 40.0 and dust_k > 0.12:
+		var f := age / 40.0
+		var drift := (0.02 + 0.12 * _wind) * age
+		_puff(Vector3(p.x + drift, gy + 0.5 + 1.4 * f * sk, p.y), (0.8 + 2.4 * f) * sk * (0.5 + 0.5 * dust_k), 0.5 * (1.0 - f) * dust_k, 4.0 + float(posmod(sd, 4)))
+	if _low:
+		return
+	# the scar: a dark blot with a darker core, then fading
+	if age < SCAR_TICKS:
+		var fa := clampf((SCAR_TICKS - age) / (SCAR_TICKS * 0.6), 0.0, 1.0)
+		var grow := minf(age / 4.0, 1.0)
+		var r := (3.0 if big else 1.8) * (0.6 + 0.4 * grow)
+		var sc := Color(0.09, 0.065, 0.04, 0.5 * fa * (1.0 - 0.3 * _cover))
+		_plate(Vector3(p.x, gy, p.y), r, sc)
+		_plate(Vector3(p.x, gy, p.y), r * 0.5, Color(0.05, 0.035, 0.02, 0.45 * fa))
+	if age > 60.0:
+		return
+	# the clods: ballistic, a ring of 7 (ball) or 10 (stone)
+	var n := 10 if big else 7
+	for j in n:
+		var h1 := posmod(sd * 31 + j * 17, 11)
+		var ang := float(j) * 2.399 + float(posmod(sd, 13)) * 0.5
+		var spd := (0.04 + 0.008 * float(h1)) * (1.3 if big else 1.0)
+		var vy := (0.34 + 0.04 * float(h1)) * (1.15 if big else 0.9)
+		var tf := 2.0 * vy / Overlay.FX_G
+		var t := minf(age, tf)
+		var h := maxf(vy * t - 0.5 * Overlay.FX_G * t * t, 0.0)
+		var q := p + Vector2(cos(ang), sin(ang)) * spd * t * 10.0 * 0.5
+		var a := clampf((tf + 28.0 - age) / 20.0, 0.0, 1.0)
+		var rr := (0.5 if big else 0.32) * (0.7 + 0.12 * float(h1 % 4))
+		var c := _clod_col(j)
+		c.a = a
+		_ball(Vector3(q.x, _gm(q.x, q.y) + h + rr * 0.6, q.y), rr, c, 0.75)
+	if big and age < 24.0:
+		# the stone's thud: a second, wider ring racing out over the ground
+		var f2 := age / 24.0
+		_plate(Vector3(p.x, gy, p.y), 1.5 + 4.5 * f2, Color(0.62, 0.52, 0.38, 0.5 * (1.0 - f2) * (0.4 + 0.6 * dust_k)), true)
+
+
+## A white column in the water: stacked spheres rising and thinning, droplets falling round it, a foam ring spreading.
+func _splash(p: Vector2, gy: float, age: float, sd: int, big: bool) -> void:
+	var sk := 1.5 if big else 1.0
+	var water_y := gy + 0.05
+	if age < 14.0:
+		var f := age / 14.0
+		var rise := sin(PI * minf(f * 1.15, 1.0))
+		var hmax := 3.2 * sk
+		for j in 7:
+			var jf := float(j) / 6.0
+			var cy := water_y + 0.2 + (hmax * rise) * jf
+			var r := (0.8 - 0.55 * jf) * sk * (0.4 + 0.6 * rise)
+			var wob := Vector2(cos(float(j) * 2.1 + float(sd)), sin(float(j) * 2.1 + float(sd))) * 0.12 * jf * sk
+			_ball(Vector3(p.x + wob.x, cy, p.y + wob.y), r, Color(0.9 - 0.04 * jf, 0.96, 1.0, 0.92 * (1.0 - f * f)), 1.0)
+	if age < 22.0:
+		for j in 6:
+			var ang := float(j) * 1.047 + float(posmod(sd, 9)) * 0.4
+			var vy := 0.28 + 0.03 * float(posmod(sd + j * 3, 5))
+			var tf := 2.0 * vy / Overlay.FX_G
+			var t := minf(age, tf)
+			var h := maxf(vy * t - 0.5 * Overlay.FX_G * t * t, 0.0)
+			var out := (0.06 + 0.012 * float(j % 3)) * t * 10.0 * 0.5 * sk
+			var q := p + Vector2(cos(ang), sin(ang)) * out
+			_ball(Vector3(q.x, water_y + h + 0.1, q.y), 0.22 * sk, Color(0.9, 0.96, 1.0, clampf((tf + 6.0 - age) / 6.0, 0.0, 1.0)), 1.0)
+	if age < 40.0:
+		var f3 := age / 40.0
+		_plate(Vector3(p.x, gy - 0.02, p.y), (0.8 + 3.2 * f3) * sk, Color(0.95, 0.98, 1.0, 0.7 * (1.0 - f3)), true)
+		_puff(Vector3(p.x, water_y + 0.9 + 1.4 * f3 * sk, p.y), (0.8 + 1.2 * f3) * sk, 0.5 * (1.0 - f3), 1.0)
+
+
+## Chips off a work's face: pale stone or brown splinters thrown back and sideways from the point of the strike, falling to the foot.
+func _chips(p: Vector2, hy: float, dir: Vector2, age: float, sd: int, wood: bool, big: bool) -> void:
+	if age > 40.0:
+		return
+	var side := Vector2(-dir.y, dir.x)
+	var n := 8 if wood else 6
+	for j in n:
+		var h1 := posmod(sd * 29 + j * 13, 9)
+		var lat := (float(j) / float(n - 1) - 0.5) * 2.0
+		var back := 0.03 + 0.012 * float(h1)
+		var vy := 0.16 + 0.025 * float(h1)
+		var gnd := _gm(p.x, p.y)
+		var t := age
+		var h := hy - gnd + vy * t - 0.5 * Overlay.FX_G * t * t
+		if h < 0.0:
+			h = 0.0
+			t = minf(age, (vy + sqrt(vy * vy + 2.0 * Overlay.FX_G * (hy - gnd))) / Overlay.FX_G)
+		var q := p - dir * back * t * 5.0 + side * lat * 0.05 * t * 5.0 * 1.4
+		var a := clampf((34.0 - age) / 14.0, 0.0, 1.0)
+		var c := Color(0.52, 0.36, 0.2, a) if wood else Color(0.72, 0.69, 0.62, a)
+		var rr := (0.2 if wood else 0.24) * (1.4 if big else 1.0) * (0.7 + 0.1 * float(h1 % 4))
+		_ball(Vector3(q.x, _gm(q.x, q.y) + h + rr, q.y), rr, c, 0.6 if wood else 0.9)
