@@ -68,8 +68,9 @@ const ENGINE := 5
 const GROUP_LABEL: Array[String] = ["Foot", "Spears", "Missile", "Horse", "Beasts", "Engines", "Support"]
 const GROUP_ICONS: Array[String] = ["cl_foot", "cl_spear", "cl_missile", "cl_horse", "cl_beast", "cl_engine", "men"]
 
-const TRAIT_ORDER: Array[String] = ["siege", "shock", "anti_cav", "fearsome", "ap", "long_range", "skirmish", "fire", "beast", "fast"]
+const TRAIT_ORDER: Array[String] = ["siege", "siege_foot", "shock", "anti_cav", "fearsome", "ap", "long_range", "skirmish", "fire", "beast", "fast"]
 const TRAIT_TEXT := {
+	"siege_foot": "Siege specialists: grenades break gates and clear walls and houses; weak in the open field.",
 	"siege": "Siege engine: batters and shoots from set-up positions; crews are fragile.",
 	"shock": "Shock: a charge knocks soldiers down; needs a run-up.",
 	"anti_cav": "Anti-cavalry: braces against charges or scares horses.",
@@ -82,7 +83,7 @@ const TRAIT_TEXT := {
 	"fast": "Fast: runs and manoeuvres quickly.",
 }
 const TRAIT_ICONS := {
-	"siege": "tr_siege", "shock": "tr_shock", "anti_cav": "tr_anti_cav", "fearsome": "tr_fearsome", "ap": "tr_ap",
+	"siege": "tr_siege", "siege_foot": "tr_siege", "shock": "tr_shock", "anti_cav": "tr_anti_cav", "fearsome": "tr_fearsome", "ap": "tr_ap",
 	"long_range": "tr_long_range", "skirmish": "tr_skirmish", "fire": "tr_fire", "beast": "tr_beast", "fast": "tr_fast",
 }
 const CLASS_TEXT: Array[String] = ["foot soldiers", "spears and pikes", "horsemen", "missile troops", "camels, elephants and dogs", "artillery and engines"]
@@ -96,6 +97,7 @@ static func traits(ty: int, faction: int = -1) -> Array[String]:
 	var mount := UT.stat(ty, "mount")
 	var shock := UT.stat(ty, "charge") >= 60
 	have["siege"] = cl == UT.CLS_ART
+	have["siege_foot"] = UT.key_of(ty) == "grenadiers"  # (2026-11-13: the grenadiers are the siege specialists)
 	have["shock"] = shock
 	have["anti_cav"] = UT.stat(ty, "brace") > 0 or UT.stat(ty, "vs_cav") > 0 \
 		or (UT.stat(ty, "scare_r") > 0 and UT.stat(ty, "scare_am") < 0)

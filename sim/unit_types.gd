@@ -1769,8 +1769,8 @@ const WEST_LATE: Array[Dictionary] = [
 		"key": "grenadiers", "role": "shock", "line": "grenadier", "pack": "west", "tier": 1, "name": "Grenadiers", "short": "Grenadier",
 		"icon": 24, "sprite": 0, "sprite_set": 27,
 		"size": 60, "files0": 15,
-		"what": "Elite foot with hand grenades",
-		"desc": "Tall picked men in fur caps who carry iron grenades and a sword. They lob a grenade over their own front into the enemy's ranks or a held house: it bursts 3 m wide, throws men down and shakes the whole unit, and four make a door give way. Four throws and they are swordsmen; stay clear of their own grenades and of any volley.",
+		"what": "Siege specialists: grenades break gates and clear walls and houses; weak in the open field",
+		"desc": "Siege specialists: grenades break gates and clear walls and houses; weak in the open field. Tall picked men in fur caps who carry iron grenades and a sword. They lob a grenade over their own front into the enemy's ranks or a held house: it bursts 3 m wide, throws men down and shakes the whole unit, and four make a door give way. Four throws and they are swordsmen; stay clear of their own grenades and of any volley.",
 		"good_vs": "Pike blocks and dense columns, men holding houses or a gate, anything standing still in range 25 m.",
 		"weak_vs": "Musket volleys and cannon before they close, cavalry, being caught reloading with nothing left to throw.",
 		"cls": CLS_MISSILE,  # (the sim runs the fire logic of CLS_MISSILE, cavalry and artillery only: a melee-trained man who throws is missile class; with ammo it stands off at 85 % of the range and throws, then closes)
@@ -1790,9 +1790,9 @@ const WEST_LATE: Array[Dictionary] = [
 		"m_speed": 2560,    # 25 m/s
 		"m_arc": 1, "m_lead": 90, "m_long": 50,
 		"m_fear": 80,       # a burst among them: culverins 80
-		"m_obj": 120,       # a door in a few throws (the grenade kind's obj gives about 96 a throw)
+		"m_obj": 90,        # was 120 (2026-11-13: siege specialists, the grenade cut a quarter on gates and buildings): a door in a handful of throws (the grenade kind's obj gives about 72 a throw)
 		"m_hgain": 100, "m_ak": 11,
-		"cost": 8,          # 480 a unit: musketeers 6 x 1.4
+		"cost": 11,         # 660 a unit (was 8, 480; owner 2026-11-13: the grenadiers are siege specialists)
 		"climb": 14,
 	},
 	{
@@ -2851,10 +2851,10 @@ const AMMO: Array[Dictionary] = [
 		"desc": "Cast lead sling bullets, a third of the bag: they hit harder and bite through some armour, at a shorter range."},
 	# (Caribbean batch 1, 2026-10-23) Grenade: the grenadiers' and boarding grenadiers' standard kind (a lobbed
 	# stone, m_kind 2): a burst 3 m round where it lands (aoe: every man in it struck, full damage at the
-	# centre to a third at the edge, the survivors thrown and down), no plough. obj 27 % of a stone against
-	# gates and towers (about 96 a throw: the row's m_obj 120 at the bolt's 80 per 100; a door in a few
-	# throws).
-	{"key": "grenade", "name": "Grenades", "short": "grenades", "base": -1, "share": 100, "dmg": 100, "obj": 27,
+	# centre to a third at the edge, the survivors thrown and down), no plough. obj 20 % of a stone (was 27) against
+	# gates and towers (about 72 a throw since 2026-11-13, was 97 with obj 27: 360 x obj %, the kind's obj is what
+	# the lobbed landing reads; a door in a handful of throws; the Brethren's boarding grenadiers share the kind).
+	{"key": "grenade", "name": "Grenades", "short": "grenades", "base": -1, "share": 100, "dmg": 100, "obj": 20,
 		"ap": 0, "pierce": 100, "range": 100, "rate": 100, "fear": 0, "blast": 3072, "fire": 0, "aoe": 1, "wagon": 0,
 		"desc": "Iron grenades with a slow match, lobbed over friends: a burst 3 m wide that throws men down."},
 	# Shell: the mortar's kind, a burst 4 m round; obj 111 % of a stone against gates, towers and walls

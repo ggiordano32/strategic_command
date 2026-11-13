@@ -5340,3 +5340,7 @@ the line (as built, 2026-11-13)"; only AI sides (`_think`), never a ship under t
   line's own fight), three sloops v galleon 114 unchanged (no line); wins unchanged in every AI v AI match-up, lengths
   4:10 -> 3:57 and 4:36 -> 4:23; the scripted engaging player wins 62 -> 66 (pairs) and 96 -> 102 (mixed) of 144. The
   AI engaging from 200 m instead of 165 m was tried and not built (battles half as long again, no fewer early strikes).
+
+## 86. England's grenadiers after the price change (2026-11-13)
+
+Grenadiers cost 660 a unit and are siege specialists (battle_sim.md "Grenadiers"). The campaign AI buys them by the mix weight of the `grenadier` line (3 of 100 for England), not by price or role: the price only decides whether the recruit fits the budget above the reserve, so England raises them for any army at the same rate and the build-up goal (Barracks 3, `AI_BUILDUP_LINES`) is unchanged. They are not tied to armies that besiege; that would need a siege-aware mix (`_counter_mix`-like), not built. The battle AI reads strength as men x `cost`, so a grenadier unit now counts 11/8 of what it did in odds and retreat tests; open-field results moved within noise. No AI code, tag or weight changed.

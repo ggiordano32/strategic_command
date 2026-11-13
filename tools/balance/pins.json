@@ -1,6 +1,6 @@
 {
  "_note": "the pins in force; docs/STATUS.md 'Verification pins' is the source of truth, keep this file equal to it",
- "_moved": "2026-11-12: rout losses, shattered armies, landless armies (campaign/crules.gd: version 10 only): rome10 and west10 moved; rome and west (format 6) unchanged",
+ "_moved": "2026-11-13: grenadiers 660 a unit and the grenade's gate damage cut a quarter (sim/unit_types.gd): west and west10 moved (some seeds), rome and rome10 unchanged",
  "rome": [
   "3251651c",
   "eb6e7624",
@@ -10,9 +10,9 @@
   "86ebeab9"
  ],
  "west": [
-  "8277dae7",
+  "3bd676db",
   "00284862",
-  "6611ca25",
+  "81e19e68",
   "20ab8d1b",
   "fda6bab2",
   "27303571"
@@ -27,10 +27,10 @@
  ],
  "west10": [
   "f8eebce3",
-  "47df2aec",
-  "5e54ea88",
+  "3e20aa51",
+  "aaf7f1ac",
   "587f96cc",
-  "85986786",
-  "f9151e2e"
+  "1af7f42d",
+  "2d2e3896"
  ]
 }

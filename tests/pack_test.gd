@@ -496,7 +496,7 @@ func _batch1() -> void:
 		and UT.ammo_stat(ak_gr, "aoe") == 1 and UT.ammo_stat(ak_sh, "aoe") == 1
 		and UT.stat(gr, "m_kind") == 2 and UT.stat(mo, "m_kind") == 2 and UT.stat(mo, "m_arc") == 1 and UT.stat(gr, "m_arc") == 1,
 		"batch 1: the grenade (3 m) and the shell (4 m) are bursting lobbed kinds")
-	_check(UT.stat(gr, "m_range") == 25 * 1024 and UT.stat(gr, "m_ammo") == 4 and UT.stat(gr, "m_reload") == 150 and UT.stat(gr, "m_obj") == 120
+	_check(UT.stat(gr, "m_range") == 25 * 1024 and UT.stat(gr, "m_ammo") == 4 and UT.stat(gr, "m_reload") == 150 and UT.stat(gr, "m_obj") == 90 and UT.ammo_stat(ak_gr, "obj") == 20 and UT.price_of(gr) == 660
 		and UT.stat(bg, "m_range") == 15 * 1024 and UT.stat(bg, "m_ammo") == 2
 		and UT.stat(mo, "m_range") == 300 * 1024 and UT.stat(mo, "m_min") == 60 * 1024 and UT.stat(mo, "m_reload") == 600
 		and UT.stat(mo, "m_obj") == 500 and UT.stat(mo, "walk") == 40 and UT.stat(mo, "deploy") == 240 and UT.stat(mo, "e_hp") == 320
@@ -612,10 +612,10 @@ func _batch2() -> void:
 	var mu := UT.index_of("musketeers")
 	var mi := UT.index_of("colonial_militia")
 	_check(UT.stat(ma, "morale") > UT.stat(mu, "morale") and UT.stat(ma, "m_ammo") < UT.stat(mu, "m_ammo") and UT.stat(ma, "m_reload") == UT.stat(mu, "m_reload")
-		and UT.price_of(ma) > UT.price_of(UT.index_of("grenadiers")) and UT.price_of(ma) < UT.price_of(mu)
+		and UT.price_of(ma) < UT.price_of(mu) and UT.price_of(mu) < UT.price_of(UT.index_of("grenadiers"))
 		and UT.size_of(mi) > UT.size_of(UT.index_of("w_pikemen")) and UT.stat(mi, "m_reload") > UT.stat(mu, "m_reload")
 		and CState.upkeep_of(mi) * 2 <= CState.upkeep_of(mu) + 10 and CState.upkeep_of(mi) * 2 >= CState.upkeep_of(mu) - 10,
-		"batch 2: marines between musketeers and grenadiers in cost, steadier, fewer rounds; the militia the biggest foot unit at half the upkeep")
+		"batch 2: marines under the musketeers, and they under the grenadiers (660 since 2026-11-13), in cost, steadier, fewer rounds; the militia the biggest foot unit at half the upkeep")
 	var cheapest := true
 	for t in UT.TYPES.size():
 		if UT.pack_of(t) == "west" and UT.price_of(t) > 0 and UT.key_of(t) != "w_slingers" and UT.price_of(t) <= UT.price_of(UT.index_of("w_slingers")):

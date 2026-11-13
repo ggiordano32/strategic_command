@@ -3813,8 +3813,11 @@ ambush, arcing fire, no shooting on the move) except two small traits noted belo
 
 - **Grenadiers** (England; Barracks 3): elite foot (attack and morale between rodeleros and cutlass men, armour
   light) with a lobbed grenade: `m_kind` arc, `m_range` 25 m, `m_min` 6 m, blast radius 3 m (the `blast` ammo stat),
-  4 grenades, reload 15 s, `m_obj` enough to hurt a door in a few throws; the answer to pike blocks, held buildings
-  and a gate's press. Played: brought up behind the shot, thrown in at the moment of contact.
+  4 grenades, reload 15 s, the grenade kind's `obj` 20 (72 a throw at a gate; 27, 97 a throw, until 2026-11-13); the answer to pike blocks, held buildings
+  and a gate's press. Played: brought up behind the shot, thrown in at the moment of contact. **Siege specialists** (owner
+  2026-11-13): 660 a unit (cost 11 a man, was 8), the grenade's gate and building damage cut a quarter, men damage, range,
+  ammunition and fear unchanged; the card says "Siege specialists: grenades break gates and clear walls and houses; weak in
+  the open field" and the recruit row carries a Siege specialists trait. The measure behind it: `docs/history/2026-11.md`.
 - **Dragoons** (England and France; Stables 2 + Range 1): horse-paced foot: `cls` cav for pace and footprint, a
   musket at twice the musketeers' reload, no fire on the move (the sim's rule), weak in melee, cheap to lose. Played:
   the flank-and-harass piece, a line of fire where the foot cannot be in time.
@@ -3850,13 +3853,13 @@ Seven rows after the heavy gun in `UnitTypes.WEST_LATE` (so every earlier index,
 included, is unchanged; `pack_test _batch1`), sprite sets 27-33 of `art_pipeline.md`, two new ammunition kinds appended
 to `AMMO` (indices 11 and 12; `grenade` and `shell`, both standard kinds, `base` -1, `aoe` 1: every man within the
 burst is struck, full damage at the centre to a third at the edge, the survivors thrown and down, no plough). Their
-`obj` is the stone's gate / tower damage (360) times 27 % and 111 %: about 96 and 400 a hit, the row's `m_obj` (120,
+`obj` is the stone's gate / tower damage (360) times 20 % (27 until 2026-11-13) and 111 %: about 72 and 400 a hit, the row's `m_obj` (90,
 500) at the bolt's 80 per 100. The row `m_obj` itself is stored for the destruction build; the lobbed landing reads
 the kind's `obj`, not the row's.
 
 | Row (key) | Line, tier | Buildings | Who | Men, cost | Melee | Missile |
 |---|---|---|---|---|---|---|
-| Grenadiers (`grenadiers`) | `grenadier`, 1 | Barracks 3 (West Barracks has 3 levels) | England | 60, 8 (480 a unit) | attack 41, defence 30, armour 5, hp 95, morale 900, walk 1.45 / run 4.1 | grenade: 25 m, min 6 m, 4 a man, reload 15 s, damage 150, burst 3 m, fear 80, `m_obj` 120 |
+| Grenadiers (`grenadiers`) | `grenadier`, 1 | Barracks 3 (West Barracks has 3 levels) | England | 60, 11 (660 a unit; 8, 480 until 2026-11-13) | attack 41, defence 30, armour 5, hp 95, morale 900, walk 1.45 / run 4.1 | grenade: 25 m, min 6 m, 4 a man, reload 15 s, damage 150, burst 3 m, fear 80, `m_obj` 90 (stored; the lobbed landing reads the kind's `obj` 20) |
 | Dragoons (`dragoons`) | `dragoon`, 1 | Stables 2 + Range 1 | England, France | 40, 10 (400) | cls cav, mount horse, attack 26, defence 24, charge 25, hp 130, walk 2.2 / run 8.6 (lancers') | musket as the musketeers' (120 m, damage 120, 20 a man) at reload 24 s (twice), `m_gun`, no fire on the move |
 | Coureurs des Bois (`coureurs`) | `buccaneer`, 2 | Range 2 | France | 50, 8 (400) | as buccaneers (attack 28, morale 680), `cover` 1, skirmishing | buccaneer musket (140 m, 130, `m_spread2` 100), 22 rounds (buccaneers 24); `woods_pct` 45 (native warriors and bowmen 60 were the best) |
 | Boarding Grenadiers (`boarding_grenadiers`) | `heavy`, 2 | Barracks 2 | the Brethren | 60, 7 (420) | the cutlass men's exactly (40 / 26, armour 3, hp 90, morale 700, cover) | grenade: 15 m, min 3 m, 2 a man, reload 12 s |
@@ -4023,7 +4026,7 @@ Seven rows after the mortar in `UnitTypes.WEST_LATE` (every earlier index unchan
 - **Marines.** Melee the musketeers' (22 / 18, damage 26) plus a quarter: 28 / 22, damage 32; armour 5 (musketeers 4); hp
   90 (85); morale 740, a step above the musketeers' 640 and a little under the cutlass men's 700-plus rows (the boarding
   grenadiers 700; the step is 100). The musket is the musketeers' (range, damage, reload 12 s, accuracy), rounds 16 (20).
-  Cost 7 a man in a unit of 80 = 560, between the musketeers (6 a man, 600 a unit) and the grenadiers (8 a man, 480 a
+  Cost 7 a man in a unit of 80 = 560, between the musketeers (6 a man, 600 a unit) and the grenadiers (then 8 a man, 480 a
   unit) on both measures. The deck bonus of `DECK_CREWS`: a marine kit in `ST.DECK_LINE_SHOT` (`marine`: 30 % hits, 7
   cells, 2 volleys, reload 100 ticks, against the musket line's 26 / 7 / 2 / 120); the militia's (`militia`: 20 / 7 / 2 /
   160) is worse. (The Brethren's / nations' `DECK_CREWS` sailors' kits are unchanged: the bonus belongs to the troops'
