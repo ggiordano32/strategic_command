@@ -46,13 +46,13 @@ func _set_of(key: String) -> int:
 
 
 ## cells2 of a set: [rest, crouch, attack2, fall, kind]
-func _c2(set: int) -> Array:
-	var p := int(SpriteOb.cells2[set >> 2][set & 3])
+func _c2(si: int) -> Array:
+	var p := int(SpriteOb.cells2[si >> 2][si & 3])
 	return [p & 15, (p >> 4) & 15, (p >> 8) & 15, (p >> 12) & 15, (p >> 16) & 15, (p >> 20) & 15]
 
 
-func _counts(set: int) -> Array:
-	var p := int(SpriteOb.cells[set].w)
+func _counts(si: int) -> Array:
+	var p := int(SpriteOb.cells[si].w)
 	return [p & 15, (p >> 4) & 15, (p >> 8) & 15, (p >> 12) & 15, (p >> 16) & 15, (p >> 20) & 15]
 
 
@@ -101,16 +101,16 @@ func _tables() -> void:
 	for si in SpriteAtlas.SETS.size():
 		var key: String = SpriteAtlas.SETS[si]
 		var got := _c2(si + 1)
-		var exp := []
+		var want := []
 		for a in ["rest", "crouch", "attack2", "fall", "gallop"]:
 			var us: Array = spec["actions"][a]["units"]
-			exp.append(int(spec["actions"][a]["frames"]) if key in us else 0)
-		if got.slice(0, 5) != exp:
+			want.append(int(spec["actions"][a]["frames"]) if key in us else 0)
+		if got.slice(0, 5) != want:
 			bad += 1
-			print("  counts of ", key, " ", got, " want ", exp)
-		if exp[0] > 0:
+			print("  counts of ", key, " ", got, " want ", want)
+		if want[0] > 0:
 			feet += 1
-		if exp[4] > 0:
+		if want[4] > 0:
 			mounts += 1
 	_check(bad == 0 and feet >= 34 and mounts >= 9, "every foot set (%d) has rest 8, crouch 4, attack2 4, fall 6 and every mounted set (%d) gallop 6, nothing else does" % [feet, mounts])
 	_check(_c2(_set_of("musketeers"))[5] == 1 and _c2(_set_of("archers"))[5] == 2 and _c2(_set_of("legionaries"))[5] == 0, "kinds: musket 1, bow 2, melee 0")
@@ -320,7 +320,7 @@ func _expect_on(r: Dictionary, label: String) -> void:
 	for c in [1, 2, 3]:
 		_check(_acts(r["standing"][c]) == [6] and _frs(r["standing"][c], 6).size() >= 3, "%s: unit %d rests, each man on his own frame %s" % [label, c, str(_frs(r["standing"][c], 6))])
 		var kn: Array = _acts(r["kneel"][c])
-		_check(kn == [7] and _frs(r["kneel"][c], 7).filter(func(f): return f >= 2).size() == _frs(r["kneel"][c], 7).size(), "%s: unit %d holds the kneel (crouch frames 2-3: %s)" % [label, c, str(_frs(r["kneel"][c], 7))])
+		_check(kn == [7] and _frs(r["kneel"][c], 7).filter(func(fr): return fr >= 2).size() == _frs(r["kneel"][c], 7).size(), "%s: unit %d holds the kneel (crouch frames 2-3: %s)" % [label, c, str(_frs(r["kneel"][c], 7))])
 		var d0: Array = _acts(r["down0"][c])
 		_check(d0.has(6) or (d0.has(7) and _frs(r["down0"][c], 7).has(0)), "%s: unit %d begins going down (%s)" % [label, c, str(d0)])
 		_check(_acts(r["run"][c]) == [1], "%s: foot unit %d runs on the walk frames" % [label, c])

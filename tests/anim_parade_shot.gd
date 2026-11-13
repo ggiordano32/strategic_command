@@ -54,7 +54,7 @@ func _place() -> void:
 		var pg: int = u / (COLS * ROWS)
 		var k: int = u % (COLS * ROWS)
 		var cx: float = 20.0 + (k % COLS) * DX
-		var cy: float = 20.0 + pg * 50 + (k / COLS) * DY
+		var cy: float = 20.0 + pg * 50 + int(k / float(COLS)) * DY
 		var ty: int = rows_of_set[u][1]
 		var beast: bool = UT.stat(ty, "sprite_set") in [4, 9, 10, 11, 21, 22, 28, 34, 48]
 		var sp := 3.2 if UT.stat(ty, "sprite_set") in [9, 10, 11] else (2.0 if beast else 1.2)
@@ -98,7 +98,7 @@ func _run() -> void:
 		var pg := i / (COLS * ROWS)
 		var k := i % (COLS * ROWS)
 		var ty: int = rows_of_set[i][1]
-		units.append(Scenarios.unit(i % 2, ty, mini(UT.size_of(ty), 10), 20 + (k % COLS) * DX, 20 + pg * 50 + (k / COLS) * DY, Scenarios.FACE_DOWN, 6))
+		units.append(Scenarios.unit(i % 2, ty, mini(UT.size_of(ty), 10), int(20 + (k % COLS) * DX), int(20 + pg * 50 + int(k / float(COLS)) * DY), Scenarios.FACE_DOWN, 6))
 	b = Battle.new()
 	b.custom_scenario = {"width_m": 80, "height_m": 20 + pages * 50, "ai_sides": [], "units": units, "orders": [], "terrain": {"kind": Terrain.K_ROLLING, "relief_m": 1}}
 	b.seed_value = 1
