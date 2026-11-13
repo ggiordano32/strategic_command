@@ -33,7 +33,7 @@ MAT.update({
     "ochre": [0.9, 0.7, 0.36], "pastel_blue": [0.62, 0.76, 0.84], "pastel_green": [0.68, 0.82, 0.62],
     "glass": [0.98, 0.9, 0.55], "brick": [0.72, 0.38, 0.28], "cobble": [0.72, 0.68, 0.6],
     "palisade": [0.62, 0.45, 0.26], "sail_dark": [0.84, 0.8, 0.68], "hull_dk": [0.3, 0.2, 0.13],
-    "hull_lt": [0.62, 0.42, 0.24], "ship_gold": [0.95, 0.78, 0.22], "canoe": [0.52, 0.33, 0.18],
+    "hull_lt": [0.62, 0.42, 0.24], "ferry_deck": [0.86, 0.74, 0.52], "ship_gold": [0.95, 0.78, 0.22], "canoe": [0.52, 0.33, 0.18],
 })
 
 
@@ -854,21 +854,21 @@ def ferry_parts():
     pts = [[-L * 0.5, -B * 0.34], [-L * 0.36, -B * 0.5], [L * 0.36, -B * 0.5], [L * 0.5, -B * 0.34], [L * 0.5, B * 0.34],
            [L * 0.36, B * 0.5], [-L * 0.36, B * 0.5], [-L * 0.5, B * 0.34]]
     p += [part("poly", None, "hull_lt", pts=pts, z0=-0.6, z1=H, sc0=0.72, sc1=1.0),
-          part("wall", None, "hull_dk", pts=pts, closed=True, t=0.45, h=0.75, z0=H),
-          box([0, 0, H], [L * 0.86, B * 0.8, 0.25], "dark_wood", ol=0)]
+          part("wall", None, "hull_lt", pts=pts, closed=True, t=0.45, h=0.75, z0=H),
+          box([0, 0, H], [L * 0.86, B * 0.8, 0.25], "ferry_deck", ol=0)]
     # a faction band along each side under the rail
     for sd in (-1, 1):
         p.append(box([0, sd * (B * 0.5 + 0.05), H - 0.55], [L * 0.7, 0.14, 0.45], "primary", ol=0))
     # the ramps: a sloping gangway over each end
     for e in (-1, 1):
-        p.append(box([e * (L * 0.5 + 0.9), 0, H - 0.5], [3.2, B * 0.5, 0.3], "dark_wood", r=[0, e * 16, 0]))
+        p.append(box([e * (L * 0.5 + 0.9), 0, H - 0.5], [3.2, B * 0.5, 0.3], "ferry_deck", r=[0, e * 16, 0]))
         for sd in (-1, 1):
             p.append(cyl([e * (L * 0.5 - 0.5), sd * B * 0.3, H], 0.26, 1.7, "hull_dk", n=6))
     # the mast, forward of the middle, the sail brailed up to its yard
     mx = L * 0.14
     p.append(cyl([mx, 0, H], 0.36, mast, "dark_wood", n=6))
     p.append(cyl([mx, B * 0.8, H + mast * 0.82], 0.24, B * 1.6, "dark_wood", n=6, r=[90, 0, 0]))
-    p.append(cyl([mx, B * 0.7, H + mast * 0.82 - 0.55], 0.5, B * 1.4, "sail", n=8, r=[90, 0, 0], ol=0))
+    p.append(cyl([mx, B * 0.7, H + mast * 0.82 - 0.75], 0.85, B * 1.4, "sail", n=8, r=[90, 0, 0], ol=0))
     p.append(cone([mx, 0, H + mast], 0.3, 0.9, "ship_gold", n=5, ol=0))
     # the awning amidships aft: four posts and a ridged cloth in the faction's colour
     ax = -L * 0.16

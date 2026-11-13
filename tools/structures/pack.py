@@ -192,7 +192,7 @@ def main_oblique():
 def main_append():
     """--append NAME_PREFIX[,..]: packs only the renders whose key starts with a prefix into the committed atlases,
     on new shelves below the last one (the atlas grows to the next multiple of 64 rows); every existing pixel, rect and anchor
-    stays as it is and the sprite table is extended in place. For adding a few entries without re-rendering the lot."""
+    stays as it is and the sprite table is extended in place (a key already packed is replaced in its old slot when the new crop fits it, else moved to a new shelf). For adding a few entries without re-rendering the lot."""
     from PIL import Image
     frames = os.path.join(arg("--frames", os.path.join(HERE, "_frames")), "D")
     out = arg("--out", os.path.join(ROOT, "assets", "minis"))
@@ -226,6 +226,10 @@ def main_append():
         place = []
         for s in sorted(sprites, key=lambda s: -s[1].shape[0]):
             h, w = s[1].shape[:2]
+            if s[0] in tab and w <= tab[s[0]][2] and h <= tab[s[0]][3]:   # a re-render that fits its old slot replaces it there
+                ox, oy, ow, oh = tab[s[0]][:4]
+                shade[oy:oy + oh, ox:ox + ow] = 0; mask[oy:oy + oh, ox:ox + ow] = 0
+                place.append((s, ox, oy)); continue
             if x + w + GUT > W:
                 x, y, rowh = 0, y + rowh + GUT, 0
             place.append((s, x, y)); x += w + GUT; rowh = max(rowh, h)

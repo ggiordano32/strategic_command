@@ -108,4 +108,4 @@ only (roofs and walls stay matte), contrast and saturation x 1.10. Rebuild: rend
 
 `ship_ferry__h0..7` and `p_ferry_stage__y0..7` (gen_spec.py `ferry_parts`). To add a few entries without re-rendering everything: render only them
 (`build.py --structs a,b,... --styles D --sizes 128,64 --out DIR`, then `--sizes 300,140` into the same DIR), then
-`python3 tools/structures/pack.py --frames DIR --append ship_ferry,p_ferry_stage` (new shelves below the last, existing sprites unmoved) and `godot --headless --import`.
+`python3 tools/structures/pack.py --frames DIR --append ship_ferry,p_ferry_stage` (new shelves below the last, existing sprites unmoved; a key already packed is replaced in its old slot when the new crop fits, as the ferry's lighter re-render of 2026-11-13 was) and `godot --headless --import`.

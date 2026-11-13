@@ -505,15 +505,20 @@ def b_work_rome(m):
     L = LEN_WORK
     bank(m, L, [(-1.1, 0), (-0.75, 0.55), (-0.35, 0.6), (-0.3, 1.0), (0.3, 1.0), (0.55, 0.62), (0.9, 0.3), (1.3, 0)], "turf", "earth")
     rng = np.random.default_rng(21)
+    # the cut turves of the outer face: pale courses, so the bank reads as built and not as a dark strip
+    for j, (y, z) in enumerate(((0.36, 0.86), (0.66, 0.53))):
+        for k in range(5):
+            x = -L / 2 + L * (k + 0.5 + 0.5 * (j % 2)) / 5.5
+            m.box((x, y, z), (0.78, 0.13, 0.2), "pale")
     n = 11
     for k in range(n):
         x = -L / 2 + L * (k + 0.5) / n + rng.uniform(-0.05, 0.05)
-        stake(m, (x, 0.75, 0.05), (x + rng.uniform(-0.05, 0.05), 1.95 + rng.uniform(-0.1, 0.12), 0.32 + rng.uniform(-0.04, 0.06)), 0.11)
-    m.bar((-L / 2, 1.45, 0.2), (L / 2, 1.45, 0.2), 0.07, "wood_dk", sides=4)
+        stake(m, (x, 0.75, 0.05), (x + rng.uniform(-0.05, 0.05), 2.05 + rng.uniform(-0.1, 0.12), 0.32 + rng.uniform(-0.04, 0.06)), 0.15, "pale", 0.34)
+    m.bar((-L / 2, 1.5, 0.22), (L / 2, 1.5, 0.22), 0.09, "wood", sides=4)
     for k in range(4):   # the pila muralia lashed in crosses on the outer slope
         x = -L / 2 + L * (k + 0.5) / 4
-        stake(m, (x - 0.35, 0.4, 0.75), (x + 0.3, 1.15, 1.25), 0.07, "wood_dk", 0.22)
-        stake(m, (x + 0.35, 0.4, 0.75), (x - 0.3, 1.15, 1.25), 0.07, "wood_dk", 0.22)
+        stake(m, (x - 0.35, 0.4, 0.75), (x + 0.3, 1.15, 1.25), 0.08, "wood", 0.22)
+        stake(m, (x + 0.35, 0.4, 0.75), (x - 0.3, 1.15, 1.25), 0.08, "wood", 0.22)
 
 
 def b_work_wattle(m):
@@ -621,10 +626,13 @@ def b_gate_euro(m):
     m.bar((0, 1.9, 0), (0.45, 2.4, 0), 0.04, "iron", sides=4)
     lantern(m, (0.6, 1.95, 0), 0.2)
     m.bar((0.6, 2.4, 0), (0.6, 2.3, 0), 0.03, "iron", sides=3)
-    # the sentry box beside it
-    m.box((-0.2, 1.05, -1.0), (0.9, 2.1, 0.9), "white")
-    lathe(m, (-0.2, 2.1, -1.0), [(0.72, 0), (0.0, 0.6)], 4, "mask", F, a0=math.pi / 4)
-    quad(m, [(0.26, 0, -0.7), (0.26, 0, -1.3), (0.26, 1.8, -1.3), (0.26, 1.8, -0.7)], "dark")
+    # the sentry box beside it: planked, a band and a pointed roof in the colours, an open dark doorway
+    m.box((-0.2, 1.0, -1.0), (0.9, 2.0, 0.9), "wood")
+    m.box((-0.2, 1.72, -1.0), (0.94, 0.24, 0.94), "mask", F)
+    m.box((-0.2, 0.12, -1.0), (0.96, 0.24, 0.96), "wood_dk")
+    lathe(m, (-0.2, 2.0, -1.0), [(0.76, 0), (0.0, 0.7)], 4, "mask", F, a0=math.pi / 4)
+    lathe(m, (-0.2, 2.7, -1.0), [(0.07, 0), (0.07, 0.1), (0.0, 0.18)], 5, "gold")
+    quad(m, [(0.26, 0.24, -0.72), (0.26, 0.24, -1.28), (0.26, 1.55, -1.28), (0.26, 1.55, -0.72)], "dark")
 
 
 def b_gate_pirate(m):

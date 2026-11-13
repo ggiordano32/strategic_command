@@ -69,8 +69,8 @@ const TRACK_GAP_VILLAGE := 8.0     # map px cleared round a settlement's centre
 const TRACK_GAP_TOWN := 11.0
 const TRACK_GAP_CITY := 14.0
 const COL_LANE_TABLE := Color(0.93, 0.97, 1.0, 0.38)
-const COL_FERRY := Color(1.0, 0.93, 0.7, 0.62)         # the ferry lanes (ferries.gd): short dashes, a warmer cream
-const COL_FERRY_TABLE := Color(1.0, 0.92, 0.72, 0.6)
+const COL_FERRY := Color(1.0, 0.93, 0.7, 0.9)         # the ferry lanes (ferries.gd): short dashes, a warmer cream
+const COL_FERRY_TABLE := Color(1.0, 0.92, 0.72, 0.88)
 const LANE_TABLE_DASH := 6.0
 const LANE_TABLE_GAP := 5.0
 const LANE_TABLE_W := 1.5
@@ -2239,8 +2239,8 @@ static func draw_ferry_lane(ci: CanvasItem, pts: PackedVector2Array, lw: float, 
 	var segs := dash_polyline(pts, Ferries.LANE_DASH * lw, Ferries.LANE_GAP * lw)
 	if segs.size() >= 2:
 		if tbl:
-			ci.draw_multiline(segs, Color(0.05, 0.12, 0.2, 0.12), (LANE_TABLE_W + 1.6) * lw, true)
-		ci.draw_multiline(segs, COL_FERRY_TABLE if tbl else COL_FERRY, (LANE_TABLE_W + 0.4 if tbl else LANE_W + 0.6) * lw, true)
+			ci.draw_multiline(segs, Color(0.05, 0.12, 0.2, 0.3), (LANE_TABLE_W + 2.2) * lw, true)
+		ci.draw_multiline(segs, COL_FERRY_TABLE if tbl else COL_FERRY, (LANE_TABLE_W + 1.0 if tbl else LANE_W + 1.2) * lw, true)
 	if not tbl and pts.size() >= 4:
 		var m := pts.size() / 2
 		var d := (pts[mini(m + 2, pts.size() - 1)] - pts[maxi(m - 2, 0)]).normalized()
