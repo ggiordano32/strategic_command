@@ -842,6 +842,65 @@ for kind in GALLEYS:
     DEFS["ship_%s_def" % kind] = parts
 
 
+# ---------------------------------------------------------------- the ferry (2026-11-13)
+# Rome's two crossings (Venetia - Illyria, Numidia - Mauretania) are ferries on the map: a broad flat-bottomed barge
+# (a ponto) that carries an army over, and a landing stage at each shore (the piece p_ferry_stage below).
+def ferry_parts():
+    """A beamy, low, double-ended barge: a flat deck with a ramp at each end, a short mast with the sail brailed up to
+    its yard, a pair of steering oars on the quarters, four sweeps a side, an awning in the faction's colour amidships
+    and the army's baggage under it (a cart, casks, sacks)."""
+    L, B, H, mast = 22.0, 8.0, 1.5, 9.0
+    p = []
+    pts = [[-L * 0.5, -B * 0.34], [-L * 0.36, -B * 0.5], [L * 0.36, -B * 0.5], [L * 0.5, -B * 0.34], [L * 0.5, B * 0.34],
+           [L * 0.36, B * 0.5], [-L * 0.36, B * 0.5], [-L * 0.5, B * 0.34]]
+    p += [part("poly", None, "hull_lt", pts=pts, z0=-0.6, z1=H, sc0=0.72, sc1=1.0),
+          part("wall", None, "hull_dk", pts=pts, closed=True, t=0.45, h=0.75, z0=H),
+          box([0, 0, H], [L * 0.86, B * 0.8, 0.25], "dark_wood", ol=0)]
+    # a faction band along each side under the rail
+    for sd in (-1, 1):
+        p.append(box([0, sd * (B * 0.5 + 0.05), H - 0.55], [L * 0.7, 0.14, 0.45], "primary", ol=0))
+    # the ramps: a sloping gangway over each end
+    for e in (-1, 1):
+        p.append(box([e * (L * 0.5 + 0.9), 0, H - 0.5], [3.2, B * 0.5, 0.3], "dark_wood", r=[0, e * 16, 0]))
+        for sd in (-1, 1):
+            p.append(cyl([e * (L * 0.5 - 0.5), sd * B * 0.3, H], 0.26, 1.7, "hull_dk", n=6))
+    # the mast, forward of the middle, the sail brailed up to its yard
+    mx = L * 0.14
+    p.append(cyl([mx, 0, H], 0.36, mast, "dark_wood", n=6))
+    p.append(cyl([mx, B * 0.8, H + mast * 0.82], 0.24, B * 1.6, "dark_wood", n=6, r=[90, 0, 0]))
+    p.append(cyl([mx, B * 0.7, H + mast * 0.82 - 0.55], 0.5, B * 1.4, "sail", n=8, r=[90, 0, 0], ol=0))
+    p.append(cone([mx, 0, H + mast], 0.3, 0.9, "ship_gold", n=5, ol=0))
+    # the awning amidships aft: four posts and a ridged cloth in the faction's colour
+    ax = -L * 0.16
+    for a in (-1, 1):
+        for b in (-1, 1):
+            p.append(cyl([ax + a * 3.2, b * B * 0.3, H], 0.16, 2.9, "dark_wood", n=5, ol=0))
+    p.append(roof([ax, 0, H + 2.9], [7.4, B * 0.74, 1.3], "primary", ridge=1.0))
+    # the baggage under it: a cart, casks, sacks
+    p += [box([ax - 0.6, -0.9, H + 0.25], [3.0, 1.6, 0.9], "hull_lt"),
+          cyl([ax - 1.6, -1.9, H + 0.6], 0.62, 0.35, "hull_dk", n=8, r=[90, 0, 0], ol=0),
+          cyl([ax + 0.4, -1.9, H + 0.6], 0.62, 0.35, "hull_dk", n=8, r=[90, 0, 0], ol=0),
+          cyl([ax + 1.9, 1.3, H + 0.25], 0.6, 1.2, "hull_dk", n=8), cyl([ax + 0.7, 1.6, H + 0.25], 0.6, 1.2, "hull_dk", n=8),
+          sph([ax - 1.8, 1.5, H + 0.6], [0.8, 0.6, 0.45], "sail", ol=0), sph([ax - 2.6, 0.9, H + 0.55], [0.7, 0.6, 0.4], "sail", ol=0)]
+    # two steering oars on the quarters, their blades in the water
+    for sd in (-1, 1):
+        p.append(cyl([-L * 0.42, sd * (B * 0.42), H + 1.4], 0.14, 5.2, "dark_wood", n=4, r=[sd * 150, 0, 18], ol=0))
+        p.append(box([-L * 0.5 - 0.5, sd * (B * 0.5 + 1.1), -0.3], [1.4, 0.2, 0.9], "dark_wood", ol=0))
+    # sweeps: four a side forward, angled out and down to the water
+    for k in range(4):
+        x = L * 0.02 + k * 2.3
+        for sd in (-1, 1):
+            p.append(cyl([x, sd * (B * 0.5 - 0.1), H + 0.5], 0.1, 5.0, "dark_wood", n=4, r=[-sd * 118, 0, 0], ol=0))
+    return p, L * 0.5 + 3.4, int(mast + H + 3)
+
+
+_fp, _fhw, _fz = ferry_parts()
+for hd in range(8):
+    add("ship_ferry__h%d" % hd, [{"use": "ship_ferry_def", "p": [0, 0, 0], "r": 45.0 * hd}],
+        [-_fhw * 1.2, -_fhw * 1.2, _fhw * 1.2, _fhw * 1.2, _fz], zex=1.45, nm="ferry h%d" % hd)
+DEFS["ship_ferry_def"] = _fp
+
+
 # ---------------------------------------------------------------- pieces (the overworld kit, 2026-10-15)
 # Single pieces for game/campaign/town_plan.gd / town_layer.gd: houses, churches, walls, quays ... each at
 # 8 yaws (k * 45 deg anticlockwise from "front towards south (-y)"; pieces symmetric under a half turn have 4,
@@ -951,6 +1010,20 @@ piece("pier", [box([0, -6.0, 0.35], [3.8, 13.0, 0.5], "plank")] +
       [cyl([sx * 2.0, y, -1.5], 0.35, 2.5, "dark_wood", n=6, ol=0) for sx in (-1, 1) for y in (-1.5, -4.5, -7.5, -10.5)] +
       [use("crate", [1.0, -8.5, 0.6], 20, sc=0.9), use("barrel", [-1.0, -9.5, 0.6], 0, sc=1.2)])
 piece("crane", DEFS["crane"])
+# the ferry's landing stage (2026-11-13): a broad timber jetty on piles running out into the water (-y), a ramp at its
+# head, mooring posts, the ferryman's hut with a roof in the faction's colour at the land end, a beacon and the cargo waiting
+piece("ferry_stage", [box([0, -7.0, 0.5], [6.4, 15.0, 0.5], "plank")] +
+      [cyl([sx, sy, -1.2], 0.38, 2.4, "dark_wood", n=6) for sx in (-2.9, 2.9) for sy in (-13.6, -10.2, -6.8, -3.4, 0.0)] +
+      [box([0, -15.6, 0.1], [5.0, 3.0, 0.3], "plank", r=[18, 0, 0])] +
+      [cyl([sx, -13.8, 1.0], 0.42, 1.9, "hull_dk", n=6) for sx in (-2.7, 2.7)] +
+      [box([sx, -7.0, 1.0], [0.18, 13.0, 0.18], "dark_wood", ol=0) for sx in (-3.05, 3.05)] +
+      [cyl([sx, sy, 1.0], 0.14, 1.0, "dark_wood", n=4, ol=0) for sx in (-3.05, 3.05) for sy in (-12.0, -8.0, -4.0, -0.5)] +
+      [box([-5.4, 2.6, 0], [5.0, 4.2, 2.6], "whitewash"), roof([-5.4, 2.6, 2.6], [5.8, 5.0, 2.0], "primary", ridge=0.8),
+       box([-5.4, 0.48, 0], [1.2, 0.1, 1.9], "dark_wood", ol=0),
+       cyl([3.6, 2.4, 0], 0.3, 5.2, "dark_wood", n=6), cyl([3.6, 2.4, 5.2], 0.7, 0.5, "black", n=6, ol=0),
+       cone([3.6, 2.4, 5.6], 0.55, 1.5, "fruit", n=5, ol=0),
+       use("barrel", [1.2, 1.6, 0], 0, sc=1.4), use("barrel", [2.4, 0.6, 0], 0, sc=1.4), use("barrel", [1.0, 3.2, 0], 0, sc=1.4),
+       box([-1.2, 2.4, 0], [1.8, 1.4, 1.2], "hull_lt"), sph([-1.2, 2.4, 1.5], [0.9, 0.7, 0.45], "sail", ol=0)])
 piece("warehouse", DEFS["warehouse"])
 piece("shed", [dict(q, m="secondary") if q.get("m") == "primary" else q for q in DEFS["warehouse"]])
 piece("slipway", [part("wedge", [0, -8.0, 0.1], "plank", sz=[18, 8.4, 2.2], r=-90),
