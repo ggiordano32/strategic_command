@@ -45,6 +45,7 @@ const MapView := preload("res://game/campaign/map_view.gd")
 const MapOverlay := preload("res://game/campaign/map_overlay.gd")
 const MinisLayer := preload("res://game/campaign/minis_layer.gd")
 const TownLayer := preload("res://game/campaign/town_layer.gd")
+const FerryLayer := preload("res://game/campaign/ferry_layer.gd")
 const LandTrees := preload("res://game/campaign/landtrees.gd")
 const TableFrame := preload("res://game/campaign/table_frame.gd")
 const Weather := preload("res://game/weather.gd")
@@ -113,6 +114,7 @@ var map_view: MapView
 var overlay: MapOverlay
 var minis: MinisLayer
 var town_layer: TownLayer
+var ferry_layer: FerryLayer
 var fog_layer: Node2D
 var land_trees: LandTrees
 var _mv_zoom := -1.0   # the zoom the map view was last drawn at
@@ -252,6 +254,9 @@ func _ready() -> void:
 	world.add_child(town_layer)
 	town_layer.overlay = overlay
 	MinisLayer.towns = town_layer
+	ferry_layer = FerryLayer.new()   # the ferry crossings (Rome's two corridors over water): stages, ferries, an army aboard (ferry_layer.gd)
+	world.add_child(ferry_layer)
+	ferry_layer.overlay = overlay
 	fog_layer = FogLayer.new()   # the fog of war over the map, towns and trees (fog_layer.gd), under the overlay
 	world.add_child(fog_layer)
 	ol.add_child(overlay)

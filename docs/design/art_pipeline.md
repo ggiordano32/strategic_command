@@ -2628,3 +2628,10 @@ tent with men on it drops flat and comes back up; a ford's and a bridge's camp b
 gates; the mirrored gate post and the door side of the lean-to were judged from shots only; a tent's disc test is coarse (a lean-to's
 corner can overlap a neighbour's); the scale 1.4 is by eye; smoke is two puffs a fire, not a weather-driven plume; the burnt section's
 ditch stays whole.
+
+## Ferry entries in the map atlas (as built, 2026-11-13)
+
+`ship_ferry__h0..7` (ships at `--sizes 128,64`) and `p_ferry_stage__y0..7` (pieces at `--sizes 300,140`) were rendered and added to the committed atlases with
+`python3 tools/structures/pack.py --frames DIR --append ship_ferry,p_ferry_stage` (new: packs only the given prefixes onto new shelves below the last one, existing
+pixels, rects and anchors untouched: the old region of every atlas page is byte for byte the committed one, checked). "big" grew 1216 -> 1280 rows (+0.5 MB shade,
++0.4 MB mask in video memory), "small" fitted in its spare rows (327 of 384 used before; 374 now). `game/minis_atlas.gd` regenerated (+16 sprites each set). Draws: `game/campaign/ferry_layer.gd`, overworld_view.md "Ferry crossings".

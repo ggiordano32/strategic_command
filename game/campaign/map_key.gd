@@ -16,6 +16,7 @@ extends Control
 
 signal toggled(open: bool)
 
+const Ferries := preload("res://game/campaign/ferries.gd")
 const Overlay := preload("res://game/campaign/map_overlay.gd")
 const MapView := preload("res://game/campaign/map_view.gd")
 const MapOverlay := preload("res://game/campaign/map_overlay.gd")
@@ -365,6 +366,12 @@ func rows() -> Array:
 			_land(ci, sz)
 			MapView.draw_river(ci, PackedVector2Array([Vector2(sz.x * 0.5, 2), Vector2(sz.x * 0.5, sz.y - 2)]), 1.0)
 			MapView.draw_bridge(ci, sz * 0.5, Vector2(1, 0), 1.3)])
+		if Ferries.has_any():
+			out.append(["Ferry crossing: a land route over water (dashed lane, a stage at each end); an army on it is aboard the ferry; costs as the land it crosses", func(ci: Control, sz: Vector2):
+				ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
+				ci.draw_dashed_line(Vector2(6, sz.y * 0.72), Vector2(sz.x - 6, sz.y * 0.72), MapView.COL_FERRY, 1.6, 5.0, true)
+				Ferries.draw_stage(ci, Vector2(sz.x * 0.14, sz.y * 0.5), Vector2(1, 0), 1.0, oc)
+				Ferries.draw_barge(ci, Vector2(sz.x * 0.58, sz.y * 0.5), Vector2(1, 0), 1.0, oc)])
 		out.append(["Road: %d a cell (open ground %d)" % [CData.GRID_ROAD, int(CData.GRID_COST[CData.FLAT])], func(ci: Control, sz: Vector2):
 			_land(ci, sz)
 			MapView.draw_road(ci, PackedVector2Array([_l(sz), Vector2(sz.x * 0.5, sz.y * 0.35), _r(sz)]), 1.0)])

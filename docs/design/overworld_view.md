@@ -653,3 +653,34 @@ port stands at the town plan's water spot (`Minis.fleet_spot`, from the baked co
 painting draws; a marker's size also reaches over a coast cell's edge at low zoom. `tests/grid_shots.gd` (needs a window) draws the grid classes over the
 map: sea blue, a lake cyan, unclaimed grey, regions tinted, a mismatching cell outlined (red: sea on painted land, yellow: land on painted water; thick when
 at least half the other class). Shots before and after, the ten worst clusters, Maracaibo and Uraba: `~/.cache/sc_grid/shots/`.
+
+## Ferry crossings (as built, 2026-11-13)
+
+View only (nothing under `sim/`, `campaign/` or `game/net/`; no pin, rules hash or pack hash moved). The owner, on Rome's two land corridors drawn over
+painted water (Venetia - Illyria, Numidia - Mauretania): "Model a bridge or a water ferry"; the decision was ferries. The corridor cells stay ordinary land
+in the rules (the audit's `HELD` exceptions, `tools/grid_audit.gd` unchanged); only the picture changed.
+
+- **Data** `game/campaign/ferries.gd` (a table per pack: Rome two crossings, West none): the corridor's water cells in order (Adriatic: 87,8 to 100,16, 20
+  cells; Algerian coast: 40,54 to 20,55, 22 cells), the two landing cells on painted land (86,7 and 101,16; 41,54 and 19,55) and the lane polyline (landing
+  centre to landing centre, Chaikin then a moving average over about two cells so the staircase of cells reads as a line, 4 px apart). Isolated painted-water
+  specks further along the corridors (Illyria 103,17 105,19 106,19; Mauretania 18,55) are not part of a crossing. Pure lookups: `crossing_at(cell)`,
+  `route_note(cells)`, `idle(i, t)`, `ferries(state, replay_pos, seen)`.
+- **Lane** `MapView.draw_ferry_lane` (in `_draw_coast_body`, after the river crossings): a short-dashed (4.5 / 3.5 map px) warm cream line, the sea lanes' dashes
+  are longer and pale blue; on the chart (relief) style a small barge glyph at mid-lane.
+- **Stages and ferries** `game/campaign/ferry_layer.gd`, a child of `world` between the towns and the fog: a `p_ferry_stage` at each landing (anchor 0.34 cell
+  from the landing centre toward the water, yaw from the lane's first leg, roof and hut in the colour of the region's owner at that end); a `ship_ferry` plying
+  the lane at 7 map px a second with 4 s at each stage (a pure function of a view clock, each crossing at its own phase), heading sprite from its direction, in the
+  colour of the owner of the region it left, a shadow, a wake under way and the swell's bob (not on Low). An army standing on a crossing's water cell (in a replay:
+  passing over one) is aboard: a ferry at its cell in its faction's colour under the banner, and that crossing's idle ferry is not drawn. Fog: `FogView.army_seen`.
+  Map-table style draws the sprites (small atlas on Graphics Low and below zoom 1.67 as the towns); the chart style draws ink shapes of the same things
+  (`Ferries.draw_barge` / `draw_stage`, also the Key's sample). Redrawn at 10 Hz while a crossing is on screen, every frame in a replay; hidden below zoom 0.3.
+- **Text** the Key row "Ferry crossing" (Rome only); the army card's movement paragraph says the two corridors are ferry crossings that cost as the land and an
+  army may stop aboard; a planned march that runs over one reads "Marches into X by ferry across the Adriatic".
+- **Test** `tests/ferry_view_test.gd` (a window; `--shots=DIR`, `--audit` also checks the cells against the painted mask): the crossings resolve to ordinary
+  region cells in `HELD`, landings are not; West has none; an army on a water cell is drawn aboard in its colour and the idle ferry of that lane hides while the other lane's stays; the
+  sprites in the table style only. Shots `~/.cache/sc_ferryv/shots/`.
+- **Can armies fight mid-crossing?** Yes, today: a corridor cell is a region cell, so contact there is a field battle on the region's terrain (no river
+  crossing, no sea battle), and an army may end its turn aboard. A rule "no stopping aboard; a crossing is one move" would touch `CGrid.find_path` and the
+  step costs (a crossing as one edge between the landings), `CRules.plan_path` / `_can_move6` (a destination on a water cell refused), zone of control (nothing
+  aboard), the AI's reach (`CAI`, `csight`) and `CRules.fix_positions` (armies already aboard in old saves): it moves every campaign pin, the rules hash and probably needs `CState.VERSION` for saved armies on water cells.
+- Open: the ferry is dark against deep water at map zoom; stage huts take the region owner's colour, grey for independent land; no phone check.

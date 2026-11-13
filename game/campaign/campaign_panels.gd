@@ -5,6 +5,7 @@ extends RefCounted
 ## result, turn summary, objectives, end-turn warnings, menu.
 
 const CData := preload("res://campaign/cdata.gd")
+const Ferries := preload("res://game/campaign/ferries.gd")
 const CState := preload("res://campaign/cstate.gd")
 const CRules := preload("res://campaign/crules.gd")
 const CTurn := preload("res://campaign/cturn.gd")
@@ -4264,6 +4265,8 @@ func show_export() -> void:
 
 # ------------------------------------------- the continuous overworld (v6) ---
 
+## The movement card's sentence on the ferry crossings (Rome): ordinary land to the rules, a ferry on the map.
+const FERRY_HELP := " The two corridors over water (Venetia - Illyria, Numidia - Mauretania) are ferry crossings: they cost as the land they cross, and an army may stop aboard."
 const STANCE_HELP := {
 	0: "Default: marches at its normal pace, attacks and lays siege; its zone of control stops enemy marches.",
 	2: "Forced march: half again as far, but it cannot attack or lay siege, has no zone of control, and fights shaken if caught.",
@@ -4373,6 +4376,9 @@ func _army_orders6(box: VBoxContainer, a: Dictionary) -> void:
 			when = " (arrives this turn, %d points left)" % int(rt["left"]) if last == 0 else (" (arrives next turn)" if last == 1 else " (arrives in %d turns)" % (last + 1))
 		if bool(p6["stored"]):
 			when += ", marching on from an earlier turn"
+		var fnote := Ferries.route_note(rt.get("path", []) as Array)
+		if fnote != "" and not rt.has("why"):
+			verb += " " + fnote
 		var ml := Kit.label(verb + when + ".", Kit.FONT, Kit.COL_GOOD if kind in ["move", "inside", "merge"] else Kit.COL_BAD, true)
 		ml.name = "army_march"
 		box.add_child(ml)
@@ -4388,9 +4394,9 @@ func _movement_rows6(box: VBoxContainer, a: Dictionary) -> void:
 	var left := CState.mp(a)
 	var base := CState.max_mp(a)
 	var pace := "cavalry only" if base == CData.MP_CAV else ("artillery sets the pace" if base == CData.MP_ART else "on foot")
-	var ml := Kit.label("Movement %d of %d points this turn (%s). A cell of open ground costs %d, hills %d, ridges %d, heavy woods +%d (diagonals 1.4x), roads %d, fords +%d, bridges nothing extra; rivers cannot be crossed elsewhere; a sea lane takes a whole turn." % [
+	var ml := Kit.label("Movement %d of %d points this turn (%s). A cell of open ground costs %d, hills %d, ridges %d, heavy woods +%d (diagonals 1.4x), roads %d, fords +%d, bridges nothing extra; rivers cannot be crossed elsewhere; a sea lane takes a whole turn.%s" % [
 		left, full, pace, int(CData.GRID_COST[CData.FLAT]), int(CData.GRID_COST[CData.HILL]), int(CData.GRID_COST[CData.RIDGE]),
-		CData.GRID_WOODS, CData.GRID_ROAD, CData.GRID_FORD], Kit.FONT_SMALL, Kit.COL_DIM, true)
+		CData.GRID_WOODS, CData.GRID_ROAD, CData.GRID_FORD, FERRY_HELP if Ferries.has_any() else ""], Kit.FONT_SMALL, Kit.COL_DIM, true)
 	ml.name = "army_points"
 	box.add_child(ml)
 	if CRules.siege_role(ps, a) == 2:

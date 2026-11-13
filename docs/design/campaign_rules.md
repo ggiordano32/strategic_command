@@ -2590,7 +2590,7 @@ below). Exceptions, all recorded in the grid data as `HELD` (cells where the gri
 settlement (the baked town plans are laid round it; no SITE moved), every cell a road runs through (a road is on dry ground), the cells beside
 an authored river crossing (one; two for the Mississippi's four ferries), the shortest 4-connected chain that rejoins a region split in two
 (`_reconnect`: Coro's peninsula, the Mississippi's bird's foot), the Rome corridors between land routes (Venetia - Illyria 35 cells, Numidia -
-Mauretania 37: they cross painted water and stay, ROUTES asks for them), slivers (a land component under 4 cells is now unclaimed land, was sea).
+Mauretania 37: they cross painted water and stay, ROUTES asks for them; since 2026-11-13 the map draws them as ferry crossings, overworld_view.md "Ferry crossings", the cells stay ordinary land in the rules), slivers (a land component under 4 cells is now unclaimed land, was sea).
 Ports: the port cell is a coast cell beside the open sea when the region has one (a gulf the painted coast turns into a lake no longer gets a
 port with no sea to sail: New Orleans, Aetolia, Achaea); the camp is chosen by steps over the region's own cells (a penalty past 3 steps, so a raider at it can be attacked from the town in a turn).
 Regenerate: `godot --headless --script res://tools/campaign_grid.gd [-- --pack=west]` (`--check` compares; `--dump=x0,y0,x1,y1` prints cells).

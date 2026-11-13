@@ -103,3 +103,9 @@ committed ones, only the PNG's date chunk differs; the paint is inside the silho
 highlights on the lit edges (the NW key: top row, left / top rims, lit creases), a varnish lobe on metal and water / glass
 only (roofs and walls stay matte), contrast and saturation x 1.10. Rebuild: render every `p_*` at `--sizes 300,140` and every
 `ship_*` at `--sizes 128,64` into one `--out`, then `python3 tools/structures/pack.py --frames DIR` and `godot --headless --import`.
+
+## Ferry (2026-11-13)
+
+`ship_ferry__h0..7` and `p_ferry_stage__y0..7` (gen_spec.py `ferry_parts`). To add a few entries without re-rendering everything: render only them
+(`build.py --structs a,b,... --styles D --sizes 128,64 --out DIR`, then `--sizes 300,140` into the same DIR), then
+`python3 tools/structures/pack.py --frames DIR --append ship_ferry,p_ferry_stage` (new shelves below the last, existing sprites unmoved) and `godot --headless --import`.

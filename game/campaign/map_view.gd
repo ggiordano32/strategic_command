@@ -30,6 +30,7 @@ const GeoFields := preload("res://game/campaign/geo_fields.gd")
 const WATER_SHADER := preload("res://game/campaign/water.gdshader")
 const SeaWaves := preload("res://game/campaign/sea_waves.gd")
 const InkLines := preload("res://game/campaign/ink_lines.gd")
+const Ferries := preload("res://game/campaign/ferries.gd")
 
 const SEA := Color(0.13, 0.25, 0.34)
 const SEA_SHALLOW := Color(0.22, 0.38, 0.47)
@@ -68,6 +69,8 @@ const TRACK_GAP_VILLAGE := 8.0     # map px cleared round a settlement's centre
 const TRACK_GAP_TOWN := 11.0
 const TRACK_GAP_CITY := 14.0
 const COL_LANE_TABLE := Color(0.93, 0.97, 1.0, 0.38)
+const COL_FERRY := Color(1.0, 0.93, 0.7, 0.62)         # the ferry lanes (ferries.gd): short dashes, a warmer cream
+const COL_FERRY_TABLE := Color(1.0, 0.92, 0.72, 0.6)
 const LANE_TABLE_DASH := 6.0
 const LANE_TABLE_GAP := 5.0
 const LANE_TABLE_W := 1.5
@@ -1312,6 +1315,9 @@ func _draw_coast_body() -> void:
 				draw_ford(_coast_node, cm[0], cm[1], lw)
 			else:
 				draw_bridge(_coast_node, cm[0], cm[1], lw)
+		# The ferry lanes (Rome's two corridors over painted water: ferries.gd, ferry_layer.gd draws the stages and boats).
+		for fi in Ferries.list().size():
+			draw_ferry_lane(_coast_node, (Ferries.list()[fi]["poly"] as PackedVector2Array), lw, tbl)
 		# Sea lanes (every pack, both styles): curves through the sea between the ports. They are trade routes
 		# in a pack with ships, where armies cross on fleets, and the armies' links in one without. (Drawn by the
 		# child `_lane_node`, right after this node: _draw_lanes_ink.)
@@ -2225,6 +2231,21 @@ static func draw_sea_lane_line(ci: CanvasItem, pts: PackedVector2Array, lw: floa
 			ci.draw_multiline(segs, COL_RHUMB, RHUMB_W * lw, true)
 		else:
 			ci.draw_multiline(segs, COL_LANE_TABLE if tbl else COL_SEA_LANE, (LANE_TABLE_W if tbl else LANE_W) * lw, true)
+
+
+## A ferry lane: a short-dashed warm line (the sea lanes' dashes are longer and pale blue) with a small barge glyph
+## at the middle on the chart (relief) style.
+static func draw_ferry_lane(ci: CanvasItem, pts: PackedVector2Array, lw: float, tbl: bool) -> void:
+	var segs := dash_polyline(pts, Ferries.LANE_DASH * lw, Ferries.LANE_GAP * lw)
+	if segs.size() >= 2:
+		if tbl:
+			ci.draw_multiline(segs, Color(0.05, 0.12, 0.2, 0.12), (LANE_TABLE_W + 1.6) * lw, true)
+		ci.draw_multiline(segs, COL_FERRY_TABLE if tbl else COL_FERRY, (LANE_TABLE_W + 0.4 if tbl else LANE_W + 0.6) * lw, true)
+	if not tbl and pts.size() >= 4:
+		var m := pts.size() / 2
+		var d := (pts[mini(m + 2, pts.size() - 1)] - pts[maxi(m - 2, 0)]).normalized()
+		ci.draw_circle(pts[m], 8.5 * lw, Color(0.06, 0.14, 0.24, 0.55))
+		Ferries.draw_barge(ci, pts[m], d, 0.42 * lw, Color(0.93, 0.87, 0.7))
 
 
 ## A sea lane (versions 1-5: straight, dotted, light blue) between two ports.
