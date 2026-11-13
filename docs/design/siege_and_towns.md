@@ -929,6 +929,8 @@ below). Everywhere (field and city maps).
 
 ### Field works and the fortified camp (as built, 2026-10-09)
 
+*The camp's look in the 3D view (2026-11-13): breastwork modules, gate posts, tents, fires and gear by the defenders' faction, view only: docs/design/art_pipeline.md "The fortified camp (as built, 2026-11-13)", `game/camp3d.gd`.*
+
 Stakes, caltrops and the fortify stance's camp (STATUS item 4f, point 2;
 asked for by the co-op partner). Code: `sim/battle_sim.gd` (per-kind
 tables `EQ_*` and the section "field works" at the end), `sim/scenarios.gd`

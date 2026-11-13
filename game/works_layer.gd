@@ -18,6 +18,8 @@ var sim
 var px_per_m := 10.0
 var viewer_side := 0
 var _sig := -1
+## The 3D view's breastwork (game/camp3d.gd) stands in for the flat bank and palisade: only the ditch and the other works are drawn.
+var hide_ramparts := false
 
 const COL_DITCH := Color(0.20, 0.15, 0.09, 0.72)
 const COL_DITCH_DEEP := Color(0.11, 0.08, 0.05, 0.75)
@@ -54,6 +56,12 @@ func refresh() -> void:
 		queue_redraw()
 
 
+func set_hide_ramparts(on: bool) -> void:
+	if hide_ramparts != on:
+		hide_ramparts = on
+		queue_redraw()
+
+
 func _draw() -> void:
 	if sim == null or sim.fw_on == 0:
 		return
@@ -68,6 +76,8 @@ func _draw() -> void:
 			if st != BattleSim.Q_FIXED and st != BattleSim.Q_WRECKED:
 				continue
 			if not sim.works_known(q, viewer_side):
+				continue
+			if hide_ramparts and BattleSim.EQ_COVER[k] > 0 and BattleSim.EQ_H[k] >= 0:
 				continue
 			var order := 0 if BattleSim.EQ_H[k] < 0 else (1 if BattleSim.EQ_COVER[k] > 0 else 2)
 			if order != pass_n:

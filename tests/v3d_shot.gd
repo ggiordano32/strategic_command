@@ -10,6 +10,8 @@ const BoardView := preload("res://game/board_view.gd")
 const UiScale := preload("res://game/ui_scale.gd")
 const Scenarios := preload("res://sim/scenarios.gd")
 const CData := preload("res://campaign/cdata.gd")
+const CS := preload("res://game/custom/custom_setup.gd")
+const BattleSim := preload("res://sim/battle_sim.gd")
 
 var out := ""
 var sc := "battle_2000"
@@ -27,6 +29,9 @@ var bench := 0.0
 var run := false
 var shore := false
 var siege := ""
+var fort := ""      # --fort[=faction key]: a custom battle with side 1 fortified (its army that faction's: the camp's theme); --men=K scales the armies; --burn=N wrecks N rampart sections; --cu=camp aims the camera at the camp
+var men_k := 1.0
+var burn := 0
 var town := Vector2(-1, -1)   # --town[=dx,dy]: the camera on the town's buildings' middle (+ an offset, m)
 
 
@@ -49,9 +54,35 @@ func _initialize() -> void:
 		elif a == "--run": run = true
 		elif a == "--town": town = Vector2.ZERO
 		elif a.begins_with("--town="): town = Vector2(float(v.get_slice(",", 0)), float(v.get_slice(",", 1)))
+		elif a == "--fort": fort = "default"
+		elif a.begins_with("--fort="): fort = v
+		elif a.begins_with("--men="): men_k = float(v)
+		elif a.begins_with("--burn="): burn = int(v)
 		elif a == "--shore": shore = true   # (a port town with a fleet off its shore: Scenarios.shore_battle)
 	BoardView.force = view
 	_run.call_deferred()
+
+
+func _fort_battle(b) -> void:
+	var west := fort in ["new_spain", "tierra_firme", "england", "france", "dutch", "brethren", "itza", "miskito"]
+	CData.use_pack("west" if west else "rome")
+	var st := CS.default_setup(seed_v)
+	st["map"]["fortified"] = 1
+	if men_k != 1.0:
+		for sd in 2:
+			for ar in st["sides"][sd]["armies"]:
+				for u in ar["units"]:
+					u[1] = maxi(int(float(u[1]) * men_k), 10)
+	var bd := CS.build(st)
+	b.custom_scenario = bd["scenario"]
+	b.seed_value = int(bd["seed"])
+	if fort != "default":
+		var fi := CData.faction_index(fort)
+		var other := 0 if fi != 0 else 1
+		var uf: Array = []
+		for ud in bd["scenario"]["units"]:
+			uf.append(fi if int(ud["side"]) == 1 else other)
+		b.unit_faction = uf
 
 
 func _f(n: int) -> void:
@@ -77,11 +108,18 @@ func _run() -> void:
 		CData.use_pack("west")
 		b.custom_scenario = Scenarios.shore_battle(1, 0, [0])
 		b.player_side = 1
+	if fort != "":
+		_fort_battle(b)
 	b.dive = false
 	root.add_child(b)
 	await _f(6)
 	b.sim.ai_sides[0] = 1
 	b._set_paused(true)
+	if burn > 0:
+		for q in b.sim.n_eq:
+			if burn > 0 and b.sim.q_kind[q] == BattleSim.EQ_RAMPART and (q % 3) == 1:
+				b.sim.q_state[q] = BattleSim.Q_WRECKED
+				burn -= 1
 	for t in ticks:
 		b.sim.step()
 	b.soldiers.upload()

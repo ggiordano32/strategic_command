@@ -177,3 +177,14 @@ albedo atlas is 8 x 4 swatches of 64 px (was 4 x 4). Commands with a frames dire
     godot --path . --script res://tests/ship_models_shot.gd -- --out=ships.png --keys=sloop,frigate --cols=2 [--norig] [--cell=160x90] [--yaw=32] [--tilt=28] [--size=1700x1150] [--zoom=M]
 
 `tests/ship_models_shot.gd` draws a contact sheet of the models with their rig (`--norig`: the hulls only; one key and `--zoom` a close shot).
+
+
+## The fortified camp's pieces (2026-11-13)
+
+`export_camp.py` builds the 54 pieces of the fortified camp inside Blender (breastwork modules, gate posts with a fire, tents, the big tent, the standard, fires, a light, gear; seven themes, the exporter's docstring lists them), paints an 8 x 4 swatch atlas and bakes a vertex occlusion; `camp3d_res.gd` packs them into `assets/battlekit_ob/camp3d.res` (a surface a piece; meta "models" piece -> [surface, triangles, bounds], "themes", "factions" faction key -> theme, "len_work") and `camp3d_albedo.png`. The 3D view draws them (`game/camp3d.gd`, `game/camp3d.gdshader`; docs/design/art_pipeline.md "The fortified camp"). Rebuild:
+
+    ~/.local/bin/blender -b --factory-startup -P tools/battlekit/export_camp.py -- [--out DIR] [--only a,b]
+    godot --headless --path . --script res://tools/battlekit/camp3d_res.gd [-- --frames=DIR]
+    godot --headless --path . --import
+
+`tests/camp_models_shot.gd` draws a contact sheet of the pieces (`--theme=rome`, `--keys=a,b`); `tests/v3d_shot.gd --fort[=faction key]` shoots a fortified battle in the 3D view (`--men=K` scales the armies, `--burn=N` wrecks sections, `--weather=rain`, `--camp-scale=`, `--camp-off=` try the two layout constants, `--no-camp3d` leaves the camp out for a bench).

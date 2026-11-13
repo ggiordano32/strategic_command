@@ -31,6 +31,8 @@ var smoke_mat: ShaderMaterial
 var flash_mmi: MultiMeshInstance3D
 var flash_mat: ShaderMaterial
 var lights: Array[OmniLight3D] = []
+## Lights at the end of the pool the flashes leave alone (the fortified camp's gate fires, game/camp3d.gd).
+var reserve := 0
 var imp: Node3D                  # the stones, balls, chips, shadows and dust of the landings (game/impacts3d.gd)
 var _sbuf := PackedFloat32Array()
 var _fbuf := PackedFloat32Array()
@@ -193,6 +195,8 @@ func _update_smoke() -> void:
 			var c := Vector3(hp[h].x / ppm, BoardView.ground_m(hp[h]) + 2.0, hp[h].y / ppm)
 			_put(_sbuf, k, c, 12.0 * 0.8, 0.2 * minf(1.0, ha[h]), 8.0, 0.0)
 			k += 1
+	if view.camp != null:
+		k = view.camp.puffs(_sbuf, k, SMOKE_MAX)   # (the fortified camp's fire pits: game/camp3d.gd)
 	smoke_drawn = k
 	var mm := smoke_mmi.multimesh
 	if k > 0 or mm.visible_instance_count > 0:
@@ -252,7 +256,7 @@ func _update_flashes() -> void:
 		mm.visible_instance_count = k
 	# The pooled lights: the strongest clusters, at most MAX_LIGHTS.
 	cl_pos.sort_custom(func(a, b): return a[3] > b[3])
-	var n := mini(cl_pos.size(), MAX_LIGHTS)
+	var n := mini(cl_pos.size(), MAX_LIGHTS - reserve)
 	for i in n:
 		var cc: Array = cl_pos[i]
 		var w: float = cc[2]
@@ -266,7 +270,7 @@ func _update_flashes() -> void:
 			l.position = wp
 			l.omni_range = 25.0 if cc[5] > 1.5 else 12.0
 			l.light_energy = 2.4 * st
-	for i in range(n, lights.size()):
+	for i in range(n, lights.size() - reserve):
 		lights[i].visible = false
 	lights_on = n if not lights.is_empty() else 0
 	if n > 0 or _pts_n != 0:

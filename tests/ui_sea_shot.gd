@@ -72,7 +72,10 @@ func _run() -> void:
 	b._open_book()
 	await _f(16)
 	_snap(shots, tag, "book")
-	b.book.close() if b.book.has_method("close") else b.book.hide()
+	if b.book.has_method("close"):
+		b.book.call("close")
+	else:
+		b.book.hide()
 	await _f(6)
 	b._ask_leave()
 	await _f(10)

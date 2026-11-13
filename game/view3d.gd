@@ -50,6 +50,7 @@ const BattleLook := preload("res://game/battle_look.gd")
 const SoldierLayer := preload("res://game/soldier_layer.gd")
 const Kit3D := preload("res://game/kit3d.gd")
 const Fx3D := preload("res://game/fx3d.gd")
+const Camp3D := preload("res://game/camp3d.gd")
 const Weather3D := preload("res://game/weather3d.gd")
 const Weather := preload("res://game/weather.gd")
 const KIT_MESH_SHADER := preload("res://game/kit_mesh3d.gdshader")
@@ -117,6 +118,7 @@ var pr_mat: ShaderMaterial
 var tick_mats: Array[ShaderMaterial] = []
 var kits: Array = []             # [kit node, MultiMeshInstance3D, its rev, its yaw sector] per kit with rows
 var fx: Node3D                   # the flashes and the smoke (game/fx3d.gd)
+var camp: Node3D                 # a fortified camp's breastwork, tents and fires (game/camp3d.gd), or null
 var wx: Node3D                   # the weather: rain / snow volume, the lamp and the fog, the lightning (game/weather3d.gd)
 var gear_mi: MeshInstance3D
 var ship_mi: MeshInstance3D
@@ -175,6 +177,7 @@ func setup(p_battle: Node, p_sim, p_ppm: float) -> void:
 		add_child(wx)
 		wx.setup(self, battle.wx_spec)
 	_build_kits()
+	_build_camp()
 	_build_ground_canvas()
 	if "--v3d-no-men" in OS.get_cmdline_user_args():
 		for n in [men_mmi, base_mmi, pr_mmi]:
@@ -719,6 +722,25 @@ func _build_fx() -> void:
 	fx.setup(self)
 
 
+## The fortified camp's 3D dressing when the battle has one (game/camp3d.gd; none without the models).
+func _build_camp() -> void:
+	if "--no-camp3d" in OS.get_cmdline_user_args():
+		return
+	var c := Camp3D.new()
+	add_child(c)
+	if c.setup(self, _camp_theme_arg()):
+		camp = c
+	else:
+		c.queue_free()
+
+
+static func _camp_theme_arg() -> String:
+	for a in OS.get_cmdline_user_args():
+		if str(a).begins_with("--camp-theme="):
+			return str(a).get_slice("=", 1)
+	return ""
+
+
 # --------------------------------------------------------------------------------------------- the camera
 
 ## Place the Camera3D (and the lamp, the shadow range, the cards' camera terms) from the battle's Camera2D: its canvas transform
@@ -1085,6 +1107,8 @@ func _process(delta: float) -> void:
 		wx.update(delta)
 	if fx != null:
 		fx.update()
+	if camp != null:
+		camp.update()
 	refresh_kit()
 	_paths()
 	_ground_canvas_refresh()

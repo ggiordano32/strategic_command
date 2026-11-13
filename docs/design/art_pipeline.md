@@ -2550,3 +2550,81 @@ the defects list of the pass (`~/.cache/sc_ships/defects.md`: canoes' ensign sta
 as a white bar, the lembos' oars 0.9 m off the hull, the Roman quinquereme's towers as cubes, the galleon's lateen over the quarterdeck,
 the fire ship's ports and grapnels invisible at game scale); a crew on a shore ship's raised fore or quarter deck stands at the waist's
 height; no device check.
+
+## The fortified camp (as built, 2026-11-13)
+
+The owner: "can you do a beauty pass on the forts now? If an army is fortified and is attacked, the fort that is deployed could use some
+detail, maybe some tents and fire pits, torches at the entrances, maybe with some theme from the time period. Since we have Caribbean and
+Roman, they should differ. It would be cool if in the Caribbean the forts were themed per army." View only: nothing under `sim/`,
+`campaign/` or `game/net/`; no hash, golden or pin moved. The sim's camp is still a ditch and a rampart in sections with open gaps
+(`Scenarios.camp`, siege_and_towns.md "Field works and the fortified camp"); this dresses it in the 3D view.
+
+**The pieces** (`tools/battlekit/export_camp.py`, models by the main session, commit 87555e9): 54 meshes in
+`assets/battlekit_ob/camp3d.res` (13,395 triangles, an 8 x 4 swatch atlas `camp3d_albedo.png`), one surface a piece, meta `models` (piece ->
+[surface, triangles, bounds]), `themes` (theme -> `work`, `gate`, `tent[]`, `big`, `std`, `fire[]`, `light`, `gear[]`), `factions` (campaign
+faction key -> theme), `len_work` 5 m. Piece frame: x to the front (a tent's door), y up, z to the right, metres, ground y 0. A breastwork
+module runs along x with the enemy on +z; a gate post has its fire on +x. `game/camp3d.gdshader`: the swatch times the baked occlusion,
+class 0.7 takes the `faction` colour (valances, standards, stripes), class 0.2 is fire (unlit, swaying and flickering; uniform `fire` 0 puts
+it out, `glow` lifts it in dim weather).
+
+| Theme | Factions | Look |
+|---|---|---|
+| rome | rome | turf bank and stakes, papilio tents, the praetorium, signum, stacked shields, a cooking tripod |
+| hellene | macedon, epirus, greeks, syracuse | bank and wattle, ridge tents with a faction stripe, a pennon |
+| punic | carthage | bank and wattle, striped pavilions, the crescent-and-disc standard, amphorae |
+| tribal | gauls, iberians | bank and wattle, hide shelters, the boar standard, a spit |
+| euro | new_spain, tierra_firme, england, france, dutch | earth and gabions, wedge and bell tents, the officer's marquee, stacked muskets, kegs, a brazier, lantern posts, the colours |
+| pirate | brethren | a barricade of casks, chests and a spar, sailcloth lean-tos, rum casks, a boat, the black flag |
+| native | itza, miskito | a lashed log palisade, palm-thatch shelters, a weapon rack, a canoe, a feather staff |
+
+**The node** `game/camp3d.gd` (added by `View3D._build_camp` when the sim has field works on a field map and the models load; `View3D.camp`,
+updated every frame, `--no-camp3d` leaves it out, `--camp-theme=` forces a theme):
+
+- **Theme and colour.** The faction with most men on the camp's side: the unit's campaign faction (`Battle.unit_faction`), else the soldier
+  layer's palette row (a custom or tutorial battle's units say Rome or Carthage); no faction at all: `euro` for the West pack, `rome` for Rome.
+  The `faction` colour is `CData.faction_color`, else the palette's. Two fortified armies of different factions: the larger.
+- **Breastwork.** One module row per rampart section (`BattleSim.EQ_RAMPART`, any `q_state` but stowed): `round(len / 5 m)` modules scaled
+  along x to fill the section exactly, their +z the section's outward `q_face`, the origin `WORK_OFF` (1 m) beyond the section's centre line
+  so the outer edge of the 4 m footprint carries the palisade and the men behind it stand clear; each module's ground height is the board's
+  (`BoardView.ground_m`) at its two ends, so it follows a slope. A section the sim burnt down (`q_state` not fixed, checked every frame) swaps
+  its modules for `work_burnt`, and its gate posts drop away. The flat 2D works layer keeps the ditch, the stakes and the caltrops and gives up
+  its bank and palisade in the 3D view (`WorksLayer.hide_ramparts`; shots: the module carries its own bank, the flat tan rectangle under it
+  only muddied the edge).
+- **Gates.** Openings are the gaps between consecutive sections of a face; a `gate_*` post at each side, x toward the opening (mirrored for the
+  one side), tied to its section. At a river crossing the sim's own openings are used (the flank ones).
+- **Free ground.** Everything inside the rampart that is clear: `RIM` 3 m from the line, `BOX_PAD` 2 m from every unit's start box (the sim's
+  `u_minx`..`u_maxy` at the build, tick 0), out of each opening's lane (`LANE_HALF` 5 m either side of a line from the opening to the camp's
+  middle), off water, ditch and obstacles (`nav_at`, `river_at`), and off every piece already laid. The big tent goes at the free spot farthest
+  to the rear (away from the enemy's units, the middle preferred) with the standard beside it; tents in rows along each face (door toward the
+  middle, a row 3 m and a tent's radius inside the line, a second row if it fits, one tent in ten left out), a fire in front of every third
+  tent, gear beside every other, lanterns or torches at the lane edges. A small camp keeps what fits (the standard alone, a fire, two tents).
+  Pieces are discs for the test (`r` the larger half-extent, scaled); there is no collision.
+- **Deterministic.** The layout is made once at the build from the sim's seed (`sim.seed_value`), the rampart sections, the units' boxes and the
+  map, with the node's own `RandomNumberGenerator`: never the sim's, never the clock, so both co-op peers and a replay lay the same camp.
+  Positions use only + - * on floats and the rng. Not in the hash or a snapshot; a co-op joiner builds at tick 0 like the host (its view is
+  built before the session restores a later state) and reads `view.sim` live afterwards.
+- **Men on a piece.** In a timed deployment (or a charge) men can stand where a tent is: four times a second each tent, fire and gear piece
+  counts the men on its footprint (the units' boxes' share of it, a coarse count); more than 3 and it drops flat (y scale 0.05), back up under
+  1.5.
+- **Scale.** `CAMP_SCALE` 1.4 for every piece, matched to the men's drawn size (the men are miniatures: a spearman is about as tall as a papilio
+  tent at 1.4); the breastwork's height and depth carry it too, its length never (the sections fix that).
+- **Weather and light.** Fires out in rain (`wx_spec.rain` 0.5 or more: drizzle keeps them), `glow` up as the lamp dims (overcast, fog,
+  snow). On High two of the flash pool's lights (`Fx3D.reserve`: the muzzle flashes then use six) stand at gate fires, flickering on the
+  view's clock; none on Low. A wisp of smoke (two puffs a fire pit or spit) is written into the flash layer's smoke buffer after its own
+  puffs (`Camp3D.puffs`), over six seconds, none when the fires are out.
+- **Drawing.** One `MultiMeshInstance3D` per piece kind in use (9-10 on High, 7 on Low), a mesh per piece cut out of the source once and cached,
+  the camp's AABB as the culling box, shadows as the kit's (on with High's). Low draws only the works, the gates, the big tent, the standard
+  and every other tent.
+
+**Measured** (`tests/v3d_shot.gd --fort=rome --men=1.45 --bench=8`, 1280 x 720, a 2,030-man fortified battle, this machine; `--no-camp3d`
+the before): the camp costs no frame time we can measure on this machine (a loaded one: other sessions ran), avg / p95 ms, draws, triangles: High before 3.97 / 5.25, 325, 157,928 -> after 3.65 / 4.68, 272, 416,838 (second run 3.67 -> 3.57); Low before 3.65 / 4.62, 311, 61,760 -> after 3.50 / 4.58, 246, 179,466 (second run 3.67 -> 3.30). Draw calls fall because the flat bank and palisade (canvas draws) go; the triangles rise by 259,000 on High (the breastwork's 130 modules of 350-930 triangles, twice with shadows) and 118,000 on Low. The build adds about 40 ms to the view's build.
+
+**Tests.** `tests/camp3d_test.gd` (headless): each of the seven themes builds (works on every section, two posts at every opening, tents, the
+big tent and the standard), nothing in a lane, a start box, outside the rampart, on water or over another piece; same seed the same layout and
+another seed another; a burnt section swaps its modules; rain puts the fires out and overcast does not; Low draws fewer pieces and kinds; a
+tent with men on it drops flat and comes back up; a ford's and a bridge's camp build; no camp without a fortified side.
+
+**Open.** No device check (phone or Tab S7; the breastwork's triangles are the cost to watch there); the lanes leave a face sparse near the
+gates; the mirrored gate post and the door side of the lean-to were judged from shots only; a tent's disc test is coarse (a lean-to's
+corner can overlap a neighbour's); the scale 1.4 is by eye; smoke is two puffs a fire, not a weather-driven plume; the burnt section's
+ditch stays whole.
