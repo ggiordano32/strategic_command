@@ -3794,7 +3794,8 @@ func _on_auto_done(outcome: Dictionary) -> void:
 	var b := CState.battle(st, _battle_id)
 	_t("campaign_battle", {"mode": "auto", "turn": int(st["turn"]), "region": int(b.get("r", -1)),
 		"ms": int(outcome.get("wall_ms", 0)), "scale": int(outcome.get("scale", 100)),
-		"ticks": int(outcome.get("ticks", 0)), "winner": int(outcome["winner"])})
+		"ticks": int(outcome.get("ticks", 0)), "winner": int(outcome["winner"]),
+		"stop": _resolver.stopped, "stop_tick": _resolver.stop_tick})
 	var ticker = _resolver.ticker
 	var ss: Array = _resolver.built["sim_side"]
 	var cs := CRules.battle_side_of(st, b, f)

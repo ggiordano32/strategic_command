@@ -2485,6 +2485,94 @@ the battle opens still pending). Open: the scenario build is one synchronous hit
 the gate or the wall only when it fell before the first rout; no "horse breaks their left" line (no flank readout); the ticker misses events inside one
 slice; no device check; a sea battle's card.
 
+### Auto-resolve stops when the battle is decided (as built, 2026-11-12)
+
+**The owner's decision.** The auto-resolve was still slow (the wait is the sim: 5-6 s at 600 men, 17-24 s at 2,000-4,000);
+he approved that it may stop when the battle is decided. Only `game/campaign/auto_resolve.gd` changed (the campaign's
+Auto-resolve of a land battle with a human in it) and one telemetry line in `campaign_screen.gd`; nothing under `sim/`,
+`campaign/` or `game/net/`, so the rules hash, the AI-only formula (`CBattle.formula`), every campaign harness and every
+pin are unchanged (the campaign AI and the harnesses resolve by the formula and never run this node;
+`tests/campaign_solo.gd` runs its own sim loop to the end).
+
+**Measured first** (`tests/auto_decide_probe.gd`, `tools/auto_decide.py`): 52 pending battles run to the sim's end with
+the state sampled every sim second: 40 varied (Rome and West; field battles, walls 1 and 2, a West town and a West fort;
+about 430 to 4,200 men at 35-235 % of full units; sides even, 100:75, 75:100, 100:55, 60:100, and 15 close fights;
+horse-heavy, mixed and foot-only armies; clear, rain and storm) and, held out, `tests/auto_resolve_probe.gd`'s 12. The
+battles turn late and fast: a side's unbroken men fall from parity to nothing within a minute or two, so a test strict
+enough never to call the wrong winner fires only a little before the sim's own decision. Candidates (winner flips
+against the full run):
+- the sim's own decision (`winner` set: a side with no unbroken unit), stopping before the pursuit (up to 60 s):
+  0 flips by definition, 8.6 % of a battle's wall time saved on average over the 52;
+- the beaten side's unbroken men at most R % of the other's: on the 40, 0 flips only at R 25-40; at R 50 a field
+  battle came back (e01: 172 unbroken against 387, its routers rallied and it won) and a siege stalled into a
+  time-out draw (c03: the attackers held 3.6 times the defenders' unbroken men for 100 s and never took the town);
+- with the men alive too at most A % of the other side's: the rally no longer fires (its routers count); with the
+  beaten side also at most 75 % of its own starting men: an uneven battle (100:55) is no longer "decided" by the
+  numbers at tick 100 before a blow (it was, twice, without it);
+- R 50 A 50 for 10 s, the best on the 40 (0 flips), flipped one of the held-out 12 (`west_storm_3`, 3,668 men in a
+  storm: called at 11:53, the beaten side held to the 15:00 time limit and drew);
+- a stall test (both sides' losses under T % in W s: predict a time-out draw) fired in 5-21 battles that went on to a
+  decision for every W 60-180 s and T 1-3 %: not used.
+
+**The decided test** (`AutoResolve.decide()`, after every sim step): (a) the sim's own decision; or (b), checked every
+sim second, a side's men in unbroken units (ready, not withdrawing, no fixed pieces; heroes and dog packs left out) at
+most `DECIDE_READY_PCT` 40 % of the other side's, its men alive at most `DECIDE_ALIVE_PCT` 40 % of the other side's and
+at most `DECIDE_OWN_PCT` 75 % of its own at the start, for `DECIDE_SECS` 10 s running, and not in the last
+`DECIDE_LAST` 300 s before the time limit. In a settlement battle only the attackers can be called beaten by (b) (a
+town falls by the sim's own rules: the plaza, the walls); no early stop while a West fort holds out after its town
+fell (its storm decides the result's `fort`); a draw ends by itself. On the 52: 0 flips, and R 50 or A 50 alone also 0
+(both at 50 flip the held-out storm); 44 stopped early (38 at the sim's decision, 6 by (b)), 8 ran to the end (6
+time-out draws, 2 West towns whose fort held out after the town fell). Two runs of the same battle stop at the same
+tick with the same outcome.
+
+**The completion** (`AutoResolve.complete()`): the sim's result at the stop, the winner set, and each beaten unit's
+men alive then given the share of killed / routed off / withdrawn that the rest of the battle gave them on average in
+the 52 (per unit, integer %), by how the run stopped, what the unit was doing and whether the winners have horse
+(mounted men at least 15 % of their men alive, as `CRules.ROUT_HORSE_SHARE`):
+
+| stop | beaten unit | no horse: killed / routed off / withdrawn | horse |
+|---|---|---|---|
+| sim's decision | routing | 14 / 21 / 0 | 46 / 13 / 0 |
+| sim's decision | leaving (withdrawing) | 5 / 0 / 39 | 16 / 5 / 51 |
+| beaten (b) | routing | 30 / 6 / 0 | the same (one unit in the fit) |
+| beaten (b) | still fighting | 28 / 0 / 34 | 39 / 0 / 34 |
+
+On a (b) stop the winners lose `DONE_WIN_KILLED` 38 % of the beaten side's men still fighting, spread over their
+unbroken units by men alive (the fit: 577 per 1,488); after the sim's decision they lose nothing more. The outcome's
+`ticks` is the stop + 600 (the sim's pursuit), so rule (d) of the rout rules (an early withdrawal: under 10 % lost
+within 3,000 ticks) reads the battle as the full run did: the same in all 44. A pure function of the sim at the stop,
+itself a pure function of the battle's inputs. Online nothing in the path changed: the claiming client runs it and
+uploads the outcome, the others apply it with `CTurn.apply_battle` (a client of an older build runs to the end; both
+are valid outcomes).
+
+**Full run against early stop** (the 44 stopped; men lost as the campaign counts them, killed + 30 % of the routed):
+the winners' losses differ by -0.6 % of their men on average (mean absolute 1.4 %, worst -22.4 and +6.7), the
+losers' by -1.6 % (mean absolute 4.8 %, worst -28.4 and +17.2); totals: winners 14,672 -> 14,578, losers 20,055 ->
+19,903. The worst cases: a (b) stop long before the end (c09: stopped at 3:02 of a battle that went to 11:12, the
+winners lost 355 in the full run, 225 early) and a routed army the pursuit wiped out whole (c06: 462 of 462, 331 early).
+
+**Wall time.** The sim's time saved on the 52 (the probe's wall clock at the stop against the end): 8.6 % in all,
+11.1 % a battle on average, median 8.2 %, up to 59 %; nothing for time-out draws. `tests/auto_resolve_probe.gd`'s 12 (before:
+a `git archive` of 29e04b4; the four runs side by side on a shared machine under load, so the timings are rough), with
+`--frame=6` (each frame 6 ms of other work and a 60 Hz vsync wait, as the card's frame in the game): 309 s -> 256 s in
+all, 17 % less (about 600 men 13.4 -> 10.8 s a battle, about 2,000 32.4 -> 26.9 s, about 4,000 31.5 -> 26.2 s; the
+4,000s run at half unit size); headless with no frame (the sim alone) 63,354 -> 57,073 ticks (10 % fewer) and
+186 -> 181 s, inside the machine's noise. Winners the same in all 12 (two time-out draws ran to the end); the
+outcomes are the same whether the run is sliced by `--frame` or not.
+
+**The stepping** (cheap wins, no change to the result): the frame budget `TARGET_FRAME_MS` 33 -> 50 and
+`SLICE_MAX_MS` 26 -> 44, so the sim fills about 88 % of a frame instead of about 79 % (the card redraws about 20
+times a second, enough for bars and a clock; the ticker shows a line a second at most anyway). Looked at and left:
+the card's readout and the ticker's scan (about 0.005 ms a frame); the AI think (the sim's own cost); the scenario
+built twice above `FAST_ABOVE` (the first only counts the men: 0.1-0.7 s in all, a hitch before the card, not the
+wait); the campaign map drawn behind the dialog (not measurable headless; no device numbers).
+
+**Telemetry**: the `campaign_battle` auto event gains `stop` ("decided", "beaten", or "" ran to the end) and
+`stop_tick`. **Open**: the completion's thin cells (one (b) stop routing unit with horse; a siege's defenders take the
+winners' 38 % on a (b) stop although walls shelter them); a (b) stop long before the end can be off by a quarter of
+an army's losses in one battle (not on average); time-out draws (6 of the 52, the longest runs) still run to 15:00; no
+device check.
+
 ### The grid meets the painted map (as built, 2026-11-12)
 
 The owner: a fleet standing on painted land east of Maracaibo's narrows (and another over the shore north of the town), and land at the head of

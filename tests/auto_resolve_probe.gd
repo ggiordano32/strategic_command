@@ -1,11 +1,14 @@
 extends SceneTree
 ## Auto-resolve timing and identity probe (2026-11-11):
-##   godot --headless --script res://tests/auto_resolve_probe.gd -- --out=FILE [--pct=N] [--only=name]
+##   godot --headless --script res://tests/auto_resolve_probe.gd -- --out=FILE [--pct=N] [--only=name] [--frame=R]
+## (--frame=R, 2026-11-12: each frame also spends R ms on other work and waits for a 60 Hz vsync, as the card's frame
+## does in the game; without it the frames run back to back and the wall time is the sim's alone.)
 ## Runs the campaign's AutoResolve (game/campaign/auto_resolve.gd) on fixed pending battles (a field, a walls-2
 ## siege, a West town siege, a West weather field, at three sizes) by calling its _process until it finishes, and
 ## writes one line a case: men, ticks, wall ms, frames, ms a tick, the outcome hash and the campaign state hash
 ## after CTurn.apply_battle. The same file runs on an old tree (git archive) to compare lines: they must be equal
-## but for the timings.
+## but for the timings. (2026-11-12: the run stops when the battle is decided, so against a tree before that the
+## outcome and state differ by design; "stop=how@tick" says where it stopped; tests/auto_decide_probe.gd measures it.)
 
 const CData := preload("res://campaign/cdata.gd")
 const CState := preload("res://campaign/cstate.gd")
@@ -30,6 +33,8 @@ var _st: Dictionary = {}
 var _case: Array = []
 var _men := 0
 var _setup_ms := 0.0
+var _render_us := -1             # --frame=R: a frame of R ms of other work, then a 60 Hz vsync wait (the card's real frame)
+var _last_us := 0
 
 
 func _init() -> void:
@@ -40,6 +45,8 @@ func _init() -> void:
 			_profile = true
 		elif a.begins_with("--only="):
 			_only = a.get_slice("=", 1)
+		elif a.begins_with("--frame="):
+			_render_us = int(a.get_slice("=", 1)) * 1000
 	# name, pack, region, walls (-1 field), weather, pct of full unit size
 	for sz in [[1, 35], [2, 118], [3, 235]]:
 		_cases.append(["rome_field_%d" % sz[0], "rome", "sicilia_or", -1, "", sz[1]])
@@ -87,7 +94,17 @@ func _state(c: Array) -> Dictionary:
 func _process(_d: float) -> bool:
 	if _cur != null:
 		_frames += 1
-		_cur._process(0.016)
+		if _render_us < 0:
+			_cur._process(0.016)
+			return false
+		var now := Time.get_ticks_usec()
+		_cur._process((now - _last_us) / 1000000.0 if _last_us > 0 else 0.016)
+		_last_us = now
+		if _cur == null:
+			return false
+		OS.delay_usec(_render_us)
+		var into := (Time.get_ticks_usec() - _t0) % 16667
+		OS.delay_usec(16667 - into)  # (the next vsync)
 		return false
 	if _i >= _cases.size():
 		if _outfile != "":
@@ -105,6 +122,7 @@ func _process(_d: float) -> bool:
 		_profile_case()
 		return false
 	_frames = 0
+	_last_us = 0
 	_cur = AutoResolve.new()
 	root.add_child(_cur)
 	_cur.finished.connect(_done)
@@ -122,9 +140,10 @@ func _done(outcome: Dictionary) -> void:
 	oc.erase("wall_ms")
 	var ohash := JSON.stringify(oc).hash()
 	var st2 := CTurn.apply_battle(CState.copy(_st), 1, outcome)
-	var line := "%s men=%d scale=%d ticks=%d wall_ms=%.0f frames=%d ms_tick=%.2f outcome=%d winner=%d state=%d decided=%d setup_ms=%.0f" % [
+	var line := "%s men=%d scale=%d ticks=%d wall_ms=%.0f frames=%d ms_tick=%.2f outcome=%d winner=%d state=%d decided=%d stop=%s@%d setup_ms=%.0f" % [
 		_case[0], _men, int(outcome.get("scale", 100)), ticks, ms, _frames, ms / maxi(ticks, 1), ohash,
-		int(outcome["winner"]), CState.state_hash(st2), int(_cur.sim.decided_tick), _setup_ms]
+		int(outcome["winner"]), CState.state_hash(st2), int(_cur.sim.decided_tick), str(_cur.get("stopped")) if str(_cur.get("stopped")) not in ["", "<null>"] else "end",
+		int(_cur.get("stop_tick")) if _cur.get("stop_tick") != null else -1, _setup_ms]
 	print(line)
 	_out.append(line)
 	_cur.queue_free()

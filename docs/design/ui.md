@@ -2169,6 +2169,10 @@ the dialog button "Fight it myself" (in the bar that does not scroll). The resul
 gate fell."). Readable at 844 x 390 and 1280 x 720 (shots `tests/auto_card_shots.gd`). The Options "Motion" capsule no longer touches the
 auto-resolve (the die is gone; it still governs the battle dive). Rules and timings: campaign_rules.md "Auto-resolve, fast and shown (as built, 2026-11-11)".
 
+(2026-11-12) The card closes when the battle is decided, not at the end of the pursuit (campaign_rules.md "Auto-resolve stops when the
+battle is decided (as built, 2026-11-12)"); it redraws about 20 times a second (was 30) so the sim gets more of each frame. Nothing on the
+card changed: the clock stops where the run stopped, the result card is the completed outcome's.
+
 ### Unit status marks (as built, 2026-11-11)
 
 The owner: "it would be nice to see which units are poisoned, which are losing vs winning a battle on the battlefield." View only: nothing under `sim/`, `campaign/` or `game/net/`, no new sim state, no hash moves (`game/status_marks.gd` reads the sim and writes nothing back).
