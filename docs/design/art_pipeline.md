@@ -2794,3 +2794,6 @@ re-rendered too: 1024 x 2808 -> 1024 x 2724 (the horse boxes are tighter); only 
 about 0.06 m outside the barrel (half width 0.28-0.34 now), the belly band sat 0.03-0.05 m above the back and 0.06 m wider than it, the traces 0.02-0.06 m off at the shoulder, the collar was lost in
 the narrower neck; `gen_figures_v2.py` writes a `draft_horse` `replace` (collar on the neck axis, straps on the barrel surface, belly band at z 1.57 and 0.64 wide, trace start at y 0.27).
 
+### Pose fixes (2026-11-14)
+
+The plain `attack2` (the shield punch of the sword, round-shield and club sets) keeps the shield upright as it goes out: the upper arm goes forward (-16, -36, -22, -8 degrees), the forearm turns back against it (6, 24, 10, 0) and the step in is longer (0.2 m), where before the arm rose to -56 and the shield lay nearly flat, reading as lifted overhead. The `crouch` kneels a little deeper (spine 27, head -20, drop 0.46 m); the pole sets' jab, the musket reload and the bow nock are unchanged, and the 34 foot sets were re-rendered and the two packs repacked (base pages unchanged).

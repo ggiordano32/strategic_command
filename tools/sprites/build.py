@@ -1039,11 +1039,11 @@ def humanoid_pose(action, i, n, mounted=False, variant="", stand=False, fall="th
         br = [0.0, 0.0, 0.0, 1.0][i]
         add("thigh.L", "y", -82 * t); add("shin.L", "y", 84 * t)
         add("thigh.R", "y", 4 * t); add("shin.R", "y", 92 * t)
-        add("spine", "y", 20 * t + 2 * br)
-        add("head", "y", -14 * t)
+        add("spine", "y", 27 * t + 2 * br)
+        add("head", "y", -20 * t)
         add("upper_arm.L", "y", -30 * t); add("forearm.L", "y", -12 * t)
         add("upper_arm.R", "y", 16 * t); add("forearm.R", "y", 10 * t)
-        loc = [0.02 * t, 0.0, -0.42 * t - 0.01 * br]
+        loc = [0.02 * t, 0.0, -0.46 * t - 0.01 * br]
     elif action == "attack2" and CUR_UID[0] in POLE_SETS:
         # A long shaft cannot be swung about: a short overhand jab from behind the shield, the body going in with it.
         add("spine", "z", [6, 12, -10, -2][i])
@@ -1059,12 +1059,16 @@ def humanoid_pose(action, i, n, mounted=False, variant="", stand=False, fall="th
         # The second blow: the shield punched forward and up, then a low thrust under it.
         add("spine", "z", [8, 22, -18, -4][i])
         add("spine", "y", [0, 6, 14, 4][i])
-        add("upper_arm.L", "y", [-24, -56, -30, -10][i])
-        add("forearm.L", "y", [-6, -16, 0, 0][i])
+        # (the arm stays below the shoulder and the elbow bends, so the shield goes out upright, boss first: at -56 it
+        # lay nearly flat and read as lifted overhead)
+        # (the shield hangs on the forearm and turns with the whole arm: the upper arm goes forward and the forearm
+        # turns back against it, so the face stays near upright as it goes out)
+        add("upper_arm.L", "y", [-16, -36, -22, -8][i])
+        add("forearm.L", "y", [6, 24, 10, 0][i])
         add("upper_arm.R", "y", [24, 34, -30, -8][i])
         add("forearm.R", "y", [-10, -22, 42, 10][i])
         if not mounted:
-            loc[0] = [0.04, 0.14, 0.2, 0.06][i]
+            loc[0] = [0.04, 0.2, 0.22, 0.06][i]
             loc[2] = [0.0, -0.02, -0.06, -0.01][i]
             add("thigh.L", "y", [-12, -28, -34, -12][i]); add("shin.L", "y", [6, 16, 26, 8][i])
             add("thigh.R", "y", [8, 14, 20, 8][i]); add("shin.R", "y", [8, 16, 22, 8][i])
