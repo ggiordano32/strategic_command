@@ -41,6 +41,17 @@ newest `docs/history/<month>.md`).
   `BattleSim.snapshot()` / `restore()` (script variables are captured
   automatically; check `tests/lockstep_test.gd` passes).
 
+## Rule for unit rows: every unit says how it fights hand to hand
+
+- Agreed 2026-11-14 (the owner: "I want to figure this idea out for each unit ... if there are new units we keep
+  this in consideration"). Melee is formations: a formed line's order is its protection, and a weapon that cannot
+  be used at close quarters is a liability. A new or changed unit row is not finished until it states, in the unit
+  doctrine table (`docs/design/battle_sim.md` "Unit melee doctrine"), and in the row's data once the fields exist:
+  what the front rank fights with (e.g. musketeers: bayonets), whether rear ranks reach, whether it fights formed
+  or in loose order, what it falls back on when its main weapon cannot be used (flanked, disordered, in woods or
+  streets) and how well, and what its matching figures show (weapon slung, sidearm drawn). Briefs for unit work
+  quote this rule.
+
 ## Rules for campaign code (`campaign/`)
 
 - Same discipline as the battle sim: the turn resolution
