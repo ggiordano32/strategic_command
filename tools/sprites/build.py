@@ -58,6 +58,8 @@ def merge_figures_v2():
         return
     v2 = json.load(open(path))
     SPEC["bodies"].update(v2.get("bodies", {}))
+    for rk, rv in v2.get("rigs", {}).items():       # a reshaped rest pose (the horse's hock, 2026-11-14)
+        SPEC["rigs"][rk].update(rv)
     def fit(parts, o):
         rep = o.get("replace", {})
         out = []

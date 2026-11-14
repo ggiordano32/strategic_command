@@ -195,6 +195,94 @@ for uid, u in SPEC["units"].items():
     if o:
         out["units"][uid] = o
         n_fit += len(o.get("replace", {}))
+# ---- the horse (2026-11-14, the owner: "Can you take a crack at remodeling the horse?"): the first horse was a bevelled box with
+# two spheres and box limbs. This one is lofted: a barrel deep at the girth and tucked at the flank, round quarters, a sloped
+# shoulder, a deep narrow neck with a crest, a wedge head, round tapering legs with knees and hocks (the hock sits back, so
+# the hind leg has its angle), a tail that leaves the dock and falls. Same bones, so every pose stands.
+import math
+
+
+def xloft(n, bone, mat, secs, verts=10, **kw):
+    """A loft along the body (x): secs [x, half height, half width, centre z]."""
+    d = {"n": n, "shape": "loft", "bone": bone, "mat": mat, "pos": [0, 0, 0], "rot": [0, 90, 0], "verts": verts,
+         "sec": [[x, hh, hw, -cz] for x, hh, hw, cz in secs]}
+    d.update(kw)
+    return d
+
+
+def aloft(n, bone, mat, a, b, secs, verts=8, y=0.0, **kw):
+    """A loft from a towards b in the x-z plane: secs [fraction along, half depth, half width, offset towards the underside]."""
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(dx, dz)
+    d = {"n": n, "shape": "loft", "bone": bone, "mat": mat, "pos": [a[0], y, a[1]], "rot": [0, round(math.degrees(math.atan2(dx, dz)), 2), 0],
+         "verts": verts, "sec": [[round(t * L, 4), hd, hw, off] for t, hd, hw, off in secs]}
+    d.update(kw)
+    return d
+
+
+def horse_rig():
+    return {"bones": [
+        ["root", "", [0, 0, 0], [0, 0, 0.25]], ["body", "root", [-0.7, 0, 1.28], [0.7, 0, 1.28]],
+        ["neck", "body", [0.7, 0, 1.38], [1.0, 0, 1.82]], ["head", "neck", [1.0, 0, 1.82], [1.4, 0, 1.58]],
+        ["tail", "body", [-0.8, 0, 1.45], [-1.02, 0, 0.92]],
+        ["leg.FL", "body", [0.56, 0.17, 1.05], [0.58, 0.17, 0.55]], ["shin.FL", "leg.FL", [0.58, 0.17, 0.55], [0.56, 0.17, 0.06]],
+        ["leg.FR", "body", [0.56, -0.17, 1.05], [0.58, -0.17, 0.55]], ["shin.FR", "leg.FR", [0.58, -0.17, 0.55], [0.56, -0.17, 0.06]],
+        ["leg.BL", "body", [-0.54, 0.17, 1.08], [-0.7, 0.17, 0.6]], ["shin.BL", "leg.BL", [-0.7, 0.17, 0.6], [-0.6, 0.17, 0.06]],
+        ["leg.BR", "body", [-0.54, -0.17, 1.08], [-0.7, -0.17, 0.6]], ["shin.BR", "leg.BR", [-0.7, -0.17, 0.6], [-0.6, -0.17, 0.06]]]}
+
+
+def horse_body():
+    H, D = "horse", "horse_dark"
+    P = []
+    P.append(xloft("barrel", "body", H, [
+        [-0.84, 0.10, 0.10, 1.40], [-0.76, 0.24, 0.23, 1.34], [-0.58, 0.34, 0.34, 1.29], [-0.34, 0.31, 0.33, 1.27],
+        [-0.10, 0.28, 0.30, 1.27], [0.16, 0.31, 0.31, 1.24], [0.40, 0.34, 0.31, 1.25], [0.60, 0.33, 0.28, 1.29],
+        [0.74, 0.25, 0.21, 1.33], [0.82, 0.13, 0.12, 1.36]]))
+    # the quarters and the shoulder: round muscle over the top of each leg
+    P.append({"n": "haunch.L", "shape": "sphere", "bone": "body", "mat": H, "pos": [-0.54, 0.2, 1.24], "r": 0.27, "scale": [1.05, 0.55, 1.1], "mirror": 1})
+    P.append({"n": "shoulder.L", "shape": "sphere", "bone": "body", "mat": H, "pos": [0.54, 0.19, 1.22], "r": 0.23, "scale": [0.9, 0.5, 1.2], "mirror": 1})
+    # neck: deep at the shoulder, narrow, a crest along the top
+    P.append(aloft("neck", "neck", H, [0.56, 1.30], [1.02, 1.88], [
+        [0.0, 0.30, 0.17, 0.02], [0.3, 0.22, 0.13, -0.01], [0.65, 0.16, 0.10, -0.03], [1.0, 0.13, 0.09, -0.01]]))
+    P.append(aloft("mane", "neck", D, [0.50, 1.52], [0.95, 2.02], [
+        [0.0, 0.05, 0.035, -0.02], [0.3, 0.085, 0.045, -0.03], [0.7, 0.08, 0.045, -0.03], [1.0, 0.045, 0.035, 0.0]], verts=6))
+    # head: a wedge from the poll to the muzzle, the jaw deep, the nose fine
+    P.append(aloft("head", "head", H, [0.97, 1.88], [1.46, 1.52], [
+        [0.0, 0.135, 0.115, 0.0], [0.22, 0.17, 0.12, 0.02], [0.6, 0.12, 0.095, 0.0], [0.88, 0.10, 0.085, 0.0], [1.0, 0.07, 0.07, 0.0]]))
+    P.append({"n": "muzzle", "shape": "sphere", "bone": "head", "mat": D, "pos": [1.43, 0, 1.535], "r": 0.1, "scale": [1.0, 0.85, 0.85], "verts": 8})
+    P.append({"n": "forelock", "shape": "limb", "bone": "head", "mat": D, "a": [0.98, 0, 1.97], "b": [1.14, 0, 1.87], "t": [0.07, 0.04]})
+    P.append({"n": "ear.L", "shape": "cone", "bone": "head", "mat": H, "a": [0.99, 0.075, 1.93], "b": [0.97, 0.1, 2.09], "r": 0.045, "mirror": 1})
+    # tail: out from the dock, then falling
+    P.append({"n": "dock", "shape": "arm", "bone": "tail", "mat": D, "a": [-0.78, 0, 1.44], "b": [-0.92, 0, 1.36], "r": [0.06, 0.06]})
+    P.append({"n": "tail", "shape": "arm", "bone": "tail", "mat": D, "a": [-0.9, 0, 1.38], "b": [-1.04, 0, 0.72], "r": [0.055, 0.035], "belly": 1.0, "at": 0.55})
+    # legs
+    P.append({"n": "leg.FL", "shape": "arm", "bone": "leg.FL", "mat": H, "a": [0.56, 0.17, 1.16], "b": [0.58, 0.17, 0.55], "r": [0.125, 0.062], "belly": 0.12, "at": 0.3, "mirror": 1})
+    P.append({"n": "knee.FL", "shape": "sphere", "bone": "shin.FL", "mat": H, "pos": [0.585, 0.17, 0.55], "r": 0.075, "verts": 6, "mirror": 1})
+    P.append({"n": "shin.FL", "shape": "arm", "bone": "shin.FL", "mat": H, "a": [0.58, 0.17, 0.55], "b": [0.565, 0.17, 0.12], "r": [0.055, 0.058], "mirror": 1})
+    P.append({"n": "hoof.FL", "shape": "loft", "bone": "shin.FL", "mat": D, "pos": [0.575, 0.17, 0.0], "sec": [[0.0, 0.085, 0.075], [0.13, 0.062, 0.06]], "verts": 6, "mirror": 1})
+    P.append({"n": "leg.BL", "shape": "arm", "bone": "leg.BL", "mat": H, "a": [-0.52, 0.17, 1.16], "b": [-0.7, 0.17, 0.6], "r": [0.16, 0.068], "belly": 0.18, "at": 0.3, "mirror": 1})
+    P.append({"n": "hock.BL", "shape": "sphere", "bone": "shin.BL", "mat": H, "pos": [-0.705, 0.17, 0.6], "r": 0.08, "verts": 6, "mirror": 1})
+    P.append({"n": "shin.BL", "shape": "arm", "bone": "shin.BL", "mat": H, "a": [-0.7, 0.17, 0.6], "b": [-0.61, 0.17, 0.12], "r": [0.06, 0.06], "mirror": 1})
+    P.append({"n": "hoof.BL", "shape": "loft", "bone": "shin.BL", "mat": D, "pos": [-0.595, 0.17, 0.0], "sec": [[0.0, 0.085, 0.075], [0.13, 0.062, 0.06]], "verts": 6, "mirror": 1})
+    # the saddle cloth lies over the back and down the sides (it was a flat board wider than the horse)
+    P.append(xloft("cloth_trim", "body", "secondary", [
+        [-0.40, 0.17, 0.335, 1.455], [-0.10, 0.16, 0.315, 1.44], [0.18, 0.17, 0.32, 1.43], [0.30, 0.18, 0.325, 1.435]]))
+    P.append(xloft("cloth", "body", "primary", [
+        [-0.35, 0.155, 0.34, 1.485], [-0.10, 0.145, 0.32, 1.47], [0.16, 0.155, 0.325, 1.46], [0.25, 0.165, 0.33, 1.465]], pattern=1))
+    P.append({"n": "bridle", "shape": "limb", "bone": "head", "mat": "secondary", "a": [1.16, 0, 1.86], "b": [1.24, 0, 1.63], "t": [0.04, 0.22]})
+    P.append({"n": "browband", "shape": "limb", "bone": "head", "mat": "secondary", "a": [1.02, 0, 1.97], "b": [1.06, 0, 1.78], "t": [0.035, 0.23]})
+    return P
+
+
+out["bodies"]["horse"] = horse_body()
+out["rigs"] = {"horse": horse_rig()}
+# the draught horse's harness was fitted to the old box body (straps 0.06 m outside the barrel, the belly band on top of the back,
+# the collar lost in a narrower neck): refitted to the lofted barrel (half width 0.28 at the shoulder, 0.30-0.34 behind it)
+out["units"]["draft_horse"] = {"body": "horse", "replace": {
+    "collar": {"n": "collar", "shape": "box", "bone": "neck", "mat": "leather", "pos": [0.72, 0, 1.5], "rot": [0, 33, 0], "size": [0.2, 0.34, 0.5], "bevel": 0.07},
+    "strap.L": {"n": "strap.L", "shape": "limb", "bone": "body", "mat": "dark", "a": [0.6, 0.29, 1.38], "b": [-0.6, 0.335, 1.34], "t": 0.045, "mirror": 1},
+    "belly": {"n": "belly", "shape": "box", "bone": "body", "mat": "dark", "pos": [0.3, 0, 1.57], "size": [0.08, 0.64, 0.04]},
+    "trace.L": {"n": "trace.L", "shape": "limb", "bone": "body", "mat": "leather", "a": [0.62, 0.27, 1.36], "b": [-1.25, 0.34, 1.0], "t": 0.04, "mirror": 1}}}
 with open(os.path.join(HERE, "figures_v2.json"), "w") as f:
     json.dump(out, f, indent=1)
 print("figures_v2.json:", len(out["bodies"]), "bodies,", len(out["units"]), "units,", n_fit, "kit parts refitted")

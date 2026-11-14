@@ -2782,3 +2782,15 @@ elephants. View and art only; nothing under `sim/`, `campaign/` or `game/net/`; 
 - **Open.** Textures: 379 MiB of men sheets with the set on is a lot for the GPU path's weakest devices (the set is off below High and on the CPU path by design, nothing measured on a
   device); the fragment shader has 13 samplers with the set on (fine on this desktop, a device with 16 is near the limit: webcheck in headless Chromium passed); draft_horse's
   gallop is unused; the archers' kneel reads weakly from the front; the musket's loading and the bow's nocking stay on the view clock; the parade at the camera's top zoom is the closest look made.
+
+### The horse remodel (2026-11-14)
+
+The owner asked for a better horse. View and art only; nothing under `sim/`, `campaign/` or `game/net/`; no hash, pin or golden moved. `gen_figures_v2.py` now writes a lofted horse body
+(`bodies.horse`: a barrel deep at the girth and tucked at the flank, round quarters, a sloped shoulder, a deep narrow crested neck, a wedge head, round tapering legs with knees and hocks, a tail that
+leaves the dock) and a horse rig rest pose (`rigs.horse`, the hock set back; `build.py merge_figures_v2` applies `rigs`). Re-rendered with the oblique build (`--mirror`, all actions incl. the gallop)
+and repacked: shock_cavalry, lancers, pistoleers, dragoons, mounted_arquebusiers, equites and draft_horse (the only units whose rig and body are `horse`; elephants and camels have their own rigs).
+Pages are the same size (base 4096 x 2898 / 2890, extras 4096 x 3161 / 3187); every cell of the other 45 (base) and 37 (extras) sets is pixel-identical (compared by rect through the manifests). The top-down sheet is
+re-rendered too: 1024 x 2808 -> 1024 x 2724 (the horse boxes are tighter); only the seven horse sets' cells differ. The draught horse's harness was fitted to the old box body: the two straps stood
+about 0.06 m outside the barrel (half width 0.28-0.34 now), the belly band sat 0.03-0.05 m above the back and 0.06 m wider than it, the traces 0.02-0.06 m off at the shoulder, the collar was lost in
+the narrower neck; `gen_figures_v2.py` writes a `draft_horse` `replace` (collar on the neck axis, straps on the barrel surface, belly band at z 1.57 and 0.64 wide, trace start at y 0.27).
+

@@ -39,7 +39,7 @@ func _init() -> void:
 	_check(web.contains('name="Web"'), "the Web preset is first")
 	_check(not web.contains("sprites_ob") and not web.contains("battlekit_ob"), "the Web preset leaves the oblique sheets and kit in the pack")
 	var sh := FileAccess.get_file_as_string("res://tools/export_web.sh")
-	_check(sh != "" and not sh.contains("--export-pack"), "export_web.sh writes no second pack")
+	_check(sh != "" and sh.count("--export-pack") == 1 and sh.contains("--export-pack \"Web anim pack\""), "export_web.sh writes no second pack of base sheets (only the animation set's anim.pck)")
 	print("oblique pack test: %d checks, %d failed" % [checks, fails])
 	print("RESULT: ", "PASS" if fails == 0 else "FAIL")
 	quit(0 if fails == 0 else 1)
