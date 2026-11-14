@@ -9,6 +9,10 @@ extends SceneTree
 ##    the CPU path (the set dropped), the CPU path with --anim-pilot=1 forced (the same picks as the GPU path), the GPU path with
 ##    --anim-pilot=0 (today's frames).
 ## 3. the state word: a body lying long carries no fall age.
+## 4. fighting on the sim's beat (art_pipeline.md "Fighting on the sim's beat"): a real one-on-one (two principes, one man each, the sim
+##    stepped): at each of his blows the man shows the strike frame (attack frame 2 / attack2 frame 2), between blows the guard (rest),
+##    attack and attack2 both appear; the man killed falls on his back (death frames) turned to his killer with the melee flag in his state
+##    word; with --duel=0 none of it (no guard, no flag, the old looped attack).
 const Battle := preload("res://game/battle.gd")
 const Terrain := preload("res://sim/terrain.gd")
 const BoardView := preload("res://game/board_view.gd")
@@ -333,6 +337,128 @@ func _expect_on(r: Dictionary, label: String) -> void:
 		_check(s2.has(2) and s2.has(8), "%s: unit %d loads / nocks between shots (%s)" % [label, c, str(s2)])
 
 
+## A real one-on-one with the sim stepped; returns {blows: [[act, frame] at each of man 0's blows], mid: [[act, frame] between blows],
+## dead: the man killed (-1 none), dpick: his card's pick the tick he is first seen dead, dword: his state word, dface: the drawn facing
+## angle error toward his killer (angle units), fights: ticks he fought}.
+func _duel_pass(on: bool, dy: int = 0, loose: bool = false) -> Dictionary:
+	if b != null:
+		b.queue_free()
+		await _f(3)
+	SpriteOb.forced = -1
+	SpriteOb.duel = on
+	SpriteOb.disable_anim()
+	var ty := UT.index_of("principes")
+	var units: Array = [Scenarios.unit(0, ty, 1, 39, 30, Scenarios.FACE_RIGHT, 1), Scenarios.unit(1, ty, 1, 41, 30 + dy, Scenarios.FACE_LEFT, 1)]
+	b = Battle.new()
+	b.custom_scenario = {"width_m": 80, "height_m": 60, "ai_sides": [], "units": units, "terrain": {"kind": Terrain.K_ROLLING, "relief_m": 1},
+		"orders": [{"tick": 0, "type": 2, "unit": 0, "target": 1, "run": 0}, {"tick": 0, "type": 2, "unit": 1, "target": 0, "run": 0}]}
+	b.seed_value = 3
+	b.dive = false
+	root.add_child(b)
+	await _f(40)
+	b._set_paused(true)
+	b.overlay.visible = false
+	b.hud.visible = false
+	b.soldiers.upload()
+	b._fit_camera()
+	b._zoom_at(b.get_viewport_rect().size * 0.5, 5.0 / b.camera.zoom.x)
+	b._cam_to(Vector2(40.0, 30.0) * Battle.PX_PER_M)
+	var key := str(b.view3d.men_mat.shader.resource_path)
+	if not _dbg.has(key):
+		var sh := Shader.new()
+		sh.code = (b.view3d.men_mat.shader as Shader).code.replace("#include", "#define PICK_DEBUG\n#include")
+		_dbg[key] = sh
+	b.view3d.men_mat.shader = _dbg[key]
+	if loose:
+		b.sim.u_skirm[0] = 1   # (a skirmishing unit is in loose order)
+	await _f(3)
+	var res := {"blows": [], "mid": [], "dead": -1, "dpick": "", "dword": 0, "dface": 9999, "fights": 0, "fdrawn": 0, "fsim": 0}
+	for t in 220:
+		var cdp: int = b.sim.cooldown[0]
+		var cd1p: int = b.sim.cooldown[1]
+		b._do_tick()
+		b.soldiers.upload()
+		b._acc = 0.0
+		await _f(3)
+		var st0: int = b.sim.state[0]
+		var st1: int = b.sim.state[1]
+		if st0 == 1:
+			res["fights"] += 1
+			var uf: int = b.sim.u_face[0]
+			res["fdrawn"] = maxi(res["fdrawn"], absi(((int(b.soldiers._cbuf.get_pixel(SoldierLayer.C_A, 0).r) - uf + 512) & 1023) - 512))
+			res["fsim"] = maxi(res["fsim"], absi(((b.sim.facing[0] - uf + 512) & 1023) - 512))
+		var cd: int = b.sim.cooldown[0]
+		if st0 == 1 and cd >= 5 and cd > cdp - 1 and cdp > 0:
+			res["blows"].append(await _man_pick(0))
+			res["last"] = b.sim.tick
+		elif st0 == 1 and cd >= 4 and cd <= 6 and res.has("last") and b.sim.tick - int(res["last"]) >= 5:
+			res["mid"].append(await _man_pick(0))
+		var d := -1
+		if st0 == 4:
+			d = 0
+		elif st1 == 4:
+			d = 1
+		if d >= 0:
+			res["dead"] = d
+			res["dpick"] = await _man_pick(d)
+			var cw := int(b.soldiers._cbuf.get_pixel(SoldierLayer.C_B, d).r)
+			res["dword"] = cw
+			var k := 1 - d
+			var a := int(roundf(atan2(float(b.sim.pos_y[k] - b.sim.pos_y[d]), float(b.sim.pos_x[k] - b.sim.pos_x[d])) * (1024.0 / TAU))) & 1023
+			var f := int(b.soldiers._cbuf.get_pixel(SoldierLayer.C_A, d).r)
+			res["dface"] = absi(((a - f + 512) & 1023) - 512)
+			break
+		if cd1p < 0:
+			break
+	return res
+
+
+## The pick of man i in a one-on-one shot: the other man is sent off the field in the card buffer (state 5) for the shot, so the
+## overlapping cards do not mix; the dominant card colour of the screen.
+func _man_pick(i: int) -> String:
+	var cb: Image = b.soldiers._cbuf
+	var other := 1 - i
+	var keep := cb.get_pixel(SoldierLayer.C_B, other)
+	cb.set_pixel(SoldierLayer.C_B, other, Color(5.0, 0.0, 0.0))
+	b.soldiers.v3d_mm.buffer = cb.get_data().to_float32_array()
+	await _f(2)
+	var p := _picks(_shot(), 0, root.size.x)
+	cb.set_pixel(SoldierLayer.C_B, other, keep)
+	b.soldiers.v3d_mm.buffer = cb.get_data().to_float32_array()
+	var best := ""
+	var bn := 0
+	for k in p:
+		if p[k] > bn:
+			bn = p[k]
+			best = k
+	return best
+
+
+func _duel_checks() -> void:
+	var on: Dictionary = await _duel_pass(true)
+	print("duel on: ", on)
+	var bl: Array = on["blows"]
+	_check(bl.size() >= 3 and bl.all(func(k): return k == "2:2" or k == "8:2"), "duel: at each blow the man shows the strike frame (attack / attack2 frame 2): %s" % str(bl))
+	_check(bl.has("2:2") and bl.has("8:2"), "duel: attack and attack2 both appear, blow to blow: %s" % str(bl))
+	var mid: Array = on["mid"]
+	_check(mid.size() >= 2 and mid.all(func(k): return str(k).begins_with("6:")), "duel: the guard (rest) between blows: %s" % str(mid))
+	_check(on["dead"] >= 0 and str(on["dpick"]).begins_with("3:") and (int(on["dword"]) >> 4) / 64 >= 1024, "duel: a man killed in melee falls on his back with the melee flag (pick %s, word %d)" % [on["dpick"], on["dword"]])
+	_check(int(on["dface"]) <= 40, "duel: the dead man is turned to his killer (error %d angle units)" % on["dface"])
+	var off: Dictionary = await _duel_pass(false)
+	print("duel off: ", off)
+	var all: Array = off["blows"] + off["mid"]
+	_check(all.size() >= 3 and all.all(func(k): return str(k).begins_with("2:") or str(k).begins_with("8:")) and (int(off["dword"]) >> 4) / 64 < 1024, "duel=0: today's looped attack, no guard, no melee flag: %s" % str(all))
+	# Formed lines keep their front (a man's drawn facing within 25 degrees = 71 units of his unit's), a broken or loose one turns freely.
+	var fm: Dictionary = await _duel_pass(true, 2)
+	print("formed: ", fm)
+	_check(int(fm["fsim"]) > 90 and int(fm["fdrawn"]) <= 75, "formed unit: the sim turns the man %d units off his unit's facing, he is drawn within %d (<= 75)" % [fm["fsim"], fm["fdrawn"]])
+	var lo: Dictionary = await _duel_pass(true, 2, true)
+	print("loose: ", lo)
+	_check(int(lo["fsim"]) > 90 and int(lo["fdrawn"]) > 90, "loose-order unit: the man turns freely to his enemy (drawn %d off his unit's, the sim's %d)" % [lo["fdrawn"], lo["fsim"]])
+	_check(str(fm["dpick"]).begins_with("3:") and str(lo["dpick"]).begins_with("3:"), "deaths face the killer in both cases: pick %s / %s" % [fm["dpick"], lo["dpick"]])
+	SpriteOb.duel = true
+
+
 func _run() -> void:
 	UiScale._dpr_override = 1.0
 	UiScale._touch_override = 0
@@ -342,6 +468,11 @@ func _run() -> void:
 	await _f(4)
 	UiScale.apply(root)
 	await _f(4)
+	if "--only=duel" in OS.get_cmdline_user_args():
+		await _duel_checks()
+		print("RESULT: ", "PASS" if _ok else "FAIL")
+		quit(0 if _ok else 1)
+		return
 	_tables()
 	var gpu: Dictionary = await _pass("gpu")
 	_expect_on(gpu, "gpu on")
@@ -366,6 +497,7 @@ func _run() -> void:
 	b.soldiers.upload()
 	var sts: PackedInt32Array = b.soldiers._casualties(b.sim.state)
 	_check(dead_i >= 0 and (sts[dead_i] & 15) == 4 and (sts[dead_i] >> 4) / 64 == 0, "a body lying long has no age code (state word %d)" % (sts[dead_i] if dead_i >= 0 else -1))
+	await _duel_checks()
 	SpriteOb.forced = -1
 	print("RESULT: ", "PASS" if _ok else "FAIL")
 	quit(0 if _ok else 1)

@@ -2783,6 +2783,59 @@ elephants. View and art only; nothing under `sim/`, `campaign/` or `game/net/`; 
   device); the fragment shader has 13 samplers with the set on (fine on this desktop, a device with 16 is near the limit: webcheck in headless Chromium passed); draft_horse's
   gallop is unused; the archers' kneel reads weakly from the front; the musket's loading and the bow's nocking stay on the view clock; the parade at the camera's top zoom is the closest look made.
 
+## Fighting on the sim's beat (2026-11-14, as built, view only)
+
+The owner: men in a melee "loop the attack" three times as often as the sim strikes, and fall any way; asked for fighting men that swing when the
+sim's blow lands, fall away from the man who hit them, and (his steer, later the same day) "formed lines fight shoulder to shoulder and keep
+their front; one-on-one fighting only belongs to units whose line has broken". Built from `~/.cache/sc_duel/design.md`'s stages 1 and 2 (option
+(a), view only: nothing under `sim/`, `campaign/` or `game/net/`; no hash, golden or pin moved, no `VERSION`). Applies where the animation set is on
+(Graphics High on the GPU soldier path, or `--anim-pilot=1`); with it off the men draw as before. **`--duel=0` / `?duel=0`** (`SpriteOb.duel`)
+turns it all off (today's looped attack, the sim's facings, today's death mix).
+
+- **Where.** `game/duel_view.gd` (a RefCounted, `SoldierLayer._duel`): a look after each tick reads the sim's arrays (`state`, `target`, `cooldown`, `facing`,
+  positions, the unit's `u_reach`, `u_fighting`, `u_face`, `u_ax`, `off_x`) and writes only its own packed arrays (per man: cooldown, blow due, last blow, blow
+  count, target, drawn facing, striker, killed flag; no node, no per-frame allocation bar the two copies a look returns while some man fights). The layer
+  swaps the fighters' state words and facings for its copies (`upload`) and applies the turned bodies after `_casualties`. Cost of a look: 36-44 us a
+  look in battle_2000, 100 us in bench_2000 (headless, desktop).
+- **The swing.** A man in melee (state 1) in reach of his man (`u_reach` + 0.16 m, less a big body's radius) has his next blow at the look's tick + his cooldown (the sim
+  strikes the tick the cooldown runs out while in reach); a cooldown that went up (>= 5) since the last look is a blow, due the tick predicted at the last look
+  (else this tick), struck at his man of the last look. His state word's heading field carries (+1): in reach (1 bit), the next blow's hand (1), its tick - 1
+  (mod 64, 6 bits), the last blow's tick - 1 (mod 64): the shader (`soldiers3d.gdshaderinc`, the vertex stage; both soldier paths) plays **one** swing whose strike
+  frame (`DUEL_STRIKE` = 2: attack and attack2 both have the thrust on frame 2 of 4, 0 wind-up, 3 recovery) lands on the blow (`now` = tick - 1 + alpha, the blow's
+  state is drawn from the tick before it: strike at tick - 1), the frame from the age (9 fps), then the guard; alternating attack and attack2 blow to blow by
+  `(index hash + blows seen) & 1` (no RNG); a gun set's blows are always attack2 (its attack frame 1 is the muzzle flash). Out of reach and moving: the walk; else the
+  guard. A look at the same tick twice finds no new blow.
+- **The guard** is the **rest** action (8 frames, the easy stance, its spear / musket held level), not attack frame 0: frame 0 is the pulled-back wind-up and reads as a
+  man about to strike for a whole second; rest ends where the swing's frame 3 (the recovery) starts, so thrust -> recover -> rest is one motion (looked at in the frame
+  strips, `~/.cache/sc_duel1/frames_W.png`). `DUEL_GUARD_REST = false` takes attack frame 0.
+- **Deaths.** A man seen dead the look his striker's blow was found (the man who targeted him at the last look and whose cooldown went up) is "killed in melee by a found
+  man": turned to face him (his body's facing kept for as long as the body lies, a list of at most 1,200 bodies applied to the facing copy each upload) and drawn with the
+  old `death` frames (falls on his back, away from the blow); the flag rides in the age code (+1024). Other deaths keep today's mix (half `fall`, half `death` by index).
+  The view looks once a frame after up to 4 ticks and does not scan each stepped tick: a blow is found from the cooldown jump at the look, so it is exact at any speed;
+  what is missed is a kill whose striker changed target or died inside the gap. **Share found** (`tests/duel_probe.gd`, battle_2000 seed 42, 2,500 ticks, 364 deaths,
+  198 melee deaths = a living man targeting the victim the tick he fell): **161 (81 %) looked at every tick, 168 (85 %) every 4 ticks** (2 flagged with no man targeting
+  him at the end); bench_2000: 353 of 435 (81 %, every 4).
+- **Facing pairs, and who they apply to.** A fighting man's drawn facing turns toward his man (the sim's facing already points there) or, with no man in reach, toward an
+  enemy in reach who targets him; turned at most 40 units (14 degrees) a tick, not snapped; no man's position moves. **Only a broken line fights one on one**: a man is
+  *formed* when his unit is ready (not routing), not skirmishing (`u_skirm`), has `u_disorder` under 25 and he is within 3 m of his place in the line (`u_ax` + `off_x`
+  of his slot, the way `_update_yaw` reads it). A formed man keeps his unit's facing (`u_face`) and turns at most 25 degrees from it (the swing goes to the front, the rank
+  stays a rank); a disordered or skirmishing unit, a routing one, and a man far off his place (pursuing, broken out) turn freely. In battle_2000 about 35 % of the
+  fighting man-looks are formed (44 % in bench_2000). Deaths face the killer in both cases.
+- **Tests.** `tests/anim_pilot_test.gd` part 4 (`--only=duel` runs it alone): a real one-on-one (two principes, the sim stepped, the debug card colours, the other man
+  hidden for each shot): the strike frame at every blow (attack 2:2 / attack2 8:2), both actions appear, rest between blows, the dead man's melee flag and death card, his
+  facing within 1 unit of his killer; `--duel=0`: the old loop, no guard, no flag; a formed unit's man drawn within 71 units of his unit's facing while the sim turns him
+  510, a skirmishing unit's man drawn 510 off. `tests/duel_probe.gd` (headless): the shares above. Shots: `tests/duel_shot.gd` (two units fighting, the sim stepped, `--duel=0`,
+  `--broken`), GIFs old above new in `~/.cache/sc_duel1/`.
+- **Frame cost** (`v3d_shot --sc=battle_2000 --ticks=300 --z=3 --bench=6 --soldiers=gpu --quality=high`, 1280 x 720, avg ms, interleaved rounds): main 4.92 / 4.81 / 5.00,
+  this tree 4.79 / 4.88 / 4.93, `--duel=0` 4.93 (GPU 1.36-1.42 ms in every run; the gate was +0.2 ms, met within the run-to-run noise of 0.1).
+- **Shots** (`~/.cache/sc_duel1/out/`, `tests/duel_shot.gd`, 1280 x 720 and 844 x 390, old above new): `duel_infantry` (legionaries / hoplites), `duel_muskets` (musketeers out of
+  ammunition, native warriors charging), `duel_dying`, `duel_formed_over_broken` and `duel_dying_formed_over_broken` (a formed line meeting a line over the same fight with both
+  units disordered), `duel_still_pair`. What reads wrong: in a dense scrum the guard between blows is hard to pick out (rest and the recovery frame are alike); the
+  hoplites' second rank stands apart from the melee (the sim's pairing, not the view), so a "line meeting a line" is one rank on one rank with the rest waiting; the broken
+  melee is a heap of overlapping cards and the free turning is visible mainly at the edges; the musketeers' attack2 blow is a gun moving, not a bayonet thrust.
+- **Open.** The gun sets have no real melee frames (their attack2 is the musket's loading, so a "blow" is a level gun moving); the kill and the fall start on the tick the
+  view sees it (up to 4 ticks after the blow's own frame at a high speed); the view's formed test reads the unit's flags, not its rank geometry (a unit mid-wheel counts as
+  formed); no block or recoil on the struck man (stage 3 of the design note, a sim change); nothing seen on a device.
 ### The horse remodel (2026-11-14)
 
 The owner asked for a better horse. View and art only; nothing under `sim/`, `campaign/` or `game/net/`; no hash, pin or golden moved. `gen_figures_v2.py` now writes a lofted horse body

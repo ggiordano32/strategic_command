@@ -808,6 +808,14 @@ func _crouch_age(u: int, supp: int, tick: int) -> int:
 	return CROUCH_AGE * mini(tick - _cr_t[u], 4)
 
 
+const DuelView := preload("res://game/duel_view.gd")
+var _duel := DuelView.new()   # men fight on the sim's beat (3D view, the animation set on, SpriteOb.duel)
+
+
+func _duel_on() -> bool:
+	return BoardView.v3d and SpriteOb.anim and SpriteOb.duel
+
+
 ## Copy the sim arrays to the GPU (the path in use). Call once after each tick.
 func upload() -> void:
 	var t0 := Time.get_ticks_usec()
@@ -845,7 +853,15 @@ func upload() -> void:
 	var pys: PackedInt32Array = sim.prev_y
 	var fs: PackedInt32Array = sim.facing
 	var sts: PackedInt32Array = _update_yaw() if follow_heading else sim.state
+	var fs_own := false
+	if _duel_on():
+		# Men fight on the sim's beat (duel_view.gd): the swing in the fighters' state words, their facings turned.
+		_duel.look(sim, sts)
+		sts = _duel.sts
+		fs = _duel.fs
+		fs_own = _duel.owns
 	if sim.n_eng > 0:
+		fs_own = true
 		for e in sim.n_eng:
 			_e_state[e] = _engine_view_state(e)
 		xs = xs + sim.e_x
@@ -866,6 +882,8 @@ func upload() -> void:
 			for s in sim.u_alive[u]:
 				sts[sim.slot_soldier[base + s]] = 5  # (off the field: the shaders skip it)
 	sts = _casualties(sts)
+	if _duel_on():
+		fs = _duel.apply_bodies(fs, fs_own)
 	var active: bool = sim.pr_count > 0
 	var missiles := active or _pr_was_active  # skip while nothing flies (and nothing flew)
 	_pr_was_active = active
@@ -1048,7 +1066,7 @@ func _casualties(sts: PackedInt32Array) -> PackedInt32Array:
 	for k in range(fresh, _cas_q.size()):
 		var i: int = _cas_q[k]
 		var sk: int = (sts[i] >> 4) if k < _cas_h else 0
-		sts[i] = 4 + 16 * (sk + 64 * (1 + posmod(_cas_at[i] - 1, 1000)))
+		sts[i] = 4 + 16 * (sk + 64 * (1 + posmod(_cas_at[i] - 1, 1000) + (1024 if _duel_on() and _duel.killed(i) != 0 else 0)))
 	cas_us = Time.get_ticks_usec() - t0
 	return sts
 

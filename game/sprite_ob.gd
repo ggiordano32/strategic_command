@@ -90,6 +90,21 @@ static func _forced_flag() -> int:
 	return -1
 
 
+## --duel=0 (the web: ?duel=0): the fighting men play today's looped attack, facing the sim's way; unset: on where the set is on.
+static var duel := _duel_flag()
+
+
+static func _duel_flag() -> bool:
+	for a in OS.get_cmdline_user_args():
+		if str(a) == "--duel=0":
+			return false
+	if OS.has_feature("web"):
+		var q = JavaScriptBridge.eval("window.location.search", true)
+		if q != null and "duel=0" in str(q):
+			return false
+	return true
+
+
 ## Whether a battle on this path and Graphics setting wants the animation set: on by default at High on the GPU soldier path, off
 ## at Low and on the CPU path (the Tab S7), the flag decides either way.
 static func want_anim(gpu_path: bool, low: bool) -> bool:

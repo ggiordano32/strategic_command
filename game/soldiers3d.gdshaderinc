@@ -236,6 +236,11 @@ float hash12(vec2 p) {
 	return fract((p3.x + p3.y) * p3.z);
 }
 
+// Fighting on the sim's beat: the strike frame of the swing (of the attack's 4: 0 wind-up .. 3 recovery), and whether the guard
+// between blows is the rest action (true) or the attack's first frame.
+const float DUEL_STRIKE = 2.0;
+const bool DUEL_GUARD_REST = true;
+
 void vertex() {
 	float sbw = floor(MODEL_MATRIX[1].y + 0.5);   // state + 16 x hd
 	float hdw = floor(sbw / 16.0);
@@ -279,6 +284,8 @@ void vertex() {
 	// 1 + the tick he was first seen dead - 1, mod 1000, for the first 1.6 s; 0 = lying, soldier_layer.gd _casualties)
 	int sinkc = st == 4 ? hd - (hd / 64) * 64 : 0;
 	float dagec = st == 4 ? float(hd / 64) : 0.0;
+	bool melk = dagec >= 1024.0;   // killed in melee by a man the view found (+ 1024: soldier_layer.gd / duel_view.gd): the fall on his back
+	if (melk) { dagec -= 1024.0; }
 	float deadfade = (st == 4 && sinkc > 0) ? float(sinkc) / 32.0 : 1.0;
 	// The body sinks into the ground (the card goes under the board's surface) as its code runs down: the alpha cut would
 	// only drop it at half.
@@ -353,7 +360,46 @@ void vertex() {
 		bool kneel = false;
 		float dage = (st == 4 && dagec > 0.5) ? mod(now - (dagec - 1.0), 1000.0) : 99.0;   // ticks since he was seen dead
 		if (anim_on > 0.5) {
-			if (st == 0 && act == 0 && crc > 0.5 && pc.y > 0.5) {
+			if (st == 1 && hd > 0) {
+				// Fighting on the sim's beat (duel_view.gd; art_pipeline.md "Fighting on the sim's beat"): hd - 1 = in reach + 2 x the
+				// next blow's hand + 4 x the next blow's tick - 1 (mod 64) + 256 x the last blow's tick - 1 (mod 64). One swing whose strike
+				// frame (DUEL_STRIKE) lands on the blow's tick, alternating attack / attack2 blow to blow, the guard between; out of reach:
+				// walking in, or the guard.
+				float hh = hdw - 1.0;
+				float dinr = mod(hh, 2.0);
+				float dsec = mod(floor(hh / 2.0), 2.0);
+				float dtn = mod(floor(hh / 4.0), 64.0);
+				float dtl = mod(floor(hh / 256.0), 64.0);
+				float ft = 10.0 / ob_fps(2);
+				bool alt = pc.z > 0.5;
+				float na = ob_count(cell.w, 2);
+				float an = mod(now - dtn + 32.0, 64.0) - 32.0;
+				float al = mod(now - dtl + 32.0, 64.0) - 32.0;
+				bool sec_n = alt && (gun || dsec > 0.5);   // (a gun's attack frame 1 is the muzzle flash: its melee blows are the second action)
+				bool sec_l = alt && (gun || dsec < 0.5);
+				float fn = floor(an / ft + DUEL_STRIKE + 0.5);
+				float fl2 = floor(al / ft + DUEL_STRIKE + 0.5);
+				float chosen = -1.0;
+				bool sec = false;
+				if (dinr > 0.5 && fn >= 0.0 && fn < (sec_n ? pc.z : na)) {
+					chosen = fn;
+					sec = sec_n;
+				} else if (dinr > 0.5 && fl2 >= 0.0 && fl2 < (sec_l ? pc.z : na)) {
+					chosen = fl2;
+					sec = sec_l;
+				}
+				if (chosen >= 0.0) {
+					act = sec ? 8 : 2;
+					pfix = chosen;
+				} else if (dinr < 0.5 && moved >= 20.0) {
+					act = 1;
+				} else if (DUEL_GUARD_REST && pc.x > 0.5) {
+					act = 6;
+				} else {
+					act = 2;
+					pfix = 0.0;
+				}
+			} else if (st == 0 && act == 0 && crc > 0.5 && pc.y > 0.5) {
 				// held kneel: frames 2-3 alternating slowly; going down (0-1) from the level's rise, each man a little later
 				float down = cage >= 4.0 ? 99.0 : cage + alpha - 2.0 * phs;
 				kneel = true;
@@ -391,8 +437,9 @@ void vertex() {
 			}
 			if (st == 4) {
 				// a man seen dead: half the men (by index) the forward fall, the others the death frames played through, from the
-				// tick he was first seen dead (dagec 0 = long since: the last frame, as the body lies)
-				if (pc.w > 0.5 && mod(floor(idx + 0.5), 2.0) < 0.5) {
+				// tick he was first seen dead (dagec 0 = long since: the last frame, as the body lies); a man killed in melee by a
+				// man the view found (melk) is turned to him and always falls on his back (the death frames), away from the blow
+				if (pc.w > 0.5 && !melk && mod(floor(idx + 0.5), 2.0) < 0.5) {
 					act = 9;
 					pfix = dagec > 0.5 ? min(floor(dage * 0.8), pc.w - 1.0) : pc.w - 1.0;
 					pick = 0.0;
