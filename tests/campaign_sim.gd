@@ -55,6 +55,7 @@ const CDip := preload("res://campaign/cdip.gd")
 const CLanes := preload("res://campaign/clanes.gd")
 const CGrid := preload("res://campaign/cgrid.gd")
 const CFleet := preload("res://campaign/cfleet.gd")
+const CBattle := preload("res://campaign/cbattle.gd")
 const UT := preload("res://sim/unit_types.gd")
 
 var seeds := 4
@@ -91,6 +92,8 @@ var rtm := {}                # (2026-11-09, the overland retreat) this seed's re
 var routm := {}              # (2026-11-12, rout losses and shattered armies) this seed's beaten armies (the --json line's "rout"; CRules.tap rows): battles, beaten armies by the share of their starting men left after the battle ("size": wiped, under 10 %, 10-25, 25-50, 50+), where they stood ("where"), their fates ("fate"), the men the rout took ("rout_men"), battles the loser left having lost under 10 % ("early": by attacker / defender, fought or formula), chases (the same army beaten by the same enemy again within 3 turns), retreats an army made in one turn after a beaten battle ("per_turn"), landless factions (alive with no region: faction-turns, army-turns, the longest run, by faction), eliminations by turn ("elim") and how ("elim_how": "melted", its last army melted away)
 var _rout_seen := {}          # "army:winner faction" -> the last turn it was beaten by that faction (chases)
 var _landless_run := {}       # faction -> consecutive turns alive with no region
+var wlm := {}                # (2026-11-14, walls: the storm-on-arrival rules) this seed's settlement battles at walls and sieges (the --json line's "wl"; CRules.tap rows and the events): "rows" [turn, 0 storm on arrival / 1 a siege's assault, walls, fort town, attacker, defender (-1 independent), winner side, drawn, captured, fort held, kit (CRules._tap_walls), block, men [att, def armies], lost [att, def armies], siege turns, garrison men, garrison % left], "open" [settlement battles at walls 0, won by the attackers], "sieges" [region, faction, walls, fort town, first turn, last turn (-1 still on), how it ended], "caps" [turn, region, new owner, old owner, how ("" a battle), walls], "reg" regions per faction at the end, "capital" each faction's capital region, "battles"
+var _wl_open := {}           # "r:turn" -> the siege's row (wlm "sieges")
 var dipm := {}               # this seed's diplomacy tallies (wars, calls, alliances, trust gains), in the --json line
 var lanem := {}              # (2026-11-09, lanes trade by agreement) this seed's lane trade (the --json line's "lane"): per faction key [lane income, total income, turns alive, lane income from ports of another owner at peace without a treaty (paid), its potential (the halves), paying lanes] summed over the turns; trade agreements and alliances standing at turns 20 / 40 / 60; trade agreements made and ended; the AI's trade proposals and acceptances (CP counters)
 var _tr_allies: Array = []   # trace: the traced faction's allies at the end of the last turn
@@ -170,7 +173,7 @@ func _init() -> void:
 	for sd in range(seed0, seed0 + seeds):
 		var h1 := _run(sd, true)
 		if jf != null:
-			jf.store_line(JSON.stringify({"probe": "campaign_sim", "pack": pack, "seed": 1000 + sd * 77, "hash": h1, "fmt": fmt, "dip": dipm, "vet": vetm, "bld": bldm, "lane": lanem, "rt": rtm, "rout": routm}))
+			jf.store_line(JSON.stringify({"probe": "campaign_sim", "pack": pack, "seed": 1000 + sd * 77, "hash": h1, "fmt": fmt, "dip": dipm, "vet": vetm, "bld": bldm, "lane": lanem, "rt": rtm, "rout": routm, "wl": wlm}))
 			jf.flush()
 		if twice and _run(sd, false) != h1:
 			print("NOT DETERMINISTIC: seed %d" % (1000 + sd * 77))
@@ -429,10 +432,13 @@ func _run(sd: int, verbose: bool) -> String:
 		_rout_seen = {}
 		_landless_run = {}
 		CRules.tap = []
+		wlm = {"rows": [], "open": [0, 0], "sieges": [], "caps": []}
+		_wl_open = {}
 		for t in turns:
 			var t0 := Time.get_ticks_usec()
 			st = CTurn.resolve_turn(st, [])
 			_retreat_tally(st, t, strand_run)
+			_wl_tally(st, t, t + 1 == turns)
 			_rout_tally(st, t)
 			for e in st["events"]:
 				if int(e["turn"]) != t:
@@ -794,6 +800,68 @@ func _retreat_tally(st: Dictionary, t: int, run: Dictionary) -> void:
 	run.clear()
 	for id in now:
 		run[id] = now[id]
+
+
+## (2026-11-14, walls) Turn t's settlement battles, sieges and captures (wlm; CRules.tap rows, before _rout_tally
+## clears them). A summary, never state.
+func _wl_tally(st: Dictionary, t: int, last: bool) -> void:
+	var evs: Array = []
+	for e in st["events"]:
+		if int(e["turn"]) == t:
+			evs.append(e)
+	for row in CRules.tap:
+		if not row.has("walls"):
+			continue
+		var cap := 0
+		var fh := 0
+		for e in evs:
+			if str(e["k"]) == "battle" and int(e.get("battle", -1)) == int(row["bid"]):
+				cap = int(e.get("captured", 0))
+				fh = int(e.get("fort_holds", 0))
+		if int(row["walls"]) <= 0:
+			wlm["open"][0] += 1
+			wlm["open"][1] += cap
+			continue
+		var af := int(row["wf"]) if int(row["w"]) == 0 else int(row["lf"])
+		var df := int(row["lf"]) if int(row["w"]) == 0 else int(row["wf"])
+		wlm["rows"].append([t, 0 if str(row["kind"]) == "" else 1, int(row["walls"]), int(row["fort"]), af, df, int(row["w"]),
+			int(row["draw"]), cap, fh, str(row["kit"]), str(row["blk"]), row["men"], row["lost"], int(row["sturns"]), int(row["gmen"]), int(row["gpct"])])
+	var now := {}
+	for sw in st.get("sieges", []):
+		var r := int(sw["r"])
+		var k := "%d:%d" % [r, int(sw["turn"])]
+		now[k] = 1
+		if not _wl_open.has(k):
+			_wl_open[k] = [r, int(sw["f"]), CState.walls(st, r), 1 if CBattle.fort_town(st, r) else 0, int(sw["turn"]), -1, ""]
+	var ks: Array = _wl_open.keys()
+	ks.sort()
+	for k in ks:
+		if now.has(k) and not last:
+			continue
+		var row: Array = _wl_open[k]
+		if now.has(k):
+			row[6] = "open"
+		else:
+			row[5] = t
+			row[6] = "lifted"
+			for e in evs:
+				if str(e["k"]) == "captured" and int(e["r"]) == int(row[0]):
+					row[6] = "captured:" + str(e.get("how", "battle"))
+		wlm["sieges"].append(row)
+		_wl_open.erase(k)
+	for e in evs:
+		if str(e["k"]) == "captured":
+			wlm["caps"].append([t, int(e["r"]), int(e["f"]), int(e.get("from", -1)), str(e.get("how", "")), CState.walls(st, int(e["r"]))])
+	if last:
+		var reg := {}
+		var capr := {}
+		for f in CState.nf():
+			var key := str(CData.FACTIONS[f]["key"])
+			reg[key] = CState.regions_of(st, f).size()
+			capr[key] = CData.region_index(str(CData.FACTIONS[f]["capital"]))
+		wlm["reg"] = reg
+		wlm["capital"] = capr
+		wlm["battles"] = int(st["stats"].get("battles", 0))
 
 
 ## (2026-11-12, rout losses and shattered armies) The beaten armies of turn t (CRules.tap rows; routm). A summary,

@@ -17,6 +17,8 @@ extends SceneTree
 ## (NATIVE_ATT, about the West set's price) with its siege kit, scaling poles (2 sets) at walls 1+ and no
 ## ladders or ram; the defenders the West set as before. On a tree without the torch raiders' row (before
 ## the native siege) the Miskito's torch raiders are warriors and the poles are not placed: they storm bare.
+## --kit=full|arrival|none and --att-x=N (West only; 2026-11-14, the walls measure): the plan's kit; no siege kit but
+## the army's own guns; no kit and no guns; every attacking unit N times. The JSON line adds fort_held, kit, att_x.
 const CData := preload("res://campaign/cdata.gd")
 const CState := preload("res://campaign/cstate.gd")
 const CTown := preload("res://campaign/ctown.gd")
@@ -36,6 +38,8 @@ const NATIVE_ATT := {
 		["native_bowmen", 80], ["maroons", 60], ["native_warriors", 100], ["native_bowmen", 80]],
 }
 var att_key := ""
+var kit_mode := "full"  # --kit=full|arrival|none (West sets and towns): the plan's kit (ladders and a ram; a native army's poles); no siege kit but the army's own guns (a storm on arrival); no kit and no guns
+var att_x := 1          # --att-x=N: every attacking unit N times (2: the 2 : 1 the campaign AI storms at)
 
 
 func _initialize() -> void:
@@ -64,6 +68,10 @@ func _initialize() -> void:
 			old = true
 		elif a.begins_with("--att="):
 			att_key = a.get_slice("=", 1)
+		elif a.begins_with("--kit="):
+			kit_mode = a.get_slice("=", 1)
+		elif a.begins_with("--att-x="):
+			att_x = int(a.get_slice("=", 1))
 		elif a.begins_with("--json="):
 			json_path = a.substr(7)  # one JSON line a battle (tools/balance), default off
 	var west := set_name.begins_with("west") or town.begins_with("west")
@@ -108,7 +116,8 @@ func _initialize() -> void:
 					"remaining_att": int(res["sides"][0]["remaining"]), "remaining_def": int(res["sides"][1]["remaining"]),
 					"gate_tick": gate_tick, "gates_broken": sim.stat_gate_broken,
 					"breach_tick": breach_tick, "breaches": sim.stat_breaches, "towers_fallen": sim.stat_tw_fallen, "tower_shots": sim.stat_tw_shots, "wall_shots": sim.stat_wall_shots, "burnt": sim.stat_bld_burnt,
-					"wall_dmg": sim.stat_wall_dmg}))
+					"wall_dmg": sim.stat_wall_dmg, "fort_held": int((res.get("fort", {}) as Dictionary).get("held", 0)),
+					"kit": kit_mode, "att_x": att_x}))
 		print("TOWNBAL %s %s walls %d: attacker %d / %d (%d %%), draws %d, %.1f min, killed att %.0f def %.0f (plan maps %d)" % [
 			set_name, "old" if old else "plan", walls, aw, seeds, aw * 100 / maxi(seeds, 1), dr, t_sum / maxi(seeds, 1),
 			float(k_att) / maxi(seeds, 1), float(k_def) / maxi(seeds, 1), builds])
@@ -152,7 +161,9 @@ func _scenario(set_name: String, walls: int, s: int, old: bool) -> Dictionary:
 		if not old:
 			city["tp"] = _tp("west", "havana" if city_l else "cartagena", level, walls)
 		var eq := {"ladders": 3, "ram": 1} if walls > 0 else {}
-		return Scenarios.settlement(city, terr, att, dfn, 1, [0, 1], eq)["scenario"]
+		if kit_mode != "full":
+			eq = {}
+		return Scenarios.settlement(city, terr, _att_mod(att), dfn, 1, [0, 1], eq)["scenario"]
 	# Rome: fair_siege's city with the plan of a town of its culture.
 	var plan := MapGen.PLAN_POLIS if set_name == "polis" else MapGen.PLAN_CASTRUM
 	var eq2 := {"ladders": 3, "ram": 1, "mantlets": 4, "towers": 1 if walls >= 2 else 0,
@@ -215,4 +226,17 @@ func _town_scenario(spec: String, walls: int, s: int, old: bool) -> Dictionary:
 	var eq := {"ladders": 3, "ram": 1} if walls > 0 else {}
 	if att_key != "":
 		eq = {"poles": 2} if walls > 0 else {}
-	return Scenarios.settlement(city, terr, att, dfn, 1, [0, 1], eq)["scenario"]
+	if kit_mode != "full":
+		eq = {}
+	return Scenarios.settlement(city, terr, _att_mod(att), dfn, 1, [0, 1], eq)["scenario"]
+
+
+## The attackers for --kit / --att-x (West): no artillery at --kit=none; each unit att_x times.
+func _att_mod(att: Array) -> Array:
+	var out: Array = []
+	for e in att:
+		if kit_mode == "none" and UT.cls(int(e[0])) == UT.CLS_ART:
+			continue
+		for k in att_x:
+			out.append(e.duplicate())
+	return out

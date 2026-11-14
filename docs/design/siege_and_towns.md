@@ -3429,3 +3429,36 @@ company, shot at and not shooting back, routed out at 66-74 % of the house's hit
 minutes and does not close (a window is a small target at 60 m, scatter 6 m; the closing rule stops at 85 % of range
 for any target with a line); skirmishers in the fort town kill 1-6. A battery re-sites only to open ground of its
 own piece within 40 m; one shot down by the windows before it fires stays where it is. Horse storm doors (above).
+
+### A storm on arrival meets the walls (as built, 2026-11-14)
+
+The battle side of campaign_rules.md "A storm on arrival is an assault (as built, 2026-11-14)". Nothing in `sim/`
+changed: a storm on arrival's scenario now gets the natives' scaling poles (`CBattle.siege_equipment` on a battle
+with no kind), as "Native siege: scaling poles and the melee batter" always said; any other storm on arrival is built
+as before (no siege kit, the armies' own artillery). What opens a shut stone gate (walls 2-3), as the campaign now
+counts it: wall guns (stone throwers, mortars, culverins, fort, heavy, naval and ship guns), a batterer, grenades,
+fire, or ladders, poles, a ram or a tower; bolt throwers, scorpions and falconets do not (a West army with only
+falconets got into a native stone ring 0 of 24 times at equal strength, 9 of 24 at 2 : 1, the rest lost on time).
+
+Measured (`tests/town_balance.gd --att=itza|miskito --kit=full|arrival --att-x=2`: the natives' army twice over
+against the West set, 3 towns x 8 seeds = 24 battles a cell; "poles" = 2 sets, as a storm on arrival now brings them,
+"none" = as it was built before; fort towns Havana, Cartagena, Santo Domingo at walls 1; native rings Tayasal,
+Natchez, Darien):
+
+| attackers, town, walls, kit (2 : 1) | battles | won | taken (+-) | fort held | by time | att killed | def killed | min |
+|---|---|---|---|---|---|---|---|---|
+| itza, fort, w1, none | 24 | 100 % | 0 % (+-7) | 24 | 0 | 19 % | 59 % | 4.8 |
+| itza, fort, w1, poles | 24 | 100 % | 100 % (+-7) | 0 | 0 | 20 % | 62 % | 5.9 |
+| itza, ring, w1, none | 24 | 100 % | 100 % (+-7) | 0 | 0 | 13 % | 61 % | 4.5 |
+| itza, ring, w1, poles | 24 | 100 % | 100 % (+-7) | 0 | 0 | 13 % | 66 % | 4.6 |
+| itza, ring, w2, none | 24 | 0 % | 0 % (+-7) | 0 | 24 | 10 % | 69 % | 15.0 |
+| itza, ring, w2, poles | 24 | 25 % | 25 % (+-16) | 0 | 18 | 18 % | 78 % | 13.9 |
+| miskito, fort, w1, none | 24 | 100 % | 100 % (+-7) | 0 | 0 | 23 % | 55 % | 5.6 |
+| miskito, fort, w1, poles | 24 | 100 % | 100 % (+-7) | 0 | 0 | 30 % | 63 % | 6.5 |
+
+The formula agrees in direction in each cell: the Itza without poles at a fort win and the fort holds (the formula's
+`fort_storm` has no way in: `fort_holds`), with poles they storm it (climb, 180 % of the fort's share); the Miskito
+take the walls-1 fort either way (their torch raiders' fire and axes count as a ram at a timber gate,
+`S_FORT_BATTER`); the palisade falls to 2 : 1 with or without poles; the stone ring is a repulse without poles (0 of
+24, all on time; the formula 0 of 100) and a way in with them. Magnitude: with poles at the stone ring the sim gives 25
+% where the formula gives about 86 % at 2 : 1 (`NATIVE_WALLS_PCT` was fitted at equal strength); not refit here.

@@ -1150,7 +1150,79 @@ player's auto-resolve (the battle sim) never could.
 - **Known.** The fort's share is a constant (35 %), not the battle map's fort-first garrison; the formula's capture with poles or a
   ram is certain once the battle is won (measured 161 of 165 native wins), so the thresholds bite only for small
   armies; the natives' loss ratio and their field strength are not refit; the AI's odds do not read the fort rule (it
-  storms a fort town it cannot take with guns or kit missing and wins the battle, the siege going on).
+  storms a fort town it cannot take with guns or kit missing and wins the battle, the siege going on). (2026-11-14: it does now, and the rule
+  reaches a storm on arrival: "A storm on arrival is an assault (as built, 2026-11-14)" below.)
+
+### A storm on arrival is an assault (as built, 2026-11-14)
+
+The owner (2026-11-14): "Let's give the walls teeth first", "They shouldn't just be a minor inconvenience". The
+first step of the walls work (`~/.cache/sc_walls/options.md` C1 and C2; the garrison and the walls-1 gate wait for
+the owner's answers). Two seams let every army walk through walls the battle sim holds.
+
+- **The seam.** A storm on arrival (`CRules._assault6`, and `start_battle` without a siege) is a settlement battle
+  with no `kind`; `siege_equipment` and `capture_block` acted only on `kind == "assault"` (a siege's assault). So on
+  arrival the formula (AI against AI) never applied the fort rule or the stone-wall repulse, the natives' scaling
+  poles were never handed out (in the formula or the battle sim, though "Native siege (as built)" says "on arrival
+  too"), and a pending storm's odds box showed no block while the march preview did. Measured at HEAD (West, 72 x 60,
+  format 10): 323 of 502 AI storms on arrival at a walls-1 fort town would have been blocked by the fort rule; they
+  took the town 87 % of the time; England's 76 such storms were all taken.
+- **The rule.** `CBattle.stormed(b)`: a settlement battle that is not a sea battle, of kind `"assault"` or none (a
+  storm on arrival). Every wall rule reads it: `siege_equipment` (on arrival: the armies' own artillery and the
+  natives' poles, `poles_of`, nothing else; a siege's kit only with a siege's assault), `capture_block` (the fort,
+  `fort_storm`, and the stone walls, `walls_shut`), and through them the formula (`formula`: the repulse, `fort_holds`),
+  `shown_odds` (the pending battle's box now shows "The fort will hold ..." / "No way through the walls ..." exactly
+  as the preview did) and the battle sim's setup (`_build_settlement` passes the poles). No battle kind was added, no
+  state key: no `CState.VERSION` bump.
+- **Real gate-breakers** (`CBattle._opens_gate`, read by `walls_shut`, which tests stone walls only: walls 2-3, not
+  a fort town, no breach): a stone gate is opened by wall-breaking artillery (`CBattle.wall_gun`, the campaign AI's
+  siege-gun test moved here: artillery, not a wagon, lobbing (`m_kind` 2: Rome's stone throwers, the mortars) or a flat
+  gun of `m_obj` 300+ (culverins 450, fort guns 300, heavy guns 700, naval and ship guns 550)), a gate batterer (the
+  torch raiders), grenades (England's and the Brethren's grenadiers) or fire (fire missiles; a stone wall's gate
+  burns, slower: `GATE_FIRE_CHIP`), and by ladders, poles, a ram or a tower as before. **Not** by bolt throwers
+  (Rome's `bolt`), scorpions or falconets (`light_gun`, `m_obj` 200): their bolts and light shot do not bring a stone
+  gate (2,700 hit points at walls 2) down in the battle's time (measured 2026-11-14, a West army with falconets only at
+  the native stone ring: 0 of 24 got in at equal strength, the gate never down; at 2 : 1, 9 of 24 got in, 15 lost on
+  time). Walls 1 (Rome's, the palisade) and the West forts are not "shut": foot hack a walls-1 gate, the fort rule
+  decides a fort.
+- **The campaign AI** (docs/AI.md 87) reads the same rule: `_odds_on` on arrival is 0 when `_arrival_block` (the
+  `capture_block` of the battle `_assault6` would start) says fort or walls, so a lone army sits down to a siege
+  instead (`shut`), and `_storm_win` in a siege is 0 while the assault's `capture_block` says fort or walls.
+- **Measured** (`campaign_sim`, 72 seeds x 60 turns, format 10, seeds 1000 + 77 n; the new `--json` "wl" tallies:
+  `CRules.tap` rows carry each settlement battle's walls, kit and block; before = this tree without the rule):
+
+| West, before -> after | attacks a campaign | captured | attackers lost | defenders lost |
+|---|---|---|---|---|
+| fort walls 1: storm on arrival | 6.97 -> 2.29 | 87 -> 86 % | 33 -> 28 % | 89 -> 88 % |
+| fort walls 1: a siege's assault | 1.68 -> 6.26 | 58 -> 84 % | 52 -> 36 % | 81 -> 88 % |
+| fort walls 2: arrival / assault | 0.32 / 0.06 -> 0.24 / 0.11 | 91 / 75 -> 71 / 100 % | | |
+| palisade (native walls 1) | 5.38 -> 4.90 | 85 -> 88 % | 33 -> 30 % | 91 -> 95 % |
+| native stone ring (walls 2-3) | 0.08 -> 0.12 | 83 -> 100 % | | |
+
+  West: sieges at walled towns 2.15 -> 6.86 a campaign (mean 3.3 -> 2.7 turns; starved 1 -> 0), walled towns captured
+  860 -> 857, England's walled attacks stormed on arrival 99 -> 26 % (captured 103 -> 103), the Miskito's 95 -> 22 %,
+  France's 61 -> 23 %; battles 45.6 -> 45.2 a campaign, eliminations 22 -> 26, first capital taken median turn 44 ->
+  48; regions at turn 60 within the seeds' spread (New Spain 10.88 -> 10.61, Tierra Firme 11.54 -> 11.33, England
+  4.96 -> 5.28, France 5.12 -> 5.69, the Dutch 6.76 -> 6.62, the Itza 4.40 -> 4.43, the Miskito 4.93 -> 4.62).
+  Rome (no fort towns; the scorpions no longer count at stone walls): walls-2 storms on arrival 0.38 -> 0.25, sieges'
+  assaults 0.19 -> 0.31 a campaign; walls 1 unchanged in kind (8.67 -> 7.79 attacks, captured 83 -> 92 %); battles
+  43.4 -> 43.2, eliminations 127 -> 130, first capital median turn 11 -> 11. **What it does:** the AI no longer walks
+  into a fort it cannot take; it sits down for a ram or brings guns and takes the same towns a turn or two later. The
+  walls still fall about as often: the teeth (garrison by walls, the walls-1 gate) are the next step.
+- **The sim** (`tests/town_balance.gd --kit= --att-x=`, 2 : 1, 3 towns x 8 seeds): the natives' poles on arrival
+  now reach the battle; see siege_and_towns.md "A storm on arrival meets the walls (as built, 2026-11-14)" for the
+  cells; formula and sim agree in direction in each (the fort holds without poles, falls with them).
+- **Pins.** Every seed of every `campaign_sim` pin row moved (formats 6, 8, 10, both packs: format 6 and 8 states
+  storm on arrival by the same code) and `pack_test`'s `ROME_20` (and its format 7 / 8 hashes); the AI goldens (format
+  7, `old_walls`), the "pack" hash and the determinism goldens are unmoved; the rules hash moves.
+- **Tests.** campaign_test `_arrival_storm` (the pending battle with no kind shows the preview's block; the formula
+  on arrival keeps the fort 100 of 100; no poles without a War lodge 2, two sets with one, no ladders on arrival; the
+  stone ring on arrival 0 of 100; falconets and scorpions do not open a stone gate, culverins, heavy guns, mortars,
+  grenadiers and torch raiders do; `wall_gun`).
+- **Known.** About 0.2 storms on arrival a campaign (West) still meet a fort block: the AI plans against the armies it
+  sees, and defenders that arrive or regrow before the battle can lift the fort's edge out of reach; such a battle is
+  won with the fort holding (the siege goes on). In a siege, the AI reads the fort rule only for the kit built so far;
+  its "siege first" estimate counts the full kit without the fort rule. Easy (`ASSAULT_ALWAYS`) still makes its
+  bad-odds mistake. The palisade and Rome's walls 1 are unchanged: bare foot at 2 : 1 take them (C5 of the options).
 
 ### Amphibious armies (2026-10-23)
 

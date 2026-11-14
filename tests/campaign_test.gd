@@ -4827,10 +4827,76 @@ func _shown_odds() -> void:
 	st["regions"][ty].erase("breach")
 	(e["units"] as Array).append({"t": "grenadiers", "n": UT.size_of(UT.index_of("grenadiers"))})
 	_check(str(CBattle.shown_odds(st, bt)["block"]) == "", "grenades (a gate): a way in")
+	(e["units"] as Array).pop_back()
+	_arrival_storm(st, a, e, cu, ty, mi)
 	# A field battle has no walls: shown is the formula's, capped.
 	var fo := CBattle.with_shown(CBattle.odds(st, [a], [e], cu, false, -1))
 	_check(int(fo["shown"]) == clampi((int(fo["win_pm"]) + 5) / 10, 1, 99) and str(fo["no_way"]) == "", "field odds: shown capped 1-99")
 	CData.use_pack("rome")
+
+
+## A storm on arrival is an assault (2026-11-14, campaign_rules.md "A storm on arrival is an assault (as built,
+## 2026-11-14)"): the pending battle CRules._assault6 starts (a settlement battle with no kind) meets every wall rule
+## the march preview showed: the fort holds, stone walls repulse, the natives bring their poles; and only real
+## gate-breakers open a stone gate (falconets and scorpions do not, culverins do).
+func _arrival_storm(st0: Dictionary, a0: Dictionary, e0: Dictionary, cu: int, ty: int, mi: int) -> void:
+	var st := st0.duplicate(true)
+	st["battles"] = []
+	st["sieges"] = []
+	var a: Dictionary = CState.army(st, int(a0["id"]))
+	var e: Dictionary = CState.army(st, int(e0["id"]))
+	_set_level(st, cu, CData.WALLS, 2)
+	a["r"] = cu
+	# The pending battle as CRules._assault6 stores it (no "kind").
+	var b := {"id": 1, "r": cu, "turn": int(st["turn"]), "att": [int(a["id"])], "def": [], "att_f": mi,
+		"def_f": CState.owner(st, cu), "reinf": [], "settlement": 1, "new": 1}
+	st["battles"] = [b]
+	_check(CBattle.stormed(b) and not CBattle.stormed({"kind": "sally", "settlement": 0}) and not CBattle.stormed({"kind": "field", "settlement": 0})
+		and not CBattle.stormed({"sea": 1, "kind": "sea", "settlement": 0}), "a storm on arrival is stormed(); sallies, field and sea battles are not")
+	var pv := CBattle.shown_odds(st, CBattle.preview_battle(st, [a], [], cu))
+	var od := CBattle.shown_odds(st, b)
+	_check(str(od["block"]) == "fort" and str(od["block"]) == str(pv["block"]) and str(od["no_way"]) == str(pv["no_way"])
+		and int(od["take"]) == CBattle.SHOWN_MIN, "the pending storm on arrival at Cumana's fort shows the preview's block: \"%s\"" % str(od["no_way"]))
+	var held := 0
+	var took := 0
+	for i in 100:
+		var o := CBattle.formula(st, b)
+		if int(o["winner"]) == 0:
+			if int(o.get("fort_holds", 0)) != 0:
+				held += 1
+			else:
+				took += 1
+	_check(took == 0 and held > 0, "the formula on arrival: the fort holds (%d won with the fort holding, %d taken, of 100)" % [held, took])
+	# The natives' poles on arrival (a War lodge 2): in the equipment the formula, the sim's setup and the box read.
+	_check(int(CBattle.siege_equipment(st, b).get("poles", 0)) == 0, "no War lodge 2: no poles on arrival")
+	var home := int(CState.regions_of(st, mi)[0])
+	_set_level(st, home, CData.BARRACKS, 2)
+	_check(int(CBattle.siege_equipment(st, b).get("poles", 0)) == CBattle.POLE_SETS and not CBattle.siege_equipment(st, b).has("ladders"),
+		"a War lodge 2: %d sets of poles on arrival, no ladders (those come with a siege)" % CBattle.POLE_SETS)
+	_check(str(CBattle.fort_storm(st, b)["kit"]) == "climb", "... and the fort storm reads them (climb)")
+	_set_level(st, home, CData.BARRACKS, 1)
+	# Stone ring walls on arrival: the formula's repulse, whatever the strengths.
+	e["r"] = ty
+	var bt := {"id": 2, "r": ty, "turn": int(st["turn"]), "att": [int(e["id"])], "def": [], "att_f": int(e["f"]),
+		"def_f": CState.owner(st, ty), "reinf": [], "settlement": 1, "new": 1}
+	st["battles"] = [bt]
+	var ot := CBattle.shown_odds(st, bt)
+	var ww := 0
+	for i in 100:
+		if int(CBattle.formula(st, bt)["winner"]) == 0:
+			ww += 1
+	_check(str(ot["block"]) == "walls" and int(ot["shown"]) == CBattle.SHOWN_MIN and ww == 0,
+		"a storm on arrival at Tayasal's stone walls with no kit: shown 1 %%, the formula won %d of 100" % ww)
+	# Only real gate-breakers open a stone gate (CBattle._opens_gate, wall_gun).
+	for row in [["light_gun", "walls"], ["scorpions", "walls"], ["field_gun", ""], ["heavy_gun", ""], ["mortar", ""],
+			["grenadiers", ""], ["torch_raiders", ""]]:
+		var k := str(row[0])
+		e["units"] = [{"t": "musketeers", "n": 120}, {"t": k, "n": UT.size_of(UT.index_of(k))}]
+		_check(str(CBattle.shown_odds(st, bt)["block"]) == str(row[1]),
+			"stone walls with %s: %s" % [k, "no way in" if str(row[1]) == "walls" else "a way in"])
+	_check(not CBattle.wall_gun(UT.index_of("light_gun")) and not CBattle.wall_gun(UT.index_of("scorpions"))
+		and not CBattle.wall_gun(UT.index_of("bolt")) and CBattle.wall_gun(UT.index_of("stone"))
+		and CBattle.wall_gun(UT.index_of("field_gun")), "wall guns: stone throwers and culverins, not bolts, scorpions or falconets")
 
 
 ## Poles and a ram storm the fort (2026-11-05): the fort storm's edge per kit (CBattle.fort_storm, the battle AI's

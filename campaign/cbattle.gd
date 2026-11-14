@@ -641,18 +641,31 @@ static func siege_turns(st: Dictionary, r: int) -> int:
 	return maxi(int(st["turn"]) - int(sg["turn"]), 0)
 
 
+## A battle in which the attackers storm a settlement (2026-11-14, docs/design/campaign_rules.md "A storm on arrival is
+## an assault (as built, 2026-11-14)"): a siege's assault (kind "assault") or a storm on arrival (a settlement battle
+## with no kind: CRules._assault6, start_battle). Every wall rule reads this: siege_equipment (the poles on arrival),
+## capture_block (the fort and the stone walls) and so the formula, the shown odds and the sim's setup. Sallies,
+## reliefs, field and sea battles are not.
+static func stormed(b: Dictionary) -> bool:
+	if b.has("sea") or int(b.get("settlement", 1)) == 0:
+		return false
+	var k := str(b.get("kind", ""))
+	return k == "assault" or k == ""
+
+
 ## The attackers' siege equipment for battle b (Scenarios.settlement
 ## "equip"): an assault after a siege of a full turn or more brings two
 ## sets of ladders, of two turns or more three, a ram and two mantlets (four
 ## after three turns), and against walls 2-3 of three turns or more a siege
-## tower, of three two; an assault on arrival (and any other battle) nothing
-## but the armies' own artillery.
+## tower, of three two; a storm on arrival nothing but the armies' own
+## artillery and the natives' scaling poles (poles_of); any other battle
+## nothing.
 static func siege_equipment(st: Dictionary, b: Dictionary) -> Dictionary:
-	if str(b.get("kind", "")) != "assault":
+	if not stormed(b):
 		return {}
 	var np := poles_of(st, int(b.get("att_f", -1)), int(b["r"]))
 	var sg := CState.siege_at(st, int(b["r"]))
-	if sg.is_empty():
+	if sg.is_empty() or str(b.get("kind", "")) == "":
 		return {"poles": np} if np > 0 else {}
 	var n := maxi(int(b.get("turn", st["turn"])) - int(sg["turn"]), 0)
 	var out := {}
@@ -1711,7 +1724,7 @@ static func preview_battle(st: Dictionary, attackers: Array, defenders: Array, r
 ##    no breach standing, no ladders, poles, ram or tower, and no attacking unit that opens a gate on its own
 ##    (_opens_gate): the attackers cannot get in, and the sim gives the battle at its time limit to the defenders.
 static func capture_block(st: Dictionary, b: Dictionary) -> Dictionary:
-	if b.has("sea") or str(b.get("kind", "")) != "assault" or int(b.get("settlement", 1)) == 0:
+	if not stormed(b):
 		return {}
 	var r := int(b["r"])
 	var w := CState.walls(st, r)
@@ -1737,7 +1750,8 @@ static func capture_block(st: Dictionary, b: Dictionary) -> Dictionary:
 			int(fs["need"]), "the fort's garrison's" if int(fs["share"]) < 100 else "the defenders'", int(fs["have"]), city]}
 	if not walls_shut(st, r, eq, arm[0]):
 		return {}
-	return {"k": "walls", "why": ("No way through the walls: stone walls, and the attackers have no poles, ladders, ram, guns "
+	return {"k": "walls", "why": ("No way through the walls: stone walls, and the attackers have no poles, ladders, ram, siege "
+		+ "guns (stone throwers, culverins or heavier; bolt throwers, scorpions and falconets cannot break the gate), grenades "
 		+ "or fire to get past them; the defenders win when time runs out. Ladders come after a turn of siege, a ram after two%s.") % poles}
 
 
@@ -1846,18 +1860,32 @@ static func fort_town(st: Dictionary, r: int) -> bool:
 		"founder": CData.region_culture(r)}) and CState.walls(st, r) >= 1
 
 
-## Campaign unit u can open a shut stone gate by itself in the sim (capture_block "walls"): guns, a gate batterer,
-## grenades or a fire missile (its standard kind or the special kind it carries, "ak").
+## Campaign unit u can open a shut stone gate by itself in the sim (capture_block "walls"; walls 2-3, the only ones
+## walls_shut tests): wall-breaking artillery (wall_gun: stone throwers, mortars, culverins, fort, heavy, naval and
+## ship guns; since 2026-11-14 not bolt throwers, scorpions or falconets, whose bolts and light shot do not bring a
+## stone gate down in the battle's time: measured, a West army with only falconets got into a stone ring 0 of 24 times
+## at equal strength), a gate batterer, grenades, or a fire missile (its standard kind or the special kind it carries,
+## "ak"; fire burns a stone wall's gate too, slower: BattleSim.GATE_FIRE_CHIP).
 static func _opens_gate(u: Dictionary) -> bool:
 	var ty := UT.index_of(str(u["t"]))
 	if ty < 0:
 		return false
-	if UT.cls(ty) == UT.CLS_ART or UT.stat(ty, "batter") > 0 or UT.stat(ty, "grenades") > 0:
+	if UT.cls(ty) == UT.CLS_ART:
+		return wall_gun(ty)
+	if UT.stat(ty, "batter") > 0 or UT.stat(ty, "grenades") > 0:
 		return true
 	var mk := UT.stat(ty, "m_ak")
 	if mk >= 0 and mk == UT.ammo_index("grenade"):
 		return true
 	return _fire_unit(u)
+
+
+## Unit type ty is wall-breaking artillery (docs/AI.md 75; the campaign AI's siege guns, cai.gd gun_units): artillery,
+## not a wagon, doing at least a stone's work to a wall: a lobbing engine (m_kind 2: stone throwers, mortars) or a flat
+## gun of m_obj 300 or more (culverins, fort, heavy, naval and ship guns); not bolt throwers, scorpions or falconets.
+static func wall_gun(ty: int) -> bool:
+	return ty >= 0 and UT.cls(ty) == UT.CLS_ART and UT.stat(ty, "wagon") < 0 \
+			and (UT.stat(ty, "m_kind") == 2 or UT.stat(ty, "m_obj") >= 300)
 
 
 ## Campaign unit u shoots fire: its standard missile kind or the special kind it carries ("ak").

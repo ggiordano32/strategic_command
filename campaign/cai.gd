@@ -861,8 +861,7 @@ static func gun_units(arr: Array) -> int:
 
 ## Unit type ty is wall-breaking artillery (gun_units).
 static func _wall_gun(ty: int) -> bool:
-	return ty >= 0 and UT.cls(ty) == UT.CLS_ART and UT.stat(ty, "wagon") < 0 \
-			and (UT.stat(ty, "m_kind") == 2 or UT.stat(ty, "m_obj") >= 300)
+	return CBattle.wall_gun(ty)
 
 
 ## (docs/AI.md 75, CP.SIEGE_GUNS) Each army of f planned this turn to march on an enemy town that wants siege guns
@@ -3037,11 +3036,11 @@ static func _thr_foe(st: Dictionary, kn: PackedInt32Array, k: int) -> int:
 ## The formula's chance (%) of armies `att` storming region t's settlement
 ## (defenders `defs`, _defenders6) with siege kit `kit` (0 on arrival, 2
 ## after a full siege), the defence raised by `extra` (the estimate's
-## armies next to it).
+## armies next to it). On arrival, 0 when the storm could not take the town
+## whatever the strengths (_arrival_block: docs/AI.md 60, 87).
 static func _odds_on(st: Dictionary, t: int, att: Array, defs: Array, kit: int, extra: int) -> int:
-	if kit == 0 and not att.is_empty() \
-			and CBattle.walls_shut(st, t, {"poles": CBattle.poles_of(st, int(att[0]["f"]), t)}, att):
-		return 0  # (docs/AI.md 60: no way through stone walls on arrival, the defenders win on time)
+	if kit == 0 and _arrival_block(st, t, att, defs) != "":
+		return 0
 	var s := CBattle.strengths(st, att, defs, t, true, -2, kit)
 	return int(CBattle.odds_of(int(s[0]), int(s[1]) + extra)["win"])
 
@@ -3087,13 +3086,32 @@ static func _log_attack(st: Dictionary, f: int, kind: String, t: int, go: Array,
 		"ratio": p * 100 / maxi(d, 1), "go": launched})
 
 
+## (docs/AI.md 87) What would keep armies `att` storming region t's settlement on arrival from taking it whatever the
+## strengths (CBattle.capture_block of the battle CRules._assault6 would start: "walls", no way through stone walls;
+## "fort", a West fort the battle AI would not storm, so the fort holds): its kind, "" when nothing does.
+static func _arrival_block(st: Dictionary, t: int, att: Array, defs: Array) -> String:
+	if att.is_empty() or CState.walls(st, t) <= 0:
+		return ""
+	var ids: Array = []
+	for a in att:
+		ids.append(int(a["id"]))
+	var dids: Array = []
+	for a in defs:
+		dids.append(int(a["id"]))
+	var b := {"id": -1, "r": t, "turn": int(st["turn"]), "att": ids, "def": dids, "att_f": int(att[0]["f"]),
+		"def_f": CState.owner(st, t), "reinf": [], "settlement": 1}
+	return str(CBattle.capture_block(st, b).get("k", ""))
+
+
 ## The formula's chance (%) of armies `att` storming besieged region r now,
-## with the equipment the siege has built (CBattle.kit_of).
+## with the equipment the siege has built (CBattle.kit_of); 0 when the
+## assault could not take the town (no way through the walls yet, or the fort
+## would hold: CBattle.capture_block; docs/AI.md 60, 87).
 static func _storm_win(st: Dictionary, att: Array, r: int) -> int:
 	var kit := CBattle.kit_of(st, {"kind": "assault", "r": r})
-	if not att.is_empty() and CBattle.walls_shut(st, r,
-			CBattle.siege_equipment(st, {"kind": "assault", "r": r, "att_f": int(att[0]["f"])}), att):
-		return 0  # (docs/AI.md 60: no way through the walls yet: the siege's ladders come after a turn)
+	if not att.is_empty() and not CBattle.capture_block(st, CBattle.preview_battle(st, att, CRules.besieged_armies(st, r),
+			r)).is_empty():
+		return 0  # (the siege's ladders come after a turn, a ram after two; a fort wants its edge or guns)
 	var s := CBattle.strengths(st, att, CRules.besieged_armies(st, r), r, true, -2, kit)
 	return int(CBattle.odds_of(int(s[0]), int(s[1]))["win"])
 
@@ -3332,7 +3350,8 @@ static func _attack6(st: Dictionary, f: int, tg: Dictionary, _etas: Dictionary, 
 	# preferred to a storm on arrival short of COMMIT_WIN.
 	# (docs/AI.md 60: stone walls with no way through on arrival: one army may sit down before them too, the siege
 	# brings ladders next turn.)
-	var shut := not now.is_empty() and CBattle.walls_shut(st, t, {"poles": CBattle.poles_of(st, f, t)}, now)
+	# (docs/AI.md 87: or a fort that would hold against a storm on arrival)
+	var shut := not now.is_empty() and _arrival_block(st, t, now, defs) != ""
 	var can_siege := not now.is_empty() and (not soon.is_empty() or now.size() > 1 or shut) \
 			and _odds_on(st, t, now, defs, 2 if lay == CData.MODE_SIEGE else 0, extra) >= _thr(st, kn, CP.SIEGE_WIN)
 	if w_now >= need and (w_now >= commit or not can_siege or lay == CData.MODE_ASSAULT):

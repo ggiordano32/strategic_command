@@ -5344,3 +5344,29 @@ the line (as built, 2026-11-13)"; only AI sides (`_think`), never a ship under t
 ## 86. England's grenadiers after the price change (2026-11-13)
 
 Grenadiers cost 660 a unit and are siege specialists (battle_sim.md "Grenadiers"). The campaign AI buys them by the mix weight of the `grenadier` line (3 of 100 for England), not by price or role: the price only decides whether the recruit fits the budget above the reserve, so England raises them for any army at the same rate and the build-up goal (Barracks 3, `AI_BUILDUP_LINES`) is unchanged. They are not tied to armies that besiege; that would need a siege-aware mix (`_counter_mix`-like), not built. The battle AI reads strength as men x `cost`, so a grenadier unit now counts 11/8 of what it did in odds and retreat tests; open-field results moved within noise. No AI code, tag or weight changed.
+
+## 87. The campaign AI reads the walls on arrival (2026-11-14)
+
+The AI side of docs/design/campaign_rules.md "A storm on arrival is an assault (as built, 2026-11-14)". Campaign AI
+only (`campaign/cai.gd`); no knob (every level reads the rule; Easy keeps its bad-odds mistake, `M_BAD_ODDS`); no
+state, no VERSION bump.
+
+- **`_arrival_block(st, t, att, defs)`**: the kind of `CBattle.capture_block` for the battle `CRules._assault6` would
+  start (attackers `att`, defenders `defs`, no kind: on arrival the natives' poles and nothing a siege builds): "fort"
+  (a West fort the battle AI would not storm with that kit and edge, `fort_storm`), "walls" (stone walls and no real
+  gate-breaker, `walls_shut`), or "".
+- **The storm on arrival** (`_odds_on`, kit 0): 0 when `_arrival_block` is not "" (was: `walls_shut` only, and with
+  scorpions or falconets counted as gate-breakers). So `_attack6` does not storm; `shut` (now the arrival block) lets
+  one army sit down to a siege (the siege's chance against the full kit, `SIEGE_WIN`), else it gathers more or leaves
+  the town for a target it can take.
+- **The siege's assault** (`_storm_win`): 0 while the assault's own `capture_block` (`CBattle.preview_battle`, the
+  siege's kit so far and the poles) says fort or walls (was: walls only), so a siege waits for the ladders (a turn),
+  the ram (two) or the guns, or starves the town.
+- **`_wall_gun`** now calls `CBattle.wall_gun` (the same test, moved so that the rules' `_opens_gate` uses it).
+- **Measured** (72 seeds x 60, format 10): West storms on arrival at walls-1 forts 6.97 -> 2.29 a campaign, sieges'
+  assaults there 1.68 -> 6.26 (won 58 -> 84 %), sieges at walls 2.15 -> 6.86 a campaign; walled towns captured 860 ->
+  857; England's walled attacks stormed on arrival 99 -> 26 % (captured 103 -> 103). Rome: walls-2 storms on arrival
+  0.38 -> 0.25 a campaign. Pacing within the seeds' spread (tables in the campaign_rules section).
+- **Known.** About 0.2 storms on arrival a West campaign still meet a fort block (defenders that arrive or regrow
+  after the plan); the "siege first" estimate counts the full kit without the fort rule; the idle armies' march in `_move_grid` (IDLE_WIN)
+  still reads `CBattle.odds` (it lays siege at Average and Skilled, so it never storms blind; Easy storms).

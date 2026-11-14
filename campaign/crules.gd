@@ -2127,8 +2127,11 @@ static func _garrison_type(f: int, kind: String, tier: int) -> String:
 ## Apply a battle's outcome (see the header) and remove the battle.
 ## Test aid (tests/campaign_sim.gd, the --json "rout" summary): when an Array, apply_outcome appends one row per land
 ## battle {t, mode, kind, w (winner side), wf / lf (the sides' lead factions), ticks, lpct (the loser's men lost, %),
-## early, armies [[id, f, men at the start, after the losses, where it stood, its fate, after the rout]]}. Never read
-## by the rules; not state.
+## early, armies [[id, f, men at the start, after the losses, where it stood, its fate, after the rout]], and for a
+## settlement battle (an assault or a storm on arrival; 2026-11-14, the walls measure) bid, r, walls, fort (a West fort
+## town), sturns (siege turns, -1 none), kit (the siege equipment's keys present, "G" wall guns, "O" other gate
+## openers: CBattle.siege_equipment, wall_gun, opens_gate), blk (CBattle.capture_block's kind), men / lost [attackers,
+## defenders' armies], gmen (the garrison's men) and gpct (its % left, the outcome's garrison_pct)}. Never read by the rules; not state.
 static var tap = null
 
 
@@ -2179,6 +2182,7 @@ static func apply_outcome(st: Dictionary, bid: int, outcome: Dictionary) -> void
 				men0[int(a["id"])] = CState.men(a)
 			if tap != null:
 				tap_men[int(a["id"])] = [s, int(a["f"]), CState.men(a)]
+	var tap_wl := _tap_walls(st, b) if tap != null else {}
 	# Veterancy (settings.vet): who fought, each side's strength, men and kills before the losses.
 	var vet := vet_on(st)
 	var vrows: Array = []  # [unit entry, campaign side, men before, outcome row, army id, nth of its type]
@@ -2294,7 +2298,7 @@ static func apply_outcome(st: Dictionary, bid: int, outcome: Dictionary) -> void
 	for a in arm[winner]:
 		a["busy"] = 0
 	if tap != null:
-		_tap_row(st, b, outcome, winner, before, lost, tap_men, tap_at, tap_ev, drawn)
+		_tap_row(st, b, outcome, winner, before, lost, tap_men, tap_at, tap_ev, drawn, tap_wl)
 	var new_owner := -1
 	var sacked := -1
 	if open_field:
@@ -2639,7 +2643,7 @@ static func _tap_where(st: Dictionary, a: Dictionary) -> String:
 
 ## (tap) The row of a land battle just applied (see `tap`).
 static func _tap_row(st: Dictionary, b: Dictionary, outcome: Dictionary, winner: int, before: Array, lost: Array,
-		men: Dictionary, at: Dictionary, ev0: int, drawn: bool) -> void:
+		men: Dictionary, at: Dictionary, ev0: int, drawn: bool, wl: Dictionary = {}) -> void:
 	var loser := 1 - winner
 	var rows: Array = []
 	var ids: Array = men.keys()
@@ -2675,6 +2679,45 @@ static func _tap_row(st: Dictionary, b: Dictionary, outcome: Dictionary, winner:
 		"w": winner, "draw": 1 if drawn else 0, "wf": int(b["att_f"]) if winner == 0 else int(b["def_f"]),
 		"lf": int(b["att_f"]) if loser == 0 else int(b["def_f"]), "ticks": int(outcome.get("ticks", -1)),
 		"forfeit": int(outcome.get("forfeit", 0)), "lpct": lpct, "armies": rows})
+	if not wl.is_empty():
+		var row: Dictionary = (tap as Array).back()
+		for k in ["r", "walls", "fort", "sturns", "kit", "blk"]:
+			row[k] = wl[k]
+		row["bid"] = int(b["id"])
+		row["men"] = [int(before[0]), int(before[1])]
+		row["lost"] = [int(lost[0]), int(lost[1])]
+		row["gmen"] = int(wl["gmen"])
+		row["gpct"] = int(outcome.get("garrison_pct", 0))
+
+
+## (tap, test aid; 2026-11-14) The wall facts of settlement battle b before its outcome ({} for any other battle).
+static func _tap_walls(st: Dictionary, b: Dictionary) -> Dictionary:
+	var kind := str(b.get("kind", ""))
+	if b.has("sea") or int(b.get("settlement", 1)) == 0 or (kind != "" and kind != "assault"):
+		return {}
+	var cb = load("res://campaign/cbattle.gd")
+	var r := int(b["r"])
+	var eq: Dictionary = cb.siege_equipment(st, b)
+	var kit := ""
+	for k in ["ladders", "ram", "towers", "poles"]:
+		if int(eq.get(k, 0)) > 0:
+			kit += k.substr(0, 1).to_upper()
+	var g := false
+	var o := false
+	for a in battle_armies(st, b)[0]:
+		for u in a["units"]:
+			if int(u["n"]) <= 0:
+				continue
+			if cb.wall_gun(CState.unit_type(u)):
+				g = true
+			elif cb._opens_gate(u):
+				o = true
+	kit += ("G" if g else "") + ("O" if o else "")
+	var gmen := 0
+	for u in garrison(st, r):
+		gmen += int(u["n"])
+	return {"gmen": gmen, "r": r, "walls": CState.walls(st, r), "fort": 1 if cb.fort_town(st, r) else 0,
+		"sturns": cb.siege_turns(st, r), "kit": kit, "blk": str(cb.capture_block(st, b).get("k", ""))}
 
 
 ## Move a beaten army to a neighbouring friendly region (its origin if
