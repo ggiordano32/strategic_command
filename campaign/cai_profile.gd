@@ -280,7 +280,15 @@ const LANE_TREATY_TRUST := SK_SUPPORT + 73
 ## war with (CAI._landless6); 0: plans as before.
 const NO_RETREAT_STAND := SK_SUPPORT + 74
 const LANDLESS_MARCH := SK_SUPPORT + 75
-const N_KNOBS := SK_SUPPORT + 76
+## (2026-11-15, docs/AI.md 89) WALL_APPROACH 1: armies a march away from a town whose walls shut a storm on arrival
+## (CAI._arrival_block) gather and march to lay siege when the siege's chance against the full kit is SIEGE_WIN (the
+## storm-on-arrival chance, 0 there, no longer refuses them); 0: as before (only an army already in reach sits down).
+const WALL_APPROACH := SK_SUPPORT + 76
+## (2026-11-15, docs/AI.md 89) SIEGE_PEACE 1: while our armies besiege a town of g's, a long war alone is no reason for
+## peace with g (we neither ask it after PEACE_ASK_LONG nor take it after PEACE_ACCEPT_LONG; being the weaker side or down
+## to PEACE_ACCEPT_REGIONS still is); 0: as before.
+const SIEGE_PEACE := SK_SUPPORT + 77
+const N_KNOBS := SK_SUPPORT + 78
 
 # Deliberate mistakes (docs/AI.md 4, "Deliberate mistakes (campaign)"),
 # rolled with CState.rand at the decision point (cai.gd _mistake); each is a
@@ -477,6 +485,9 @@ const KNOBS: Array = [
 	# Rout losses, shattered and landless armies (2026-11-12, docs/AI.md 80): Easy still withdraws when it cannot fall back.
 	[NO_RETREAT_STAND, 0, 1, 1],
 	[LANDLESS_MARCH, 1, 1, 1],
+	# (docs/AI.md 89) A walled town shut on arrival is approached for a siege at every level.
+	[WALL_APPROACH, 1, 1, 1],
+	[SIEGE_PEACE, 1, 1, 1],
 	[SHORE_DEF, 0, 1, 1],
 	[SHORE_ATT, 0, 1, 1],
 	[VET_CARE, 0, 25, 50],

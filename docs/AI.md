@@ -5395,3 +5395,65 @@ The AI side of docs/design/campaign_rules.md "Walls with teeth (as built, 2026-1
   draft of 2026-11-14 is not merged); the "siege first" estimate still counts the full kit without the fort rule; no
   cheap path to bring kit with the first arrival at walls 1 (a lone blocked army already sits down and storms with
   the ladders a turn later; the ram after one turn changes nothing, the formula's walls-1 kit columns being equal).
+
+## 89. Rome's stall under the walls: the approach to a siege, no peace mid-siege (as built, 2026-11-15)
+
+After walls with teeth (88), Rome's own faction took no town in 18 of 72 AI campaigns (4 before) and Rome's first
+capital fell at median turn 25. Campaign AI only (`campaign/cai.gd`, `cai_profile.gd`); no rule, state key or VERSION
+bump. Two knobs, every level 1 (0 = the AI as at 618036f exactly: with both at 0 every campaign pin of 618036f
+matches).
+
+**Diagnosis** (a per-turn probe of Rome's armies, their holds and the targets in a march; seeds by index n, seed
+1000 + 77 n). In every stalled seed looked at (1, 4, 7, 9, 10) Rome is at war with Epirus from turn 1 and Epirus'
+field army (about 9,000) sits in walled Apulia beside Latium and Samnium: Rome's two field armies are held at home
+(`_hold`: the threat that reaches the town) every turn until the peace, which Rome accepts at turn 18-21 (war 18 turns
+old, `PEACE_ACCEPT_LONG`); one war at a time (`WAR_ONE_AT_A_TIME`) keeps it from any other war meanwhile, and after the
+peace it is often at war with no one for ten turns or more. Before the walls rules a spare army raised meanwhile
+(seed 4: 4 units, 2,040) went round and stormed Epirus' own town on arrival at turn 10 (garrison 1,105). With teeth
+that town is shut on arrival and its garrison bigger, and the planner never sent anyone at it: `_attack6`'s check for
+armies a march away ("soon") weighed the storm on arrival, which is 0 at walls that shut it (note 87), so an army one
+march from a walls-1 town never approached it, whatever its siege chance (seed 1, turns 2-20: army 1, 6,782 men,
+Epirus' town a march away with a siege chance of 100 %, never moved). Where a siege did start (seed 10, turn 14), the
+18-turn peace ended it four turns later.
+
+- **`WALL_APPROACH`** (knob 151): when the walls shut a storm on arrival by the armies in reach now and a march away
+  (`_arrival_block`), those armies are weighed for the siege they would lay (the full kit, `SIEGE_WIN`) instead of the
+  storm (0), both for going and for how many go (`COMMIT_WIN` against the full kit). They gather a march short as
+  before; next turn the ones in reach sit down (the existing "shut" siege rule, note 87).
+- **`SIEGE_PEACE`** (knob 152): while our armies besiege a town of g's (`besieging`), a long war alone is no reason
+  for peace with g: no ask after `PEACE_ASK_LONG`, no acceptance after `PEACE_ACCEPT_LONG` (the reply says "they are
+  besieging your town"). Being the weaker side, or down to `PEACE_ACCEPT_REGIONS`, still makes peace.
+
+**Measured** (72 seeds x 60, format 10, all Average; before = 618036f; tables of the full run in
+`~/.cache/sc_romeai/`):
+
+| | Rome before -> A -> A + P | West before -> A + P |
+|---|---|---|
+| Rome's own faction taking no town in 60 turns | 18 -> 11 -> 7 | |
+| any faction newly at no town | none (Syracuse 7 -> 9, Epirus 56 -> 60 of 72) | none (Brethren 36 -> 38) |
+| first capital taken, median turn | 25 -> 20 -> 19 | 41 -> 42 |
+| walled attacks a campaign (stormed on arrival) | 6.19 (2.32) -> 6.67 (2.17) | 10.78 (5.71) -> 11.07 (5.82) |
+| taken per walled attack / attackers' men lost | 90 / 28 % -> 88 / 28 % | 89 / 34 % -> 88 / 35 % |
+| sieges at walls a campaign (mean length) | 4.88 (3.5) -> 5.79 (3.5) | 6.00 (3.0) -> 6.39 (3.1) |
+| starved share of walled captures | 12 -> 13 % | 7 -> 7 % |
+| battles a campaign | 41.7 -> 42.7 | 45.5 -> 46.3 |
+| eliminations (72 campaigns) | 128 -> 128 | 36 -> 34 |
+
+Regions at turn 60 (before -> A + P): Rome 4.57 -> 4.93, Carthage 8.47 -> 8.32, Macedon 2.18 -> 2.15, Epirus 0.83 ->
+0.65, the Greeks 6.25 -> 5.96, Syracuse 2.40 -> 2.78, the Iberians 6.10 -> 6.97, the Gauls 5.19 -> 4.24 (the last two
+move about a region); West within 0.6 of a region each (New Spain 10.96 -> 11.46, the Itza 4.86 -> 4.28).
+
+**Tried and not built** (24 seeds, Rome): not holding an army for enemy armies the walls shut out on arrival (Rome's
+regions at 60 fell to 1.3, Epirus walked into the unwalled towns, battles 52); holding an army only where the town's
+defence with it reaches 60 % (or 100 %) of the threat (Rome stalls 3 of 24, but battles 65 and 80 a campaign against
+43). The pin by Epirus' army is the stall's root and stays: what moved is that the armies Rome does have now go to a
+walled town and the war is not given up mid-siege.
+
+**Gate-breakers (problem 2 of the brief; nothing built).** With the walls rules the AI's armies sit down before
+stone and storm when the ladders come; a real gate-breaker (`CBattle.wall_gun`, grenades, fire) is with the
+attackers in 20 % of the West's walled attacks (17 % before) and 72 % of Rome's walls-2 attacks (stone throwers,
+note 75). In the West walls 2+ are rare (a fort at walls 2 or a stone ring 2: 0.39 attacks a campaign) and the walls-1
+forts are taken without a gate-breaker nearly as well as with one (84 % at 37 % lost against 90 % at 33 %, 5.1 and 1.1
+attacks a campaign). A recruit rule could add at most about 6 points on a fifth of the West's walled attacks, and the
+earlier attempt (`~/.cache/sc_grenai/`) found the grenadiers raised seldom reach the armies that land; not worth a
+rule now.

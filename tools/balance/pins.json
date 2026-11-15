@@ -1,36 +1,36 @@
 {
  "_note": "the pins in force; docs/STATUS.md 'Verification pins' is the source of truth, keep this file equal to it",
- "_moved": "2026-11-15: walls with teeth (campaign/cbattle.gd, crules.gd, cai.gd, cdata.gd, cstate.gd; docs/design/campaign_rules.md 'Walls with teeth (as built, 2026-11-15)'): every seed of rome, west, rome10 and west10 moved (and the format 8 rows in STATUS)",
+ "_moved": "2026-11-15: Rome's stall under the walls (campaign/cai.gd, cai_profile.gd: WALL_APPROACH, SIEGE_PEACE; docs/AI.md 89): every seed of rome, rome10 moved, west seeds 1, 4, 5, 6 and west10 seeds 1, 5, 6 (and the format 8 rows in STATUS)",
  "rome": [
-  "86d2f78d",
-  "d83ac69f",
-  "6b72c5fc",
-  "77f3d850",
-  "195eac52",
-  "7a3922f2"
+  "d913cbb2",
+  "a0db98e5",
+  "2d7a1755",
+  "d84b8439",
+  "786a91d0",
+  "34dd428d"
  ],
  "west": [
-  "58b5753c",
+  "1b72b524",
   "c8816ae0",
   "c17906b0",
-  "ca2284ae",
-  "2f4e216a",
-  "a9fb5bda"
+  "522c63a4",
+  "9426c6d2",
+  "7b8695a7"
  ],
  "rome10": [
-  "70bd0949",
-  "4a6592a3",
-  "1d568d7f",
-  "1119d868",
-  "90cd84e1",
-  "df12ad19"
+  "3885101e",
+  "a6088acf",
+  "512675f8",
+  "40ec170f",
+  "8db010d2",
+  "549be81e"
  ],
  "west10": [
-  "5db60954",
+  "268c4300",
   "4f5073b7",
   "0c81351c",
   "2d318028",
-  "6d7b3ffe",
-  "61569ad2"
+  "5e667986",
+  "e35b8db4"
  ]
 }

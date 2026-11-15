@@ -2098,9 +2098,12 @@ static func why(st: Dictionary, from: int, to: int, what: String, vs: int = -1) 
 				return "at war only %d of %d turns" % [since, kn[CP.PEACE_MIN_TURNS]]
 			# Accept when not clearly winning, after a long war, or when
 			# down to few regions.
-			if mine * 100 < theirs * kn[CP.PEACE_ACCEPT_PCT] or since >= kn[CP.PEACE_ACCEPT_LONG] \
+			var long_war := since >= kn[CP.PEACE_ACCEPT_LONG] and not (kn[CP.SIEGE_PEACE] != 0 and besieging(st, to, from))
+			if mine * 100 < theirs * kn[CP.PEACE_ACCEPT_PCT] or long_war \
 					or CState.regions_of(st, to).size() <= kn[CP.PEACE_ACCEPT_REGIONS]:
 				return ""
+			if since >= kn[CP.PEACE_ACCEPT_LONG]:
+				return "they are besieging your town"
 			return "they expect to win (the war is %d of %d turns old)" % [since, kn[CP.PEACE_ACCEPT_LONG]]
 		"trade":
 			var tsc := sc + (kn[CP.AMB_TREATY] if kin_t else 0) + (kn[CP.LANE_TREATY_TRUST] if lane_t else 0)
@@ -2251,7 +2254,9 @@ static func diplomacy(st: Dictionary, f: int) -> void:
 			continue
 		if CState.dip_since(st, f, g) < kn[CP.PEACE_ASK_TURNS]:
 			continue
-		if mine * 100 < theirs * kn[CP.PEACE_ASK_PCT] or CState.dip_since(st, f, g) >= kn[CP.PEACE_ASK_LONG]:
+		var long_war := CState.dip_since(st, f, g) >= kn[CP.PEACE_ASK_LONG] \
+				and not (kn[CP.SIEGE_PEACE] != 0 and besieging(st, f, g))  # (docs/AI.md 89)
+		if mine * 100 < theirs * kn[CP.PEACE_ASK_PCT] or long_war:
 			_propose(st, f, g, "peace")
 	if kn[CP.SK_ONE_FRONT] != 0 and my_wars.size() >= 2 and CState.grid_on(st):
 		# Skilled (4.3): one front at a time: peace with every enemy but the
@@ -2533,6 +2538,14 @@ static func _one_front(st: Dictionary, f: int, my_wars: Array[int], kn: PackedIn
 	for g in my_wars:
 		if g != keep and CState.dip_since(st, f, g) >= kn[CP.PEACE_MIN_TURNS]:
 			_propose(st, f, g, "peace")
+
+
+## (docs/AI.md 89, SIEGE_PEACE) Armies of f besiege a town of g's.
+static func besieging(st: Dictionary, f: int, g: int) -> bool:
+	for sg in st.get("sieges", []):
+		if int(sg["f"]) == f and CState.owner(st, int(sg["r"])) == g:
+			return true
+	return false
 
 
 ## The guided first campaign (settings `tutorial` 1, `tutorial_turns` default 10; absent in every other
@@ -3389,7 +3402,13 @@ static func _attack6(st: Dictionary, f: int, tg: Dictionary, _etas: Dictionary, 
 			if CP.log_on:
 				_log_attack(st, f, "mistake", t, now, p_now, d, 1)
 			return
-	if soon.is_empty() or _odds_on(st, t, now + soon, defs, 0, extra) < need:
+	# (docs/AI.md 89, WALL_APPROACH) Walls that shut a storm on arrival: the armies a march away are weighed for the
+	# siege they would lay (the full kit, SIEGE_WIN), not for the storm on arrival (0 there), so they come and sit down.
+	var gkit := 0
+	if kn[CP.WALL_APPROACH] != 0 and not soon.is_empty() and _arrival_block(st, t, now + soon, defs) != "":
+		gkit = 2
+		need = _thr(st, kn, CP.SIEGE_WIN)
+	if soon.is_empty() or _odds_on(st, t, now + soon, defs, gkit, extra) < need:
 		if CP.log_on and not now.is_empty():
 			_log_attack(st, f, "refused", t, now, p_now, d, 0)
 		return
@@ -3459,7 +3478,7 @@ static func _attack6(st: Dictionary, f: int, tg: Dictionary, _etas: Dictionary, 
 				want[id] = CData.ST_FORCED  # a turn sooner on a forced march
 			_go(out, a, sc, f, CData.MODE_SIEGE)
 		n2 += 1
-		if n2 < all.size() and _odds_on(st, t, all.slice(0, n2), defs, 0, extra) >= commit:
+		if n2 < all.size() and _odds_on(st, t, all.slice(0, n2), defs, gkit, extra) >= commit:
 			break
 
 

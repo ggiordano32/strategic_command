@@ -4256,7 +4256,8 @@ func _ai_skilled() -> void:
 	# (2026-11-12, rout losses, shattered armies, landless armies: a version 10 beaten army loses a share in the pursuit
 	# and is destroyed when shattered far from friendly ground, a faction with no region lives on its melting armies;
 	# were 9721c81f / 1316599387 and, Easy, e90eb693 / 3749643915.)
-	_check(CState.hash_text(CState.as_format(g, 7)) == "1a070bef" and int(g["rng"]) == 2843325009,
+	# (Moved 2026-11-15 with Rome's stall under the walls, docs/AI.md 89; was 1a070bef, rng 2843325009.)
+	_check(CState.hash_text(CState.as_format(g, 7)) == "2189a3f0" and int(g["rng"]) == 2245296929,
 		"Average plays and draws the RNG exactly as before step 4 (%s, rng %d)" % [CState.hash_text(CState.as_format(g, 7)), int(g["rng"])])
 	var ge := CState.new_campaign("test", 4242, [])
 	ge["factions"][_f("macedon")]["ai_skill"] = CP.EASY
@@ -4272,7 +4273,8 @@ func _ai_skilled() -> void:
 	# (Moved 2026-11-09 with the weather rules: the battles' weather drawn from the RNG; was 7a712c82, rng 4015190316.)
 	# (Moved 2026-11-09 with the overland retreat; was b4041bcf, rng 1610855359.)
 	# (Moved 2026-11-12 with rout losses, shattered and landless armies; was e90eb693, rng 3749643915.)
-	_check(CState.hash_text(CState.as_format(ge, 7)) == "5992a8b2" and int(ge["rng"]) == 1206756149,
+	# (Moved 2026-11-15 with Rome's stall under the walls, docs/AI.md 89; was 5992a8b2, rng 1206756149.)
+	_check(CState.hash_text(CState.as_format(ge, 7)) == "0cae1ede" and int(ge["rng"]) == 2602892306,
 		"an Easy faction plays exactly as before step 4 (%s, rng %d)" % [CState.hash_text(CState.as_format(ge, 7)), int(ge["rng"])])
 	CAI.no_beasts = false
 	CBattle.old_walls = false
