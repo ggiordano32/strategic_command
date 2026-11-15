@@ -41,6 +41,27 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SPEC = json.load(open(os.path.join(HERE, "spec.json")))
+
+
+def _register_variants():
+    """The melee sets (figures_v2.json "variants", merged into the units by build.py): here they only need their name, pose and the
+    actions' unit lists, exactly as build.py's merge makes them."""
+    import copy
+    v2 = json.load(open(os.path.join(HERE, "figures_v2.json"))).get("variants", {})
+    for vid, o in v2.items():
+        u = copy.deepcopy(SPEC["units"][o["of"]])
+        for k in ("pose", "name"):
+            if k in o:
+                u[k] = o[k]
+        if o.get("pose") == "":
+            u.pop("pose", None)
+        SPEC["units"][vid] = u
+        for act, info in SPEC["actions"].items():
+            if "units" in info and o["of"] in info["units"] and vid not in info["units"] and act not in o.get("skip_actions", []):
+                info["units"].append(vid)
+
+
+_register_variants()
 GUTTER = 2
 
 
@@ -573,6 +594,7 @@ def main():
     }
     strips = []   # (uid, act, frames, anchor)
     props = atl.get("props", [])
+    atl = dict(atl, sets=[k for k in atl["sets"] if k not in atl.get("melee_sets", [])])   # the melee sets are oblique only (set ids unchanged: they are last)
     for uid in atl["sets"] + props:
         u = SPEC["units"][uid]
         d = os.path.join(frames_dir, uid)

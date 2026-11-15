@@ -13,6 +13,7 @@ extends SceneTree
 ## Exits 0 on success, 1 on failure.
 
 const SpriteAtlasOb := preload("res://game/sprite_atlas_ob.gd")
+const SideView := preload("res://game/side_view.gd")
 const SpriteOb := preload("res://game/sprite_ob.gd")
 const MinisAtlas := preload("res://game/minis_atlas.gd")
 const BattleKitAtlas := preload("res://game/battlekit_atlas.gd")
@@ -142,7 +143,8 @@ func _units() -> void:
 	# the generated GDScript table: sets x actions x 8 directions x 2 entries
 	var sets: int = SpriteAtlasOb.SETS.size()
 	_check(SpriteAtlasOb.TABLE.size() == sets * SpriteAtlasOb.ACTIONS * 8 * 2, "TABLE length %d" % SpriteAtlasOb.TABLE.size())
-	_check(sets == (td["atlas"]["sets"] as Array).size(), "sets equal the top-down count")
+	# (the melee sets, game/side_view.gd, are the last sets of the oblique pack only; the top-down sheet has the others)
+	_check(sets == (td["atlas"]["sets"] as Array).size() + SideView.MELEE.size(), "sets equal the top-down count plus the melee sets")
 	_check(SpriteAtlasOb.SIZE == Vector2i(int(atlas_size[0]), int(atlas_size[1])), "SIZE matches the manifest")
 	for k in SpriteAtlasOb.TABLE.size():
 		var v: Vector4 = SpriteAtlasOb.TABLE[k]

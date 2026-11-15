@@ -85,6 +85,28 @@ def merge_figures_v2():
             if ro:
                 r["body"] = ro["body"]
                 r["parts"] = fit(r.get("parts", []), ro)
+    # melee variants (2026-11-14, the unit doctrine): a set derived from a fitted unit with its kit changed (the pike slung
+    # and the short sword drawn; the bayonet fixed). "of" names the unit copied; "drop" removes parts; "add" appends; "skip_actions" leaves those actions out of the set.
+    import copy
+    for vid, o in v2.get("variants", {}).items():
+        u = copy.deepcopy(SPEC["units"][o["of"]])
+        u["parts"] = [q for q in u.get("parts", []) if q["n"] not in o.get("drop", [])] + o.get("add", [])
+        for k in ("pose", "render_box", "name", "look"):
+            if k in o:
+                u[k] = o[k]
+        if o.get("pose") == "":
+            u.pop("pose", None)
+        if "rider_drop" in o or "rider_add" in o:
+            u["rider_parts"] = [q for q in u.get("rider_parts", []) if q["n"] not in o.get("rider_drop", [])] + o.get("rider_add", [])
+        if "rider_pose" in o:
+            if o["rider_pose"]:
+                u["rider"]["pose"] = o["rider_pose"]
+            else:
+                u["rider"].pop("pose", None)
+        SPEC["units"][vid] = u
+        for act, info in SPEC["actions"].items():
+            if "units" in info and o["of"] in info["units"] and vid not in info["units"] and act not in o.get("skip_actions", []):
+                info["units"].append(vid)
 
 
 merge_figures_v2()
@@ -920,7 +942,49 @@ def archer_nock(i, add):
     return [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]][i]
 
 
-MISSILE_ATTACK2 = {"musket": musket_reload, "archer": archer_nock}
+def bayonet_attack(i, add):
+    """The melee set of the shot (2026-11-14, the unit doctrine): the piece levelled at the hip with the bayonet fixed, drawn
+    back, driven in on a long step, held, recovered. The gun hangs on the spine, so the lunge is the body's."""
+    add("forearm.L", "z", -40)
+    add("forearm.R", "z", 40)
+    add("spine", "y", [0, 15, 17, 6][i])
+    add("spine", "z", [8, -6, -8, 0][i])
+    add("head", "y", [0, -12, -14, -4][i])
+    add("upper_arm.L", "y", [0, -20, -22, -8][i])
+    add("upper_arm.R", "y", [8, -16, -18, -6][i])
+    add("thigh.L", "y", [-6, -36, -38, -14][i])
+    add("shin.L", "y", [4, 20, 22, 8][i])
+    add("thigh.R", "y", [8, 24, 26, 10][i])
+    add("shin.R", "y", [4, 10, 12, 6][i])
+    return [[-0.07, 0, 0], [0.2, 0, -0.03], [0.24, 0, -0.04], [0.06, 0, 0]][i]
+
+
+def bayonet_attack2(i, add):
+    """The second blow: the butt swung round and up (the piece turns with the trunk), then the point brought back down."""
+    add("forearm.L", "z", -40)
+    add("forearm.R", "z", 40)
+    add("spine", "z", [-20, 34, 26, 6][i])
+    add("spine", "y", [-8, 6, 12, 4][i])
+    add("hips", "z", [-6, 10, 8, 2][i])
+    add("head", "z", [14, -22, -16, -4][i])
+    add("upper_arm.L", "y", [-6, -14, -12, -8][i])
+    add("upper_arm.R", "y", [-4, -18, -14, -8][i])
+    add("thigh.L", "y", [-8, -20, -18, -8][i])
+    add("thigh.R", "y", [8, 14, 12, 6][i])
+    return [[-0.03, 0, 0], [0.12, 0, 0], [0.12, 0, -0.01], [0.03, 0, 0]][i]
+
+
+def bayonet_carry(action, i, s, c, add):
+    add("forearm.L", "z", -40)
+    add("forearm.R", "z", 40)
+    add("spine", "y", 5)
+
+
+MISSILE_ATTACK["bayonet"] = bayonet_attack
+MISSILE_ATTACK["club"] = bayonet_attack2        # the militia's clubbed musket: the butt stroke is the whole of it
+MISSILE_CARRY["club"] = musket_carry
+MISSILE_CARRY["bayonet"] = bayonet_carry
+MISSILE_ATTACK2 = {"musket": musket_reload, "archer": archer_nock, "bayonet": bayonet_attack2}
 POLE_SETS = ("pikemen", "w_pikemen", "spearmen", "hoplites", "triarii")   # their second attack is a jab, not a shield punch
 
 

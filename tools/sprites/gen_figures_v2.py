@@ -283,6 +283,68 @@ out["units"]["draft_horse"] = {"body": "horse", "replace": {
     "strap.L": {"n": "strap.L", "shape": "limb", "bone": "body", "mat": "dark", "a": [0.6, 0.29, 1.38], "b": [-0.6, 0.335, 1.34], "t": 0.045, "mirror": 1},
     "belly": {"n": "belly", "shape": "box", "bone": "body", "mat": "dark", "pos": [0.3, 0, 1.57], "size": [0.08, 0.64, 0.04]},
     "trace.L": {"n": "trace.L", "shape": "limb", "bone": "body", "mat": "leather", "a": [0.62, 0.27, 1.36], "b": [-1.25, 0.34, 1.0], "t": 0.04, "mirror": 1}}}
+
+
+# Melee variants (2026-11-14, the unit doctrine: "put their pike on their back and pull a short sword"): the set a man shows
+# when his main weapon cannot be used. Modelled by the main session.
+def short_sword(length=0.62):
+    x0 = 0.36
+    return [
+        {"n": "ss_blade", "shape": "limb", "bone": "forearm.R", "mat": "metal", "a": [x0, -0.29, 1.08], "b": [x0 + length, -0.29, 1.1], "t": [0.03, 0.075]},
+        {"n": "ss_point", "shape": "cone", "bone": "forearm.R", "mat": "metal", "a": [x0 + length - 0.02, -0.29, 1.1], "b": [x0 + length + 0.14, -0.29, 1.1], "r": 0.04},
+        {"n": "ss_guard", "shape": "limb", "bone": "forearm.R", "mat": "accent", "a": [x0 + 0.02, -0.43, 1.08], "b": [x0 + 0.04, -0.15, 1.08], "t": [0.045, 0.035]},
+        {"n": "ss_scabbard", "shape": "limb", "bone": "hips", "mat": "leather", "a": [0.0, 0.27, 0.95], "b": [-0.42, 0.35, 0.78], "t": [0.045, 0.075]}]
+
+
+def slung(parts_names, butt, tip, head=0.37, t=0.055, hy=0.0):
+    """A pole slung across the back on the spine: butt low by the right hip, the head up and back over the left shoulder."""
+    bx, by, bz = butt
+    tx, ty, tz = tip
+    L = ((tx - bx) ** 2 + (ty - by) ** 2 + (tz - bz) ** 2) ** 0.5
+    d = [(tx - bx) / L, (ty - by) / L, (tz - bz) / L]
+    at = lambda s: [round(bx + d[0] * s, 3), round(by + d[1] * s, 3), round(bz + d[2] * s, 3)]
+    return [
+        {"n": parts_names[0], "shape": "limb", "bone": "spine", "mat": "wood", "a": at(0), "b": at(L - head), "t": t},
+        {"n": parts_names[1], "shape": "cone", "bone": "spine", "mat": "metal", "a": at(L - head - 0.02), "b": at(L), "r": 0.06},
+        {"n": parts_names[1] + "_sling", "shape": "limb", "bone": "spine", "mat": "leather", "a": [0.14, 0.2, 1.5], "b": [0.12, -0.2, 1.02], "t": [0.05, 0.09]}]
+
+
+BAYONET = [{"n": "m_bayonet", "shape": "cone", "bone": "spine", "mat": "metal", "a": [1.4, -0.02, 1.244], "b": [1.9, -0.015, 1.28], "r": 0.04},
+           {"n": "m_bayonet_plug", "shape": "limb", "bone": "spine", "mat": "wood", "a": [1.34, -0.02, 1.24], "b": [1.46, -0.02, 1.248], "t": 0.07}]
+
+def kit(uid, names, rider=False):
+    return [dict(p) for p in SPEC["units"][uid]["rider_parts" if rider else "parts"] if p["n"] in names]
+
+
+M_PARTS = ["m_stock", "m_butt", "m_barrel", "m_lock", "m_muzzle", "m_flash", "m_flash2"]
+SLUNG_MUSKET = kit("grenadiers", ["sling_stock", "sling_barrel", "sling_butt"])
+CUTLASS = kit("cutlass", ["cutlass_a", "cutlass_b", "cutlass_tip", "cutlass_shell"])
+HANGER = [p for p in short_sword(0.6) if p["n"] != "ss_scabbard"]
+CAV_SWORD = [
+    {"n": "cs_blade", "shape": "limb", "bone": "forearm.R", "mat": "metal", "a": [0.36, -0.29, 1.08], "b": [1.2, -0.29, 1.1], "t": [0.03, 0.065]},
+    {"n": "cs_point", "shape": "cone", "bone": "forearm.R", "mat": "metal", "a": [1.18, -0.29, 1.1], "b": [1.36, -0.29, 1.1], "r": 0.035},
+    {"n": "cs_guard", "shape": "limb", "bone": "forearm.R", "mat": "accent", "a": [0.38, -0.43, 1.08], "b": [0.4, -0.15, 1.08], "t": [0.045, 0.035]}]
+
+out["variants"] = {
+    "marines_side": {"of": "marines", "name": "Marines (cutlass drawn)", "pose": "", "drop": M_PARTS, "add": SLUNG_MUSKET + CUTLASS},
+    "grenadiers_side": {"of": "grenadiers", "name": "Grenadiers (hanger drawn)", "pose": "", "drop": ["gren", "gren_neck", "gren_ember"], "add": HANGER},
+    "colonial_militia_club": {"of": "colonial_militia", "name": "Colonial militia (clubbed musket)", "pose": "club", "drop": ["m_flash", "m_flash2"]},
+    "pistoleers_side": {"of": "pistoleers", "name": "Pistoleers (sword drawn)", "rider_pose": "",
+                        "rider_drop": ["pistol_grip.R", "pistol_barrel.R", "pistol_flash.R", "pistol_grip.L", "pistol_barrel.L", "pistol_flash.L"],
+                        "rider_add": CAV_SWORD},
+    "musketeers_bay": {"of": "musketeers", "name": "Musketeers (bayonets fixed)", "pose": "bayonet",
+                       "drop": ["m_flash", "m_flash2", "m_muzzle"], "add": BAYONET, "render_box": [-1.5, 2.75, -1.5, 1.5]},
+    "w_pikemen_side": {"of": "w_pikemen", "name": "West Pikemen (sword drawn)",
+                       "drop": ["pike", "pikehead", "pike_langets", "pike_butt"],
+                       "add": slung(["pike", "pikehead"], [0.42, -0.25, 0.72], [-3.5, 0.2, 3.5]) + short_sword(),
+                       "render_box": [-3.75, 2.0, -1.5, 1.5]},
+    "pikemen_side": {"of": "pikemen", "name": "Pikemen (sword drawn)",
+                     "drop": ["spear", "spearhead", "butt"],
+                     "add": slung(["spear", "spearhead"], [0.42, -0.25, 0.72], [-4.1, 0.2, 3.95], t=0.06) + short_sword(0.55),
+                     "render_box": [-4.25, 2.0, -1.5, 1.5]},
+}
+for _v in out["variants"].values():
+    _v["skip_actions"] = ["rest", "crouch"]   # (no idle poses: a man on a melee set is fighting; the extra pages stay within two pages)
 with open(os.path.join(HERE, "figures_v2.json"), "w") as f:
     json.dump(out, f, indent=1)
 print("figures_v2.json:", len(out["bodies"]), "bodies,", len(out["units"]), "units,", n_fit, "kit parts refitted")

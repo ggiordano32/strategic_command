@@ -653,6 +653,7 @@ func _build_runs() -> void:
 		_cbuf.fill_rect(Rect2i(C_SPRITE, _runs[r], 1, _runs[r + 1]), Color(float(spr), 0.0, 0.0))
 		var look := _unit_look[u] if _runs[r] < sim.n else _unit_elook[u]
 		_cbuf.fill_rect(Rect2i(C_LOOK, _runs[r], 1, _runs[r + 1]), Color(float(look), 0.0, 0.0))
+	_side_reapply()
 
 
 ## Engine sprite of the engines whose e_unit is u: those it works (its
@@ -810,6 +811,51 @@ func _crouch_age(u: int, supp: int, tick: int) -> int:
 
 const DuelView := preload("res://game/duel_view.gd")
 var _duel := DuelView.new()   # men fight on the sim's beat (3D view, the animation set on, SpriteOb.duel)
+const SideView := preload("res://game/side_view.gd")
+var _side := SideView.new()   # melee sets (game/side_view.gd: the oblique view, SpriteOb.side): a man in hand to hand is drawn with his unit's
+var _side_tab := PackedInt32Array()   # melee set by base set id (SideView.table()), the sets the sheets have only
+var _side_ext := PackedInt32Array()   # the texture path: per man 4096 x his melee set (block 10, added to his stair height)
+var _side_seen := 0                   # men on a melee set at the last upload (statistics)
+
+
+## The melee sets are drawn: the oblique view with the sheets loaded (the sets are in assets/sprites_ob only) and `--side` not 0.
+func _side_on() -> bool:
+	return oblique and SpriteOb.side and SpriteOb.source == "sprites_ob"
+
+
+func _side_avail(mset: int) -> bool:
+	return mset < SpriteOb.cells.size() and SpriteOb.cells[mset].w > 0.0
+
+
+## One man's look word (set + 64 x palette) with his melee set (0: his unit's own).
+func _man_look(i: int) -> int:
+	var u: int = sim.unit_of[i]
+	var m: int = _side.side[i]
+	return _unit_look[u] if m == 0 else _unit_look[u] - (_unit_look[u] & 63) + m
+
+
+## The men whose melee set changed at the look go into the CPU buffer's look column (the run fill of _build_runs wrote their
+## unit's); the texture path's per-man block 10 carries it (_upload_gpu).
+func _side_apply() -> void:
+	_side_seen = _side.swapped
+	if cpu_fed and _n_inst > 0:
+		for i in _side.changed:
+			_cbuf.set_pixel(C_LOOK, i, Color(float(_man_look(i)), 0.0, 0.0))
+	elif not cpu_fed:
+		if _side_ext.size() != _n_inst:
+			_side_ext.resize(_n_inst)
+			_side_ext.fill(0)
+		for i in _side.changed:
+			_side_ext[i] = 4096 * _side.side[i]
+
+
+## After the runs' look fill was redone (_build_runs): the men on a melee set again.
+func _side_reapply() -> void:
+	if _side.side.is_empty():
+		return
+	for i in _side.side.size():
+		if _side.side[i] != 0:
+			_cbuf.set_pixel(C_LOOK, i, Color(float(_man_look(i)), 0.0, 0.0))
 
 
 func _duel_on() -> bool:
@@ -860,6 +906,12 @@ func upload() -> void:
 		sts = _duel.sts
 		fs = _duel.fs
 		fs_own = _duel.owns
+	if _side_on():
+		if _side_tab.is_empty():
+			_side_tab = SideView.table()
+		_side.look(sim, _side_tab, _side_avail)
+		if not _side.changed.is_empty():
+			_side_apply()
 	if sim.n_eng > 0:
 		fs_own = true
 		for e in sim.n_eng:
@@ -1239,7 +1291,7 @@ func _upload_gpu(xs: PackedInt32Array, ys: PackedInt32Array, pxs: PackedInt32Arr
 	var arrays: Array = [xs, ys, pxs, pys, fs, sts, sim.unit_of + sim.e_unit if sim.n_eng > 0 else sim.unit_of, gflags, gelook]
 	if oblique:
 		arrays.append(_order_gpu(ys))
-		arrays.append(_man_ext)
+		arrays.append(_man_ext + _side_ext if _side_ext.size() == _man_ext.size() else _man_ext)
 	_image.set_data(TEX_W, _blocks * _rows, false, Image.FORMAT_RGBA8, _pack(arrays, block))
 	_tex.update(_image)
 	if missiles:

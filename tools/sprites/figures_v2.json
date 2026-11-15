@@ -6290,5 +6290,683 @@
     ]
    ]
   }
+ },
+ "variants": {
+  "marines_side": {
+   "of": "marines",
+   "name": "Marines (cutlass drawn)",
+   "pose": "",
+   "drop": [
+    "m_stock",
+    "m_butt",
+    "m_barrel",
+    "m_lock",
+    "m_muzzle",
+    "m_flash",
+    "m_flash2"
+   ],
+   "add": [
+    {
+     "n": "sling_stock",
+     "shape": "limb",
+     "bone": "spine",
+     "mat": "wood",
+     "a": [
+      -0.3,
+      -0.34,
+      0.98
+     ],
+     "b": [
+      -0.32,
+      0.0,
+      1.35
+     ],
+     "t": [
+      0.07,
+      0.09
+     ]
+    },
+    {
+     "n": "sling_barrel",
+     "shape": "limb",
+     "bone": "spine",
+     "mat": "metal",
+     "a": [
+      -0.32,
+      0.0,
+      1.35
+     ],
+     "b": [
+      -0.34,
+      0.42,
+      1.8
+     ],
+     "t": [
+      0.05,
+      0.05
+     ]
+    },
+    {
+     "n": "sling_butt",
+     "shape": "box",
+     "bone": "spine",
+     "mat": "wood",
+     "pos": [
+      -0.3,
+      -0.36,
+      0.96
+     ],
+     "size": [
+      0.12,
+      0.12,
+      0.14
+     ],
+     "bevel": 0.02
+    },
+    {
+     "n": "cutlass_a",
+     "shape": "limb",
+     "bone": "forearm.R",
+     "mat": "metal",
+     "a": [
+      0.36,
+      -0.29,
+      1.08
+     ],
+     "b": [
+      0.84,
+      -0.3,
+      1.1
+     ],
+     "t": [
+      0.035,
+      0.11
+     ]
+    },
+    {
+     "n": "cutlass_b",
+     "shape": "limb",
+     "bone": "forearm.R",
+     "mat": "metal",
+     "a": [
+      0.84,
+      -0.3,
+      1.1
+     ],
+     "b": [
+      1.2,
+      -0.2,
+      1.1
+     ],
+     "t": [
+      0.03,
+      0.12
+     ]
+    },
+    {
+     "n": "cutlass_tip",
+     "shape": "cone",
+     "bone": "forearm.R",
+     "mat": "metal",
+     "a": [
+      1.18,
+      -0.2,
+      1.1
+     ],
+     "b": [
+      1.34,
+      -0.1,
+      1.1
+     ],
+     "r": 0.06
+    },
+    {
+     "n": "cutlass_shell",
+     "shape": "cyl",
+     "bone": "forearm.R",
+     "mat": "accent",
+     "pos": [
+      0.4,
+      -0.29,
+      1.08
+     ],
+     "r": 0.12,
+     "len": 0.05,
+     "verts": 10,
+     "rot": [
+      0,
+      90,
+      0
+     ]
+    }
+   ],
+   "skip_actions": [
+    "rest",
+    "crouch"
+   ]
+  },
+  "grenadiers_side": {
+   "of": "grenadiers",
+   "name": "Grenadiers (hanger drawn)",
+   "pose": "",
+   "drop": [
+    "gren",
+    "gren_neck",
+    "gren_ember"
+   ],
+   "add": [
+    {
+     "n": "ss_blade",
+     "shape": "limb",
+     "bone": "forearm.R",
+     "mat": "metal",
+     "a": [
+      0.36,
+      -0.29,
+      1.08
+     ],
+     "b": [
+      0.96,
+      -0.29,
+      1.1
+     ],
+     "t": [
+      0.03,
+      0.075
+     ]
+    },
+    {
+     "n": "ss_point",
+     "shape": "cone",
+     "bone": "forearm.R",
+     "mat": "metal",
+     "a": [
+      0.94,
+      -0.29,
+      1.1
+     ],
+     "b": [
+      1.1,
+      -0.29,
+      1.1
+     ],
+     "r": 0.04
+    },
+    {
+     "n": "ss_guard",
+     "shape": "limb",
+     "bone": "forearm.R",
+     "mat": "accent",
+     "a": [
+      0.38,
+      -0.43,
+      1.08
+     ],
+     "b": [
+      0.39999999999999997,
+      -0.15,
+      1.08
+     ],
+     "t": [
+      0.045,
+      0.035
+     ]
+    }
+   ],
+   "skip_actions": [
+    "rest",
+    "crouch"
+   ]
+  },
+  "colonial_militia_club": {
+   "of": "colonial_militia",
+   "name": "Colonial militia (clubbed musket)",
+   "pose": "club",
+   "drop": [
+    "m_flash",
+    "m_flash2"
+   ],
+   "skip_actions": [
+    "rest",
+    "crouch"
+   ]
+  },
+  "pistoleers_side": {
+   "of": "pistoleers",
+   "name": "Pistoleers (sword drawn)",
+   "rider_pose": "",
+   "rider_drop": [
+    "pistol_grip.R",
+    "pistol_barrel.R",
+    "pistol_flash.R",
+    "pistol_grip.L",
+    "pistol_barrel.L",
+    "pistol_flash.L"
+   ],
+   "rider_add": [
+    {
+     "n": "cs_blade",
+     "shape": "limb",
+     "bone": "forearm.R",
+     "mat": "metal",
+     "a": [
+      0.36,
+      -0.29,
+      1.08
+     ],
+     "b": [
+      1.2,
+      -0.29,
+      1.1
+     ],
+     "t": [
+      0.03,
+      0.065
+     ]
+    },
+    {
+     "n": "cs_point",
+     "shape": "cone",
+     "bone": "forearm.R",
+     "mat": "metal",
+     "a": [
+      1.18,
+      -0.29,
+      1.1
+     ],
+     "b": [
+      1.36,
+      -0.29,
+      1.1
+     ],
+     "r": 0.035
+    },
+    {
+     "n": "cs_guard",
+     "shape": "limb",
+     "bone": "forearm.R",
+     "mat": "accent",
+     "a": [
+      0.38,
+      -0.43,
+      1.08
+     ],
+     "b": [
+      0.4,
+      -0.15,
+      1.08
+     ],
+     "t": [
+      0.045,
+      0.035
+     ]
+    }
+   ],
+   "skip_actions": [
+    "rest",
+    "crouch"
+   ]
+  },
+  "musketeers_bay": {
+   "of": "musketeers",
+   "name": "Musketeers (bayonets fixed)",
+   "pose": "bayonet",
+   "drop": [
+    "m_flash",
+    "m_flash2",
+    "m_muzzle"
+   ],
+   "add": [
+    {
+     "n": "m_bayonet",
+     "shape": "cone",
+     "bone": "spine",
+     "mat": "metal",
+     "a": [
+      1.4,
+      -0.02,
+      1.244
+     ],
+     "b": [
+      1.9,
+      -0.015,
+      1.28
+     ],
+     "r": 0.04
+    },
+    {
+     "n": "m_bayonet_plug",
+     "shape": "limb",
+     "bone": "spine",
+     "mat": "wood",
+     "a": [
+      1.34,
+      -0.02,
+      1.24
+     ],
+     "b": [
+      1.46,
+      -0.02,
+      1.248
+     ],
+     "t": 0.07
+    }
+   ],
+   "render_box": [
+    -1.5,
+    2.75,
+    -1.5,
+    1.5
+   ],
+   "skip_actions": [
+    "rest",
+    "crouch"
+   ]
+  },
+  "w_pikemen_side": {
+   "of": "w_pikemen",
+   "name": "West Pikemen (sword drawn)",
+   "drop": [
+    "pike",
+    "pikehead",
+    "pike_langets",
+    "pike_butt"
+   ],
+   "add": [
+    {
+     "n": "pike",
+     "shape": "limb",
+     "bone": "spine",
+     "mat": "wood",
+     "a": [
+      0.42,
+      -0.25,
+      0.72
+     ],
+     "b": [
+      -3.2,
+      0.166,
+      3.287
+     ],
+     "t": 0.055
+    },
+    {
+     "n": "pikehead",
+     "shape": "cone",
+     "bone": "spine",
+     "mat": "metal",
+     "a": [
+      -3.183,
+      0.164,
+      3.275
+     ],
+     "b": [
+      -3.5,
+      0.2,
+      3.5
+     ],
+     "r": 0.06
+    },
+    {
+     "n": "pikehead_sling",
+     "shape": "limb",
+     "bone": "spine",
+     "mat": "leather",
+     "a": [
+      0.14,
+      0.2,
+      1.5
+     ],
+     "b": [
+      0.12,
+      -0.2,
+      1.02
+     ],
+     "t": [
+      0.05,
+      0.09
+     ]
+    },
+    {
+     "n": "ss_blade",
+     "shape": "limb",
+     "bone": "forearm.R",
+     "mat": "metal",
+     "a": [
+      0.36,
+      -0.29,
+      1.08
+     ],
+     "b": [
+      0.98,
+      -0.29,
+      1.1
+     ],
+     "t": [
+      0.03,
+      0.075
+     ]
+    },
+    {
+     "n": "ss_point",
+     "shape": "cone",
+     "bone": "forearm.R",
+     "mat": "metal",
+     "a": [
+      0.96,
+      -0.29,
+      1.1
+     ],
+     "b": [
+      1.12,
+      -0.29,
+      1.1
+     ],
+     "r": 0.04
+    },
+    {
+     "n": "ss_guard",
+     "shape": "limb",
+     "bone": "forearm.R",
+     "mat": "accent",
+     "a": [
+      0.38,
+      -0.43,
+      1.08
+     ],
+     "b": [
+      0.39999999999999997,
+      -0.15,
+      1.08
+     ],
+     "t": [
+      0.045,
+      0.035
+     ]
+    },
+    {
+     "n": "ss_scabbard",
+     "shape": "limb",
+     "bone": "hips",
+     "mat": "leather",
+     "a": [
+      0.0,
+      0.27,
+      0.95
+     ],
+     "b": [
+      -0.42,
+      0.35,
+      0.78
+     ],
+     "t": [
+      0.045,
+      0.075
+     ]
+    }
+   ],
+   "render_box": [
+    -3.75,
+    2.0,
+    -1.5,
+    1.5
+   ],
+   "skip_actions": [
+    "rest",
+    "crouch"
+   ]
+  },
+  "pikemen_side": {
+   "of": "pikemen",
+   "name": "Pikemen (sword drawn)",
+   "drop": [
+    "spear",
+    "spearhead",
+    "butt"
+   ],
+   "add": [
+    {
+     "n": "spear",
+     "shape": "limb",
+     "bone": "spine",
+     "mat": "wood",
+     "a": [
+      0.42,
+      -0.25,
+      0.72
+     ],
+     "b": [
+      -3.8,
+      0.17,
+      3.736
+     ],
+     "t": 0.06
+    },
+    {
+     "n": "spearhead",
+     "shape": "cone",
+     "bone": "spine",
+     "mat": "metal",
+     "a": [
+      -3.784,
+      0.169,
+      3.724
+     ],
+     "b": [
+      -4.1,
+      0.2,
+      3.95
+     ],
+     "r": 0.06
+    },
+    {
+     "n": "spearhead_sling",
+     "shape": "limb",
+     "bone": "spine",
+     "mat": "leather",
+     "a": [
+      0.14,
+      0.2,
+      1.5
+     ],
+     "b": [
+      0.12,
+      -0.2,
+      1.02
+     ],
+     "t": [
+      0.05,
+      0.09
+     ]
+    },
+    {
+     "n": "ss_blade",
+     "shape": "limb",
+     "bone": "forearm.R",
+     "mat": "metal",
+     "a": [
+      0.36,
+      -0.29,
+      1.08
+     ],
+     "b": [
+      0.91,
+      -0.29,
+      1.1
+     ],
+     "t": [
+      0.03,
+      0.075
+     ]
+    },
+    {
+     "n": "ss_point",
+     "shape": "cone",
+     "bone": "forearm.R",
+     "mat": "metal",
+     "a": [
+      0.89,
+      -0.29,
+      1.1
+     ],
+     "b": [
+      1.05,
+      -0.29,
+      1.1
+     ],
+     "r": 0.04
+    },
+    {
+     "n": "ss_guard",
+     "shape": "limb",
+     "bone": "forearm.R",
+     "mat": "accent",
+     "a": [
+      0.38,
+      -0.43,
+      1.08
+     ],
+     "b": [
+      0.39999999999999997,
+      -0.15,
+      1.08
+     ],
+     "t": [
+      0.045,
+      0.035
+     ]
+    },
+    {
+     "n": "ss_scabbard",
+     "shape": "limb",
+     "bone": "hips",
+     "mat": "leather",
+     "a": [
+      0.0,
+      0.27,
+      0.95
+     ],
+     "b": [
+      -0.42,
+      0.35,
+      0.78
+     ],
+     "t": [
+      0.045,
+      0.075
+     ]
+    }
+   ],
+   "render_box": [
+    -4.25,
+    2.0,
+    -1.5,
+    1.5
+   ],
+   "skip_actions": [
+    "rest",
+    "crouch"
+   ]
+  }
  }
 }

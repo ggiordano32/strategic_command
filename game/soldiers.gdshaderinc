@@ -18,7 +18,7 @@
 //   8 unit engine set (indexed by unit, 6 bits; its own block: the bits above
 //     24 do not survive the float decode); the oblique view + 64 x the wall walk's height (dm); both + 2^20 x the
 //     suppression crouch (1 suppressed, 2 pinned; crouch_ob)
-//   the oblique view: 9 the per-tick draw order, 10 a man's height on a stone
+//   the oblique view: 9 the per-tick draw order, 10 a man's height on a stone (+ 4096 x the melee set he is drawn with, side_view.gd)
 //     stair's flight (dm, 0 else; soldier_layer.gd _stair_lift)
 //
 // CPU-fed variant (render_mode skip_vertex_transform): the same sim ints,
@@ -181,9 +181,24 @@ void tint(inout vec3 add, inout float k, vec3 target, float amt) {
 	k *= 1.0 - amt;
 }
 
+// The melee sets (game/side_view.gd) have no top-down frames: the flat stand-in draws the base set's. Ids 50..56 (atlas.sets order,
+// tools/sprites/spec.json; the top-down sheet has 49 sets) -> the base set's id.
+const int TD_SETS = 49;
+int td_set(int set) {
+	if (set <= TD_SETS) { return set; }
+	if (set == 50) { return 17; }
+	if (set == 51) { return 3; }
+	if (set == 52) { return 16; }
+	if (set == 53) { return 35; }
+	if (set == 54) { return 27; }
+	if (set == 55) { return 37; }
+	return 22;
+}
+
 // Atlas men: the action from the state, the frame from the clock and the
 // man's phase; uv in -> atlas uv out, lp = the quad corner in metres.
 void atlas_frame(int set, int st, vec2 vel, float ang, bool shoot, bool fired, bool gun, float idx, inout vec2 uv, out vec2 lp) {
+	set = td_set(set);
 	float moved = length(vel);
 	int act = 0;
 	float pick = 0.0;  // < 0: the death's last frame; 1: its middle frame
@@ -592,10 +607,13 @@ void vertex() {
 		int u8 = fetch_int(8, uidx);   // engine set + 64 x the wall walk's height (dm) + 2^20 x the crouch
 		int cri = u8 / 1048576;
 		u8 -= cri * 1048576;
-		float ext = float(u8 / 64 + fetch_int(10, i)) * 0.1 * px_per_unit * 1024.0;
+		int mx = fetch_int(10, i);   // his height (dm) + 4096 x the melee set he is drawn with (soldier_layer.gd, game/side_view.gd), 0 none
+		int msd = mx / 4096;
+		mx -= msd * 4096;
+		float ext = float(u8 / 64 + mx) * 0.1 * px_per_unit * 1024.0;
 		place_ob(cur, prv, float(fetch_int(4, i)), hd, st, spr, spr_rect[spr], bitfield(flags, 1, 2),
 			bitfield(flags, 2, 2) != 0, bitfield(flags, 4, 2) != 0,
-			st >= 6 ? bitfield(u8, 1, 64) : bitfield(flags, 4096, 64),
+			st >= 6 ? bitfield(u8, 1, 64) : (msd > 0 ? msd : bitfield(flags, 4096, 64)),
 			bitfield(flags, 262144, 16), bitfield(flags, 8, 2) != 0,
 			bitfield(flags, 4194304, 2) != 0, bitfield(flags, 8388608, 2) != 0, float(i),
 			ext, uv, pos, col, look, ob, near);

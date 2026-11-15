@@ -120,8 +120,23 @@ float ob_count(float packed, int a) {
 	return mod(floor(packed / d), 16.0);
 }
 
+// The melee sets (game/side_view.gd) have no top-down frames: the flat stand-in draws the base set's. Ids 50..56 (atlas.sets order,
+// tools/sprites/spec.json; the top-down sheet has 49 sets) -> the base set's id.
+const int TD_SETS = 49;
+int td_set(int set) {
+	if (set <= TD_SETS) { return set; }
+	if (set == 50) { return 17; }
+	if (set == 51) { return 3; }
+	if (set == 52) { return 16; }
+	if (set == 53) { return 35; }
+	if (set == 54) { return 27; }
+	if (set == 55) { return 37; }
+	return 22;
+}
+
 // The top-down atlas frame (soldiers.gdshaderinc atlas_frame): uv in -> atlas uv out, lp = the quad corner in metres.
 void atlas_frame(int set, int st, vec2 vel, float ang, bool shoot, bool fired, bool gun, float idx, inout vec2 uv, out vec2 lp) {
+	set = td_set(set);
 	float moved = length(vel);
 	int act = 0;
 	float pick = 0.0;
@@ -375,8 +390,9 @@ void vertex() {
 				float na = ob_count(cell.w, 2);
 				float an = mod(now - dtn + 32.0, 64.0) - 32.0;
 				float al = mod(now - dtl + 32.0, 64.0) - 32.0;
-				bool sec_n = alt && (gun || dsec > 0.5);   // (a gun's attack frame 1 is the muzzle flash: its melee blows are the second action)
-				bool sec_l = alt && (gun || dsec < 0.5);
+				bool gunk = gun && kind < 2.5;   // (kind 3: a melee set, the bayonet / cutlass: no flash frame, its two blows alternate)
+				bool sec_n = alt && (gunk || dsec > 0.5);   // (a gun's attack frame 1 is the muzzle flash: its melee blows are the second action)
+				bool sec_l = alt && (gunk || dsec < 0.5);
 				float fn = floor(an / ft + DUEL_STRIKE + 0.5);
 				float fl2 = floor(al / ft + DUEL_STRIKE + 0.5);
 				float chosen = -1.0;
@@ -414,7 +430,7 @@ void vertex() {
 				act = 6;
 			} else if (act == 2 && pc.z > 0.5 && (st == 0 || st == 1)) {
 				float ucyc = floor((now * 0.1 * 9.0 * (st == 2 ? 1.6 : 1.0) + phs * 4.0) / 4.0);
-				if (st == 0 && kind > 0.5) {
+				if (st == 0 && kind > 0.5 && kind < 2.5) {
 					// between shots: loading (a musket) or nocking (a bow) from the man's own phase, then the aim / the draw
 					float per = kind < 1.5 ? 36.0 : 24.0;
 					float cut = kind < 1.5 ? 0.4 : 0.45;

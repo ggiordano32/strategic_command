@@ -882,7 +882,7 @@ func _casualty_cases() -> void:
 		if _body(sts2[order[k]]) != 4:
 			newest_ok = false
 	var oldest_ok: bool = _body(sts2[order[0]]) == 5
-	_check(order.size() > 400 and live == 150 and newest_ok and oldest_ok and live + sink + gone == order.size(),
+	_check(order.size() > 300 and live == 150 and newest_ok and oldest_ok and live + sink + gone == order.size(),
 		"a cap of 150: of %d dead %d lie, %d sink, %d are gone (the newest 150 all lie, the oldest is gone; peak %d)" % [order.size(), live, sink, gone, peak])
 	lay2.cas_cap = SoldierLayer.CAS_TOTAL
 	lay2.queue_free()

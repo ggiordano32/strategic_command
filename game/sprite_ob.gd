@@ -23,6 +23,7 @@ extends RefCounted
 ## (idle + 16 walk + 256 attack + 4096 death + 65536 sidestep + 1048576 backstep; 0 = draw that action flat).
 
 const SpriteAtlas := preload("res://game/sprite_atlas.gd")
+const SideView := preload("res://game/side_view.gd")
 const OB_DIR := "res://assets/sprites_ob/"
 const STANDIN_MANIFEST := "res://assets/sprites/manifest.json"
 const DIRS: Array[String] = ["S", "SW", "W", "NW", "N", "NE", "E", "SE"]
@@ -101,6 +102,21 @@ static func _duel_flag() -> bool:
 	if OS.has_feature("web"):
 		var q = JavaScriptBridge.eval("window.location.search", true)
 		if q != null and "duel=0" in str(q):
+			return false
+	return true
+
+
+## --side=0 (the web: ?side=0): no melee sets (game/side_view.gd): every man keeps his normal set; unset: on.
+static var side := _side_flag()
+
+
+static func _side_flag() -> bool:
+	for a in OS.get_cmdline_user_args():
+		if str(a) == "--side=0":
+			return false
+	if OS.has_feature("web"):
+		var q = JavaScriptBridge.eval("window.location.search", true)
+		if q != null and "side=0" in str(q):
 			return false
 	return true
 
@@ -350,14 +366,17 @@ static func _load_ob(dir_in := "") -> bool:
 ## entries[set][action][dir] from a manifest's units (the base sheets, or the animation pages with their rows shifted by y_off).
 static func _collect(units: Dictionary, y_off: float, mirror: bool) -> Dictionary:
 	var entries := {}
-	for si in SpriteAtlas.SETS.size():
-		var key: String = SpriteAtlas.SETS[si]
+	var keys: Array = SideView.all_sets()   # (the top-down pack's sets, then the melee sets: oblique pack only)
+	for si in keys.size():
+		var key: String = keys[si]
 		if not units.has(key):
 			continue
 		var acts: Dictionary = (units[key] as Dictionary).get("actions", {})
 		var pose := str((units[key] as Dictionary).get("pose", ""))
 		if pose == "musket" or pose == "archer":
 			_kind[si + 1] = 1 if pose == "musket" else 2
+		if si >= SpriteAtlas.SETS.size():
+			_kind[si + 1] = 3   # a melee set: its men's unit may carry a gun, the set has no flash and no loading (soldiers3d.gdshaderinc)
 		var per_a := {}
 		for a in ACTIONS.size():
 			if y_off > 0.0 and a < PILOT_FIRST:
