@@ -3866,9 +3866,8 @@ No new hashed state: the pin and the cover are scratch rebuilt each tick before 
 Row fields (sim/unit_types.gd; defaults reproduce the sim before the rules): `arm_out` 0, `arm_atk` 0, `arm_def` 0,
 `arm_turn` 0, `arm_turn_pen` 0, `line_cap` -1. Filled for the pike row only (and the rows built on it): `arm_out` 1,
 `arm_atk` 10, `arm_def` 10, `arm_turn` 40 (4 s), `arm_turn_pen` 20 (agreed with the owner 2026-11-14, with `ARM_CLOSE`
-2.5 m: the 2.5 m puts the ranks the attackers reach on the sword before the turn completes). Spears are left at the defaults: there is no long
-spear row (the spear rows are one-handed spears with a shield, 2.2 m, no `sec_*` weapon); a doctrine table may give
-them `arm_out` with `sec_*` stats later.
+2.5 m: the 2.5 m puts the ranks the attackers reach on the sword before the turn completes). Spears were left at the defaults here; since 2026-11-15 the doctrine gives
+them `arm_out` with a short sword from `fb_pct` ("Unit melee doctrine" below).
 
 **The swarm, built and off** (`SWARM_ON` 0, `SWARM_LEAD` 10 m, `SWARM_SIDE` 15 m; the owner: "skirmishers pushing in to pile on when
 they can ... they shouldn't clip into each other to pile on, they should be limited by their physical ability to reach
@@ -3932,6 +3931,243 @@ last two measured with `ORDER_HOLD` on). Cost: bench_2000 1.97 -> 2.16 ms a tick
 bench_4000 4.81 -> 5.09. Fight jitter (pathing_probe) unchanged or lower. Campaign pins unchanged. AI: not
 changed; battle_ai.gd should read the pin (`_pin`) where it flanks formed pikes (1262, 1214), keep pikes out of woods on
 the march (927, `CLEAR_SPOT` deploy only today), and pin a pike block with shooters or a line before a rear attack.
+
+### Unit melee doctrine (as built, 2026-11-15)
+
+The rule (CLAUDE.md, the owner 2026-11-14): melee is formations, a formed line's order is its protection and a weapon
+that cannot be used at close quarters is a liability, so every unit row says how it fights hand to hand. The drafted
+table and the owner's decisions: `~/.cache/sc_line/units.md` (section F, "Agreed on all counts"). This section is the
+table as built; `tests/doctrine_test.gd` fails when a row lacks its doctrine, names an unknown value, or has no row
+here (every row key below is in backticks for it).
+
+**Row fields** (sim/unit_types.gd; every source row states all five itself, a tier or a copy inherits its base's or
+states its own with `set`; `DEFAULTS` never stand in for the strings):
+
+| Field | Values | Read by |
+|---|---|---|
+| `mel_kind` | `UT.MEL_KINDS`: sword, spear, pike, shot, missile, skirm, close, cav_shock, cav_missile, crew, char, beast, none | the sim (close: `CLOSE_ON`), the unit book line, the test |
+| `mel_front` | `UT.MEL_FRONTS`: what the front rank fights with (sword, short_sword, spear, pike, bayonet, cutlass, hanger, clubbed_musket, club, axe, machete, knife, javelin, lance, tusks, bite, staff, none) | the unit book line, the test |
+| `fb_kind` | `UT.FB_KINDS`: what it falls back on when that cannot be used: same (it serves any way), short_sword, sword (riders after the lance: the same stats in the sim), none | the unit book line, `_build_types` |
+| `fb_pct` | 1-100 | `_build_types`: a row with `arm_out` and no `sec_*` weapon of its own fights out of order at `fb_pct` % of its own attack, its defence kept, with the fallback weapon's own blow (`UT.FB_DAMAGE`: a short sword 24 as the pikes'; never more than its main weapon's) at 1 m reach; marked `fb_sec` 1. 100 on every row without `arm_out` |
+| `edge_pct` | 0-30 | the sim (`EDGE_ON`): a sword line's (`mel_kind` sword) inside a pike block's points; a loose close fighter's (close, skirm) from woods on a unit out of order |
+
+Merged with the formed-line fields rather than duplicated: `arm_out` says the main weapon needs order (the
+fallback applies, `_arm_close`), `arm_atk` / `arm_def` extra losses on the fallback, `arm_turn` / `arm_turn_pen`
+the turn to a rear attack, `ranks_reach` the ranks that reach, `line_cap` and the files' spacing the cover (a foot
+row in files at most 1.5 m apart with `line_cap` not 0 is "formed": a man in order is fought by one enemy from the
+front; wider files are "loose": never covered). Dropped from the draft's proposal: `mel_ranks` (that is
+`ranks_reach`), `mel_loose` (the files' spacing says it), `fb_when` (`arm_out` and `_arm_close` say when: an enemy
+within 2.5 m with the unit out of order, and for a pike also one in its flank or rear zone), `rear_turn` (`arm_turn`), `bayonet_year`
+(a label only: the unit book says the game reading).
+
+**The sim** (sim/battle_sim.gd; each rule behind its own switch, all at 0 is the sim before it):
+
+- The fallback (`DOC_FB_ON` 1, with `ARM_OUT_ON`): the spears' short sword: the spear rows are `arm_out` rows like
+  the pikes, their `sec_*` weapon from `fb_pct`. A man of such a row with an enemy at close
+  quarters (2.5 m) while his unit is out of order (disorder 25 or more, wavering, not ready) strikes with the
+  fallback and is struck as before (defence kept). Unlike the pike (`_arm_close`), an enemy in the flank or rear zone
+  alone does not take the spear from him: a 2.2 m spear turns to a man beside him. (Built
+  first with the pikes' zone rule too: determinism_test's shut-inner-gate set piece then failed, the hoplites falling
+  back into the acropolis caught from behind on the sword and the gate never shut; with the zone rule for pikes only
+  it shuts at tick 2591, 2571 with the fallback off.) Spears have no `arm_turn`: they do not flip; men not at close
+  quarters fight on with the spear. The pin (`_pin_count`) is now found only for rows that can turn (the only
+  reader, `_arm_flip`; results unchanged). The musketeers were built with a clubbed-musket fallback too (`arm_out`,
+  attack 75 %, damage 22, out of order) and it was taken out: in the West town harness at walls 0 the attackers'
+  wins fell 69 -> 59 % (16 seeds x 16 towns, beyond the interval; the attackers' musketeers come into the streets
+  out of order and met the defenders on the clubbed musket). Their bayonet now serves in any direction, as a
+  swordsman's sword; their order still protects them through the covered man.
+- The legionary's edge (`EDGE_ON` 1, `edge_pct` 10 on `heavy`, `heavy2`, `heavy3`, `principes`, `extraordinarii`;
+  `t_edge`, sword rows only): in `_melee`, a blow on a pike block (class pike) from that block's flank or rear zone is
+  +10 to hit, and a pikeman's blow at such a man standing in the pikeman's unit's flank or rear zone is -10 (his
+  defence +10). The second half is most of it: a blow from the rear is at the 95 % cap already (`REAR_BONUS` 40 on the
+  pikes' sidearm defence), so an edge on the to-hit alone changed nothing in the rear (measured: principes and
+  scutarii identical, 8 seeds). Nothing frontal. (15 was tried: the rear attack lost 4.6 men against the scutarii's 25;
+  10 loses 8.)
+- The loose close fighter's edge in woods (`EDGE_ON`, `edge_pct` 10 on `buccaneers`, `coureurs`, `canoe_raiders`
+  (and tier 2), `cutlass`, `native_warriors` (and tier 2), `maroons` (and tier 2); `t_wedge`, rows of `mel_kind`
+  close or skirm): a blow struck from woods (the striker's own ground, `veg_d` over 0) at a unit out of order
+  (`u_disorder` 25 or more) is +10 to hit. Checked first (the owner, 2026-11-14: "loose close fighters have the edge on
+  disordered or pole units in woods"): on pole units it held already (a pike block in medium or dense woods cannot
+  form, its men at close quarters on the sidearm: every one of the five beats an equal-price pike block there); on a
+  disordered unit it did not (a heavy line kept out of order in woods lost what one in order did, 8 seeds), so this
+  small term was added.
+- Close fighters with missiles (`CLOSE_ON` 1; `t_mclose`: a row of `mel_kind` close, class missile, no grenades:
+  `canoe_raiders`, `canoe_raiders2`): never shy in a melee (they fight hand to hand with javelins left), an attack
+  closes to contact instead of standing at range to throw (`mis` false), at the run once the target is within
+  throwing range (`_missile_think`), they close on a held door, and they throw on the way in (foot otherwise shoot
+  only standing: `_update_missiles`).
+- The cutlass men's pistol volley: `pistols` 1 on `cutlass` (the buccaneers' `AB_PISTOL`: a point-blank shot in
+  place of his first blow, `PIS_HIT` 70 %, `PIS_DMG` 90 less half the armour; the buccaneers carry 2 and rotate and
+  reload them). A close fighter's pistols (`t_pvol`: `mel_kind` close with pistols) are one volley: `_pistol_pass`
+  skips the unit, so no spent man changes places with a loaded one and none reloads in the battle; a man coming up
+  from the rear ranks fires his when he first reaches the enemy. (With the buccaneers' rotation the cutlass men beat a
+  heavy line in order in woods 8 of 8: every man got his shot.)
+- Bayonets, the clubbed musket, the marines' cutlass, the grenadiers' hanger, the riders' swords: the rows' melee
+  stats already were that weapon (musketeers 22 / 26 "butt and short sword" read as the bayonet; militia 16 / 22 the
+  clubbed musket; marines 28 / 32 the cutlass; grenadiers 41 / 40 the hanger; pistoleers 32 / 30, cuirassiers 37 / 32
+  the sword): no stat changed. The unit book says it in one line (`Traits.melee_text`, the line under "Countered by").
+
+**The table.** Columns: the front rank's weapon; the ranks behind that reach; formed (close files, covered in order)
+or loose; the fallback and how good (where the sim applies one); turning to a rear attack; the edge; what the figure
+shows (figure work by the main session; the sword-drawn pike sets `w_pikemen_side` / `pikemen_side` are modelled but
+not packed, so no figure yet shows a sidearm).
+
+*Rome: line foot and pole weapons*
+
+| Unit (rows) | Front rank | Rear ranks | Order | Fallback | Turning to the rear | Edge | Figure shows |
+|---|---|---|---|---|---|---|---|
+| Heavy swords, legionaries (`heavy`, `heavy2`, `heavy3`, `principes`, `extraordinarii`) | sword and big shield | none (rank 2 steps in) | formed | none needed: the sword serves any way; the shield only against frontal blows | at once (no turn model) | +10 to hit and to parry inside a pike block's points (flank or rear) | sword drawn (already) |
+| Other heavy swordsmen (`scutarii`, `gallic_nobles`) | sword and shield | none | formed | none needed | at once | none | sword drawn |
+| Light swordsmen (`light`, `light2`, `light3`, `caetrati`) | short sword, small shield | none | formed | none needed | at once | none (the formed-line rules give a loose fighter's flank and rear edge) | sword drawn |
+| Gallic warband (`warband`) | sword, a rush | none | formed in the sim (close files) | none needed | at once | none | sword drawn |
+| Spearmen, hoplites, triarii (`spear`, `spear2`, `spear3`, `hoplites`, `picked_hoplites`, `triarii`, `sacred_band`) | the spear, braced against horse | none yet (the second rank's reach is later, with a price review) | formed | short sword: attack at 55 %, guard kept, damage 24 (30 with the spear), 1 m (at close quarters with the unit out of order) | at once (no flip) | none | spear levelled; sword drawn: figure work |
+| Pikemen, phalangites (`pike`, `pike2`, `pike3`, `phalangites`, `silver_shields`, `chaonians`) | the pike, ranks 1-4 at reach | ranks 1-4 while formed; unengaged ranks keep the pike while the front draws the sword | formed (block: `u_formed`) | short sword, much worse: attack 18 - 10, defence 16 - 10, damage 24, 1 m (about 40 %); in woods every man at close quarters | slowly: an unpinned block flips, 4 s, -20 to hit, +3 disorder a man | none | pike levelled; pike slung and sword drawn: figure work (`pikemen_side` not packed) |
+
+*Rome: missile and skirmish foot, horse, beasts, engines, characters*
+
+| Unit (rows) | Front rank | Rear ranks | Order | Fallback | Turning to the rear | Edge | Figure shows |
+|---|---|---|---|---|---|---|---|
+| Archers (`archer`, `archer2`, `archer3`, `cretans`), belly-bow (`gastraphetes`) | knife (stays out of melee while it has arrows) | none | formed files, poor in melee | none needed: the knife is all it has | at once | none | bow in hand; dagger drawn: figure work |
+| Javelinmen (`javelin`, `javelin2`, `javelin3`) | a javelin kept in hand, then a short sword | none | loose | none needed | at once | none | javelin; sword: figure work |
+| Slingers (`slinger`, `balearic`, `rhodians`, `iberian_slingers`) | knife | none | loose | none needed | at once | none | sling; knife: figure work |
+| Shock cavalry, generals (`cav`, `cav2`, `cav3`, `companions`, `agema`, `noble_cav`, `equites`, `equites_extra`, `general`, `legate`, `sufet`, `hetairoi_guard`, `strategos`, `chieftain`, `bodyguard`) | the lance at the charge, then the sword | none | mounted | the sword (the same stats in the sim) | at once (horses wheel) | none | lance; sword after impact: figure work |
+| Light horse (`cav_jav`, `numidians`, `tarentines`, `gallic_horse`, `iberian_horse`), camel archers (`camel_archer`) | sword (they avoid melee) | none | mounted | none needed | at once | none | none |
+| Camels (`camel`) | sword from the saddle | none | mounted | none needed | at once | none (scares horses) | none |
+| Elephants (`elephant`) | tusks and weight; the crew throws | the crew's javelins | mounted | none | slowly (its own turn) | none (fear, trample) | none |
+| War dogs and handlers (`dog_handlers`, `war_dogs`) | handlers' short swords; dogs' teeth | none | handlers formed; the pack is formed in the sim (close files: left as it is) | none needed | at once | none | none |
+| Engines (`bolt`, `stone`, `scorpions`, `tower_bolt`, `tower_stone`) | the crew's knives and mallets | none | crew round the engine | none needed | none | none | crew; knife: figure work |
+| Wagons (`wagon`, `wagon2`, `wagon3`) | the crew's knives | none | crew | none needed | none | none | none |
+| Heroes and agents (`hero_foot`, `hero_missile`, `hero_cav`, `hero_siege`, `assassin`, `diplomat`) | sword (the champion with a shield; the mounted heroes from the saddle); the assassin a knife; the diplomat unarmed | n/a (one man) | single | n/a | n/a | the champion's duel edge (`duel`) | none |
+
+*The West: pike and shot*
+
+| Unit (rows) | Front rank | Rear ranks | Order | Fallback | Turning to the rear | Edge | Figure shows |
+|---|---|---|---|---|---|---|---|
+| Musketeers (`musketeers`, `musketeers2`) | a plug bayonet on the musket (a game reading, said on the unit card: bayonets came into use later in the century) | rank 2 keeps firing (the countermarch) | formed | none needed: the bayonet serves any way (a clubbed-musket fallback out of order was built and taken out: it cost the attackers of the West's open towns 10 points) | at once | none | musket across the body; the bayonet on it: figure work |
+| Colonial militia (`colonial_militia`) | clubbed muskets, no bayonet (weaker: attack 16, damage 22) | none | formed, brittle | none needed: the clubbed musket serves any way | at once | none | clubbed swing: figure work |
+| Marines (`marines`, `ship_marines`) | the front rank slings the musket and draws the cutlass at contact (attack 28, damage 32: better than the musketeers) | rank 2 keeps firing | formed | none needed | at once | none | musket slung, cutlass drawn: figure work |
+| Grenadiers (`grenadiers`) | the hanger, musket slung (attack 41, damage 40) | none | formed | none needed | at once | none | hanger drawn when the grenades are spent: figure work |
+| Pikemen (`w_pikemen`, `w_pikemen2`) | as Rome's pikemen | ranks 1-4 | formed (block) | as Rome's | slowly (the flip) | none | as Rome's (`w_pikemen_side` not packed) |
+| Rodeleros (`rodeleros`) | sword and rodela | none | formed | none needed | at once | none (stats only: the legionary edge is Rome's) | sword drawn (already) |
+
+*The West: close fighters, skirmishers, horse, guns, characters, ships*
+
+| Unit (rows) | Front rank | Rear ranks | Order | Fallback | Turning to the rear | Edge | Figure shows |
+|---|---|---|---|---|---|---|---|
+| Cutlass men (`cutlass`) | one pistol shot at contact, then cutlass and axe | none | formed in the sim (close files) | none needed | at once | +10 from woods on a unit out of order | pistol, then cutlass and axe: figure work |
+| Boarding grenadiers (`boarding_grenadiers`) | grenade, then cutlass | none | formed in the sim | none needed | at once | none | grenade and cutlass (the look has it) |
+| Warriors, war band (`native_warriors`, `native_warriors2`) | the macuahuitl (club) | none | formed in the sim (close files) | none needed | at once | +10 from woods on a unit out of order (and `woods_pct`, cover) | none |
+| Torch raiders (`torch_raiders`) | fire pots, then the axe | none | formed in the sim | none needed | at once | none | none |
+| Holcan (`holcan`) | the long macuahuitl in both hands, no shield | none | formed in the sim (close files) | none needed | at once | none | none |
+| Canoe raiders (`canoe_raiders`, `canoe_raiders2`) | javelins thrown on the way in, then the club: close fighters (`CLOSE_ON`) | none | loose | none needed | at once | +10 from woods on a unit out of order | none |
+| Buccaneers, coureurs (`buccaneers`, `coureurs`) | a brace of pistols at contact, then the machete / knife (they keep their distance while they have balls) | none | loose | none needed | at once | +10 from woods on a unit out of order | fusil slung, machete drawn: figure work |
+| Maroons (`maroons`, `maroon_vets`) | the machete (they skirmish with the musket) | none | loose | none needed | at once | +10 from woods on a unit out of order | none |
+| Atlatl men (`atlatl`), slingers (`w_slingers`), bowmen (`native_bowmen`) | club / knife | none | loose | none needed | at once | none | none |
+| Lancers (`lancers`) | the lance at the charge, then the sword | none | mounted | the sword (the same stats) | at once | none | sword after impact: figure work |
+| Pistoleers, cuirassiers (`pistoleers`, `cuirassiers`) | pistols at contact, then the sword | none | mounted | none needed | at once | none | sword drawn after the pistols: figure work |
+| Dragoons, mounted arquebusiers (`dragoons`, `mounted_arquebusiers`) | pistols, then the sword (poor) | none | mounted | none needed | at once | none | none |
+| Guns (`light_gun`, `field_gun`, `heavy_gun`, `mortar`, `naval_gun`, `fort_gun`) | the crew's handspikes and knives | none | crew | none needed | none | none | crew; handspike or cutlass drawn: figure work |
+| Characters (`sea_captain`, `privateer`, `missionary`, `shaman`) | the captain's cutlass (and pistols), the privateer's knife, the shaman's staff; the missionary unarmed | n/a | single | n/a | n/a | none | none |
+| Ships (`ship_guns`, `ship_boat`) | none: never boarded from the beach | n/a | fixed | n/a | n/a | none | none |
+
+Checked, already true in the sim as built (nothing added): broken heavy foot fights on with its main weapon and is
+much better off than broken pikes (`dis_heavy_*` / `dis_pike_*`); heavy armour resists arrows and muskets beat it
+(the formed-lines table; missiles untouched here); loose close fighters' edge on pole units in woods (their edge on
+a disordered unit there is the small term above).
+
+**Measured** (`tests/line_probe.gd --group=doctrine`, new cells, and the formed-lines groups; 24 seeds a case, equal
+price of 600 gold unless "100 a side"; before = main at `ea2ae00`, after = as built). Read: unit 0's wins / the
+attackers' wins / draws, men lost by unit 0's side - by the attackers' side, seconds to decide. Unit 0 is the first
+unit named's target (the pike block, the spear line, the heavy line in the woods; in the "v" rows the first named
+attacks the second, both on the attack).
+
+| Case (unit 0 is the first named's target) | Before | After |
+|---|---|---|
+| Principes into a phalangite block's front (`lg_front_principes`) | 24/0/0, 14-49, 54 s | 24/0/0, 14-49, 54 s |
+| Scutarii (no edge), the same (`lg_front_scutarii`) | 24/0/0, 14-49, 54 s | 24/0/0, 14-49, 54 s |
+| Principes, phalangite flank (`lg_flank_principes`) | 0/24/0, 100-1, 63 s | 0/24/0, 101-1, 62 s |
+| Scutarii, phalangite flank (`lg_flank_scutarii`) | 0/24/0, 100-1, 63 s | 0/24/0, 100-1, 63 s |
+| Principes, unpinned phalangite rear (`lg_rear_principes`) | 0/24/0, 94-26, 100 s | 0/24/0, 98-8, 93 s |
+| Scutarii, unpinned phalangite rear (`lg_rear_scutarii`) | 0/24/0, 94-26, 100 s | 0/24/0, 94-26, 100 s |
+| Heavy swords, unpinned pike rear (Rome) (`lg_rear_heavy`) | 0/24/0, 106-25, 80 s | 0/24/0, 108-9, 73 s |
+| Rodeleros, unpinned pike rear (Rome) (`lg_rear_rodel`) | 0/24/0, 107-31, 79 s | 0/24/0, 107-31, 79 s |
+| Heavy swords into a pike front (West) (`pk_front_heavy`) | 24/0/0, 25-60, 55 s | 24/0/0, 25-60, 55 s |
+| Heavy swords, pinned pike block's rear (`pk_pinned_heavy`) | 0/24/0, 110-69, 89 s | 0/24/0, 110-62, 83 s |
+| Equal heavy lines (`front_heavy`) | 13/11/0, 67-69, 64 s | 13/11/0, 67-69, 64 s |
+| Spears and heavy, both attack (`front_spear`) | 0/24/0, 79-19, 87 s | 0/24/0, 80-14, 91 s |
+| Equal spear lines (`spear_spear`) | 11/13/0, 66-63, 118 s | 12/12/0, 62-61, 120 s |
+| Light attack spears in order (`ord_spear_light`) | 24/0/0, 30-60, 64 s | 24/0/0, 30-60, 64 s |
+| Light attack spears kept out of order (`dis_spear_light`) | 24/0/0, 35-60, 63 s | 2/22/0, 106-50, 82 s |
+| Light attack pikes kept out of order (`dis_rpike_light`) | 0/24/0, 119-3, 40 s | 0/24/0, 119-3, 40 s |
+| Heavy attack spears in order (`ord_spear_heavy`) | 0/24/0, 94-35, 156 s | 0/24/0, 93-30, 160 s |
+| Heavy attack spears kept out of order (`dis_spear_heavy`) | 0/24/0, 94-26, 122 s | 0/24/0, 93-8, 149 s |
+| Heavy attack pikes kept out of order (`dis_rpike_heavy`) | 0/24/0, 113-0, 52 s | 0/24/0, 112-0, 52 s |
+| Equal musketeer lines, no ammunition (`front_musket`) | 14/10/0, 46-50, 36 s | 14/10/0, 46-50, 36 s |
+| Marines v musketeers, 100 a side, melee (`sh_eq_marines_musketeers`) | 24/0/0, 16-63, 28 s | 24/0/0, 16-63, 28 s |
+| Musketeers v militia, 100 a side (`sh_eq_musketeers_colonial_militia`) | 24/0/0, 2-58, 21 s | 24/0/0, 2-58, 21 s |
+| Marines v militia, 100 a side (`sh_eq_marines_colonial_militia`) | 24/0/0, 0-62, 18 s | 24/0/0, 0-62, 18 s |
+| Grenadiers v musketeers, 100 a side (`sh_eq_grenadiers_musketeers`) | 24/0/0, 2-75, 21 s | 24/0/0, 2-75, 21 s |
+| Marines v musketeers, equal price (`sh_marines_musketeers`) | 24/0/0, 18-62, 30 s | 24/0/0, 18-62, 30 s |
+| Musketeers v militia, equal price (`sh_musketeers_colonial_militia`) | 24/0/0, 20-99, 28 s | 24/0/0, 20-99, 28 s |
+| Grenadiers v musketeers, equal price (`sh_grenadiers_musketeers`) | 24/0/0, 10-63, 26 s | 24/0/0, 10-63, 26 s |
+| Musketeers v light infantry (light attack) (`sh_musketeers_light`) | 0/24/0, 91-1, 18 s | 0/24/0, 91-1, 18 s |
+| Marines v light infantry (`sh_marines_light`) | 0/24/0, 79-7, 20 s | 0/24/0, 79-7, 20 s |
+| Grenadiers v light infantry (`sh_grenadiers_light`) | 0/24/0, 51-16, 21 s | 0/24/0, 51-16, 21 s |
+| Militia v light infantry (`sh_colonial_militia_light`) | 0/24/0, 159-0, 17 s | 0/24/0, 159-0, 17 s |
+| Musketeers fighting musketeers, light into their flank (`sh_musk_flanked`) | 0/24/0, 64-21, 32 s | 0/24/0, 64-21, 32 s |
+| Cutlass men attack buccaneers (no balls) (`cl_cutlass_bucc`) | 24/0/0, 17-31, 35 s | 16/8/0, 36-29, 34 s |
+| Cutlass men attack light infantry (`cl_cutlass_light`) | 24/0/0, 30-52, 47 s | 0/24/0, 81-31, 33 s |
+| Cutlass men, heavy line in woods, in order (`wd_cutlass_ord`) | 24/0/0, 9-53, 49 s | 24/0/0, 26-53, 49 s |
+| Cutlass men, heavy line in woods, out of order (`wd_cutlass_dis`) | 24/0/0, 10-53, 49 s | 20/4/0, 40-52, 49 s |
+| Canoe raiders attack atlatl men (walking) (`cn_canoe_atlatl`) | 4/10/10, 77-60, 272 s | 16/6/2, 57-58, 33 s |
+| ... at the run (`cn_canoe_atlatl_run`) | 6/18/0, 93-67, 179 s | 22/2/0, 44-59, 28 s |
+| Canoe raiders attack javelinmen (`cn_canoe_javelin`) | 1/19/4, 93-58, 304 s | 1/23/0, 106-36, 30 s |
+| Canoe raiders (javelins) into an unpinned pike rear (`cn_canoe_pkrear`) | 0/21/3, 114-0, 117 s | 0/24/0, 120-3, 11 s |
+| Canoe raiders, heavy line in woods, out of order (`wd_canoe_raiders_dis`) | 24/0/0, 17-61, 54 s | 24/0/0, 21-60, 55 s |
+| ... in order (`wd_canoe_raiders_ord`) | 24/0/0, 16-60, 53 s | 24/0/0, 16-60, 53 s |
+| Warriors, heavy line in woods, out of order (`wd_native_warriors_dis`) | 24/0/0, 24-61, 54 s | 24/0/0, 30-61, 54 s |
+| ... in order (`wd_native_warriors_ord`) | 24/0/0, 21-61, 56 s | 24/0/0, 21-61, 56 s |
+| Maroons, heavy line in woods, out of order (`wd_maroons_dis`) | 24/0/0, 8-49, 40 s | 24/0/0, 10-49, 40 s |
+| ... in order (`wd_maroons_ord`) | 24/0/0, 6-49, 40 s | 24/0/0, 6-49, 40 s |
+| Buccaneers, heavy line in woods, out of order (`wd_buccaneers_dis`) | 24/0/0, 14-35, 41 s | 24/0/0, 14-35, 41 s |
+| ... in order (`wd_buccaneers_ord`) | 24/0/0, 13-35, 41 s | 24/0/0, 13-35, 41 s |
+| Warriors, pike block in woods (`wd_native_warriors_pike`) | 0/24/0, 120-5, 43 s | 0/24/0, 120-3, 42 s |
+| Broken heavy line v light infantry (`dis_heavy_light`) | 24/0/0, 21-58, 48 s | 24/0/0, 21-58, 48 s |
+| Broken pikes v light infantry (`dis_pike_light`) | 0/24/0, 119-3, 40 s | 0/24/0, 119-3, 40 s |
+
+Against the targets: the pike front still beats everything frontally (`pk_front_*`, `front_pike` unchanged); equal
+heavy lines unchanged (13 / 11, bit for bit); marines > musketeers > militia in melee at equal numbers and at equal
+price (24 of 24 each, as before); legionaries visibly better than other heavy foot on a pike rear (principes lose 8
+men where the scutarii lose 26, heavy swords 9 against the rodeleros' 31), not frontally (identical) and not on the
+flank (already won for about 1 man); spears out of order lose less badly than pikes out of order (against light
+infantry they kill 50 of 150 for 106 lost where pikes kill 3 for 119; against heavy foot they hold 149 s and kill 8
+where pikes are gone in 52 s having killed none). The 55 %: kept out of order the spears kill 50 against light
+infantry and 8 against heavy foot where the same spears with the spear in hand killed 60 and 26 (83 % and 31 %).
+
+Moved beyond noise, and why: spears kept out of order against light infantry, a spear win (24 of 24) becomes a loss
+(22 of 24): the doctrine (out of order the spear is gone and the short sword is the 55 % weapon); spears in order are
+unchanged. Cutlass men now beat light infantry (0 -> 24 of 24) and buccaneers without balls win 16 of 24 (24
+before): the pistol shot at contact (their book says "good against light troops"); a heavy line in order in the woods
+still beats them every time (26 lost, 9 before). Canoe raiders as close fighters settle in about 30 s instead of a
+5-minute javelin duel: they still beat Rome's javelinmen (23 of 24) and a pike block's rear, but against the atlatl
+men, who stand and throw darts at them all the way in, they now lose 16 of 24 (they won 10 of 24 and drew 10 in the
+duel; at the run 22 of 24 lost against 6 of 24): walking or running into a dart screen across open ground costs them
+a third of their men before contact. Not tuned (no target covers it; running them in from further out made it worse,
+8 seeds): the AI and the player should send them through woods or at a flank. The woods edge on a disordered heavy
+line is small (canoe raiders 17 -> 21 of the heavy line's men, warriors 24 -> 30, maroons 8 -> 10; buccaneers, who
+win little hand to hand, unchanged), and a heavy line at equal price still beats every loose fighter in woods.
+
+Harness (tools/balance; before = `61dfce5f04`, after = the final code): open_town attackers 92 -> 88 % (8 seeds);
+west_walls walls 0 69 -> 65 % (16 seeds a town), walls 1 48 -> 44 %, walls 2 42 -> 43 % (8 seeds); rome_walls
+walls 1 / 2 / 3 58 / 23 / 6 -> 52 / 23 / 17 %, pooled 29 -> 31 % (8 seeds); every pooled change within its interval.
+unit_gren_open: 50 of 50 cells identical. unit_doctrine_open (new plan, the AI on both sides, 4800 gold, 24 seeds):
+canoe raiders against atlatl men were a 900 s draw every time and now win every time in about a minute (the AI's
+battle, not the probe's straight walk across open ground), against a pike block 96 -> 100 %; light against spears
+0 -> 8 %; principes against phalangites win as before losing 163 men (188); cutlass men against buccaneers or
+musketeers, grenadiers against musketeers, heavy against pikes, spears against heavy, marines against musketeers,
+musketeers against militia unchanged or within a few men. Cost: bench_2000 2.22-2.27 ms a tick on main, 2.22-2.24
+with the three switches 0 (the same battle), 1.99-2.01 with them on (another battle, 574 s); bench_4000 5.18-5.20,
+5.19-5.21, 5.25. Goldens moved: skirmish, bench_2000; campaign pins unmoved.
 
 ## The Caribbean roster, batch 1 (plan, agreed 2026-10-23)
 

@@ -2320,6 +2320,16 @@ const ORDER_HOLD := 0             # 1: a foot unit's (not a pike block's: its fo
 const ORD_MOVE_DEC := 1
 const TURN_DIS := 3               # ... each man turning adds this to his unit's disorder ...
 const TURN_DIS_CAP := 40          # ... up to this
+# The unit melee doctrine (the rows' mel_kind / fb_pct / edge_pct; docs/design/battle_sim.md "Unit melee
+# doctrine (as built, 2026-11-15)"). Each rule behind its own switch; all three at 0 is the sim before it.
+const DOC_FB_ON := 1              # 1: rows whose sec_* weapon is the doctrine's fallback (fb_sec: the spears' short sword) take arm_out; 0 only the rows with their own sec_* (pikes)
+const EDGE_ON := 1                # 1: a sword line's edge_pct (mel_kind sword) is added to its blows on a pike block from that block's flank or rear zone, and to its defence against a pikeman's blows while it stands there (the legionary's edge); a close fighter's or skirmisher's (mel_kind close / skirm) to its blows from woods on a unit out of order (DISORDERED); 0 none
+const CLOSE_ON := 1               # 1: a missile row of mel_kind "close" with no grenades (canoe raiders) is a close fighter: an attack closes to contact (no standing off to throw), at the run once the target is in throwing range, throwing on the way in (foot otherwise shoot only standing), and it is never shy in a melee; 0 as any missile row
+var t_edge := PackedInt32Array()  # a sword line's edge_pct (EDGE_ON): inside a pike block's points
+var t_wedge := PackedInt32Array() # a loose close fighter's (mel_kind close or skirm): from woods on a unit out of order
+var t_mclose := PackedInt32Array() # 1: a close fighter with missiles (CLOSE_ON)
+var t_pvol := PackedInt32Array()   # 1: a close fighter's pistols (mel_kind close: the cutlass men): one volley, no change of places, no reload (_pistol_pass)
+var stat_edge: int = 0            # blows with the edge (diagnostic, not hashed)
 var _pin := PackedInt32Array()    # scratch (per unit, found each tick at the start of the soldier update from the last tick's state): 1 pinned in front (ARM_PIN)
 var stat_arm_turn: int = 0       # pikemen turning to a man in the flank or rear (diagnostic, not hashed)
 var _cv_tk := PackedInt32Array()  # scratch (per man, rebuilt each tick before use): the tick _cv was found
@@ -3320,6 +3330,21 @@ func _load_types() -> void:
 	for t in nt:
 		if t_m_volley[t] <= 0:
 			t_m_volley[t] = t_m_range[t] * 70 / 100
+	# The melee doctrine (DOC_FB_ON, EDGE_ON, CLOSE_ON).
+	t_edge.resize(nt)
+	t_wedge.resize(nt)
+	t_mclose.resize(nt)
+	t_pvol.resize(nt)
+	for t in nt:
+		t_pvol[t] = 1 if UT.text(t, "mel_kind") == "close" and UT.stat(t, "pistols") > 0 else 0
+		if DOC_FB_ON == 0 and UT.stat(t, "fb_sec") != 0:
+			t_arm_out[t] = 0
+		var ep := UT.stat(t, "edge_pct") if EDGE_ON != 0 else 0
+		var mk := UT.text(t, "mel_kind")
+		t_edge[t] = ep if mk == "sword" else 0
+		t_wedge[t] = ep if mk == "close" or mk == "skirm" else 0
+		t_mclose[t] = 1 if CLOSE_ON != 0 and UT.text(t, "mel_kind") == "close" and t_cls[t] == UT.CLS_MISSILE \
+			and (UT.abilities(t) & (1 << UT.AB_GRENADE)) == 0 else 0
 	# Roles step 2: pistols, abilities, role.
 	t_pis.resize(nt)
 	t_abil.resize(nt)
@@ -14049,7 +14074,7 @@ func _update_units() -> void:
 				var dy := u_cy[t] - u_ay[u]
 				# (A unit holding a building is fought at its door: the men
 				# without missiles close on the door step, slice 2c.)
-				var occ_t := occ_on != 0 and u_occ[t] > 0 and not (cls == UT.CLS_MISSILE and u_ammo[u] > 0)
+				var occ_t := occ_on != 0 and u_occ[t] > 0 and not (cls == UT.CLS_MISSILE and u_ammo[u] > 0 and t_mclose[u_otype[u]] == 0)
 				if occ_t:
 					dx = ob_dx[u_occ[t] - 1] - u_ax[u]
 					dy = ob_dy[u_occ[t] - 1] - u_ay[u]
@@ -14065,7 +14090,7 @@ func _update_units() -> void:
 				# (fight jitter pass, 2026-10-16: they closed straight into
 				# a house and stood there for minutes).
 				var mis := cls == UT.CLS_MISSILE and u_ammo[u] > 0 and not _gren_hold(u) and not _butt(u) \
-					and not (amph_on != 0 and afloat(u))  # (paddling: on to land, then shoot)
+					and t_mclose[u_otype[u]] == 0 and not (amph_on != 0 and afloat(u))  # (paddling: on to land, then shoot)
 				var mlof := true
 				if mis and (ton or mon):
 					mlof = lof_units(u, t)
@@ -14869,6 +14894,8 @@ func _missile_think(u: int) -> void:
 			if t >= 0 and u_state[t] < U_DESTROYED and _in_range(u, t, rng) \
 					and (vis_on == 0 or u_seen[t] != 0 or t_m_arc[ty] != 0):
 				ft = t  # (a target nobody sees: arrows lobbed blind, flat weapons hold)
+				if t_mclose[ty] != 0 and u_run[u] == 0 and u_charge[u] == 0:
+					u_run[u] = 1  # (a close fighter in throwing range goes in at the run, throwing: CLOSE_ON)
 		elif u_fire[u] != 0:
 			# Fire at will: keep shooting the current target while it stays in
 			# range (busy archers do not swing round to every new threat),
@@ -15706,7 +15733,8 @@ func _update_soldiers() -> void:
 		var keep_front := (SEARCH_FRONT + TARGET_KEEP_EXTRA) * (SEARCH_FRONT + TARGET_KEEP_EXTRA)
 		# Missile troops with ammunition, and gun crews, only defend
 		# themselves at close range.
-		var shy := (u_cls[u] == UT.CLS_MISSILE and u_ammo[u] > 0 and not _gren_hold(u) and not _butt(u)) or u_cls[u] == UT.CLS_ART
+		var shy := (u_cls[u] == UT.CLS_MISSILE and u_ammo[u] > 0 and not _gren_hold(u) and not _butt(u) and t_mclose[u_otype[u]] == 0) \
+			or u_cls[u] == UT.CLS_ART
 		var rear_r := SEARCH_REAR
 		if u_fighting[u] > 0 and not shy and tick - u_charged_t[u] < ENGAGED_AFTER_CHARGE:
 			rear_r = SEARCH_ENGAGED
@@ -16491,8 +16519,8 @@ func _arm_ground(u: int) -> bool:
 func _pin_count() -> void:
 	for u in n_units:
 		_pin[u] = 0
-		if u_alive[u] <= 0 or t_arm_out[u_otype[u]] == 0 or u_state[u] != U_READY:
-			continue
+		if u_alive[u] <= 0 or t_arm_out[u_otype[u]] == 0 or t_arm_turn[u_otype[u]] <= 0 or u_state[u] != U_READY:
+			continue  # (only a row that can turn reads the pin: _arm_flip)
 		var files := maxi(mini(files_of(u), u_alive[u]), 1)
 		var base := u_slot_base[u]
 		var pr := t_reach[u_otype[u]] + M
@@ -16543,11 +16571,15 @@ func _arm_flip(u: int) -> bool:
 
 ## Pikeman a (of unit ua) striking or struck by man d at close quarters
 ## cannot present the shaft (ARM_OUT_ON): d within ARM_CLOSE of him and
-## his block not formed, or d in its flank or rear zone. Pure: also the
-## view's question (sidearm_out).
+## his block not formed, or d in its flank or rear zone. Any other row with
+## arm_out (the doctrine's spears, DOC_FB_ON): only with his unit out of
+## order (a 2.2 m spear turns to a man beside him). Pure: also the view's
+## question (sidearm_out).
 func _arm_close(a: int, d: int, ua: int) -> bool:
 	if FM.approx_len(pos_x[d] - pos_x[a], pos_y[d] - pos_y[a]) > ARM_CLOSE:
 		return false
+	if t_cls[u_otype[ua]] != UT.CLS_PIKE:
+		return not _arm_formed(ua)  # (a spear turns to a man beside him: only out of order, DOC_FB_ON)
 	return not _arm_formed(ua) or _zone(ua, pos_x[d], pos_y[d]) != ZONE_FRONT
 
 
@@ -16625,12 +16657,13 @@ func _covered(t: int) -> bool:
 	var base := u_slot_base[u]
 	var x := pos_x[t]
 	var y := pos_y[t]
-	for o: int in [-1, 1]:
-		var j := slot_soldier[base + sl + o]
-		if j < 0 or (state[j] != S_FIGHTING and state[j] != S_FORMED):
-			return false
-		if FM.approx_len(pos_x[j] - x, pos_y[j] - y) > COVER_R:
-			return false
+	# (The two neighbours unrolled: no array built a call.)
+	var j := slot_soldier[base + sl - 1]
+	if j < 0 or (state[j] != S_FIGHTING and state[j] != S_FORMED) or FM.approx_len(pos_x[j] - x, pos_y[j] - y) > COVER_R:
+		return false
+	j = slot_soldier[base + sl + 1]
+	if j < 0 or (state[j] != S_FIGHTING and state[j] != S_FORMED) or FM.approx_len(pos_x[j] - x, pos_y[j] - y) > COVER_R:
+		return false
 	_cv[t] = 1
 	return true
 
@@ -17010,6 +17043,21 @@ func _melee(a: int, d: int, pen: int, parting: bool = false) -> void:
 		def = t_sec_def[td] - t_arm_def[td]
 	elif u_cls[ud] == UT.CLS_PIKE and zone != ZONE_FRONT:
 		def = t_sec_def[td]
+	if t_edge[u_otype[ua]] != 0 and zone != ZONE_FRONT and u_cls[ud] == UT.CLS_PIKE and not parting:
+		# The legionary's edge (EDGE_ON, the row's edge_pct): inside a pike
+		# block's points from its flank or rear he strikes the better ...
+		att += t_edge[u_otype[ua]]
+		stat_edge += 1
+	elif t_edge[td] != 0 and u_cls[ua] == UT.CLS_PIKE and _zone(ua, pos_x[d], pos_y[d]) != ZONE_FRONT:
+		# ... and is the harder to strike (a blow from the rear is nearly sure
+		# to land already: there the edge is in his guard).
+		def += t_edge[td]
+		stat_edge += 1
+	elif t_wedge[u_otype[ua]] != 0 and veg_on != 0 and u_disorder[ud] >= DISORDERED and not parting \
+			and veg_d(pos_x[a], pos_y[a]) > 0:
+		# A loose close fighter's edge in woods on a unit out of order.
+		att += t_wedge[u_otype[ua]]
+		stat_edge += 1
 	if u_cls[ud] == UT.CLS_CAV or t_as_cav[td] != 0:
 		var vc := t_vs_cav[u_otype[ua]]
 		att += vc
@@ -17456,8 +17504,8 @@ func _update_missiles() -> void:
 			u_ftarget[u] = -1
 			continue
 		var still := _bnd_still(u) if u_bnd[u] != 0 else -1
-		if u_moved[u] != 0 and still < 0:
-			continue  # no shooting on the move (a bound's holding team does)
+		if u_moved[u] != 0 and still < 0 and t_mclose[u_type[u]] == 0:
+			continue  # no shooting on the move (a bound's holding team does; a close fighter throws on the way in, CLOSE_ON)
 		if u_cls[u] == UT.CLS_ART:
 			continue  # engines shoot in _update_artillery (men working them keep their own arrows)
 		var ty := u_type[u]
@@ -26243,8 +26291,8 @@ func _pistol(i: int, t: int) -> void:
 func _pistol_pass() -> void:
 	for u in n_units:
 		var ty := u_otype[u]
-		if t_pis[ty] <= 0 or (u + tick) % PIS_THINK != 0 or u_state[u] >= U_DESTROYED or u_alive[u] <= 0:
-			continue
+		if t_pis[ty] <= 0 or t_pvol[ty] != 0 or (u + tick) % PIS_THINK != 0 or u_state[u] >= U_DESTROYED or u_alive[u] <= 0:
+			continue  # (a close fighter's pistol: one shot a man, at contact; never reloaded in the battle)
 		var held := ((u_abs[u] >> (UT.AB_PISTOL * 2)) & 3) == UT.AB_HOLD
 		var alive := u_alive[u]
 		var base := u_slot_base[u]

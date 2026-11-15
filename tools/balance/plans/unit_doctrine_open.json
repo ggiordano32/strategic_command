@@ -1,0 +1,139 @@
+{
+ "probe": "unit_probe",
+ "seeds": 24,
+ "chunk": 6,
+ "cells": [
+  {
+   "name": "open/doc/marines-v-musketeers",
+   "args": [
+    "--scene=open",
+    "--att=marines",
+    "--def=musketeers",
+    "--gold=4800"
+   ],
+   "focus": "marines",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/doc/musk-v-militia",
+   "args": [
+    "--scene=open",
+    "--att=musketeers",
+    "--def=colonial_militia",
+    "--gold=4800"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/doc/gren-v-musketeers",
+   "args": [
+    "--scene=open",
+    "--att=grenadiers",
+    "--def=musketeers",
+    "--gold=4800"
+   ],
+   "focus": "grenadiers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/doc/canoe-v-atlatl",
+   "args": [
+    "--scene=open",
+    "--att=canoe_raiders",
+    "--def=atlatl",
+    "--gold=4800"
+   ],
+   "focus": "canoe_raiders",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/doc/canoe-v-w_pikemen",
+   "args": [
+    "--scene=open",
+    "--att=canoe_raiders",
+    "--def=w_pikemen",
+    "--gold=4800"
+   ],
+   "focus": "canoe_raiders",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/doc/cutlass-v-buccaneers",
+   "args": [
+    "--scene=open",
+    "--att=cutlass",
+    "--def=buccaneers",
+    "--gold=4800"
+   ],
+   "focus": "cutlass",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/doc/cutlass-v-musketeers",
+   "args": [
+    "--scene=open",
+    "--att=cutlass",
+    "--def=musketeers",
+    "--gold=4800"
+   ],
+   "focus": "cutlass",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/doc/heavy-v-pike",
+   "args": [
+    "--scene=open",
+    "--att=heavy",
+    "--def=pike",
+    "--gold=4800"
+   ],
+   "focus": "heavy",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/doc/spear-v-heavy",
+   "args": [
+    "--scene=open",
+    "--att=spear",
+    "--def=heavy",
+    "--gold=4800"
+   ],
+   "focus": "spear",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/doc/light-v-spear",
+   "args": [
+    "--scene=open",
+    "--att=light",
+    "--def=spear",
+    "--gold=4800"
+   ],
+   "focus": "light",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/doc/principes-v-phalangites",
+   "args": [
+    "--scene=open",
+    "--att=principes",
+    "--def=phalangites",
+    "--gold=4800"
+   ],
+   "focus": "principes",
+   "side": 0,
+   "group": ""
+  }
+ ]
+}

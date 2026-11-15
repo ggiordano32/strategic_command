@@ -239,6 +239,52 @@ static func trait_text(t: String) -> String:
 	return str(TRAIT_TEXT.get(t, t))
 
 
+## Hand to hand, one plain line for the unit book (the row's melee doctrine: mel_kind, mel_front,
+## fb_kind, fb_pct, edge_pct, arm_out; docs/design/battle_sim.md "Unit melee doctrine"). "" for a row
+## that does not fight (a ship, the diplomat, the missionary).
+const MEL_FRONT_TEXT := {
+	"sword": "sword and shield", "short_sword": "short swords", "spear": "the spear", "pike": "the pike",
+	"bayonet": "a plug bayonet on the musket", "cutlass": "the cutlass", "hanger": "the hanger (a short sword), muskets slung",
+	"clubbed_musket": "clubbed muskets", "club": "the club", "axe": "the axe", "machete": "the machete", "knife": "knives",
+	"javelin": "a javelin kept in hand, then a short sword", "lance": "the lance at the charge, then the sword", "tusks": "tusks and weight",
+	"bite": "teeth", "staff": "a staff", "none": ""}
+const FB_TEXT := {"short_sword": "a short sword", "sword": "the sword"}
+
+
+static func melee_text(ty: int) -> String:
+	var front := UT.text(ty, "mel_front")
+	var kind := UT.text(ty, "mel_kind")
+	if front == "none" or kind == "none":
+		return ""
+	var ft := str(MEL_FRONT_TEXT.get(front, front))
+	if front == "sword" and UT.stat(ty, "mount") != UT.MOUNT_FOOT:
+		ft = "the sword" if UT.stat(ty, "pistols") == 0 else "pistols at contact, then the sword"
+	var s := "Hand to hand: " + ft
+	if front == "clubbed_musket":
+		s += ", no bayonet"
+	if front == "bayonet":
+		s += " in the front rank (a game reading: bayonets came into use later in the century)"
+	elif front == "cutlass" and kind == "shot":
+		s = "Hand to hand: the front rank slings the musket and draws the cutlass at contact"
+	if UT.stat(ty, "pistols") > 0 and UT.stat(ty, "mount") == UT.MOUNT_FOOT:
+		s += ("; a pistol shot at contact first" if UT.stat(ty, "pistols") == 1 else "; a brace of pistols at contact first")
+	if kind == "close" and UT.stat(ty, "m_ammo") > 0 and UT.stat(ty, "grenades") == 0 and UT.stat(ty, "m_ak") != UT.ammo_index("grenade"):
+		s = "Hand to hand: close fighters: they go in at the run throwing, never stand off, then " + ft
+	if UT.stat(ty, "arm_out") != 0:
+		var fb := str(FB_TEXT.get(UT.text(ty, "fb_kind"), UT.text(ty, "fb_kind")))
+		if UT.cls(ty) == UT.CLS_PIKE:
+			s += ". Caught at close quarters from the flank or rear, or out of order, the man in contact drops it for %s, much worse; the ranks behind keep the pike" % fb
+		else:
+			s += ". Out of order (disordered or wavering) at close quarters: %s (about %d %%)" % [fb, UT.stat(ty, "fb_pct")]
+		if UT.stat(ty, "arm_turn") > 0:
+			s += "; a block not held in front turns about, slowly"
+	if UT.stat(ty, "edge_pct") > 0 and kind == "sword":
+		s += ". Gets inside a pike block's points from its flank or rear (+%d to hit and to parry there)" % UT.stat(ty, "edge_pct")
+	elif UT.stat(ty, "edge_pct") > 0:
+		s += ". From woods, an edge (+%d to hit) on a unit out of order" % UT.stat(ty, "edge_pct")
+	return s + "."
+
+
 ## What the unit counts as when it is the target.
 static func own_class(ty: int) -> int:
 	var cl := UT.cls(ty)

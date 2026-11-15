@@ -5,7 +5,7 @@ extends SceneTree
 ## owner's cases (close fighters against a pike block: front, rear, flank,
 ## pinned in front, kited, in woods; skirmishers against a formed and a
 ## disordered line).
-##   godot --headless --script res://tests/line_probe.gd -- [--seeds=24] [--only=a,b] [--group=line|pike|skirm|broken|order|missile] [--json=PATH] [--list]
+##   godot --headless --script res://tests/line_probe.gd -- [--seeds=24] [--only=a,b] [--group=line|pike|skirm|broken|order|missile|doctrine] [--json=PATH] [--list]
 ## Side 0's unit 0 is measured. Per case: time to decision, each side's
 ## losses, side wins, unit 0 broke (and when), attackers in reach of each
 ## targeted man of unit 0 by his place (covered: front rank, both
@@ -42,6 +42,11 @@ func _atk(tick: int, u: int, t: int, run: int = 0) -> Dictionary:
 
 func _u(side: int, key: String, count: int, x: int, y: int, face: int, files: int = -1) -> Dictionary:
 	return Scenarios.unit(side, UT.index_of(key), count, x, y, face, files)
+
+
+## Men of row `key` for 600 gold (the probe's equal price).
+func _nq(key: String) -> int:
+	return 600 / UT.stat(UT.index_of(key), "cost")
 
 
 func _sc(units: Array, orders: Array, woods: bool = false) -> Dictionary:
@@ -119,6 +124,70 @@ func _cases() -> Dictionary:
 	var wsc := _sc([_u(0, "heavy", 100, 150, 215, UP, 25), _u(1, "heavy", 100, 150, 120, DOWN, 25)], [_atk(0, 0, 1, 0)])
 	wsc["terrain"] = {"kind": Terrain.K_FLAT, "woods": [[150, 170, 100, 25, 2]]}
 	c["woods_fresh"] = ["order", wsc, [], -1]
+	# The unit melee doctrine (docs/design/battle_sim.md "Unit melee doctrine", 2026-11-15), group "doctrine";
+	# equal price (600 gold: count = 600 / the row's cost) unless the name says eq (equal numbers).
+	# Legionaries (principes: the legionary edge) against Iberian heavy foot of the same stats (scutarii: none)
+	# on a phalangite block's front, flank and rear.
+	for k in ["principes", "scutarii"]:
+		var nl := _nq(k)
+		c["lg_front_" + k] = ["doctrine", _sc([_u(0, "phalangites", 120, 150, 170, UP, 20), _u(1, k, nl, 150, 140, DOWN)],
+			[_atk(0, 1, 0)]), [], -1]
+		c["lg_flank_" + k] = ["doctrine", _sc([_u(0, "phalangites", 120, 150, 170, UP, 20), _u(1, k, nl, 195, 173, LEFT)],
+			[_atk(0, 1, 0)]), [], -1]
+		c["lg_rear_" + k] = ["doctrine", _sc([_u(0, "phalangites", 120, 150, 170, UP, 20), _u(1, k, nl, 150, 200, UP)],
+			[_atk(0, 1, 0)]), [], -1]
+	c["lg_rear_heavy"] = ["doctrine", _sc([_u(0, "pike", 120, 150, 170, UP, 20), _u(1, "heavy", 100, 150, 200, UP, 25)],
+		[_atk(0, 1, 0)]), [], -1]
+	c["lg_rear_rodel"] = ["doctrine", _sc([_u(0, "pike", 120, 150, 170, UP, 20), _u(1, "rodeleros", 100, 150, 200, UP, 25)],
+		[_atk(0, 1, 0)]), [], -1]
+	# Spears and pikes out of order (kept disordered) against light and heavy foot; spears in order for comparison.
+	for k in ["light", "heavy"]:
+		var nk := _nq(k)
+		c["dis_spear_" + k] = ["doctrine", _sc([_u(0, "spear", _nq("spear"), 150, 170, UP, 25), _u(1, k, nk, 150, 140, DOWN)],
+			[_atk(0, 1, 0)]), [], 0]
+		c["ord_spear_" + k] = ["doctrine", _sc([_u(0, "spear", _nq("spear"), 150, 170, UP, 25), _u(1, k, nk, 150, 140, DOWN)],
+			[_atk(0, 1, 0)]), [], -1]
+		c["dis_rpike_" + k] = ["doctrine", _sc([_u(0, "pike", 120, 150, 170, UP, 20), _u(1, k, nk, 150, 140, DOWN)],
+			[_atk(0, 1, 0)]), [], 0]
+	# Shot in melee, no ammunition (bayonet, clubbed musket, cutlass, hanger): against Rome's light infantry, and
+	# against each other at equal price and at equal numbers (100 a side); both sides attack.
+	for k in ["musketeers", "colonial_militia", "marines", "grenadiers"]:
+		c["sh_%s_light" % k] = ["doctrine", _sc([_u(0, k, _nq(k), 150, 170, UP), _u(1, "light", 150, 150, 140, DOWN)],
+			[_atk(0, 0, 1), _atk(0, 1, 0)]), [0], -1]
+	for pr in [["marines", "musketeers"], ["musketeers", "colonial_militia"], ["grenadiers", "musketeers"], ["marines", "colonial_militia"]]:
+		c["sh_%s_%s" % pr] = ["doctrine", _sc([_u(0, pr[0], _nq(pr[0]), 150, 170, UP), _u(1, pr[1], _nq(pr[1]), 150, 140, DOWN)],
+			[_atk(0, 0, 1), _atk(0, 1, 0)]), [0, 1], -1]
+		c["sh_eq_%s_%s" % pr] = ["doctrine", _sc([_u(0, pr[0], 100, 150, 170, UP, 25), _u(1, pr[1], 100, 150, 140, DOWN, 25)],
+			[_atk(0, 0, 1), _atk(0, 1, 0)]), [0, 1], -1]
+	# Musketeers flanked in melee (the bayonet against the clubbed musket): a musketeer line fighting a
+	# musketeer line in front, light infantry into its flank.
+	c["sh_musk_flanked"] = ["doctrine", _sc([_u(0, "musketeers", 100, 150, 170, UP, 25), _u(1, "musketeers", 100, 150, 130, DOWN, 25),
+		_u(1, "light", 100, 200, 160, LEFT, 25)], [_atk(0, 1, 0), _atk(0, 0, 1), _atk(150, 2, 0, 1)]), [0, 1], -1]
+	# Cutlass men (one pistol volley at contact) against buccaneers (no musket balls: hand to hand) and light infantry.
+	c["cl_cutlass_bucc"] = ["doctrine", _sc([_u(0, "buccaneers", _nq("buccaneers"), 150, 170, UP), _u(1, "cutlass", _nq("cutlass"), 150, 140, DOWN)],
+		[_atk(0, 1, 0)]), [0], -1]
+	c["cl_cutlass_light"] = ["doctrine", _sc([_u(0, "light", 150, 150, 170, UP), _u(1, "cutlass", _nq("cutlass"), 150, 140, DOWN)],
+		[_atk(0, 1, 0)]), [], -1]
+	# Canoe raiders with their javelins (close fighters: they throw on the way in and close) against javelin
+	# skirmishers (the West's atlatl men and Rome's javelinmen, standing) and into an unpinned pike block's rear.
+	for k in ["atlatl", "javelin"]:
+		c["cn_canoe_" + k] = ["doctrine", _sc([_u(0, k, _nq(k), 150, 170, UP), _u(1, "canoe_raiders", 150, 150, 120, DOWN)],
+			[_atk(0, 1, 0)]), [], -1]
+	for k in ["atlatl", "javelin"]:
+		c["cn_canoe_%s_run" % k] = ["doctrine", _sc([_u(0, k, _nq(k), 150, 170, UP), _u(1, "canoe_raiders", 150, 150, 120, DOWN)],
+			[_atk(0, 1, 0, 1)]), [], -1]
+	c["cn_canoe_pkrear"] = ["doctrine", _sc([_u(0, "w_pikemen", 120, 150, 170, UP, 20), _u(1, "canoe_raiders", 150, 150, 210, UP)],
+		[_atk(0, 1, 0)]), [], -1]
+	# Loose close fighters in woods against a heavy line kept out of order and one in order (the edge on a
+	# disordered unit), and against a pike block in woods.
+	for k in ["buccaneers", "canoe_raiders", "cutlass", "native_warriors", "maroons"]:
+		var dk := [1] if UT.cls(UT.index_of(k)) == UT.CLS_MISSILE else []
+		c["wd_%s_dis" % k] = ["doctrine", _sc([_u(0, "heavy", 100, 150, 170, UP, 25), _u(1, k, _nq(k), 150, 140, DOWN)],
+			[_atk(0, 1, 0)], true), dk, 0]
+		c["wd_%s_ord" % k] = ["doctrine", _sc([_u(0, "heavy", 100, 150, 170, UP, 25), _u(1, k, _nq(k), 150, 140, DOWN)],
+			[_atk(0, 1, 0)], true), dk, -1]
+		c["wd_%s_pike" % k] = ["doctrine", _sc([_u(0, "w_pikemen", 120, 150, 170, UP, 20), _u(1, k, _nq(k), 150, 140, DOWN)],
+			[_atk(0, 1, 0)], true), dk, -1]
 	# Missiles against armour: unit 0 walks 150 m at 80 shooters standing (no orders); its losses before contact.
 	for tk2 in ["heavy", "w_pikemen", "native_warriors"]:
 		for sh in ["archer", "musketeers"]:

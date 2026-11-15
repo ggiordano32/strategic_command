@@ -46,7 +46,8 @@ newest `docs/history/<month>.md`).
 - Agreed 2026-11-14 (the owner: "I want to figure this idea out for each unit ... if there are new units we keep
   this in consideration"). Melee is formations: a formed line's order is its protection, and a weapon that cannot
   be used at close quarters is a liability. A new or changed unit row is not finished until it states, in the unit
-  doctrine table (`docs/design/battle_sim.md` "Unit melee doctrine"), and in the row's data once the fields exist:
+  doctrine table (`docs/design/battle_sim.md` "Unit melee doctrine"), and in the row's data (`mel_kind`, `mel_front`, `fb_kind`, `fb_pct`, `edge_pct` beside `arm_*`, `ranks_reach`,
+  `line_cap` in `sim/unit_types.gd`; `tests/doctrine_test.gd` fails on a row or a table line left blank):
   what the front rank fights with (e.g. musketeers: bayonets), whether rear ranks reach, whether it fights formed
   or in loose order, what it falls back on when its main weapon cannot be used (flanked, disordered, in woods or
   streets) and how well, and what its matching figures show (weapon slung, sidearm drawn). Briefs for unit work

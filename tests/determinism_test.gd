@@ -219,7 +219,10 @@ const RUNS := {"skirmish@0": 1500, "battle_2000@0": 1800, "bench_2000": 2500, "t
 ## Average battles; bench_2000 changed (pinned and suppressed lines), was 78c42d10a48ff37c; the other three unchanged.
 ## 2026-11-06, docs/design/battle_sim.md "Suppression, second pass (as built, 2026-11-06)": the pin held through the
 ## reload, a suppressed shooter's fire at its share; bench_2000 changed, was a780489f8f1cfd55; the other three unchanged.
-const GOLDEN := {"skirmish": "54c32a8d87c07269", "bench_2000": "4c25b20b26e1277b",
+## 2026-11-15, docs/design/battle_sim.md "Unit melee doctrine (as built, 2026-11-15)": spears fall back on a short
+## sword out of order, the legionary's edge on a pike block's flank and rear; skirmish was 54c32a8d87c07269, bench_2000
+## 4c25b20b26e1277b (both reproduced with DOC_FB_ON, EDGE_ON, CLOSE_ON 0 and the cutlass men's pistols 0); the other two unchanged.
+const GOLDEN := {"skirmish": "3a141198fdfd9001", "bench_2000": "e68cf212f66bf75e",
 	"test_cav_art": "2614adc80bd29eb4", "test_stone_line": "c2211eed0798f1ab"}
 
 var _ok := true
