@@ -95,6 +95,7 @@ This file is the index. The design and the "as built" records of each pass live 
 | 9. Milestones | docs/design/campaign_rules.md |
 | 10. Main risks | docs/design/campaign_rules.md |
 | 11. Future themes: the American West (not started) | docs/design/campaign_rules.md |
+| 12. Future themes: the horde (design note, 2026-11-15, not started) | docs/design/campaign_rules.md |
 | The Caribbean pack: ships, pirates, cover, asymmetry (agreed 2026-10-14) | docs/design/sea.md |
 | Sea battles (as built, N3a, 2026-10-14) | docs/design/sea.md |
 | Sea battles: live co-op, deck melee, fire ships (as built, N3b / N3c, 2026-10-16) | docs/design/sea.md |

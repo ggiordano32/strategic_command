@@ -2870,3 +2870,62 @@ territory, then when they are gone it should announce that the army was eliminat
   commander's fall is a hook only (`FallenCard.ANIMATION`); the battle AI does not weigh shattering when it decides to
   withdraw (it withdraws early, which saves the army from the floor); an army aboard a fleet of a landless faction does
   not attrit (it does not keep the faction alive either).
+
+## 12. Future themes: the horde (design note, 2026-11-15, not started)
+
+A direction for the expansion after the Caribbean game, kept here so current work can be checked against it. Nothing
+is scheduled. The owner, 2026-11-15: "I really wanted the rts mechanics to be in place before we tried to frame a game
+like this around it"; the battle and campaign mechanics come first and this is framed on top of them.
+
+**The idea (the owner's).** An alien horde arrives on Earth "after a few hundred thousand years to find humanity in this
+age": the game's Caribbean and Americas of the 1650s. It is a land the aliens knew or conquered before. The setup is an
+infiltration before open conflict, and the politics of rival, corrupt factions having to put their differences aside and
+use their specialties to survive. Human rosters may get "a bit fantasy" to stay fun, but grounded in reality is the
+ideal. At first the horde is AI-controlled in a story line. Later, playing as the aliens: grow and expand in secret,
+take over quietly, and make themselves known once they have the biomass.
+
+**Inspiration, and its limit.** B.V. Larson's *Mech 1: The Parent* (the Imperium series) and the wider family of horde
+enemies: a colony under a hidden infestation, one parent spawning castes from what it consumes. Ideas only: the names,
+characters and creatures of any such work are their authors' and are not used.
+
+**Mechanics (agreed as a direction).**
+- A faction that grows by eating: no towns or economy in the usual sense, a nest whose output scales with the biomass
+  it has consumed.
+- Castes instead of a roster: what the nest produces depends on its maturity and its need.
+- A hidden early phase: the threat is cheapest to kill before anyone agrees it exists.
+- Rival human factions that must choose between fighting each other and facing it.
+
+**Three acts (sketch).**
+1. Infiltration. The nest is hidden under the fog. Signs reach the players: stock missing, a patrol that does not come
+   back, a village gone quiet. Finding it is scouting; meanwhile the factions still raid each other, and each blames
+   the other.
+2. Outbreak. The nest count grows. The open war begins when biomass and suspicion say so, not on a scripted date, so
+   play decides when (for the AI horde and for a player horde alike).
+3. The war for survival. Truces, shared sight, each faction's specialty counted on by the others.
+
+**Proposals (the main session's, not yet the owner's decisions).**
+- "A land they knew" as "before people": a few hundred thousand years predates anyone in the Americas, so they return
+  to a world they seeded when it held only great beasts, with castes built to hunt those; walls, guns and ships are
+  their surprise. The Yucatan's ring of sinkholes is on our map and is a grounded nest site.
+- Battles feed it: the dead left on a field are eaten, so a costly win strengthens the enemy. The players' answers are
+  to hold the field, burn it, evacuate or deny.
+- Build the horde on real rules, not story cheats: if the AI horde grows by the same biomass rules a player would use,
+  the playable version is a new seat on existing rules.
+- Playable aliens against AI humans only (alone, or two players as two broods): in co-op both clients hold the whole
+  campaign state, so secrecy between human players cannot be enforced.
+- The human side stays historical; the fun is real specialists in new jobs: war dogs smell out infiltrators, the
+  buccaneers' long guns pick off the command caste, grenadiers go into the tunnels, whalers' harpoons bring down the
+  big beasts, native scouts know the country and its old stories.
+
+**What today's mechanics already give it, and what to keep in mind while building them.**
+- Formed lines (battle_sim.md "Formed lines"): a line's order is its protection, and a horde is the enemy that only
+  piles on. The swarm rule (built, off: it beats a pike front head-on) is the horde's core combat rule; its redesign
+  ("strike only with no friend between the man and the wall") should serve a faction that fights only that way.
+- Armour against missiles: arrows do little to armour, muskets beat it; armoured castes that need guns or cannon are
+  the same rule.
+- Walls with teeth, sieges and starving ("Walls with teeth"): a colony holding a palisade, and a horde that starves a
+  town by eating its hinterland.
+- Fog and scouting: the hidden phase rests on them ("play, not the unit, decides").
+- Co-op: two players as rival colonial powers who must stop raiding each other.
+- Not in the engine today: a faction with no towns, an economy that is not gold, units that do not rout the way men do
+  (a command caste to kill instead), burrowing past walls, fear on the human side.
