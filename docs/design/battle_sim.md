@@ -114,8 +114,10 @@ defending *unit* (its anchor and facing: ahead of its front line, behind its
 rear rank, or alongside / beyond the end of the line; `BattleSim._zone`), not
 by the angle between two duellists or how the struck man is turned. One
 function decides it for every melee blow: the shield (frontal blows only),
-the to-hit bonus (+35 flank, +50 rear; +25 / +40 until the field
-rebalance of 2026-10-09, when the base to-hit `BASE_HIT` also went 35 -> 40), the morale and disorder hit and the
+the to-hit bonus (+25 flank, +40 rear: `FLANK_BONUS` / `REAR_BONUS`; this
+line said +35 / +50 from the field rebalance of 2026-10-09, when the base
+to-hit `BASE_HIT` went 35 -> 40, but the code kept 25 / 40, and the code's
+numbers stand: corrected 2026-11-14, "Formed lines" below), the morale and disorder hit and the
 pike's short sword. Oblique blows inside a frontal melee stay frontal, and a
 man at the end of the line who turns to face a flanker is still taken in the
 flank (until 2026-10-09 the shield and bonus used the man's own facing, so
@@ -3795,6 +3797,141 @@ release's "no way" rule) when its nearest node in sight is in that piece; not re
 (a graph change moves every West town battle). The acropolis gate (determinism_test's "shut inner gate") is a race
 that already hung on one defender standing at a place in the gate's cells for 700 ticks (u17 of the set piece, HEAD
 and after alike); whatever brings the attackers there sooner tips it. No AI rule changed (docs/AI.md not touched).
+
+### Formed lines: the covered man, flank scoring, pole weapons out of order (as built, 2026-11-14)
+
+The owner (2026-11-14): keep the many-on-one pile-on because it lets flanks succeed; formed lines fight shoulder
+to shoulder, and that order is what guards a man against the pile-on; one-on-one fighting only once a line breaks.
+And: "a group of buccaneers or light infantry, canoe raiders, that are able to get in behind a group of pikemen or
+attack a disordered group in the forest would be at melee advantage ... the pikemen would not be able to wield
+their pike, it would become a hindrance and they fall back on a short sword"; amended the same day: a block hit only
+from behind, not engaged in front, flips round and fights fairly well (the contact rank on short swords, the ranks
+behind turning to strike with the pike past them, at a cost), while a block pinned in front and hit in the rear is
+rolled up; worked out from unit-row data so every row can say how its weapons behave (the doctrine table). Design
+note ~/.cache/sc_line/design.md (candidates (a) and item 4 built here; (b) unit order for every unit built behind
+switches and left off; (c) spears' second rank not built). Every rule is behind its own constant; with all of them at 0
+the sim is the one before it, bit for bit (determinism_test passes on main's goldens). As built ON: `COVER_MAX` 1 with
+`COVER_PRESS_PEN` 20, `ZONE_END_FLANK` 1, `ARM_OUT_ON` 1, `ARM_TURN_ON` 1, `ARM_PIN` 2. Built and OFF: `SWARM_ON`,
+`SEP_EVERY_TICK`, `ORDER_ALL`, `ORDER_HOLD` (reasons below).
+
+**The covered man** (`COVER_MAX`, `COVER_R` 2 m, `COVER_FSP_MAX` 1.5 m, the rows' `line_cap`). A man is covered on a
+tick (`_covered`, cached per man per tick) when he is up in the front rank of a foot unit (not riders, not a battery)
+that is ready, under `DISORDERED`, not in skirmish order, not charging and in close order (files at most 1.5 m apart),
+he is not an end file, and the men in the files either side of him in that rank are alive, up and within 2 m. A
+covered man is within reach of at most `COVER_MAX` enemies standing in his unit's front zone (the row's `line_cap`
+when it is not -1; 0 never covered); flank and rear attackers are never capped and never counted. It is the street /
+wall-walk cap generalised (`_reach_cap_count`, now on every map while any unit is in contact; `_rc_cap` gives the cap
+an enemy at a place is under for a man: `WALK_REACH_MAX` on a walk or a squeezed street, else the cover cap for a
+frontal enemy of a covered man; `_rc_full` asks whether a man is full for an enemy at a place, used by the open-field
+`_find_target` too, not only the `_obs` searches). An attacker over the cap stands where he is (no step in, no blow;
+`stat_cover_barred`) only with `COVER_PRESS_PEN` 0. As built (`COVER_PRESS_PEN` 20) the searches prefer a free man and,
+finding none within their range, take the nearest full man (`_find_target`, `_find_target_obs`), and an enemy over the
+cap presses in and strikes at 20 to hit less: the cap is a disadvantage for the extra men, not a stall (with a plain
+bar a heavy line attacking a standing heavy line went from 158 s to 240 s, 12 of 24 at the time limit). The cone searches (charging riders, formed pikes)
+are unchanged: those men are not counted (impacts and pike points are not capped).
+
+**Flank scoring** (`ZONE_END_FLANK`, `END_FLANK_LAT` 0.5 m). `_zone` called an attacker less than 1 m behind the front
+line frontal unless he stood more than 2 m past the end of the line, so a flanker beside the end file was frontal (no
+bonus, the shield up, no morale or disorder hit). With the rule on he is a flank attacker once he stands more than
+0.5 m past the end file's line and less than 2 m ahead. The bonuses stay `FLANK_BONUS` 25 / `REAR_BONUS` 40 (this doc
+said 35 / 50; corrected above).
+
+**The main weapon out of order** (`ARM_OUT_ON`, `ARM_CLOSE` 2.5 m; the rows' `arm_out`, `arm_atk`, `arm_def`, `sec_*`).
+A man of a row with `arm_out` cannot present his main weapon to an enemy at close quarters who stands
+in his unit's flank or rear zone, nor to any enemy at close quarters (within 2.5 m) while his unit is out of order (`_arm_formed`:
+a pike block's `u_formed`; any other unit ready, under `DISORDERED`, not wavering) (`_arm_close`, a pure function: the
+view's `sidearm_out(i)` asks the same, for drawing the pike slung and the sword out). Then his blow is the row's
+`sec_*` weapon less `arm_atk` to hit, and his defence `sec_defence` less `arm_def`. A man with no enemy that close keeps
+the main weapon. Men of a formed block who were idle before (ranks past `ranks_reach`) now take on an enemy at close
+quarters in the flank or rear with the sidearm from their places (`_update_soldiers`, the slot branch, every third
+tick: the nearest enemy within 2.5 m in the flank or rear zone). The ground that unforms a pike block (medium and
+dense woods, a building: `_arm_ground`) leaves every man at close quarters on the sidearm; streets do not (a pike
+block squeezed in a street keeps fighting as before).
+
+**The flip** (`ARM_TURN_ON`, `ARM_PIN`, `PIN_R`, `TURN_DIS` 3, `TURN_DIS_CAP` 40; the rows' `arm_turn`,
+`arm_turn_pen`). A unit is pinned in front (`_pin_count`, scratch found at the start of the soldier update from the
+last tick's positions and targets) when a front-rank man has a man within main-weapon reach and a metre whose unit's
+middle is straight ahead of its front (`_ahead`: not a flanker lapping round the end file); `ARM_PIN` 2 also counts an
+enemy unit that has it as its target with its middle in its front zone within `PIN_R` 100 m (kiting shooters). A unit
+of a row with `arm_turn` that is in contact, not pinned, ready, not wavering, not charging and on open ground (no
+wall, squeezed street, woods that unform it, building: `_arm_flip`) keeps its men at their places, formed or not: a
+man with an enemy at close quarters he cannot present to fights him with the sidearm; every other man turns to the
+nearest enemy within main-weapon reach in its flank or rear zone (any side once out of order): he waits `arm_turn`
+ticks before his first blow (the cooldown, hashed), the unit's disorder rises `TURN_DIS` a man (to `TURN_DIS_CAP`), and
+his main-weapon blows off the front or out of order are at `arm_turn_pen` to hit. A pinned unit cannot turn: its
+men fight what is ahead with the main weapon and what reaches them at close quarters behind with the sidearm only.
+No new hashed state: the pin and the cover are scratch rebuilt each tick before use (left out of snapshots like
+`_rc_tk`); the turn uses `cooldown` and `u_disorder`, both hashed.
+
+Row fields (sim/unit_types.gd; defaults reproduce the sim before the rules): `arm_out` 0, `arm_atk` 0, `arm_def` 0,
+`arm_turn` 0, `arm_turn_pen` 0, `line_cap` -1. Filled for the pike row only (and the rows built on it): `arm_out` 1,
+`arm_atk` 10, `arm_def` 10, `arm_turn` 40 (4 s), `arm_turn_pen` 20 (agreed with the owner 2026-11-14, with `ARM_CLOSE`
+2.5 m: the 2.5 m puts the ranks the attackers reach on the sword before the turn completes). Spears are left at the defaults: there is no long
+spear row (the spear rows are one-handed spears with a shield, 2.2 m, no `sec_*` weapon); a doctrine table may give
+them `arm_out` with `sec_*` stats later.
+
+**The swarm, built and off** (`SWARM_ON` 0, `SWARM_LEAD` 10 m, `SWARM_SIDE` 15 m; the owner: "skirmishers pushing in to pile on when
+they can ... they shouldn't clip into each other to pile on, they should be limited by their physical ability to reach
+an enemy, first or second rear line"). The men of a foot unit that is not in close order (`_close_order` false: skirmish
+order, files more than 1.5 m apart, its row's `line_cap` 0, or out of order: the covered man's own test), ready, in
+contact and not charging (`_swarm`), do not hold their ranks behind the fighting men: every man looks for a man as
+the front rank does (8 m, every third tick) and may go 10 m ahead of and 15 m aside of his place (`_cap_lead`; the
+others keep `PLACE_LEAD` 1.5 m / `PLACE_SIDE` 3 m). Its fighting men are pushed off their friends every tick and look at
+up to `SEP_SWARM_N` 32 men of their 4 m cell (other fighters: every other tick, 10 men; `SEP_EVERY_TICK` 1 gives every
+fighter the swarm's push). Body separation, weapon reach and the cover cap stay, so against a
+formed line the swarm ends at its ends, gaps and flanks. Rows that swarm today: every row with `file_sp` over 1.5 m
+(javelinmen and every skirmisher row, buccaneers, coureurs, canoe raiders, maroons, slingers, archers of the loose
+rows) and any unit in skirmish order or out of order; formed close-order units keep their ranks. A pike block flipping
+at its places does not swarm. Why it is off: with it on, loose light foot beat a pike block's front every time (canoe
+raiders 0 -> 100 % wins) and an unpinned pike rear cost them 4-18 men. `SWARM_SIDE` cut to 4 and 5 m changed nothing: the
+cause is every rank stepping up to the pike wall and using the pike-press lunge (a strike at the points within reach + 1 m),
+so the whole unit fights at the wall. Crowding (men with a friend under half the separation) rose from 4-14 % to 8-16 %.
+A working swarm needs the press lunge only for a man with no friend between him and the wall (or the swarm off against a
+formed pike wall): design work, not tuning.
+
+Sword-and-shield rows (heavy infantry, rodeleros, ...) have no `arm_out`: their main weapon is their close weapon, so
+out of order they lose only the cover (and the shield against flank and rear blows, as before), never go to a sidearm.
+That is the difference between a broken heavy line and a broken pike block (measured below).
+
+**Order for every foot unit, built and off** (`ORDER_ALL`, `ORD_FRONT_DEATH` 300; `ORDER_HOLD`, `ORD_MOVE_DEC` 1; pike
+blocks excluded from both, their formation keeping its own rules). `ORDER_HOLD`: a foot unit's disorder does not decay while
+any of its men is in reach of an enemy (`u_inreach`), 1 a tick on the move, 2 a tick halted and out of contact (today: 2
+always, so disorder from woods or a charge is gone in under 2 s and changes nothing). Measured (24 seeds): a heavy line out
+of order at contact won 2 of 24 against an equal formed line (13 of 24 today), equal fights unchanged (no snowball),
+overlap 43 -> 40 s; but in determinism_test's shut-inner-gate set piece the acropolis defenders, held out of order in
+contact, lose their cover and break before the gate shuts (the check fails), so it stays off until that interaction is
+looked at. `ORDER_ALL`: a death in a foot unit's front rank adds 300 / files to its `u_disorder`, and a foot unit running
+at a routing target is at least `DISORDER_RUN` 30 (before: pikes only). Out of order a close-order unit loses the cover
+and (with the swarm) its ranks; flank and rear hits already disorder every unit (+6 / +10).
+
+`ORDER_ALL` on its own changes little (disorder still decays); with `ORDER_HOLD` both lines end out of order and the
+effect cancels (the out-of-order-at-contact line back to 12 of 24); applied to pikes it broke their front (15 disorder a
+front-rank death at 20 files). Off.
+
+Measured as built (tests/line_probe.gd, 24 seeds a case, equal price; "today" all switches 0):
+
+| Case | Today | As built |
+|---|---|---|
+| Equal heavy lines, both attack | 46 % / 66-70 / 59 s | 46 % / 67-69 / 64 s |
+| Heavy attacks a standing heavy line | 25 % / 60-59 / 158 s | 8 % / 53-59 / 195 s |
+| Pikes hold vs heavy, front | heavy 0 % / 23-61 | 0 % / 25-60 |
+| Buccaneers into an unpinned pike rear | 100 % / 109-2 / 25 s | 67 % / 79-38 / 45 s |
+| Canoe raiders, unpinned pike rear | 100 % / 120-4 | 100 % / 117-42 |
+| Rodeleros, unpinned pike rear | 100 % / 109-0 | 100 % / 107-31 |
+| Heavy swords, unpinned pike rear | 100 % / 108-0 | 100 % / 106-25 |
+| Pinned pike block, rodeleros in the rear | 100 % / 113-60 | 100 % / 111-71 |
+| Kited pike block, raiders in the rear | 100 % / 120-6 | 100 % / 120-4 |
+| Raiders vs pikes in woods | 100 % / 120-20 | 100 % / 120-8 |
+| Broken heavy / broken pikes vs light infantry | 0 % / 100 % | 0 % / 100 % |
+| Flank on an engaged line / overlap | 51 s / 45 s | 51 s / 43 s |
+
+(attacker's wins / defender lost - attacker lost / time to decide.) Missiles are untouched (80 archers kill 20 of a
+heavy line walking 150 m at them, muskets 64; of a pike block 107 and 69). Harness, 8 seeds: open_town 88 -> 92 %,
+rome_walls 27 -> 29 %, west_walls 48 -> 49 %, unit_gren_open 48 of 50 cells unchanged (all within their intervals; the
+last two measured with `ORDER_HOLD` on). Cost: bench_2000 1.97 -> 2.16 ms a tick (engaged ticks 2.01 -> 2.34),
+bench_4000 4.81 -> 5.09. Fight jitter (pathing_probe) unchanged or lower. Campaign pins unchanged. AI: not
+changed; battle_ai.gd should read the pin (`_pin`) where it flanks formed pikes (1262, 1214), keep pikes out of woods on
+the march (927, `CLEAR_SPOT` deploy only today), and pin a pike block with shooters or a line before a rear attack.
 
 ## The Caribbean roster, batch 1 (plan, agreed 2026-10-23)
 

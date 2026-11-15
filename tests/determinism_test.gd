@@ -219,7 +219,7 @@ const RUNS := {"skirmish@0": 1500, "battle_2000@0": 1800, "bench_2000": 2500, "t
 ## Average battles; bench_2000 changed (pinned and suppressed lines), was 78c42d10a48ff37c; the other three unchanged.
 ## 2026-11-06, docs/design/battle_sim.md "Suppression, second pass (as built, 2026-11-06)": the pin held through the
 ## reload, a suppressed shooter's fire at its share; bench_2000 changed, was a780489f8f1cfd55; the other three unchanged.
-const GOLDEN := {"skirmish": "8d3e3b4bf3c14d1e", "bench_2000": "a98576372a5d8e8d",
+const GOLDEN := {"skirmish": "54c32a8d87c07269", "bench_2000": "4c25b20b26e1277b",
 	"test_cav_art": "2614adc80bd29eb4", "test_stone_line": "c2211eed0798f1ab"}
 
 var _ok := true

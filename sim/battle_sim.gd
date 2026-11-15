@@ -1600,6 +1600,12 @@ var t_sec_att := PackedInt32Array()
 var t_sec_def := PackedInt32Array()
 var t_sec_dmg := PackedInt32Array()
 var t_sec_reach := PackedInt32Array()
+var t_arm_out := PackedInt32Array()
+var t_arm_atk := PackedInt32Array()
+var t_arm_def := PackedInt32Array()
+var t_arm_turn := PackedInt32Array()
+var t_arm_tpen := PackedInt32Array()
+var t_line_cap := PackedInt32Array()
 var t_m_range := PackedInt32Array()
 var t_m_dmg := PackedInt32Array()
 var t_m_ap := PackedInt32Array()
@@ -2276,6 +2282,46 @@ var _rc_tk := PackedInt32Array()  # scratch (per man, rebuilt each tick before u
 var _rc_n := PackedInt32Array()   # ... enemies within reach of him that have him as their man (at most WALK_REACH_MAX)
 var _rc_ok := PackedInt32Array()  # ... the tick he was counted in reach of his own man
 var _rc_act: int = 0              # scratch: the cap is in play this tick
+var _rc_lim := PackedInt32Array() # ... the cap on him this tick (WALK_REACH_MAX, or COVER_MAX for a covered man)
+var _rc_fo := PackedInt32Array()  # ... 1: the cover cap (only enemies in his unit's front zone count and are barred)
+# Formed lines (docs/design/battle_sim.md "Formed lines: the covered man,
+# flank scoring, pole weapons out of order", built 2026-11-14). Each rule is
+# off at 0 (the sim as before it).
+const COVER_MAX := 1              # the covered man: a front-rank man of a foot unit in good order with both neighbours by him is within reach of at most this many enemies from his unit's front zone (flank and rear attackers never capped); 0 off
+const COVER_PRESS_PEN := 20       # ... an enemy over the cap who finds no free man presses: he takes the nearest full man and strikes at this to-hit penalty (0: he stands off)
+const COVER_R := 2 * M            # ... his neighbours in the rank (files either side), alive and up, within this of him
+const COVER_FSP_MAX := 1536       # ... in a unit whose files are at most this far apart (loose order, skirmishers: never covered)
+const ZONE_END_FLANK := 1         # 1: _zone calls an attacker beside the end file (past the line's end by more than END_FLANK_LAT, less than 2 m ahead) a flank attacker; 0: only past it by 2 m (as before)
+const END_FLANK_LAT := M / 2
+# The main weapon out of order (rows' arm_* fields; docs/design/battle_sim.md
+# "Formed lines"): a man of a row with arm_out who cannot present his main
+# weapon (an enemy at close quarters, ARM_CLOSE, in his unit's flank or rear
+# zone, or his unit out of order: _arm_close) fights with the row's sec_*
+# weapon less arm_atk to hit and arm_def in defence; a unit of a row with
+# arm_turn not pinned in front (ARM_PIN) keeps its places and its other men
+# turn (arm_turn ticks) and strike with the main weapon at arm_turn_pen.
+const ARM_OUT_ON := 1             # 1: the rows' arm_out / arm_atk / arm_def apply; 0 as before (pikes' short sword only by u_formed and the flank / rear defence)
+const ARM_CLOSE := 5 * M / 2      # ... an enemy man this close is at close quarters
+const ARM_TURN_ON := 1            # 1 (with ARM_OUT_ON): the rows' arm_turn / arm_turn_pen apply (the flip); 0 off
+const ARM_PIN := 2                # ... pinned in front: 1, a front-rank man has a man within main-weapon reach (and a metre) whose unit's middle is straight ahead of its front (_ahead); 2, that or an enemy unit with it as its target, its middle in its front zone within PIN_R
+const PIN_R := 100 * M
+const SWARM_ON := 0               # 1: the swarm: men of a foot unit not in close order (_close_order false: skirmish order, loose files, line_cap 0, out of order) in contact all look for a man as the front rank does and may go SWARM_LEAD ahead of / SWARM_SIDE aside of their places (PLACE_LEAD / PLACE_SIDE otherwise) to any enemy they can reach; 0 as before
+const SEP_EVERY_TICK := 0         # 1: every fighting man is pushed off his friends every tick (0: every other tick, as before; a swarming unit's men always every tick)
+const SEP_SWARM_N := 32           # ... and looked at up to this many men of his 4 m cell (10 otherwise)
+const SWARM_LEAD := 10 * M
+const SWARM_SIDE := 15 * M
+const ORDER_ALL := 0              # 1: order for every foot unit but pike blocks (the note's (b), smallest form): a death in the front rank adds ORD_FRONT_DEATH / files to its disorder, and a unit running at a routing target is at least DISORDER_RUN; out of order it loses the cover and swarms (rules above); 0 as before
+const ORD_FRONT_DEATH := 300
+const ORDER_HOLD := 0             # 1: a foot unit's (not a pike block's: its formation keeps its own rules) disorder decays only while halted and out of contact (2 a tick), ORD_MOVE_DEC a tick on the move, not at all while any of its men is in reach of an enemy (u_inreach); 0: 2 a tick always (as before)
+const ORD_MOVE_DEC := 1
+const TURN_DIS := 3               # ... each man turning adds this to his unit's disorder ...
+const TURN_DIS_CAP := 40          # ... up to this
+var _pin := PackedInt32Array()    # scratch (per unit, found each tick at the start of the soldier update from the last tick's state): 1 pinned in front (ARM_PIN)
+var stat_arm_turn: int = 0       # pikemen turning to a man in the flank or rear (diagnostic, not hashed)
+var _cv_tk := PackedInt32Array()  # scratch (per man, rebuilt each tick before use): the tick _cv was found
+var _cv := PackedInt32Array()     # ... 1: he is covered (_covered)
+var stat_cover_barred: int = 0    # man-ticks an attacker stood off a covered man (diagnostic, not hashed)
+var stat_sidearm: int = 0         # pikemen's blows struck with the sidearm under ARM_OUT_ON (diagnostic, not hashed)
 var u_blk := PackedInt32Array()   # what the anchor met this tick (BLK_*, 0 nothing)
 var u_dodge := PackedInt32Array() # the side it steers round an obstacle (-1 / 1, 0 none)
 var occ0 := PackedInt32Array()    # derived (rebuilt every other tick, kept in snapshots): side 0's footprints per 4 m cell:
@@ -2680,6 +2726,16 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	_rc_n.fill(0)
 	_rc_ok.resize(n)
 	_rc_ok.fill(-1)
+	_rc_lim.resize(n)
+	_rc_lim.fill(WALK_REACH_MAX)
+	_rc_fo.resize(n)
+	_rc_fo.fill(0)
+	_cv_tk.resize(n)
+	_cv_tk.fill(-1)
+	_cv.resize(n)
+	_cv.fill(0)
+	_pin.resize(n_units)
+	_pin.fill(0)
 	_rc_act = 0
 	_fl_mark.resize(ob_w * ob_h)
 	_fl_mark.fill(0)
@@ -3235,7 +3291,8 @@ func _load_types() -> void:
 		t_amok_calm, t_kill_delay, t_gate_w, t_gate_pct, t_cmd_r, t_cmd_mor, t_cmd_rally, t_cmd_loss, t_cmd_loss_r,
 		t_pack_n, t_pack_type, t_pack_r, t_return_r, t_return_t, t_nobreak, t_scare_am, t_as_cav, t_chase, t_m_spen,
 		t_char, t_char_kind, t_ch_r, t_fall_r, t_fall_loss, t_fall_gain, t_duel, t_unarmed, t_hidden,
-		t_m_gun, t_m_volley, t_m_obj, t_m_spread2, t_cover, t_amph, t_ship]
+		t_m_gun, t_m_volley, t_m_obj, t_m_spread2, t_cover, t_amph, t_ship,
+		t_arm_out, t_arm_atk, t_arm_def, t_arm_turn, t_arm_tpen, t_line_cap]
 	var keys := ["cls", "attack", "defence", "armour", "shield", "mshield",
 		"damage", "reach", "ranks_reach", "mass", "walk", "run", "hp", "cooldown",
 		"morale", "file_sp", "rank_sp", "turn", "brace", "vs_cav", "charge",
@@ -3249,7 +3306,8 @@ func _load_types() -> void:
 		"amok_calm", "kill_delay", "gate_walls", "gate_pct", "cmd_r", "cmd_mor", "cmd_rally", "cmd_loss", "cmd_loss_r",
 		"pack_n", "pack_type", "pack_r", "return_r", "return_t", "nobreak", "scare_am", "as_cav", "chase", "m_spen",
 		"char", "char_kind", "ch_r", "fall_r", "fall_loss", "fall_gain", "duel", "unarmed", "hidden",
-		"m_gun", "m_volley_r", "m_obj", "m_spread2", "cover", "amphib", "ship"]
+		"m_gun", "m_volley_r", "m_obj", "m_spread2", "cover", "amphib", "ship",
+		"arm_out", "arm_atk", "arm_def", "arm_turn", "arm_turn_pen", "line_cap"]
 	for k in arrays.size():
 		var arr: PackedInt32Array = arrays[k]
 		arr.resize(nt)
@@ -14237,9 +14295,21 @@ func _update_units() -> void:
 				_deploy_state(u, order, moved)
 		elif u_refill[u] != 0 or u_rprog[u] > 0:
 			_refill_state(u, order, moved)  # (missile troops at a wagon)
-		var dis := maxi(u_disorder[u] - 2, 0)
+		var dec := 2
+		if ORDER_HOLD != 0 and cls != UT.CLS_CAV and cls != UT.CLS_PIKE and not art:
+			# Order comes back only while halted and out of contact
+			# (ORDER_HOLD): none while men are in reach of the enemy, slowly
+			# on the move.
+			if u_inreach[u] > 0:
+				dec = 0
+			elif moved > 0:
+				dec = ORD_MOVE_DEC
+		var dis := maxi(u_disorder[u] - dec, 0)
 		if cls == UT.CLS_PIKE and u_run[u] != 0 and moved > 0:
 			dis = maxi(dis, DISORDER_RUN)
+		elif ORDER_ALL != 0 and cls != UT.CLS_CAV and not art and u_run[u] != 0 and moved > 0 and order == O_ATTACK \
+				and u_target[u] >= 0 and u_state[u_target[u]] == U_ROUTING:
+			dis = maxi(dis, DISORDER_RUN)  # (pursuing at the run: out of order)
 		var s_face := 0
 		if ton:
 			# Ground under the formation: steepness, the grade along its
@@ -15024,7 +15094,9 @@ func _update_soldiers() -> void:
 	var nu := n_units
 	var flip := (_rand() & 1) != 0
 	_rc_act = 0
-	if obs_on != 0:
+	if ARM_OUT_ON != 0 and ARM_TURN_ON != 0:
+		_pin_count()
+	if obs_on != 0 or COVER_MAX > 0:
 		_reach_cap_count()
 	var rca := _rc_act != 0
 	var rct := _rc_tk
@@ -15638,6 +15710,23 @@ func _update_soldiers() -> void:
 		# Formed pikes strike from their slots with ranks 1..ranks_reach.
 		var pike_formed := u_formed[u] != 0
 		var pike_ranks := t_ranks[ty] * files
+		# Pole weapons out of order (ARM_OUT_ON): a pikeman with an enemy
+		# at close quarters he cannot present the shaft to takes him on with
+		# the sidearm from his place; a block that flips (ARM_TURN_ON,
+		# _arm_flip) keeps its places formed or not, and its other men turn
+		# and strike with the pike.
+		var pole := ARM_OUT_ON != 0 and t_arm_out[u_otype[u]] != 0
+		var pk_flip := pole and stair_mv == 0 and _arm_flip(u)
+		var pk_slot := pike_formed or pk_flip
+		var pk_reach := t_reach[u_otype[u]]
+		var sd_reach := t_sec_reach[u_otype[u]]
+		# The swarm (SWARM_ON): every man looks for a man as the front rank
+		# does, on a longer leash (not a pike block at its places).
+		var swarm := SWARM_ON != 0 and not pk_slot and _swarm(u) and stair_mv == 0 and not (ob and u_wall[u] != 0)
+		var sw_lead := SWARM_LEAD if swarm else 0
+		var sw_side := SWARM_SIDE if swarm else PLACE_SIDE
+		var sep_all := swarm or SEP_EVERY_TICK != 0
+		var sep_look := SEP_SWARM_N if sep_all else 10  # (men of the cell looked at: a swarm packs a 4 m cell fuller)
 		var fcos := FM.cos_a(face)
 		var fsin := FM.sin_a(face)
 		var sep := CAV_SEPARATION if is_cav else SEPARATION
@@ -15661,7 +15750,7 @@ func _update_soldiers() -> void:
 		if ob and u_sq[u] > 0 and u_wall[u] == 0 and stair_mv == 0 and not charging \
 				and (veg_bits(ax, ay) & MapGen.V_URBAN) != 0:
 			street_rk = files * STREET_RANKS
-		if u_order[u] == O_ATTACK and u_fighting[u] > 0 and not pike_formed and not shy and not charging and not wcap \
+		if u_order[u] == O_ATTACK and u_fighting[u] > 0 and not pk_slot and not shy and not charging and not wcap \
 				and street_rk == 1 << 30:
 			wrap_t = u_target[u]
 		# Wrap at the anchor level (2026-10-09): when the target is narrower
@@ -15717,7 +15806,7 @@ func _update_soldiers() -> void:
 		# not charging, not a formed pike block, not wrapping round its
 		# target and not held off by pike walls) only follow their slot:
 		# they take a short path with exactly the full one's result.
-		var lean := not charging and not pike_formed
+		var lean := not charging and not pk_slot
 		for s in alive:
 			var i := order[s]
 			var sti := st[i]
@@ -15745,7 +15834,7 @@ func _update_soldiers() -> void:
 				if y > maxy: maxy = y
 				continue
 			var slot := slot_of[i]
-			if lean and tg[i] < 0 and (tk + i) % (3 if slot < files or is_cav else 7) != 0 \
+			if lean and tg[i] < 0 and (tk + i) % (3 if slot < files or is_cav or swarm else 7) != 0 \
 					and (wrap_t < 0 or slot >= files):
 				var kl := base + slot
 				var ldx := ax + oxs[kl] - x
@@ -15823,7 +15912,7 @@ func _update_soldiers() -> void:
 					_rm_why[n_rm] = GONE_WITHDRAWN
 					n_rm += 1
 				continue
-			var front := slot < files or wcap  # (a packed wall line: both files face along the walk)
+			var front := slot < files or wcap or swarm  # (a packed wall line: both files face along the walk)
 			var t := tg[i]
 			if disengage:
 				# Turning away from a melee: the man he was fighting gets a
@@ -15845,6 +15934,46 @@ func _update_soldiers() -> void:
 				if t < 0 and ((tk + i) & 1) == 0:
 					t = _find_target_cone_obs(x, y, SEARCH_FRONT, fcos, fsin, enemy_head) if obr \
 						else _find_target_cone(x, y, SEARCH_FRONT, fcos, fsin, enemy_head)
+			elif pk_slot and pole:
+				# A pikeman at his place (ARM_OUT_ON): his man kept within
+				# pike reach (and a metre); every third tick an enemy at close
+				# quarters he cannot present the shaft to is his man (the
+				# sidearm); else ranks 1..ranks_reach of a formed block look
+				# ahead as before; a man of a flipping block turns to the
+				# nearest enemy within pike reach in its flank or rear zone
+				# (any side, out of order): arm_turn ticks before his first blow,
+				# TURN_DIS on the block's disorder.
+				var kd2 := 0
+				if t >= 0:
+					if st[t] >= S_DEAD:
+						t = -1
+					else:
+						var kx := px[t] - x
+						var ky := py[t] - y
+						kd2 = kx * kx + ky * ky
+						if kd2 > (pk_reach + M) * (pk_reach + M):
+							t = -1
+						elif not pk_flip and kd2 > (ARM_CLOSE + M) * (ARM_CLOSE + M) and (tk + i) % 3 == 0 \
+								and (slot >= pike_ranks or _zone(u, px[t], py[t]) != ZONE_FRONT):
+							t = -1  # (pinned in front: no turning, the pike only ahead)
+				if (tk + i) % 3 == 0:
+					if t < 0 or kd2 > ARM_CLOSE * ARM_CLOSE:
+						var cq := _find_target_obs(x, y, ARM_CLOSE, 1, enemy_head) if obr \
+							else _find_target(x, y, ARM_CLOSE, 1, enemy_head)
+						if cq >= 0 and (not pike_formed or _zone(u, px[cq], py[cq]) != ZONE_FRONT):
+							t = cq
+					if t < 0 and pike_formed and slot < pike_ranks:
+						t = _find_target_cone_obs(x, y, reach, fcos, fsin, enemy_head) if obr \
+							else _find_target_cone(x, y, reach, fcos, fsin, enemy_head)
+					if t < 0 and pk_flip:
+						var tq := _find_target_obs(x, y, pk_reach, 2, enemy_head) if obr \
+							else _find_target(x, y, pk_reach, 2, enemy_head)
+						if tq >= 0 and (not pike_formed or _zone(u, px[tq], py[tq]) != ZONE_FRONT):
+							t = tq
+							cd[i] = maxi(cd[i], t_arm_turn[u_otype[u]])
+							if u_disorder[u] < TURN_DIS_CAP:
+								u_disorder[u] = mini(u_disorder[u] + TURN_DIS, TURN_DIS_CAP)
+							stat_arm_turn += 1
 			elif pike_formed:
 				if slot < pike_ranks:
 					if t >= 0:
@@ -15881,9 +16010,11 @@ func _update_soldiers() -> void:
 							# through it).
 							t = -1
 							lost = true
-						elif rca and rco[i] != tk and rct[t] == tk and rcn[t] >= WALK_REACH_MAX:
+						elif rca and rco[i] != tk and _rc_full(t, x, y) and (_rc_fo[t] == 0 or ((tk + i) % 3 == 0 and COVER_PRESS_PEN == 0)):
 							# His man on a walk (or in a narrow street) already
 							# has WALK_REACH_MAX enemies at him: another man.
+							# (A covered man with COVER_MAX at him: he keeps him,
+							# standing off, and looks again only at his turn.)
 							t = -1
 							lost = true
 				var held_back := false
@@ -15921,7 +16052,7 @@ func _update_soldiers() -> void:
 					t = -1  # (stepped back a rank reloading his pistols: only a man at him)
 			tg[i] = t
 
-			if t >= 0 and not pike_formed:
+			if t >= 0 and not pk_slot:
 				# Fighting: close to reach, face the target, swing on cooldown.
 				fighting += 1
 				st[i] = S_FIGHTING
@@ -15935,18 +16066,27 @@ func _update_soldiers() -> void:
 				if is_cav:
 					mom = cg[i]
 				var barred := false
-				if rca and rco[i] != tk and _rc_capped(t):
+				var press := 0
+				if rca and rco[i] != tk:
 					# His man is one the cap holds (on a walk, in a narrow
-					# street): within reach he is counted, once WALK_REACH_MAX
-					# are he stands off (and the search passes over that man).
-					if rct[t] != tk:
-						rct[t] = tk
-						rcn[t] = 0
-					if rcn[t] >= WALK_REACH_MAX:
-						barred = true
-					elif d <= reach_in:
-						rcn[t] += 1
-						rco[i] = tk
+					# street; covered, and he in front of him): within reach
+					# he is counted, once the cap's number are he stands off
+					# (and the search passes over that man).
+					var rlim := _rc_cap(x, y, t)
+					if rlim > 0:
+						if rct[t] != tk:
+							rct[t] = tk
+							rcn[t] = 0
+						if rcn[t] >= rlim:
+							if _rc_fo[t] != 0 and COVER_PRESS_PEN > 0:
+								press = COVER_PRESS_PEN  # (over the cover cap: he presses in at a penalty)
+							else:
+								barred = true
+							if _rc_fo[t] != 0:
+								stat_cover_barred += 1
+						elif d <= reach_in:
+							rcn[t] += 1
+							rco[i] = tk
 				if d <= reach_in and not barred:
 					inreach += 1
 				if barred:
@@ -15971,7 +16111,7 @@ func _update_soldiers() -> void:
 						var pl := Vector2i(ax + oxs[kc], ay + oys[kc])
 						if wrap_t >= 0 and slot < files:
 							pl = _curl(pl.x, pl.y, ax, ay, fcos, fsin, wr_tl, wr_lim, wr_dep)
-						var cap := _cap_lead(x, y, nx, ny, pl.x, pl.y, fcos, fsin, PLACE_SIDE, lead)
+						var cap := _cap_lead(x, y, nx, ny, pl.x, pl.y, fcos, fsin, sw_side, lead if not swarm else sw_lead)
 						nx = cap.x
 						ny = cap.y
 					if is_cav and step_len * 3 < run_cap:
@@ -15983,12 +16123,13 @@ func _update_soldiers() -> void:
 					if is_cav:
 						mom = maxi(mom - 15, 0)
 				fc[i] = FM.atan2_a(dy, dx)
-				# Keep friendly fighters from stacking (every other tick).
-				if ((tk + i) & 1) == 0:
+				# Keep friendly fighters from stacking (every other tick; every
+				# tick for a swarming unit's men, or all with SEP_EVERY_TICK).
+				if ((tk + i) & 1) == 0 or sep_all:
 					var c := clampi((ny >> gs) * gw + (nx >> gs), 0, gmax)
 					var j := own_head[c]
 					var checked := 0
-					while j >= 0 and checked < 10:
+					while j >= 0 and checked < sep_look:
 						if j != i and st[j] < S_DEAD:
 							var sx := nx - px[j]
 							var sy := ny - py[j]
@@ -16030,7 +16171,7 @@ func _update_soldiers() -> void:
 						if pis_u and s_pis[i] > 0 and s_prl[i] == 0:
 							_pistol(i, t)  # (his first melee rounds: a pistol at point-blank)
 						else:
-							_melee(i, t, 0)
+							_melee(i, t, press)
 						c2 = cool + _rand() % 4
 					elif nwalls > 0 and d <= reach + PIKE_PRESS and st[i] == S_FIGHTING and not barred:
 						# Pressed against the points: grab a pike shaft, lunge.
@@ -16135,7 +16276,12 @@ func _update_soldiers() -> void:
 				if t >= 0:
 					var ex := px[t] - x
 					var ey := py[t] - y
-					var rch := reach + t_body_r[u_type[unit_of[t]]] if bigb else reach
+					var rch := reach
+					if pole:
+						# (The sidearm reaches sec_reach; the pike its own.)
+						rch = sd_reach if _arm_close(i, t, u) else pk_reach
+					if bigb:
+						rch += t_body_r[u_type[unit_of[t]]]
 					var in_reach := ex * ex + ey * ey <= rch * rch
 					# Only pikemen who can strike hold the block in place, so
 					# a block keeps closing until its points reach.
@@ -16249,10 +16395,18 @@ func _update_soldiers() -> void:
 ## (_rc_ok); the update adds those who close in and bars the rest. Only on
 ## maps with buildings or walls, and only while a unit on a wall or
 ## squeezed is in contact (else _rc_act stays 0 and nothing changes).
+##
+## The covered man (COVER_MAX > 0; docs/design/battle_sim.md "Formed lines"):
+## the same count on every map for a front-rank man of a foot unit in good
+## order with both neighbours by him (_covered): only enemies standing in
+## his unit's front zone are counted and barred, at most COVER_MAX of them;
+## flank and rear attackers never are. (On a walk or in a squeezed street the
+## walk cap holds instead.)
 func _reach_cap_count() -> void:
 	var any := false
 	for u in n_units:
-		if u_alive[u] > 0 and u_contact[u] != 0 and u_state[u] == U_READY and (u_wall[u] > 0 or u_sq[u] > 0):
+		if u_alive[u] > 0 and u_contact[u] != 0 and u_state[u] == U_READY \
+				and (COVER_MAX > 0 or u_wall[u] > 0 or u_sq[u] > 0):
 			any = true
 			break
 	if not any:
@@ -16266,8 +16420,10 @@ func _reach_cap_count() -> void:
 	var rct := _rc_tk
 	var rcn := _rc_n
 	var rco := _rc_ok
+	var rcl := _rc_lim
 	for u in n_units:
-		if u_alive[u] <= 0 or u_contact[u] == 0 or u_state[u] != U_READY or u_formed[u] != 0 or u_charge[u] != 0:
+		if u_alive[u] <= 0 or u_contact[u] == 0 or u_state[u] != U_READY or u_formed[u] != 0 or u_charge[u] != 0 \
+				or (ARM_TURN_ON != 0 and _arm_flip(u)):
 			continue
 		var base := u_slot_base[u]
 		var rin := u_reach[u] + INREACH_EXTRA
@@ -16279,14 +16435,198 @@ func _reach_cap_count() -> void:
 				continue
 			var dx := px[t] - px[i]
 			var dy := py[t] - py[i]
-			if dx * dx + dy * dy > rin2 or not _rc_capped(t):
+			if dx * dx + dy * dy > rin2:
+				continue
+			var lim := _rc_cap(px[i], py[i], t)
+			if lim == 0:
 				continue
 			if rct[t] != tk:
 				rct[t] = tk
 				rcn[t] = 0
-			if rcn[t] < WALK_REACH_MAX:
+			if rcn[t] < rcl[t]:
 				rcn[t] += 1
 				rco[i] = tk
+
+
+## The cap an enemy man at (x, y) is under going for man t this tick: 0 none,
+## WALK_REACH_MAX for a man on a walk or in a squeezed street (_rc_capped),
+## COVER_MAX for a covered man (_covered) when (x, y) is in his unit's front
+## zone. Sets t's _rc_lim / _rc_fo for the count.
+func _rc_cap(x: int, y: int, t: int) -> int:
+	if _rc_capped(t):
+		_rc_lim[t] = WALK_REACH_MAX
+		_rc_fo[t] = 0
+		return WALK_REACH_MAX
+	if COVER_MAX > 0:
+		var cap := t_line_cap[u_type[unit_of[t]]]  # (the row's own cap; -1 the global one)
+		if cap < 0:
+			cap = COVER_MAX
+		if cap > 0 and _covered(t) and _zone(unit_of[t], x, y) == ZONE_FRONT:
+			_rc_lim[t] = cap
+			_rc_fo[t] = 1
+			return cap
+	return 0
+
+
+## Pole weapons out of order (ARM_OUT_ON, ARM_TURN_ON; docs/design/battle_sim.md
+## "Formed lines"). The ground under pike block u unforms it (medium or dense
+## woods, a building): its men cannot present the shaft at all.
+func _arm_ground(u: int) -> bool:
+	return VEG_PIKE_FLOOR[veg_d(u_ax[u], u_ay[u])] >= DISORDERED or (occ_on != 0 and u_occ[u] > 0)
+
+
+## Pinned in front (ARM_PIN), found at the start of the soldier update from
+## the last tick's positions and targets (scratch, units in index order): a
+## front-rank man of unit u has a living man within main-weapon reach (and
+## a metre) whose unit's middle is straight ahead of u's front (_ahead: a
+## line in front, not a flanker lapping round the end file); with ARM_PIN 2
+## also an enemy unit that has u as its target, its middle in u's front zone
+## within PIN_R.
+func _pin_count() -> void:
+	for u in n_units:
+		_pin[u] = 0
+		if u_alive[u] <= 0 or t_arm_out[u_otype[u]] == 0 or u_state[u] != U_READY:
+			continue
+		var files := maxi(mini(files_of(u), u_alive[u]), 1)
+		var base := u_slot_base[u]
+		var pr := t_reach[u_otype[u]] + M
+		for sl in files:
+			var i := slot_soldier[base + sl]
+			if i < 0:
+				continue
+			var t := target[i]
+			if t < 0 or state[i] >= S_DEAD or state[t] >= S_DEAD:
+				continue
+			var dx := pos_x[t] - pos_x[i]
+			var dy := pos_y[t] - pos_y[i]
+			var tu := unit_of[t]
+			if dx * dx + dy * dy <= pr * pr and _ahead(u, u_cx[tu], u_cy[tu]):
+				_pin[u] = 1
+				break
+		if _pin[u] == 0 and ARM_PIN == 2:
+			for e in n_units:
+				if u_side[e] != u_side[u] and u_alive[e] > 0 and u_state[e] == U_READY and u_target[e] == u \
+						and FM.approx_len(u_cx[e] - u_ax[u], u_cy[e] - u_ay[u]) <= PIN_R \
+						and _zone(u, u_cx[e], u_cy[e]) == ZONE_FRONT:
+					_pin[u] = 1
+					break
+
+
+## (x, y) is straight ahead of unit u's front: not behind its front line and
+## not out past either end of it (a man beside the end file is not).
+func _ahead(u: int, x: int, y: int) -> bool:
+	var c := FM.cos_a(u_face[u])
+	var s := FM.sin_a(u_face[u])
+	var rx := x - u_ax[u]
+	var ry := y - u_ay[u]
+	if (rx * c + ry * s) / FM.TRIG_ONE < 0:
+		return false
+	return absi((ry * c - rx * s) / FM.TRIG_ONE) <= unit_half_width(u) + END_FLANK_LAT
+
+
+## Pike block u flips this tick (ARM_TURN_ON): in contact, not pinned in front,
+## ready and steady, not charging, on open ground (not a wall, a squeezed
+## street, woods that unform it or a building). Its men keep their places:
+## a man with an enemy at close quarters fights him with the sidearm, the
+## others turn and strike with the pike past them (_update_soldiers).
+func _arm_flip(u: int) -> bool:
+	return ARM_OUT_ON != 0 and ARM_TURN_ON != 0 and t_arm_out[u_otype[u]] != 0 and t_arm_turn[u_otype[u]] > 0 and _pin[u] == 0 \
+		and u_state[u] == U_READY and u_morale[u] >= WAVER and u_contact[u] != 0 and u_charge[u] == 0 \
+		and u_wall[u] == 0 and u_sq[u] == 0 and not _arm_ground(u)
+
+
+## Pikeman a (of unit ua) striking or struck by man d at close quarters
+## cannot present the shaft (ARM_OUT_ON): d within ARM_CLOSE of him and
+## his block not formed, or d in its flank or rear zone. Pure: also the
+## view's question (sidearm_out).
+func _arm_close(a: int, d: int, ua: int) -> bool:
+	if FM.approx_len(pos_x[d] - pos_x[a], pos_y[d] - pos_y[a]) > ARM_CLOSE:
+		return false
+	return not _arm_formed(ua) or _zone(ua, pos_x[d], pos_y[d]) != ZONE_FRONT
+
+
+## Unit u is in order for its main weapon (ARM_OUT_ON): a pike block formed
+## (u_formed); any other unit ready, under DISORDERED and not wavering.
+func _arm_formed(u: int) -> bool:
+	if u_cls[u] == UT.CLS_PIKE:
+		return u_formed[u] != 0
+	return u_state[u] == U_READY and u_disorder[u] < DISORDERED and u_morale[u] >= WAVER
+
+
+## View (ARM_OUT_ON): man i fights with his second weapon now (a pikeman:
+## the pike slung, the sword out): his man is at close quarters and he cannot
+## present his main weapon (_arm_close). False when the rule is off or his
+## row has no arm_out.
+func sidearm_out(i: int) -> bool:
+	if ARM_OUT_ON == 0 or i < 0 or i >= n or state[i] >= S_DEAD:
+		return false
+	var u := unit_of[i]
+	var t := target[i]
+	if t_arm_out[u_otype[u]] == 0 or t < 0 or state[t] >= S_DEAD:
+		return false
+	return _arm_close(i, t, u)
+
+
+## Unit u is a foot unit in close order and good order (the covered man's
+## and the swarm's test): ready, under DISORDERED, not in skirmish order,
+## files at most COVER_FSP_MAX apart, its row's line_cap not 0; not riders
+## or a battery.
+func _close_order(u: int) -> bool:
+	if u_state[u] != U_READY or u_disorder[u] >= DISORDERED or u_skirm[u] != 0:
+		return false
+	var c := u_cls[u]
+	var ty := u_type[u]
+	return c != UT.CLS_CAV and c != UT.CLS_ART and t_rider[ty] == 0 and t_fsp[ty] <= COVER_FSP_MAX and t_line_cap[ty] != 0
+
+
+## The swarm (SWARM_ON): unit u's men in contact go to any enemy they can
+## reach: a foot unit (not riders, a battery, a charge) that is not in close
+## order (_close_order), ready and in contact.
+func _swarm(u: int) -> bool:
+	var c := u_cls[u]
+	return SWARM_ON != 0 and u_state[u] == U_READY and u_contact[u] != 0 and u_charge[u] == 0 \
+		and c != UT.CLS_CAV and c != UT.CLS_ART and t_rider[u_type[u]] == 0 and not _close_order(u)
+
+
+## Man t is full for an enemy man at (x, y): counted this tick and at his cap
+## (the cover cap only for a man in t's unit's front zone).
+func _rc_full(t: int, x: int, y: int) -> bool:
+	if _rc_tk[t] != tick or _rc_n[t] < _rc_lim[t]:
+		return false
+	return _rc_fo[t] == 0 or _zone(unit_of[t], x, y) == ZONE_FRONT
+
+
+## The covered man (COVER_MAX): man t this tick (found once a tick, at the
+## first ask) stands in the front rank of a foot unit in good order (ready,
+## u_disorder under DISORDERED, not in skirmish order, files at most
+## COVER_FSP_MAX apart), is up, and the men in the files either side of him
+## in that rank are alive, up and within COVER_R of him. End files and men
+## beside a gap are not covered.
+func _covered(t: int) -> bool:
+	if _cv_tk[t] == tick:
+		return _cv[t] != 0
+	_cv_tk[t] = tick
+	_cv[t] = 0
+	var u := unit_of[t]
+	if state[t] != S_FIGHTING and state[t] != S_FORMED:
+		return false
+	if not _close_order(u) or u_charge[u] != 0:
+		return false
+	var files := maxi(mini(files_of(u), u_alive[u]), 1)
+	var sl := slot_of[t]
+	if sl < 1 or sl >= files - 1:
+		return false
+	var base := u_slot_base[u]
+	var x := pos_x[t]
+	var y := pos_y[t]
+	for o: int in [-1, 1]:
+		var j := slot_soldier[base + sl + o]
+		if j < 0 or (state[j] != S_FIGHTING and state[j] != S_FORMED):
+			return false
+		if FM.approx_len(pos_x[j] - x, pos_y[j] - y) > COVER_R:
+			return false
+	_cv[t] = 1
+	return true
 
 
 ## Man t is one the reach cap holds: on a wall walk (or a tower) of a wall
@@ -16320,6 +16660,9 @@ func _find_target(x: int, y: int, r: int, cr: int, head: PackedInt32Array) -> in
 	var st := state
 	var nxt := grid_next
 	var gw := grid_w
+	var cvs := COVER_MAX > 0 and _rc_act != 0  # (the cover cap: a covered man full for a man here is passed over)
+	var full := -1
+	var full_d := r * r + 1
 	for gy in range(maxi(cy - cr, 0), mini(cy + cr, grid_h - 1) + 1):
 		var row := gy * gw
 		for gx in range(maxi(cx - cr, 0), mini(cx + cr, gw - 1) + 1):
@@ -16331,11 +16674,16 @@ func _find_target(x: int, y: int, r: int, cr: int, head: PackedInt32Array) -> in
 					var d2 := dx * dx + dy * dy
 					# Tie-break on index so the result never depends on
 					# list order.
-					if (d2 < best_d or (d2 == best_d and j < best)):
-						best_d = d2
-						best = j
+					if d2 < best_d or (d2 == best_d and j < best):
+						if cvs and _rc_full(j, x, y):
+							if COVER_PRESS_PEN > 0 and (d2 < full_d or (d2 == full_d and j < full)):
+								full_d = d2
+								full = j  # (the nearest full man: pressed if no free one)
+						else:
+							best_d = d2
+							best = j
 				j = nxt[j]
-	return best
+	return best if best >= 0 else full
 
 
 ## Nearest living enemy within radius r inside the forward cone (fc, fs Q12
@@ -16391,11 +16739,11 @@ func _find_target_obs(x: int, y: int, r: int, cr: int, head: PackedInt32Array) -
 	var st := state
 	var nxt := grid_next
 	var gw := grid_w
-	# (The reach cap: a man with WALK_REACH_MAX enemies at him is passed over.)
+	# (The reach cap: a man with WALK_REACH_MAX enemies at him, or a covered
+	# man with COVER_MAX in front of him, is passed over: _rc_full.)
 	var rca := _rc_act != 0
-	var rct := _rc_tk
-	var rcn := _rc_n
-	var tk := tick
+	var full := -1
+	var full_d := r * r + 1
 	# Rings of cells outward from his own; past a ring no cell can hold a
 	# nearer man than one already found (each is a whole cell further).
 	var gh1 := grid_h - 1
@@ -16438,12 +16786,15 @@ func _find_target_obs(x: int, y: int, r: int, cr: int, head: PackedInt32Array) -
 						var d2 := dx * dx + dy * dy
 						# Tie-break on index so the result never depends on
 						# list order. (Not through a wall, gate or building.)
-						if (d2 < best_d or (d2 == best_d and j < best)) and (ob == 0 or _reach_ok(x, y, px[j], py[j])) \
-								and not (rca and rct[j] == tk and rcn[j] >= WALK_REACH_MAX):
-							best_d = d2
-							best = j
+						if (d2 < best_d or (d2 == best_d and j < best)) and (ob == 0 or _reach_ok(x, y, px[j], py[j])):
+							if not (rca and _rc_full(j, x, y)):
+								best_d = d2
+								best = j
+							elif COVER_PRESS_PEN > 0 and _rc_fo[j] != 0 and (d2 < full_d or (d2 == full_d and j < full)):
+								full_d = d2
+								full = j  # (a covered man full: pressed if no free man is found)
 					j = nxt[j]
-	return best
+	return best if best >= 0 else full
 
 
 ## Settlement maps: _find_target_cone likewise (see _find_target_obs).
@@ -16532,7 +16883,7 @@ func _zone(u: int, x: int, y: int) -> int:
 	if f >= -M:
 		# Beside the end of the line rather than ahead of it: flank.
 		var lat := absi((ry * c - rx * s) / FM.TRIG_ONE)
-		if f < 2 * M and lat > unit_half_width(u) + 2 * M:
+		if f < 2 * M and lat > unit_half_width(u) + (END_FLANK_LAT if ZONE_END_FLANK != 0 else 2 * M):
 			return ZONE_FLANK
 		return ZONE_FRONT
 	if f < -(unit_depth(u) + M):
@@ -16625,8 +16976,33 @@ func _melee(a: int, d: int, pen: int, parting: bool = false) -> void:
 	var dmg0 := u_dmg[ua]
 	var def := u_def[ud]
 	var td := u_otype[ud]  # (the men's own arms and armour, whatever they work)
-	# Pikemen caught from the flank or rear fight with the short sword.
-	if u_cls[ud] == UT.CLS_PIKE and zone != ZONE_FRONT:
+	if ARM_OUT_ON != 0 and t_arm_out[u_otype[ua]] != 0 and not parting:
+		# A blow with a main weapon that needs order (ARM_OUT_ON, the row's
+		# arm_out): the sec_* weapon at close quarters when he cannot present
+		# it (less arm_atk), else the main weapon, less arm_turn_pen when his
+		# unit is out of order or his man is in its flank or rear zone.
+		# (u_att holds the weapon _unit_stats chose: only the difference is
+		# added, so veterancy and carrying stay.)
+		var tya := u_otype[ua]
+		var fa := _arm_formed(ua)
+		var sw := t_cls[tya] == UT.CLS_PIKE and u_formed[ua] == 0
+		var a0 := t_sec_att[tya] if sw else t_attack[tya]
+		var m0 := t_sec_dmg[tya] if sw else t_damage[tya]
+		if _arm_close(a, d, ua):
+			att += t_sec_att[tya] - a0 - t_arm_atk[tya]
+			dmg0 += t_sec_dmg[tya] - m0
+			stat_sidearm += 1
+		else:
+			att += t_attack[tya] - a0
+			dmg0 += t_damage[tya] - m0
+			if ARM_TURN_ON != 0 and (not fa or _zone(ua, pos_x[d], pos_y[d]) != ZONE_FRONT):
+				att -= t_arm_tpen[tya]
+	# Pikemen caught from the flank or rear fight with the short sword
+	# (ARM_OUT_ON, rows with arm_out: at close quarters off the front or out
+	# of order, less arm_def).
+	if ARM_OUT_ON != 0 and t_arm_out[td] != 0 and _arm_close(d, a, ud):
+		def = t_sec_def[td] - t_arm_def[td]
+	elif u_cls[ud] == UT.CLS_PIKE and zone != ZONE_FRONT:
 		def = t_sec_def[td]
 	if u_cls[ud] == UT.CLS_CAV or t_as_cav[td] != 0:
 		var vc := t_vs_cav[u_otype[ua]]
@@ -16937,6 +17313,11 @@ func _remove(d: int, why: int) -> void:
 		hp[d] = 0
 		state[d] = S_DEAD
 		u_killed[u] += 1
+		if ORDER_ALL != 0 and u_state[u] == U_READY and u_cls[u] != UT.CLS_CAV and u_cls[u] != UT.CLS_ART and u_cls[u] != UT.CLS_PIKE \
+				and t_rider[u_type[u]] == 0:
+			var ofl := maxi(mini(files_of(u), u_alive[u]), 1)
+			if slot_of[d] >= 0 and slot_of[d] < ofl:
+				_add_disorder(u, maxi(ORD_FRONT_DEATH / ofl, 1))  # (a man down in the front rank: the line opens)
 		var c0 := maxi(u_count0[u], 1)
 		u_recent[u] += 1000 / c0
 		u_morale[u] -= MORALE_LOSS_PER_DEATH_TOTAL * (1000 + MORALE_RATE_K * u_recent[u]) / (1000 * c0)
@@ -22729,7 +23110,7 @@ const _SNAP_SKIP := {"_lofc_w": true, "_nn_key": true, "_nn_head": true, "_nn_li
 	"ng_y": true, "ng_gate": true, "ng_e0": true, "ng_to": true, "ng_w": true, "_dist_cache": true,
 	"g_hw": true, "g_cit": true, "ws_e": true, "ws_fl": true, "sea_flee": true, "ws_nb": true,
 	"rv": true, "riv": true,
-	"ws_jx": true, "ws_jy": true, "_lw_x": true, "_lw_y": true, "_fl_mark": true, "_rc_tk": true, "_rc_n": true, "_rc_ok": true, "cmp": true, "n_cmp": true, "g_cmp": true, "_croot": true, "_croot_ep": true,
+	"ws_jx": true, "ws_jy": true, "_lw_x": true, "_lw_y": true, "_fl_mark": true, "_rc_tk": true, "_rc_n": true, "_rc_ok": true, "_rc_lim": true, "_rc_fo": true, "_cv_tk": true, "_cv": true, "_pin": true, "cmp": true, "n_cmp": true, "g_cmp": true, "_croot": true, "_croot_ep": true,
 	"_xf_live": true, "_xf_pend": true, "_xb_pass": true, "_xb_q": true, "_xb_f": true,
 	"_xb_i": true, "_xb_n": true, "_xb_cmp": true, "_xb_done": true, "_xb_gm": true,
 	"ws_cell": true, "ob_cell": true, "ws_cmp": true, "ob_cmp": true, "ws_in": true, "obs0": true,

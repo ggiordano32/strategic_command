@@ -33,6 +33,18 @@ extends RefCounted
 ##   vs_cav       melee attack and damage bonus against cavalry
 ##   charge       cavalry impact power at full momentum
 ##   sec_*        secondary weapon (pikes once disordered or hit in the flank)
+##   arm_out      1: the main weapon cannot be presented at close quarters to an
+##                enemy in the unit's flank or rear zone, nor with the unit out
+##                of order: the man fights him with sec_* (battle_sim ARM_OUT_ON;
+##                docs/design/battle_sim.md "Formed lines")
+##   arm_atk / arm_def  to-hit / defence lost fighting with sec_* that way
+##   arm_turn     ticks a man not at close quarters takes to turn and strike with
+##                the main weapon at an enemy in the flank or rear, when his unit
+##                is not pinned in front (0: he cannot; ARM_TURN_ON)
+##   arm_turn_pen to-hit lost striking with the main weapon off the front or
+##                with the unit out of order (ARM_TURN_ON)
+##   line_cap     the covered man (COVER_MAX): -1 the global cap for a close
+##                order unit, 0 never covered, N this row's own cap
 ##   m_*          missiles: range, damage, armour piercing %, ammunition per
 ##                soldier, reload ticks, scatter (per mille of distance, plus
 ##                m_spread0), flight speed per tick, arc (1 = over friends)
@@ -238,7 +250,7 @@ const DEFAULTS := {
 	"cls": CLS_INF, "sprite": 0, "sprite_set": 0, "engine_set": 0, "mshield": 0, "ranks_reach": 1,
 	"file_sp": 1126, "rank_sp": 1331, "turn": 0, "brace": 0, "vs_cav": 0,
 	"charge": 0, "sec_attack": 0, "sec_defence": 0, "sec_damage": 0,
-	"sec_reach": 0, "m_range": 0, "m_damage": 0, "m_ap": 0, "m_ammo": 0,
+	"sec_reach": 0, "arm_out": 0, "arm_atk": 0, "arm_def": 0, "arm_turn": 0, "arm_turn_pen": 0, "line_cap": -1, "m_range": 0, "m_damage": 0, "m_ap": 0, "m_ammo": 0,
 	"m_reload": 0, "m_spread": 0, "m_spread0": 0, "m_speed": 1, "m_arc": 0,
 	"skirm": 0, "cost": 5, "icon": 0, "m_vuln": 100, "m_down": 0, "m_lead": 100, "m_long": 100,
 	"crew": 0, "crew_min": 0, "m_kind": 0, "m_min": 0, "m_pierce": 0, "m_plough": 0,
@@ -395,6 +407,11 @@ const BASE: Array[Dictionary] = [
 		"sec_defence": 16,
 		"sec_damage": 24,
 		"sec_reach": 1024,
+		"arm_out": 1,        # the short sword at close quarters off the front or out of order ...
+		"arm_atk": 10,       # ... a pikeman's poor second weapon (Formed lines, 2026-11-14)
+		"arm_def": 10,
+		"arm_turn": 40,      # unengaged ranks turn and strike with the pike in 4 s ...
+		"arm_turn_pen": 20,  # ... at this to-hit off the front
 		"cost": 5,
 		"climb": 17,         # a dense block keeps its order with effort
 	},
