@@ -1860,6 +1860,8 @@ static func _siege_turn(st: Dictionary) -> void:
 		var rs: Dictionary = st["regions"][r]
 		sg["held"] = int(sg["held"]) + 1
 		if int(sg["supply"]) > 0:
+			if CData.TEETH_STARVE != 0 and CState.grid_on(st):
+				_camp_loss(st, r, CData.SIEGE_CAMP_PCT)  # (walls with teeth) the camp: sickness and desertion
 			sg["supply"] = int(sg["supply"]) - 1
 			if int(sg["supply"]) > 0 and CSea.blockader(st, r) >= 0 and CSea.on(st):
 				sg["supply"] = int(sg["supply"]) - 1  # (lanes) a port blockaded by sea gets no supply by sea: stores run down twice as fast
@@ -1895,6 +1897,47 @@ static func _siege_turn(st: Dictionary) -> void:
 				if int(a["f"]) == int(sg["f"]):
 					w = int(sg["f"])
 			_capture(st, r, w, "surrendered")
+
+
+## (Walls with teeth) The besiegers of r lose pct % of each unit (rounded; a unit of 25+ men loses one at 2 %),
+## units left empty dropped.
+static func _camp_loss(st: Dictionary, r: int, pct: int) -> void:
+	for a in besiegers(st, r):
+		for unit in a["units"]:
+			unit["n"] = maxi(int(unit["n"]) - (int(unit["n"]) * pct + 50) / 100, 0)
+		var keep: Array = []
+		for unit in a["units"]:
+			if int(unit["n"]) > 0:
+				keep.append(unit)
+		a["units"] = keep
+	_drop_empty_armies(st)
+
+
+## (Walls with teeth; for the siege panel) Region r's siege as the view can show it: {} without a siege, else
+## {"stores": turns of stores left, "camp_pct": % of each besieging unit lost a turn now (SIEGE_CAMP_PCT while the
+## stores last, SIEGE_BESIEGER_PCT after; 0 before the rule or in a state without the grid), "camp_men": the men that
+## is this turn, "starve_turns": turns until the garrison gives in if nothing changes (stores, then SIEGE_STARVE_PCT
+## a turn; -1 while armies of the owner are inside), "held": turns it has stood}. Pure; never stored.
+static func siege_info(st: Dictionary, r: int) -> Dictionary:
+	var sg := CState.siege_at(st, r)
+	if sg.is_empty():
+		return {}
+	var stores := int(sg["supply"])
+	var pct := 0
+	if CState.grid_on(st):
+		if stores > 0:
+			pct = CData.SIEGE_CAMP_PCT if CData.TEETH_STARVE != 0 else 0
+		else:
+			pct = CData.SIEGE_BESIEGER_PCT
+	var men := 0
+	for a in besiegers(st, r):
+		for unit in a["units"]:
+			men += (int(unit["n"]) * pct + 50) / 100 if pct == CData.SIEGE_CAMP_PCT else maxi(int(unit["n"]) * pct / 100, 1)
+	var gar := int(st["regions"][r]["gar"])
+	var starve := stores + (gar + CData.SIEGE_STARVE_PCT - 1) / CData.SIEGE_STARVE_PCT
+	if not besieged_armies(st, r).is_empty():
+		starve = -1
+	return {"stores": stores, "camp_pct": pct, "camp_men": men if pct > 0 else 0, "starve_turns": starve, "held": int(sg["held"])}
 
 
 ## Armies of each side in battle b: [attackers, defenders] (Arrays of army
@@ -2096,7 +2139,20 @@ static func garrison(st: Dictionary, r: int) -> Array:
 	var o := int(rs["owner"])
 	var lvl := int(rs["level"])
 	var w := CState.walls(st, r)
-	var count := int(CData.GARRISON_UNITS[lvl]) + w
+	var wu := w
+	var wfull := CData.TEETH_GAR != 0
+	if CData.TEETH_GAR == 1 or (CData.TEETH_GAR == 3 and w >= 2):
+		wu = int(CData.WALL_GARRISON_UNITS[clampi(w, 0, 3)])
+	if CData.TEETH_GAR == 1 and palisade(r, w):
+		# (walls with teeth, third pass) a West palisade: PALISADE_GAR 1 one walls unit at full size, 2 one at 60 %
+		# (the count of before), 0 the table's two at full size
+		if CData.PALISADE_GAR == 1:
+			wu = 1
+		elif CData.PALISADE_GAR == 2:
+			wu = 1
+			wfull = false
+	var count := int(CData.GARRISON_UNITS[lvl]) + wu
+	var base := int(CData.GARRISON_UNITS[lvl])
 	var tier := clampi(1 + (1 if lvl == CData.CITY else 0) + (1 if w >= 2 else 0), 1, 3)
 	if o < 0:
 		# Independent peoples raise every man to defend their home.
@@ -2107,8 +2163,19 @@ static func garrison(st: Dictionary, r: int) -> Array:
 		var key := _garrison_type(o, pattern[k % pattern.size()], tier)
 		var ty := UT.index_of(key)
 		var full := UT.size_of(ty) * (CData.GARRISON_SIZE_PCT if o >= 0 else CData.INDEPENDENT_SIZE_PCT) / 100
+		if wfull and k >= base and k < base + wu:
+			full = UT.size_of(ty)  # (walls with teeth) the walls' own units at full size
 		out.append({"t": key, "n": maxi(full * int(rs["gar"]) / 100, 1 if int(rs["gar"]) > 0 else 0), "full": full})
 	return out
+
+
+## Region r at walls w is a West palisade: the West pack, walls 1, a town of a native founder (not the European
+## plan: MapGen.is_west's CUL_CELTIC test; the battle map's BattleSim.city_timber, CBattle.fort_town's complement).
+static func palisade(r: int, w: int) -> bool:
+	return CData.pack == "west" and w == 1 and CData.region_culture(r) == CUL_NATIVE
+
+
+const CUL_NATIVE := 3  # (MapGen.CUL_CELTIC: the natives' oppidum plan in the West)
 
 
 static func _garrison_type(f: int, kind: String, tier: int) -> String:

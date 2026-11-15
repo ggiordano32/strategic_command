@@ -376,6 +376,32 @@ const FORCED_MORALE_PCT := 75  # battle: its units start with this % of their mo
 ## Besiegers lose this % of their men a turn once the city's supplies are gone.
 const SIEGE_BESIEGER_PCT := 5
 
+## Walls with teeth (2026-11-15; docs/design/campaign_rules.md "Walls with teeth (as built, 2026-11-15)"). Five
+## switches (TEETH_FIT below), 1 = the rule, 0 = the rules before it exactly (campaign_sim --teeth=GKSAF to measure
+## each apart; never changed by the game, so both peers read the same):
+##   TEETH_GAR: the garrison's walls units WALL_GARRISON_UNITS[walls] at full size (0: one a level at
+##     GARRISON_SIZE_PCT; 2, measured as the lighter setting: one a level at full size; 3: one unit at walls 1, the
+##     full table above it, all at full size); no upkeep (garrisons cost none).
+##   TEETH_KIT: no storm without kit from walls 1 up (CBattle.walls_shut from walls 1): the sim's walls-1 gate is
+##     hacked at 3 % (BattleSim.GATE_HACK_BY_WALLS), under gate_hackable's 5, so swords cannot open it: Rome's walls
+##     1 wants ladders (a siege turn), poles, a ram or a gate-breaker. A West palisade is excepted: its timber gate is
+##     hacked at BattleSim.GATE_HACK_PALISADE, stormable bare at a cost.
+##   TEETH_STARVE: the stores last SIEGE_SUPPLY + the walls level; the besiegers' camp loses SIEGE_CAMP_PCT of each
+##     unit a turn while the stores last (SIEGE_BESIEGER_PCT once they are gone, as before).
+##   TEETH_AI: the campaign AI holds a siege it chose to starve until the town gives in (CAI._sieges_grid).
+static var TEETH_GAR := 1
+static var TEETH_KIT := 1
+static var TEETH_STARVE := 1
+static var TEETH_AI := 1
+## TEETH_FIT (C3, the formula refit to the walls cells): a garrison behind stone walls (walls 2+, not a fort town)
+## against a siege's kit counts CBattle.GARRISON_KIT_PCT of its strength (0: all of it, as before).
+static var TEETH_FIT := 1
+const WALL_GARRISON_UNITS := [0, 2, 3, 4]
+## (Walls with teeth, third pass) A West palisade's walls units (CRules.palisade): 1 one at full size (the rule), 2 one
+## at GARRISON_SIZE_PCT (the count of before), 0 WALL_GARRISON_UNITS' two at full size. A static var to measure.
+static var PALISADE_GAR := 1
+const SIEGE_CAMP_PCT := 2
+
 static var _region_idx := {}
 static var _ports: Array = []
 static var _faction_idx := {}

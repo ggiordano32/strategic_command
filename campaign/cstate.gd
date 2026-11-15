@@ -921,9 +921,12 @@ static func siege_at(st: Dictionary, r: int) -> Dictionary:
 
 
 ## Turns of supplies a settlement holds when a siege starts: SIEGE_SUPPLY by
-## level, +1 with granaries (farms at SIEGE_GRANARY_FARM or more).
+## level, +1 with granaries (farms at SIEGE_GRANARY_FARM or more), + the walls
+## level (CData.TEETH_STARVE).
 static func siege_supply(st: Dictionary, r: int) -> int:
 	var s := int(CData.SIEGE_SUPPLY[int(st["regions"][r]["level"])])
+	if CData.TEETH_STARVE != 0:
+		s += walls(st, r)
 	if building(st, r, CData.FARM) >= CData.SIEGE_GRANARY_FARM:
 		s += 1
 	return s

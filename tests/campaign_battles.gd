@@ -11,6 +11,13 @@ extends SceneTree
 ## fitvet: the fought reference of the fit's veterancy cell (2026-11-06): the West field mix at equal men, the
 ##   attackers Hardened (xp 1,200: the sim's "vet" 3), fought AI v AI by the battle sim, --n seeds (default 40 here:
 ##   the four field regions in turn); prints the attacker win % and the loss ratio for FIT_VET.
+## walls (2026-11-14, walls with teeth): a town's own garrison (gar 100, the walls level asked) stormed by an army at
+##   --ratio % of its strength, built and fought as the auto-resolve does (CBattle.build), --seeds a town; one JSON line
+##   a battle with the formula's view of the same battle (win, block, take). --pack=rome|west --towns=a,b --walls=N
+##   --kit=none (no kit, no artillery: a storm on arrival) | full (a 3-turn siege's kit and a wall gun; natives: poles
+##   and the siege's kit) --att=rome|west|itza|miskito --teeth=GKSA (CData switches) --gate1=N (walls-1 gate hack %)
+##   --gate-pal=N (a West palisade's gate hack %) --pal-gar=N (CData.PALISADE_GAR)
+##   --json=PATH; --formula-only: 200 formula rolls a town instead of the sim (won, taken, killed).
 ## calib: random armies (2-12 units a side, random lines and tiers, some
 ##   garrisoned settlements with walls) fought by the sim AI vs AI and
 ##   predicted by the formula: how often the formula's favourite wins in the
@@ -44,6 +51,8 @@ func _init() -> void:
 		_fit_vet_fought()
 	if only == "early":
 		_early()
+	if only == "walls":
+		_walls_cells()
 	CData.use_pack("rome")
 	quit(0)
 
@@ -236,6 +245,47 @@ const FIT_NATIVE_ATT := {
 }
 
 
+## (Walls with teeth, 2026-11-15) The walls cells: a town's own garrison (gar 100) stormed by the
+## WALLS_ATT army at a ratio of its strength (--only=walls, 3 towns x 6 seeds a cell, all four switches on, the walls-1
+## gate at 3 %): [pack, attackers, towns, walls, kit, ratio %, the sim's attacker battle wins %]. The formula's
+## battle chance (CBattle.formula's winner, 200 rolls a town) against it, within 10 points; a cell the formula blocks
+## (no way in) must be one the sim's attackers never got into (0 %).
+const FIT_WALLS := [
+	["rome", "rome", ["zeugitana", "attica", "latium"], 1, "full", 100, 56.0], ["rome", "rome", ["zeugitana", "attica", "latium"], 1, "none", 100, 0.0],
+	["rome", "rome", ["zeugitana", "attica", "latium"], 2, "full", 100, 94.0], ["rome", "rome", ["zeugitana", "attica", "latium"], 3, "full", 200, 100.0],
+	["west", "west", ["havana", "cartagena", "santo_domingo"], 1, "full", 100, 39.0], ["west", "west", ["havana", "cartagena", "santo_domingo"], 1, "none", 100, 72.0],
+	["west", "west", ["havana", "cartagena", "santo_domingo"], 2, "full", 100, 11.0], ["west", "west", ["havana", "cartagena", "santo_domingo"], 2, "none", 100, 33.0],
+	["west", "west", ["tayasal", "natchez", "darien"], 1, "full", 100, 78.0], ["west", "west", ["tayasal", "natchez", "darien"], 1, "none", 100, 6.0],
+	["west", "west", ["tayasal", "natchez", "darien"], 1, "none", 200, 100.0],
+	["west", "west", ["tayasal", "natchez", "darien"], 2, "full", 100, 61.0], ["west", "itza", ["tayasal", "natchez", "darien"], 2, "full", 200, 100.0],
+	["west", "itza", ["tayasal", "natchez", "darien"], 1, "none", 200, 100.0]]
+
+
+func _fit_walls() -> int:
+	var bad := 0
+	for row in FIT_WALLS:
+		var pk: String = row[0]
+		CData.use_pack(pk)
+		var wins := 0
+		var tot := 0
+		var blocked := 0
+		for tk in row[2]:
+			var st := _walls_state(pk, CData.region_index(str(tk)), int(row[3]), str(row[4]), int(row[5]), str(row[1]), 0)
+			var b: Dictionary = st["battles"][0]
+			if str(CBattle.capture_block(st, b).get("k", "")) == "walls":
+				blocked += 1
+			for i in 200:
+				tot += 1
+				if int(CBattle.formula(st, b)["winner"]) == 0:
+					wins += 1
+		var got := 100.0 * wins / maxi(tot, 1)
+		var ok := absf(got - float(row[6])) <= 10.0 or (blocked == (row[2] as Array).size() and float(row[6]) == 0.0)
+		bad += 0 if ok else 1
+		print("%s %s walls %d %s %d %%: fought %.0f %%, formula %.0f %%%s %s" % [pk, str(row[1]), int(row[3]), str(row[4]),
+			int(row[5]), float(row[6]), got, " (no way in)" if blocked > 0 else "", "ok" if ok else "OUT"])
+	return bad
+
+
 ## A state for a native cell: native faction fk (a War lodge 2: scaling poles) storming region r at walls `walls`
 ## on arrival, held by the West set (Scenarios.WEST_ATT) of another faction, no garrison.
 func _fit_native_state(fk: String, r: int, walls: int) -> Dictionary:
@@ -403,6 +453,7 @@ func _fit() -> void:
 		bad += 0 if ok else 1
 		print("west %s walls %d: fought %.1f %% / %.3f, formula %.1f %% / %.3f, gap %+.1f points / %+.0f %% %s" % [
 			fk, w, float(row[2]), float(row[3]), float(got[0]), float(got[1]), dw, dl * 100.0, "ok" if ok else "OUT"])
+	bad += _fit_walls()
 	for row in FIT_VET:
 		if float(row[2]) < 0.0:
 			print("west field veterancy: no fought reference yet (--only=fitvet)")
@@ -452,3 +503,177 @@ func _fit_vet_fought() -> void:
 		for su in out["built"]["scenario"]["units"]:
 			lvl = maxi(lvl, int(su.get("vet", 0)))
 	print("fitvet: attacker win %.1f %%, loss ratio %.3f (the sim's level %d)" % [100.0 * wins / seeds, float(ka) / maxi(kd, 1), lvl])
+
+
+# ---------------------------------------------------------------- walls ---
+
+const WALLS_ATT := {"rome": ["heavy", "spear", "heavy", "archer", "cav", "javelin", "heavy2", "spear", "cav", "light"],
+	"west": ["lancers", "musketeers", "w_pikemen", "musketeers", "rodeleros", "buccaneers", "buccaneers", "pistoleers", "cutlass"],
+	"itza": ["holcan", "native_warriors", "native_bowmen", "native_warriors", "atlatl", "native_warriors", "native_bowmen",
+		"holcan", "w_slingers"],
+	"miskito": ["torch_raiders", "native_warriors", "native_bowmen", "native_warriors", "musketeers", "native_bowmen",
+		"canoe_raiders", "maroons"]}
+const WALLS_GUN := {"rome": "stone", "west": "field_gun"}
+
+
+func _walls_cells() -> void:
+	var pk := "rome"
+	var towns: Array = []
+	var walls := 1
+	var kit := "none"
+	var ratio := 100
+	var seeds := 8
+	var seed0 := 0
+	var attk := ""
+	var jpath := ""
+	var gate1 := -1
+	var fonly := false
+	for a in OS.get_cmdline_user_args():
+		var v := a.get_slice("=", 1)
+		if a.begins_with("--pack="): pk = v
+		elif a.begins_with("--towns="): towns = Array(v.split(","))
+		elif a.begins_with("--walls="): walls = int(v)
+		elif a.begins_with("--kit="): kit = v
+		elif a.begins_with("--ratio="): ratio = int(v)
+		elif a.begins_with("--seeds="): seeds = int(v)
+		elif a.begins_with("--seed0="): seed0 = int(v)
+		elif a.begins_with("--att="): attk = v
+		elif a.begins_with("--json="): jpath = a.substr(7)
+		elif a.begins_with("--gate1="): gate1 = int(v)
+		elif a.begins_with("--gate-pal="): BattleSim.GATE_HACK_PALISADE = int(v)
+		elif a.begins_with("--pal-gar="): CData.PALISADE_GAR = int(v)
+		elif a == "--formula-only": fonly = true
+		elif a.begins_with("--teeth="):
+			CData.TEETH_GAR = int(v.substr(0, 1))
+			CData.TEETH_KIT = int(v.substr(1, 1))
+			CData.TEETH_STARVE = int(v.substr(2, 1))
+			CData.TEETH_AI = int(v.substr(3, 1))
+			CData.TEETH_FIT = int(v.substr(4, 1)) if v.length() > 4 else 1
+	if attk == "":
+		attk = pk
+	CData.use_pack(pk)
+	if gate1 >= 0:
+		BattleSim.GATE_HACK_BY_WALLS[1] = gate1
+	var jf: FileAccess = FileAccess.open(jpath, FileAccess.WRITE) if jpath != "" else null
+	for tk in towns:
+		var r := CData.region_index(str(tk))
+		for s in range(seed0, seed0 + seeds):
+			var st := _walls_state(pk, r, walls, kit, ratio, attk, s)
+			var b: Dictionary = st["battles"][0]
+			var od := CBattle.shown_odds(st, b)
+			if fonly:
+				var fw := 0
+				var ft := 0
+				var fl := [0, 0]
+				var fm := [0, 0]
+				for i in 200:
+					var fo := CBattle.formula(st, b)
+					if int(fo["winner"]) == 0:
+						fw += 1
+						if int(fo.get("fort_holds", 0)) == 0:
+							ft += 1
+					for u in fo["units"]:
+						var sd2 := 0 if (b["att"] as Array).has(int(u["army"])) else 1
+						fl[sd2] += int(u["killed"])
+						fm[sd2] += int(u["killed"]) + int(u["routed"]) + int(u["remaining"])
+				print("WALLS_JSON " + JSON.stringify({"pack": pk, "town": str(tk), "walls": walls, "kit": kit, "ratio": ratio,
+					"att": attk, "seed": s, "formula_only": 1, "f_win": int(od["win_pm"]), "f_block": str(od["block"]),
+					"f_take": int(od["take"]), "fs_won": fw, "fs_taken": ft, "fs_lost": fl, "fs_men": fm}))
+				break
+			var out := _run(st)
+			var o := CBattle.outcome_from_result(out["built"], out["res"], "auto")
+			var men := [0, 0]
+			var kd := [0, 0]
+			for u in o["units"]:
+				var sd := 0 if (b["att"] as Array).has(int(u["army"])) else 1
+				men[sd] += int(u["killed"]) + int(u["routed"]) + int(u["withdrawn"]) + int(u["remaining"])
+				kd[sd] += int(u["killed"])
+			var row := {"pack": pk, "town": str(tk), "walls": walls, "kit": kit, "ratio": ratio, "att": attk, "seed": s,
+				"winner": int(o["winner"]), "draw": int(o.get("draw", 0)), "fh": int(o.get("fort_holds", 0)),
+				"men": men, "killed": kd, "ticks": int(out["ticks"]), "f_win": int(od["win_pm"]), "f_block": str(od["block"]),
+				"f_take": int(od["take"]), "f_s": [int(od["att"]), int(od["def"])], "gar": CRules.garrison(st, r).size(),
+				"eq": CBattle.siege_equipment(st, b), "teeth": [CData.TEETH_GAR, CData.TEETH_KIT, CData.TEETH_STARVE],
+				"gate1": BattleSim.GATE_HACK_BY_WALLS[1], "gate_pal": BattleSim.GATE_HACK_PALISADE}
+			print("WALLS_JSON " + JSON.stringify(row))
+			if jf != null:
+				jf.store_line(JSON.stringify(row))
+				jf.flush()
+	if jf != null:
+		jf.close()
+
+
+## The cell's state: region r (walls `walls`, its garrison at 100 %, owned by a faction at war with the attackers) and
+## the attackers' armies (WALLS_ATT[attk], a wall gun added at kit "full" for Rome and the West) scaled to `ratio` % of
+## the garrison's strength (CBattle.garrison_men_strength against CState.strength), in armies of CData.ARMY_MAX units;
+## kit "full": a siege of three turns (its ladders, ram, mantlets, towers) and, for a native attacker, a War lodge 2
+## (the poles); "none": a storm on arrival, the natives' war lodges at 1.
+func _walls_state(pk: String, r: int, walls: int, kit: String, ratio: int, attk: String, s: int) -> Dictionary:
+	var st := CState.new_campaign("b", 77, [], {}, [], pk)
+	st["seed"] = 500 + s * 13
+	st["armies"] = []
+	st["sieges"] = []
+	st["battles"] = []
+	var native := attk == "itza" or attk == "miskito"
+	var fa := CData.faction_index(attk) if native else (0 if pk == "rome" else CData.faction_index("england"))
+	var fd := 1
+	if pk == "west":
+		fd = CData.faction_index("tierra_firme") if CData.region_culture(r) == 0 else CData.faction_index("itza")
+		if fd == fa:
+			fd = CData.faction_index("miskito")
+	st["regions"][r]["owner"] = fd
+	st["regions"][r]["gar"] = 100
+	st["regions"][r]["level"] = maxi(int(st["regions"][r]["level"]), 1)
+	CState.set_dip(st, fa, fd, CState.WAR)
+	var got := false
+	for sl in st["regions"][r]["slots"]:
+		if int(sl[0]) == CData.WALLS:
+			sl[1] = walls
+			got = true
+	if not got:
+		st["regions"][r]["slots"].append([CData.WALLS, walls])
+	if native:
+		for r2 in CState.regions_of(st, fa):
+			for sl in st["regions"][r2]["slots"]:
+				if int(sl[0]) == CData.BARRACKS:
+					sl[1] = mini(int(sl[1]), 1)
+		if kit == "full":
+			var cap: int = int(CState.regions_of(st, fa)[0])
+			var g2 := false
+			for sl in st["regions"][cap]["slots"]:
+				if int(sl[0]) == CData.BARRACKS:
+					sl[1] = 2
+					g2 = true
+			if not g2:
+				st["regions"][cap]["slots"].append([CData.BARRACKS, 2])
+	var mix: Array = (WALLS_ATT[attk] as Array).duplicate()
+	if kit == "full" and WALLS_GUN.has(attk):
+		mix.append(WALLS_GUN[attk])
+	var base := {"units": []}
+	for key in mix:
+		(base["units"] as Array).append({"t": key, "n": UT.size_of(UT.index_of(key))})
+	var sg := CBattle.garrison_men_strength(st, r)
+	var sm := CState.strength(base)
+	var copies := maxi(1, (ratio * sg + 100 * sm - 1) / (100 * sm))
+	var units: Array = []
+	for c in copies:
+		for key in mix:
+			var size := UT.size_of(UT.index_of(key))
+			units.append({"t": key, "n": maxi(1, size * ratio * sg / (100 * sm * copies))})
+	var ids: Array = []
+	var k := 0
+	while k < units.size():
+		var id := ids.size() + 1
+		(st["armies"] as Array).append({"id": id, "f": fa, "r": r, "units": units.slice(k, k + CData.ARMY_MAX), "from": -1,
+			"moved": 1, "busy": 1})
+		ids.append(id)
+		k += CData.ARMY_MAX
+	var b := {"id": 1, "r": r, "turn": int(st["turn"]), "att": ids, "def": [], "att_f": fa, "def_f": fd, "reinf": [],
+		"settlement": 1, "new": 0}
+	if kit == "full":
+		b["kind"] = "assault"
+		var from: Array = []
+		for id in ids:
+			from.append([id, -1])
+		st["sieges"] = [{"r": r, "f": fa, "turn": int(st["turn"]) - 3, "supply": 1, "held": 3, "from": from}]
+	st["battles"] = [b]
+	return st

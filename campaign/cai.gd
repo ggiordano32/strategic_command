@@ -3498,11 +3498,20 @@ static func _sieges_grid(st: Dictionary, f: int, free: Array, etas: Dictionary, 
 				# Skilled (4.6): storm before a relief that arrives next turn.
 				storm = true
 				CP.count(CP.C_SK_STORM_RELIEF, f)
+			if storm and CData.TEETH_AI != 0 and relief.is_empty() and _starve_cheaper(st, bs + join, r):
+				storm = false  # (walls with teeth, docs/AI.md 88: starving it costs fewer men than the storm)
+				CP.count(CP.C_STARVE_PREF, f)
 			var lift := false
 			if not storm and not relief.is_empty() and _sum(relief) > _sum(bs + join):
 				var ro := CBattle.odds(st, relief + CRules.besieged_armies(st, r), bs + join, r, false, 0)
 				lift = int(ro["win"]) >= _thr_foe(st, kn, CP.LIFT_WIN)
-			if not storm and not lift and int(sg["held"]) >= CState.siege_supply(st, r) + kn[CP.SIEGE_PATIENCE]:
+			# (Walls with teeth, docs/AI.md 88) A siege that starves a garrison with no army inside is held until the town
+			# gives in (the stores are out and the garrison falls SIEGE_STARVE_PCT a turn), unless a relief comes.
+			var starving_out := CData.TEETH_AI != 0 and starving and relief.is_empty() \
+					and CRules.besieged_armies(st, r).is_empty() and int(st["regions"][r]["gar"]) > 0
+			if starving_out and not storm:
+				CP.count(CP.C_STARVE_HOLD, f)
+			if not storm and not lift and not starving_out and int(sg["held"]) >= CState.siege_supply(st, r) + kn[CP.SIEGE_PATIENCE]:
 				storm = w >= _thr(st, kn, CP.SIEGE_ASSAULT_WIN)
 				lift = not storm
 				if storm and w < 50:
@@ -3547,6 +3556,28 @@ static func _sieges_grid(st: Dictionary, f: int, free: Array, etas: Dictionary, 
 				for a in rel:
 					used[int(a["id"])] = 1
 					_go(out, a, site, f, CData.MODE_SIEGE)
+
+
+## (Walls with teeth, docs/AI.md 88) Starving besieged region r out costs besiegers `att` fewer men than storming it now:
+## a garrison with no army inside (CRules.siege_info: its turns to give in, at most STARVE_MAX_TURNS), the camp's loss
+## until then (SIEGE_CAMP_PCT a turn while the stores last, SIEGE_BESIEGER_PCT after) plus STARVE_TURN_PCT a turn for
+## the time it takes, against the formula's expected loss of the storm with the kit built so far (odds_of att_loss).
+static var STARVE_TURN_PCT := 5  # (a static var so campaign_sim --starve-turn= can measure it)
+const STARVE_MAX_TURNS := 10
+
+
+static func _starve_cheaper(st: Dictionary, att: Array, r: int) -> bool:
+	if att.is_empty() or not CRules.besieged_armies(st, r).is_empty():
+		return false
+	var info := CRules.siege_info(st, r)
+	var turns := int(info.get("starve_turns", -1))
+	if turns < 0 or turns > STARVE_MAX_TURNS:
+		return false
+	var stores := mini(int(info["stores"]), turns)
+	var camp := stores * CData.SIEGE_CAMP_PCT + (turns - stores) * CData.SIEGE_BESIEGER_PCT + turns * STARVE_TURN_PCT
+	var kit := CBattle.kit_of(st, {"kind": "assault", "r": r})
+	var s := CBattle.strengths(st, att, CRules.besieged_armies(st, r), r, true, -2, kit)
+	return camp < int(CBattle.odds_of(int(s[0]), int(s[1]))["att_loss"])
 
 
 ## Armies of region r's owner's side (at war with f) near r: in the field

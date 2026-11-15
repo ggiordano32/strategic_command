@@ -1687,9 +1687,14 @@ func _odds() -> void:
 	var units: Array = a["units"]
 	while CState.unit_count(a) < CData.ARMY_MAX and int(CBattle.odds(st, [a], defs, ap, true)["win_pm"]) < 450:
 		units.append({"t": "heavy", "n": 100})
+	# (Walls with teeth, built 2026-11-14: a storm with no kit at walls 1 is a repulse whatever the strengths; this
+	# check is about the formula's draws, so it plays without that rule.)
+	var kit_was := CData.TEETH_KIT
+	CData.TEETH_KIT = 0
 	var st2 := CTurn.resolve_turn(st, [CTurn.submission(st, rome, [{"t": "move", "army": int(a["id"]), "to": ap, "mode": CData.MODE_ASSAULT}])])
 	var b := CState.battle_at(st2, ap)
 	if b.is_empty():
+		CData.TEETH_KIT = kit_was
 		_check(false, "a battle for the odds")
 		return
 	var arm := CRules.battle_armies(st2, b)
@@ -1720,6 +1725,7 @@ func _odds() -> void:
 	_check(absi(pct - int(od["win"])) <= 6, "the formula wins %d%% of %d runs; odds say %d%%" % [pct, runs, int(od["win"])])
 	_check(absi(att_l - int(od["att_loss"])) <= 4 and (men[1] == 0 or absi(def_l - int(od["def_loss"])) <= 4),
 		"expected losses match the formula: attackers %d%% (odds %d%%), defenders %d%% (odds %d%%)" % [att_l, int(od["att_loss"]), def_l, int(od["def_loss"])])
+	CData.TEETH_KIT = kit_was
 	# A field battle: no walls, no ground, the garrison where it is told.
 	var f0 := CBattle.strengths(st2, arm[0], arm[1], ap, false, 1)
 	var s0 := CBattle.strengths(st2, arm[0], arm[1], ap, true, 1)
@@ -4250,7 +4256,7 @@ func _ai_skilled() -> void:
 	# (2026-11-12, rout losses, shattered armies, landless armies: a version 10 beaten army loses a share in the pursuit
 	# and is destroyed when shattered far from friendly ground, a faction with no region lives on its melting armies;
 	# were 9721c81f / 1316599387 and, Easy, e90eb693 / 3749643915.)
-	_check(CState.hash_text(CState.as_format(g, 7)) == "925e2ebe" and int(g["rng"]) == 3450009709,
+	_check(CState.hash_text(CState.as_format(g, 7)) == "1a070bef" and int(g["rng"]) == 2843325009,
 		"Average plays and draws the RNG exactly as before step 4 (%s, rng %d)" % [CState.hash_text(CState.as_format(g, 7)), int(g["rng"])])
 	var ge := CState.new_campaign("test", 4242, [])
 	ge["factions"][_f("macedon")]["ai_skill"] = CP.EASY
@@ -4266,7 +4272,7 @@ func _ai_skilled() -> void:
 	# (Moved 2026-11-09 with the weather rules: the battles' weather drawn from the RNG; was 7a712c82, rng 4015190316.)
 	# (Moved 2026-11-09 with the overland retreat; was b4041bcf, rng 1610855359.)
 	# (Moved 2026-11-12 with rout losses, shattered and landless armies; was e90eb693, rng 3749643915.)
-	_check(CState.hash_text(CState.as_format(ge, 7)) == "040e489f" and int(ge["rng"]) == 3514527295,
+	_check(CState.hash_text(CState.as_format(ge, 7)) == "5992a8b2" and int(ge["rng"]) == 1206756149,
 		"an Easy faction plays exactly as before step 4 (%s, rng %d)" % [CState.hash_text(CState.as_format(ge, 7)), int(ge["rng"])])
 	CAI.no_beasts = false
 	CBattle.old_walls = false

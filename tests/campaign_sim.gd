@@ -32,6 +32,8 @@ extends SceneTree
 ## --no-light-art: nor scorpions or gastraphetes (CData.no_light_art).
 ## --no-buildup: no military build-up or wagons (CAI.no_buildup).
 ## --no-water: amphibious armies plan by the land fields only (CAI.no_water).
+## --teeth=GKSAF (each 0 / 1; G 2 the lighter garrison): the walls-with-teeth switches (CData.TEETH_GAR, TEETH_KIT,
+## TEETH_STARVE, TEETH_AI, TEETH_FIT; F omitted = 1); --teeth=00000 plays the rules before them (the campaign never fights the sim, so the walls-1 gate does not enter).
 ## --seed0=N: start at seed index N (seeds 1000 + 77 n; shards a long run).
 ## --trace-faction=KEY: per turn, that faction's wars, peace, trade, alliances,
 ## calls, cities gained and lost, and a status line (regions, treasury, armies,
@@ -130,6 +132,19 @@ func _init() -> void:
 			for lv in 3:
 				for kk in [CP.LANE_TREATY_MIN, CP.LANE_TREATY_ASK, CP.LANE_TREATY_TRUST]:
 					knobs.append([lv, kk, 0])
+		elif a.begins_with("--teeth="):
+			# --teeth=GKSA, each 0 or 1: walls with teeth's switches (CData.TEETH_GAR, _KIT, _STARVE, _AI); 0000 the
+			# rules before them
+			var v := a.get_slice("=", 1)
+			CData.TEETH_GAR = int(v.substr(0, 1))
+			CData.TEETH_KIT = int(v.substr(1, 1))
+			CData.TEETH_STARVE = int(v.substr(2, 1))
+			CData.TEETH_AI = int(v.substr(3, 1))
+			CData.TEETH_FIT = int(v.substr(4, 1)) if v.length() > 4 else 1
+		elif a.begins_with("--pal-gar="):
+			CData.PALISADE_GAR = int(a.get_slice("=", 1))  # (walls with teeth: a West palisade's walls units, CData.PALISADE_GAR)
+		elif a.begins_with("--starve-turn="):
+			CAI.STARVE_TURN_PCT = int(a.get_slice("=", 1))  # (walls with teeth: the AI's price of a siege turn when it weighs starving)
 		elif a == "--no-beasts":
 			CAI.no_beasts = true  # (the AI recruits none of CAI.BEAST_LINES)
 		elif a == "--no-buildup":

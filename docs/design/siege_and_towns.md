@@ -3462,3 +3462,20 @@ take the walls-1 fort either way (their torch raiders' fire and axes count as a 
 `S_FORT_BATTER`); the palisade falls to 2 : 1 with or without poles; the stone ring is a repulse without poles (0 of
 24, all on time; the formula 0 of 100) and a way in with them. Magnitude: with poles at the stone ring the sim gives 25
 % where the formula gives about 86 % at 2 : 1 (`NATIVE_WALLS_PCT` was fitted at equal strength); not refit here.
+
+### The walls-1 gate (as built, 2026-11-15)
+
+Walls with teeth (campaign_rules.md "Walls with teeth (as built, 2026-11-15)"). Two values in `sim/battle_sim.gd`,
+nothing else there: `GATE_HACK_BY_WALLS` [25, 25, 1, 1] -> [25, 3, 1, 1], and a West palisade's timber gate
+`GATE_HACK_PALISADE` 5 (`city_timber`, set at setup: a West town, walls 1, not of the European plan, `MapGen.is_west`).
+At 3 a walls-1 gate is below `gate_hackable`'s 5, so foot are never sent to hack it (as at walls 2-3): Rome's walls 1
+and a West fort's timber gate fall to ladders, poles, a ram, a tower, wall guns, the torch raiders' axes and fire, or
+grenades. A palisade's gate at 5 is hacked a fifth as fast as before. Measured with the town's own garrison
+(`tests/campaign_battles.gd --only=walls`, 18 battles a cell, taken %, today -> built): Rome walls 1 no kit 0 -> 0 % at
+1 : 1, 94 -> 0 % at 2 : 1; full kit 44 -> 56 % and 100 -> 100 %; the palisade (one walls unit at full size) with no kit,
+Europeans 11 -> 6 % and 100 -> 100 % (6 / 17 / 39 % at 1 : 1 with the gate at 5 / 6 / 8), the Itza at 2 : 1 100 -> 100
+%; ladders and a ram 72 -> 78 % and 100 -> 100 %. Moves the battle hash on walls-1 settlement
+maps. determinism_test's gate-hacking runs (reach, cit_ops: foot hack a walls-1 gate, it breaks, they go in and take
+the citadel) now play a West palisade (the city params "west" and a native founder, which change no map), the reach run
+6,000 ticks (was 3,000) and cit_ops 4,800 (was 3,200) with the attack and the march on the citadel ordered again at
+3,000 / 3,600; `--only=reach` and `--run=KEY` run them alone. Its goldens are unmoved.

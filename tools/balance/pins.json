@@ -1,36 +1,36 @@
 {
  "_note": "the pins in force; docs/STATUS.md 'Verification pins' is the source of truth, keep this file equal to it",
- "_moved": "2026-11-14: a storm on arrival is an assault for every wall rule, only real gate-breakers open a stone gate (campaign/cbattle.gd, cai.gd; docs/design/campaign_rules.md 'A storm on arrival is an assault (as built, 2026-11-14)'): every seed of rome, west, rome10 and west10 moved (and the format 8 rows in STATUS)",
+ "_moved": "2026-11-15: walls with teeth (campaign/cbattle.gd, crules.gd, cai.gd, cdata.gd, cstate.gd; docs/design/campaign_rules.md 'Walls with teeth (as built, 2026-11-15)'): every seed of rome, west, rome10 and west10 moved (and the format 8 rows in STATUS)",
  "rome": [
-  "2d39f8ce",
-  "5e01d158",
-  "a41ddbae",
-  "90ccc0c4",
-  "ce987027",
-  "60b923fb"
+  "86d2f78d",
+  "d83ac69f",
+  "6b72c5fc",
+  "77f3d850",
+  "195eac52",
+  "7a3922f2"
  ],
  "west": [
-  "d7d4c5ed",
-  "e004edf5",
-  "b410bcda",
-  "2966990d",
-  "0995a298",
-  "a1596a84"
+  "58b5753c",
+  "c8816ae0",
+  "c17906b0",
+  "ca2284ae",
+  "2f4e216a",
+  "a9fb5bda"
  ],
  "rome10": [
-  "4862149a",
-  "cca7a099",
-  "01a9c670",
-  "f825d542",
-  "ee8272e5",
-  "11ffc925"
+  "70bd0949",
+  "4a6592a3",
+  "1d568d7f",
+  "1119d868",
+  "90cd84e1",
+  "df12ad19"
  ],
  "west10": [
-  "d09f5791",
-  "d3cb1192",
-  "7d657016",
-  "75b0f5db",
-  "ea4879ae",
-  "92fb8183"
+  "5db60954",
+  "4f5073b7",
+  "0c81351c",
+  "2d318028",
+  "6d7b3ffe",
+  "61569ad2"
  ]
 }

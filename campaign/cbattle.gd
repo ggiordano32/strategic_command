@@ -1587,10 +1587,11 @@ static func strengths(st: Dictionary, attackers: Array, defenders: Array, r: int
 			s[1] = s[1] * (100 + ground_bonus(r)) / 100
 			return s
 		if gs >= 0:
-			s[gs] += garrison_men_strength(st, r)
+			s[gs] += garrison_men_strength(st, r) * garrison_kit_pct(st, r, kit) / 100
 		s[1] = s[1] * (100 + ground_bonus(r)) / 100 * walls_pct(st, r, kit) / 100
 		if not attackers.is_empty():
 			s[1] = s[1] * native_walls_pct(st, int(attackers[0]["f"]), r) / 100
+			s[1] = s[1] * palisade_bare_pct(st, int(attackers[0]["f"]), r, kit) / 100
 	elif gs >= 0:
 		s[gs] += garrison_men_strength(st, r)
 	if not settlement and not old_walls:
@@ -1615,7 +1616,36 @@ static func _stance_pct(a: Dictionary, field_def: bool) -> int:
 static func garrison_strength(st: Dictionary, r: int) -> int:
 	if old_walls:
 		return garrison_men_strength(st, r) * (100 + 15 * CState.walls(st, r)) / 100
-	return garrison_men_strength(st, r) * walls_pct(st, r, 2) / 100
+	return garrison_men_strength(st, r) * garrison_kit_pct(st, r, 2) / 100 * walls_pct(st, r, 2) / 100
+
+
+## (Walls with teeth, C3, 2026-11-15) The garrison alone behind stone walls fights below its price
+## against a siege's kit (ladders, ram, tower: kit 1-2): fitted to the walls cells (tests/campaign_battles.gd
+## --only=walls, the town's own garrison at 1 : 1): Rome walls 2 with the full kit the sim's attackers won 94 % where
+## the formula said 18 %; the West's native stone ring 61 % against 30 %. Armies inside count in full (the equal-army
+## rows of the fit are unchanged); a fort town is left to the fort rule; 100 without CData.TEETH_FIT.
+const GARRISON_KIT_PCT := [65, 85]  # (Rome, West)
+
+
+## (Walls with teeth, third pass, C3) A bare storm of a West palisade (kit 0: no ladders, ram or tower) by attackers
+## who are not natives (CData.POLE_FACTIONS): their foot hack the timber gate slowly (BattleSim.GATE_HACK_PALISADE),
+## so the defenders count this % more. Fitted to the walls cells (Europeans with no kit, the palisade's garrison at
+## 1 : 1 and 2 : 1: fought 6 and 100 %); the natives' clubs and axes break it as before (fought 100 % at 2 : 1).
+const PALISADE_BARE_PCT := 135
+
+
+static func palisade_bare_pct(st: Dictionary, f: int, r: int, kit: int) -> int:
+	if CData.TEETH_FIT == 0 or kit != 0 or not CRules.palisade(r, CState.walls(st, r)):
+		return 100
+	if f >= 0 and CData.POLE_FACTIONS.has(str(CData.FACTIONS[f]["key"])):
+		return 100
+	return PALISADE_BARE_PCT
+
+
+static func garrison_kit_pct(st: Dictionary, r: int, kit: int) -> int:
+	if CData.TEETH_FIT == 0 or kit <= 0 or CState.walls(st, r) < 2 or fort_town(st, r):
+		return 100
+	return int(GARRISON_KIT_PCT[_pack_ix()])
 
 
 ## Garrison strength in the open (no walls). A pure function of the
@@ -1759,7 +1789,7 @@ static func capture_block(st: Dictionary, b: Dictionary) -> Dictionary:
 ## stone ring (level 2+, not a West fort town) with no breach standing, and armies `att` with siege equipment `eq`
 ## (siege_equipment) have no ladders, poles, ram or tower and no unit that opens a gate on its own (_opens_gate).
 static func walls_shut(st: Dictionary, r: int, eq: Dictionary, att: Array) -> bool:
-	if CState.walls(st, r) < 2 or CState.breach(st, r) > 0 or fort_town(st, r):
+	if CState.walls(st, r) < shut_from(st, r) or CState.breach(st, r) > 0 or fort_town(st, r):
 		return false
 	for k in ["ladders", "poles", "ram", "towers"]:
 		if int(eq.get(k, 0)) > 0:
@@ -1769,6 +1799,19 @@ static func walls_shut(st: Dictionary, r: int, eq: Dictionary, att: Array) -> bo
 			if int(u["n"]) > 0 and _opens_gate(u):
 				return false
 	return true
+
+
+## The lowest walls level region r's walls are shut at (walls_shut): 2 (stone); with CData.TEETH_KIT 1. The battle
+## sim's walls-1 gate (BattleSim.GATE_HACK_BY_WALLS 3) is below gate_hackable's 5, so swords cannot open it: Rome's
+## walls 1 wants ladders, poles, a ram, a tower or a gate-breaker (_opens_gate). A West palisade (a walls-1 town that
+## is not a fort town: the natives' timber ring) is excepted: its gate (BattleSim.GATE_HACK_PALISADE, city_timber)
+## is hacked slowly, so it is stormable bare, at a cost. A fort town never reaches walls_shut (the fort rule).
+static func shut_from(st: Dictionary, r: int) -> int:
+	if CData.TEETH_KIT == 0:
+		return 2
+	if CData.pack == "west" and CState.walls(st, r) == 1:
+		return 2  # (the palisade)
+	return 1
 
 
 ## The battle AI's measure of a side for the fort (sim/siege_ai.gd _fort_choice): men x the row's "cost".

@@ -592,6 +592,8 @@ const C_EMPTY_CITY := "cities_left_empty"   # threatened cities of ours left wit
 const C_TWO_FRONTS := "two_front_wars"      # turns at war with two or more factions
 const C_SIEGE_GUNS := "siege_guns_marches"   # (docs/AI.md 75) marches held a turn to take siege guns first
 const C_SIEGE_WAIT := "siege_guns_waits"      # ... storms of a walled town put off for want of guns or a ram
+const C_STARVE_HOLD := "starve_holds"          # (walls with teeth) siege-turns held to starve a garrison out
+const C_STARVE_PREF := "starve_prefs"          # (walls with teeth) storms put off because starving costs fewer men
 const C_TRICKLED := "armies_trickled"       # attacks by a single army while another army was a turn away
 # Deliberate mistakes made (M_*), in M_* order.
 const C_MK_EMPTY_CITY := "mk_empty_city"
@@ -624,7 +626,7 @@ const C_LANE_DEALS := "lane_trade_deals"     # ... of those, accepted at once
 const COUNTER_KEYS: Array[String] = [C_BAD_ODDS, C_EMPTY_CITY, C_TWO_FRONTS, C_TRICKLED,
 	C_MK_EMPTY_CITY, C_MK_BAD_ODDS, C_MK_OVER_RECRUIT, C_MK_UNWISE_WAR, C_MK_NO_GARRISON,
 	C_SK_TWO_TO_ONE, C_SK_HUNT_DECLINED, C_SK_INTERCEPT, C_SK_TIMED, C_SK_MERGE, C_SK_RALLY, C_SK_FALLBACK,
-	C_SK_STORM_RELIEF, C_SEA_HOLD, C_FERRY_REFUSED, C_SORTIES, C_WAR_UNCOVERED, C_SIEGE_GUNS, C_SIEGE_WAIT,
+	C_SK_STORM_RELIEF, C_SEA_HOLD, C_FERRY_REFUSED, C_SORTIES, C_WAR_UNCOVERED, C_SIEGE_GUNS, C_SIEGE_WAIT, C_STARVE_HOLD, C_STARVE_PREF,
 	C_TRADE_ASKS, C_TRADE_DEALS, C_LANE_ASKS, C_LANE_DEALS]
 
 static var _counters := {}

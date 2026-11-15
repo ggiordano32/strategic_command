@@ -713,7 +713,10 @@ const REGROUP_GO := 30           # ... unless their middle got on in the last th
                                  # (crowds in a breach pile up in a few grid cells)
 # Siege equipment and wall towers (docs/DESIGN.md "Siege equipment and wall
 # towers"). Walls 2-3 gates shrug off swords; rams and artillery break them.
-static var GATE_HACK_BY_WALLS: Array[int] = [25, 25, 1, 1]  # GATE_HACK_PCT by wall level
+## (Walls with teeth, 2026-11-15) A West palisade's timber gate (city_timber): swords hack it at
+## this % a swing, above gate_hackable's 5 (stormable bare, slowly), where a walls-1 gate elsewhere is at 3 (not).
+static var GATE_HACK_PALISADE := 5
+static var GATE_HACK_BY_WALLS: Array[int] = [25, 3, 1, 1]  # GATE_HACK_PCT by wall level (walls 1 25 -> 3, walls with teeth 2026-11-15: under gate_hackable's 5, swords no longer hack a walls-1 stone gate; a West palisade has GATE_HACK_PALISADE)
 static var GATE_HP_PCT: Array[int] = [100, 100, 100, 100]   # gate hit points (% of MapGen.GATE_HP) by wall level (tuned 2026-10-10: walls-3 gates fall to the ram 8-9 times in 10 and its blows scale with these; walls-2 gates fall to the batteries, whose time 100 / 85 / 70 % did not change; was 130 / 130)
 const RAM_REACH := 6 * M         # a ram's crew this close outside a closed gate's face works it ...
 const RAM_MEN := 6               # ... at least this many of them ...
@@ -1333,6 +1336,7 @@ var u_ship := PackedInt32Array()  # per unit: the ship whose hull or landing par
 var city_on: int = 0
 var city_def: int = -1            # defending side
 var city_walls: int = 0
+var city_timber: int = 0   # (walls with teeth) a West native town's walls-1 palisade (its gate: GATE_HACK_PALISADE); static
 var city_level: int = 0
 var wall_h: int = 0               # walkway height (sim units)
 var wall_t: int = 0               # wall thickness
@@ -3392,6 +3396,8 @@ func _setup_terrain(terr: Dictionary, p_seed: int) -> void:
 		"scale_m": int(t["scale_m"]), "sym": int(t["sym"]), "palette": int(mf["palette"]),
 		"forest": int(mf["forest"])}
 	_setup_map(mf)
+	var cpar: Dictionary = terr["city"] if terr.get("city") is Dictionary else {}
+	city_timber = 1 if city_walls == 1 and int(cpar.get("west", 0)) != 0 and not MapGen.is_west(cpar) else 0
 	_clr_build(terr.get("blocks", []))
 	var ctx := HashingContext.new()
 	ctx.start(HashingContext.HASH_MD5)
@@ -9821,7 +9827,7 @@ func _gate_hit(p: int, dmg: int) -> bool:
 ## unit that is not marching past (standing, attacking, or ordered at the
 ## gate); each takes off (damage - GATE_ARMOUR) x GATE_HACK_PCT% per swing.
 func _update_gates() -> void:
-	var hack_pct: int = GATE_HACK_BY_WALLS[city_walls]
+	var hack_pct: int = GATE_HACK_PALISADE if city_timber != 0 else GATE_HACK_BY_WALLS[city_walls]
 	for g in n_gates:
 		if g_state[g] != GATE_CLOSED:
 			continue
@@ -24896,7 +24902,7 @@ static func climb_per(sim, q: int) -> int:
 ## or more); walls-2/3 gates are bound with iron and yield only to a ram or
 ## artillery, so foot are never sent at them (nobody hacks at a wall).
 static func gate_hackable(sim, _g: int) -> bool:
-	return GATE_HACK_BY_WALLS[sim.city_walls] >= 5
+	return (GATE_HACK_PALISADE if sim.city_timber != 0 else GATE_HACK_BY_WALLS[sim.city_walls]) >= 5
 
 
 ## Unit u may go up a wall by ladders: an attacking foot unit on the ground

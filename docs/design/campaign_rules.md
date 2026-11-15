@@ -1224,6 +1224,92 @@ the owner's answers). Two seams let every army walk through walls the battle sim
   its "siege first" estimate counts the full kit without the fort rule. Easy (`ASSAULT_ALWAYS`) still makes its
   bad-odds mistake. The palisade and Rome's walls 1 are unchanged: bare foot at 2 : 1 take them (C5 of the options).
 
+### Walls with teeth (as built, 2026-11-15)
+
+The owner: "They shouldn't just be a minor inconvenience". His answers (on the main session's recommendation): no
+storm of stone walls without kit, the palisade stormable at a cost; bigger garrisons, no extra upkeep; the
+besieger's camp loses men each turn; the pace may slow to a first capital about turn 15-20 in Rome. Built in a
+worktree, measured in three passes, accepted by the owner as it stands (Rome's first capital about turn 25 accepted;
+Rome's own faction stalling is an AI pass to follow) and landed 2026-11-15.
+Options C3-C7 of `~/.cache/sc_walls/options.md`; tables in `~/.cache/sc_walls2/` (`camp_table4.md`, `cells_table.md`,
+the second pass's `v2camp/`, `v2cells/`).
+
+Five switches in `CData` (static vars; 1 = the rule, 0 = the rules before it exactly; `campaign_sim --teeth=GKSAF`,
+`--starve-turn=N`). With all five at 0 every campaign pin of main matches (formats 6, 8 and 10, both packs; measured
+on the second pass's code).
+
+- **G, garrison by walls** (`TEETH_GAR`, `CRules.garrison`): a walled town's garrison has `WALL_GARRISON_UNITS`
+  [0, 2, 3, 4] units for walls 0-3 (was one a level), those at full size (the others stay at `GARRISON_SIZE_PCT`
+  60 %). Rows as before: the owner's roster in the order spear, missile, melee (`_garrison_type`). A Rome town at
+  walls 1: 216 -> 316 men (level 1), 252 -> 376 (level 2); a walls-3 city 372 -> 576; an English walls-1 town 228 ->
+  488. A West palisade (`CRules.palisade`: walls 1, a native founder's town) gets one walls unit at full size
+  (`PALISADE_GAR` 1; the table's two left Europeans no way in at all). No upkeep. Measured only: `TEETH_GAR` 2 (one
+  unit a level at full size), 3 (one at walls 1, the table above); `PALISADE_GAR` 0 (two) and 2 (one at 60 %).
+- **K, no storm without kit from walls 1** (`TEETH_KIT`, `CBattle.shut_from`): `walls_shut` from walls 1 (Rome's
+  walls 1, a West stone ring), the palisade excepted. In the sim a walls-1 gate is hacked at 3 % a swing
+  (`BattleSim.GATE_HACK_BY_WALLS` [25, 3, 1, 1]), under `gate_hackable`'s 5, so foot never hack it; a West palisade
+  (`BattleSim.city_timber`: a West town at walls 1 that is not of the European plan) has its own
+  `GATE_HACK_PALISADE` 5, so it is stormable bare. A fort town is left to the fort rule.
+- **S, starving costs the besiegers** (`TEETH_STARVE`): the stores last `SIEGE_SUPPLY` + the walls level
+  (`CState.siege_supply`), and while they last the besiegers' camp loses `SIEGE_CAMP_PCT` 2 % of each unit a turn
+  (`CRules._camp_loss`; then `SIEGE_BESIEGER_PCT` 5 % as before; land besiegers only). No state key; `CRules.siege_info`
+  gives the panel {stores, camp_pct, camp_men, starve_turns, held}. No VERSION bump: a siege in progress keeps the
+  stores it started with.
+- **A, the AI starves when it is cheaper** (`TEETH_AI`; docs/AI.md 88): a starving town with no army inside is held
+  to the end; a storm is put off when starving costs fewer men (`CAI._starve_cheaper`, `STARVE_TURN_PCT` 5 % a turn
+  for the time).
+- **F, the formula refit** (`TEETH_FIT`, C3; `CBattle.garrison_kit_pct`): a garrison alone behind stone (walls 2+,
+  not a fort town) against a siege's kit counts `GARRISON_KIT_PCT` 65 % (Rome) / 85 % (West). Reference rows
+  `tests/campaign_battles.gd` `FIT_WALLS` (the town's own garrison fought through `CBattle.build`, `--only=walls`):
+  11 of 13 within 10 points; out: the fort town at walls 1 with no kit (the battle 72 % fought, 40 % formula; the
+  fort holds either way) and at walls 2 with the kit (11 % against 37 %). The equal-army rows are unchanged and pass.
+  A bare storm of a palisade by attackers who are not natives counts the defenders `PALISADE_BARE_PCT` 135 %
+  (`palisade_bare_pct`; kit 0): fought 6 / 100 % at 1 : 1 / 2 : 1, formula 7 / 92 %; the Itza fought 100 %, formula
+  99 %. Out (third pass): the palisade with ladders and a ram at 1 : 1, fought 78 %, formula 38 %.
+
+**Measured** (72 seeds x 60 turns, format 10; before = all switches 0 = main; the package with `STARVE_TURN_PCT` 5):
+
+| | Rome before -> package | West before -> package |
+|---|---|---|
+| walled attacks a campaign (stormed on arrival) | 8.35 (7.25) -> 6.19 (2.32) | 13.93 (7.24) -> 10.78 (5.71) |
+| taken per walled attack | 92 -> 90 % | 86 -> 89 % |
+| attackers' men lost per walled attack | 29 -> 28 % | 32 -> 34 % |
+| sieges at walls a campaign (mean length) | 1.14 (2.4 turns) -> 4.88 (3.5) | 6.86 (2.7) -> 6.00 (3.0) |
+| walled towns starved out | 0 -> 12 % | 0 -> 7 % |
+| battles a campaign | 43.2 -> 41.7 | 45.2 -> 45.5 |
+| eliminations (72 campaigns) | 130 -> 128 | 26 -> 36 |
+| first capital taken (median turn) | 11 -> 25 | 48 -> 41 |
+| Rome's own faction taking no town in 60 turns | 4 -> 18 campaigns | |
+
+The starve price: at 6 % a turn starving falls to 3 % (Rome) and 4 % (West), under the 5-15 % band; at 5, 12 and 5
+%; at 3 (the first pass, the palisade shut), 16 and 24 %. Each switch apart (first capital turn, Rome / West, first
+pass): G 20 / 47, K 24 / 48, S 11 / 46, A 11 / 48. Rome's pace, measured on the second pass: the ram (and full ladders)
+after one siege turn at walls 1 changes nothing in AI play (the formula's walls-1 kit columns are equal: 25, the same
+campaigns); with the lighter walls-1 garrison too 24 (Rome's faction taking no town in 15 campaigns); no cheap path in
+`cai.gd` to bring kit with the first arrival (a lone blocked army already sits down and storms with the ladders a turn
+later).
+
+**The battles a player fights** (the town's own garrison, `--only=walls`, 18 battles a cell, taken %, today ->
+package): Rome walls 1 with no kit 0 / 94 % at 1 : 1 / 2 : 1 -> 0 / 0 %, with the full kit 44 / 100 -> 56 / 100 %;
+the palisade (its own garrison: one walls unit at full size) with no kit, Europeans 11 / 100 -> 6 / 100 % (their
+losses 41 / 45 %), the Itza at 2 : 1 100 -> 100 %, with ladders and a ram 72 / 100 -> 78 / 100 %. (With the table's two
+units Europeans took none at any gate value, 5-25 %: the garrison decided it; with one unit at 60 %, 0 / 94 %; at 2 : 1
+every variant with one unit gave 94-100 %, the 40-60 % aimed at is not reached.) a West fort at walls 1 with no guns 0 / 0 -> 6 / 11 % (the battle won, the fort
+holds), with a siege's kit and a culverin 11 / 78 -> 22 / 100 %; Rome walls 2 with the full kit 94 / 100 %. Ratios are
+of the town's new garrison: 2 : 1 of today's walls-1 garrison is about 1.4 : 1 of the new one.
+
+**Misses.** Rome's first capital at turn 25 (the bar 15-20: 5 turns over) and Rome's faction taking no town in 18 of
+72 campaigns (the bar under 10). The palisade without kit, Europeans at 2 : 1: 100 % (the bar 40-60 %: 40 over; at
+1 : 1 6 %, inside 0-15). The palisade with ladders and a ram at 1 : 1: the formula 38 % against the sim's 78 %.
+Prepared at 2 : 1 still wins nearly always (waits for the melee work in battle_sim.gd). West's first capital at 41 (the
+bar 45-50; 48 and 51 in the earlier runs of the package: seed noise of about 5 turns).
+
+**Pins and goldens moved** (2026-11-15): every `campaign_sim` pin row, both packs, formats 6, 8 and 10 (STATUS,
+`tools/balance/pins.json`; the old rows in docs/history/2026-11.md); `pack_test` `ROME_20` `e46e0192` (as format 7
+`64889aa8`, 8 `2bee4e89`); the campaign_test AI goldens (`1a070bef`, rng 2843325009; Easy `5992a8b2`, rng
+1206756149). The determinism goldens are unmoved; its walls-1 gate runs (reach, cit_ops) now play a West palisade
+(siege_and_towns.md "The walls-1 gate").
+
 ### Amphibious armies (2026-10-23)
 
 A per-type unit trait `amphib` (`sim/unit_types.gd` DEFAULTS, 0 / 1; no row has it yet, the Miskito canoe raiders of the

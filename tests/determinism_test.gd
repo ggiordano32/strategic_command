@@ -183,7 +183,7 @@ const RUNS := {"skirmish@0": 1500, "battle_2000@0": 1800, "bench_2000": 2500, "t
 	"ai_hill": 1800, "ai_ridge": 600, "test_woods": 1200, "siege_village@ai": 3500,
 	"siege_city@ai": 4200, "siege_hill@ai": 3000, "gate_ops": 1800,
 	"siege_castrum@ai": 3600, "siege_polis@ai": 4500, "siege_punic@ai": 6500, "siege_oppidum@ai": 3600,
-	"cit_ops": 3200, "bench_2000~ee": 2500, "bench_2000@4~ea": 3000, "siege_city@ai~ea": 5000,
+	"cit_ops": 4800, "bench_2000~ee": 2500, "bench_2000@4~ea": 3000, "siege_city@ai~ea": 5000,
 	"siege_city@ai~ae": 4200, "bench_2000~ss": 2500, "bench_2000@4~sa": 3000, "ai_woods~as": 2500,
 	"siege_city@ai~sa": 4200, "siege_city@ai~as": 4200, "siege_eq_ring3": 5600, "siege_eq_polis2~sa": 4500}
 
@@ -226,6 +226,17 @@ var _ok := true
 
 
 func _init() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--run="):
+			_run_check(arg.get_slice("=", 1))
+			print("RESULT: ", "PASS" if _ok else "FAIL")
+			quit(0 if _ok else 1)
+			return
+	if "--only=reach" in OS.get_cmdline_user_args():
+		_check_reach()  # (2026-11-15: the reach set pieces alone)
+		print("RESULT: ", "PASS" if _ok else "FAIL")
+		quit(0 if _ok else 1)
+		return
 	if "--only=sea" in OS.get_cmdline_user_args():
 		_check_sea()
 		print("RESULT: ", "PASS" if _ok else "FAIL")
@@ -512,34 +523,7 @@ func _init() -> void:
 	_check_symmetry()
 	_check_golden()
 	for scen in RUNS:
-		var ticks: int = RUNS[scen]
-		var a := _run(scen, 12345, ticks)
-		var b := _run(scen, 12345, ticks)
-		var ha: PackedInt64Array = a["hashes"]
-		var hb: PackedInt64Array = b["hashes"]
-		var first_bad := -1
-		for t in ha.size():
-			if t >= hb.size() or ha[t] != hb[t]:
-				first_bad = t
-				break
-		if first_bad >= 0 or ha.size() != hb.size():
-			_fail("%s: same seed diverged at tick %d" % [scen, first_bad])
-		else:
-			print("PASS %s: %d ticks identical, final hash %08x" % [scen, ha.size(), ha[ha.size() - 1]])
-		if str(a["result"]) != str(b["result"]):
-			_fail("%s: result() differs between identical runs" % scen)
-		var c := _run(scen, 999, ticks)
-		var hc: PackedInt64Array = c["hashes"]
-		var diverge := -1
-		for t in mini(ha.size(), hc.size()):
-			if ha[t] != hc[t]:
-				diverge = t
-				break
-		if diverge < 0:
-			_fail("%s: different seed did not diverge" % scen)
-		else:
-			print("PASS %s: different seed diverges from tick %d" % [scen, diverge])
-		_check_coverage(scen, a["stats"])
+		_run_check(scen)
 	print("RESULT: ", "PASS" if _ok else "FAIL")
 	quit(0 if _ok else 1)
 
@@ -1496,7 +1480,12 @@ static func _scenario(key: String) -> Dictionary:
 			[[UT.ARCHER, 40], [UT.SPEAR, 60]], 1, [])
 		return r["scenario"]
 	if key == "cit_ops":
-		var rc := Scenarios.settlement({"seed": 606, "level": 1, "walls": 1, "bld": [], "plan": 1, "coast": 1},
+		# (Walls with teeth, 2026-11-15: swords no longer hack a stone walls-1 gate, BattleSim.GATE_HACK_BY_WALLS; a West
+		# palisade's timber gate they do, GATE_HACK_PALISADE: the town is a West native founder's walls 1, city_timber,
+		# so the run still hacks its gate. "west" and "founder" change no map: founder is a view key, "west" without
+		# the European plan adds none.)
+		var rc := Scenarios.settlement({"seed": 606, "level": 1, "walls": 1, "bld": [], "plan": 1, "coast": 1,
+			"west": 1, "founder": MapGen.CUL_CELTIC},
 			{"kind": 4, "seed": 11, "forest": 10, "ground": 2}, [[UT.HEAVY, 100], [UT.HEAVY, 100]],
 			[[UT.ARCHER, 40], [UT.SPEAR, 40]], 1, [])
 		return rc["scenario"]
@@ -1790,6 +1779,12 @@ func _cit_orders(sim) -> void:
 		sim.queue_order(BattleSim.make_attack_order(1500, u, spear, 0))
 	mv.call(2100, 0, sim.cit_x, sim.cit_y, 0, 0)
 	mv.call(2100, 1, sim.cit_x + 4 * M, sim.cit_y + 4 * M, 0, 0)
+	# (2026-11-15, walls with teeth: the town is a West palisade whose timber gate swords take five times longer; the
+	# attack and the march on the citadel again once it is down, within the longer run.)
+	for u in [0, 1]:
+		sim.queue_order(BattleSim.make_attack_order(3000, u, spear, 0))
+	mv.call(3600, 0, sim.cit_x, sim.cit_y, 0, 0)
+	mv.call(3600, 1, sim.cit_x + 4 * M, sim.cit_y + 4 * M, 0, 0)
 
 
 ## Settlement plans: every plan x site builds; coast (the sea gate is wall,
@@ -4480,7 +4475,9 @@ func _check_line_clamp() -> void:
 ## Attackers (side 0): heavy foot 0, archers 1; defenders (side 1): spears
 ## 2 inside the shut town. No AI.
 static func _reach_scenario() -> Dictionary:
-	var r := Scenarios.settlement({"seed": 202, "level": 1, "walls": 1, "bld": []},
+	# (Walls with teeth, 2026-11-15: a West palisade, city_timber, whose timber gate swords hack; a stone walls-1 gate
+	# they no longer do.)
+	var r := Scenarios.settlement({"seed": 202, "level": 1, "walls": 1, "bld": [], "west": 1, "founder": MapGen.CUL_CELTIC},
 		{"kind": 1, "seed": 9, "forest": 0, "ground": 2}, [[UT.HEAVY, 60], [UT.ARCHER, 40]],
 		[[UT.SPEAR, 60]], 1, [])
 	return r["scenario"]
@@ -4540,7 +4537,7 @@ func _reach_run() -> Dictionary:
 	var arch_in := 0
 	var gate_t := -1
 	var went_in := -1
-	for t in 3000:
+	for t in 6000:  # (3000 until 2026-11-15: a palisade's timber gate takes swords five times longer than the old walls-1 gate)
 		sim.step()
 		hashes.append(sim.state_hash())
 		if t % 10 == 0:
@@ -10256,3 +10253,35 @@ func _check_shore() -> void:
 		_fail("shore: a Land order by hand does not repeat")
 		return
 	print("PASS shore: ships on both sides, AI against AI, repeat tick by tick (%d shots); restored mid-paddle runs on alike; a Land order by hand repeats" % shots)
+
+
+## One scripted run (RUNS): repeat, a different seed diverges, coverage (--run=KEY runs it alone, 2026-11-15).
+func _run_check(scen: String) -> void:
+	var ticks: int = RUNS[scen]
+	var a := _run(scen, 12345, ticks)
+	var b := _run(scen, 12345, ticks)
+	var ha: PackedInt64Array = a["hashes"]
+	var hb: PackedInt64Array = b["hashes"]
+	var first_bad := -1
+	for t in ha.size():
+		if t >= hb.size() or ha[t] != hb[t]:
+			first_bad = t
+			break
+	if first_bad >= 0 or ha.size() != hb.size():
+		_fail("%s: same seed diverged at tick %d" % [scen, first_bad])
+	else:
+		print("PASS %s: %d ticks identical, final hash %08x" % [scen, ha.size(), ha[ha.size() - 1]])
+	if str(a["result"]) != str(b["result"]):
+		_fail("%s: result() differs between identical runs" % scen)
+	var c := _run(scen, 999, ticks)
+	var hc: PackedInt64Array = c["hashes"]
+	var diverge := -1
+	for t in mini(ha.size(), hc.size()):
+		if ha[t] != hc[t]:
+			diverge = t
+			break
+	if diverge < 0:
+		_fail("%s: different seed did not diverge" % scen)
+	else:
+		print("PASS %s: different seed diverges from tick %d" % [scen, diverge])
+	_check_coverage(scen, a["stats"])

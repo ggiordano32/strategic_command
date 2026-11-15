@@ -5370,3 +5370,28 @@ state, no VERSION bump.
 - **Known.** About 0.2 storms on arrival a West campaign still meet a fort block (defenders that arrive or regrow
   after the plan); the "siege first" estimate counts the full kit without the fort rule; the idle armies' march in `_move_grid` (IDLE_WIN)
   still reads `CBattle.odds` (it lays siege at Average and Skilled, so it never storms blind; Easy storms).
+
+## 88. Walls with teeth: the campaign AI's siege choice (as built, 2026-11-15)
+
+The AI side of docs/design/campaign_rules.md "Walls with teeth (as built, 2026-11-15)"; `CData.TEETH_AI`
+(1; 0 = as before). Campaign AI only (`campaign/cai.gd` `_sieges_grid`, `_starve_cheaper`); every level.
+
+- **What it already reads** (no change): the bigger garrison (army sizing, `_odds_on` and the target estimates count
+  `CRules.garrison` through `CBattle.strengths`), the arrival block (note 87: walls 1 now shut without kit, so a lone
+  army sits down to a siege, and a siege storms when its ladders come), wall guns at walls 2+ (`SIEGE_GUNS`, note 75).
+- **Starve or storm.** Each turn of a siege it holds with no relief near, a storm the odds allow is put off when
+  starving costs fewer men (`_starve_cheaper`): a garrison with no army inside, at most `STARVE_MAX_TURNS` 10 turns
+  from giving in (`CRules.siege_info`), the camp's loss until then (2 % a turn while the stores last, 5 % after)
+  plus `STARVE_TURN_PCT` 5 % a turn for the time, against the formula's expected loss of the storm with the kit built
+  so far. Counter `starve_prefs`.
+- **Holding a starving town.** Once the stores are out, a garrison with no army inside and no relief near is held
+  until it gives in: the patience rule (`SIEGE_PATIENCE`, storm at `SIEGE_ASSAULT_WIN` or lift) no longer fires there
+  (it used to lift a turn before the surrender: 1 starved town in 144 campaigns). Counter `starve_holds`.
+- **Another target.** As before: a walled target whose siege chance with the full kit is under `SIEGE_WIN` is not
+  laid siege to; the armies gather or go elsewhere.
+- **Measured** (72 x 60, format 10, the package with the palisade stormable): starved 12 % (Rome) / 5 % (West) of
+  walled captures (0 before) at `STARVE_TURN_PCT` 5 (West 7 % with the third pass's palisade garrison); at 6, 3 / 4 % (under the 5-15 % band); at 3 with the palisade
+  shut (the first pass), 16 / 24 %. Not built: recruiting grenadiers or guns for a walled target (the grenadier
+  draft of 2026-11-14 is not merged); the "siege first" estimate still counts the full kit without the fort rule; no
+  cheap path to bring kit with the first arrival at walls 1 (a lone blocked army already sits down and storms with
+  the ladders a turn later; the ram after one turn changes nothing, the formula's walls-1 kit columns being equal).
