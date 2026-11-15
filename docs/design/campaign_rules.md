@@ -2917,6 +2917,32 @@ characters and creatures of any such work are their authors' and are not used.
   buccaneers' long guns pick off the command caste, grenadiers go into the tunnels, whalers' harpoons bring down the
   big beasts, native scouts know the country and its old stories.
 
+**The third side: the lizardmen (the owner's, 2026-11-15).** "For a balanced third for the alien scenario, when the
+aliens show themselves, i want an underground lizardmen to emerge. They are much older than humanity but have remained
+hidden from them on purpose. They come to fight the horde and bring context to what they are. They should have ancient
+knowledge of the last time they were here." So: a people far older than humanity, living underground and hidden from
+it by choice; they emerge at the reveal, they fight the horde, and they are how the players learn what the horde is
+and what happened the last time.
+
+Proposals on the third side (the main session's, not yet the owner's decisions):
+- A triangle of kinds, so the three are balanced by being different: the horde is mass (endless, cheap, grows by
+  eating); the lizardmen are few, old and strong, cannot replace their losses, and know the enemy (its castes' weak
+  points, where nests lie, what its signs mean); the humans are numbers that can be raised again, with guns, walls
+  and ships.
+- Why they hid: the last time taught them that a crowded surface is what the horde comes to harvest. They survived by
+  going under; humanity's growth is what brought the horde back. That gives them a grievance as well as an alliance.
+- They bring knowledge, not victory: what they know is a few hundred thousand years old and the horde has changed, so
+  some of their counters fail and the players still have to find out. Their help has a price and their own aim (a
+  region burned, a town left as bait).
+- Signs of them in the first act, so the emergence is not a rescue from nowhere and the hidden phase has a second
+  mystery: the factions may take their signs for the threat and strike the wrong enemy first.
+- The door to them is the native factions: the feathered serpent of the Itza's own stories, and the same sinkholes;
+  the Europeans' first word for them is devils. The embassy to them is a faction specialty.
+- Grounded kit: stone, bronze, poison, fire and trained beasts, no ray guns; their edge is their bodies and what they
+  know. Cold blood as a real rule on the weather the game already has (slow in cold, rain and night).
+- In the playable-horde game they are the hunter the hidden nest fears before the reveal: the one opponent that knows
+  what to look for. Later a third seat of their own.
+
 **What today's mechanics already give it, and what to keep in mind while building them.**
 - Formed lines (battle_sim.md "Formed lines"): a line's order is its protection, and a horde is the enemy that only
   piles on. The swarm rule (built, off: it beats a pike front head-on) is the horde's core combat rule; its redesign
