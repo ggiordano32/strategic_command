@@ -2943,6 +2943,14 @@ Proposals on the third side (the main session's, not yet the owner's decisions):
 - In the playable-horde game they are the hunter the hidden nest fears before the reveal: the one opponent that knows
   what to look for. Later a third seat of their own.
 
+**Agreed (the owner, 2026-11-15).** "I like your proposals." The proposals above, on the horde and on the third side,
+stand as the agreed direction (still a direction, nothing scheduled). And a rule to hold every later piece of this
+against: the players unravel the story; it is not handed over. The owner: "the arrival of the ancients would dissrupt
+the player discovery, so i would like to keep it so the humans need to unravel the story, it isnt just handed over.
+That is a good critique and i want to keep it in our mind". So whatever the lizardmen know reaches the players in
+pieces they have to earn and test (partial, out of date, at a price), never as a briefing; a design that lets the
+ancients explain the horde on arrival fails this rule.
+
 **What today's mechanics already give it, and what to keep in mind while building them.**
 - Formed lines (battle_sim.md "Formed lines"): a line's order is its protection, and a horde is the enemy that only
   piles on. The swarm rule (built, off: it beats a pike front head-on) is the horde's core combat rule; its redesign
