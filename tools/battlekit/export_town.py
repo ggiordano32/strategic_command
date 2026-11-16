@@ -39,6 +39,10 @@ REGS = [
     ("awning", ACCENT),
     ("white", NONE), ("earth", NONE), ("rope", NONE), ("cask", NONE), ("clay", NONE), ("vine", NONE), ("bloom", NONE), ("gold", NONE),
     ("bronze", NONE), ("sack", NONE), ("water", NONE), ("floor", NONE), ("coral", NONE), ("render", NONE), ("arch", NONE), ("trim", ACCENT),
+    # plants (2026-11-16; the swatches with a cut-out shape carry it in the atlas's alpha: game/plant3d.gdshader)
+    ("canopy", NONE), ("canopy_dk", NONE), ("canopy_olive", NONE), ("canopy_pine", NONE), ("frond", NONE), ("banana", NONE), ("blade", NONE),
+    ("reed", NONE),
+    ("maize", NONE), ("bark", NONE), ("palmbark", NONE), ("agave", NONE),
 ]
 REG = {n: i for i, (n, _c) in enumerate(REGS)}
 CLASS = {n: c for n, c in REGS}
@@ -1292,6 +1296,244 @@ PIECES.update(VARIANTS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
+# plants (2026-11-16): model trees as a diorama's are made (a wire armature, clump foliage, flock), palms with cut-out fronds,
+# tufts of static grass. Origin at the foot; a tree's `box` gives the view its crown's radius. Keys "pl_*".
+DETAIL = 1.0   # 1.0 the full plant, 0.5 its light form (name + ".lo": a wood of thousands, a phone)
+
+
+def lump(m, ctr, rx, ry, rz, reg="canopy", seed=0, lat=4, lon=9, wob=0.11, under=0.55):
+    """A lump of clump foliage: a low rough ball, shaded round (its corners' normals point from its middle), its underside
+    drawn in to `under` of its height so it sits on its branch."""
+    rng = np.random.default_rng(seed)
+    c = Vector(ctr)
+    if DETAIL < 1.0:
+        lat, lon = 3, 6
+    if not hasattr(m, "nfix"):
+        m.nfix = {}
+    rings = []
+    for a in range(lat + 1):
+        th = math.pi * a / lat
+        ring = []
+        for b in range(lon):
+            ph = 2 * math.pi * (b + 0.5 * (a % 2)) / lon
+            k = 1.0 + rng.uniform(-wob, wob)
+            y = math.cos(th)
+            y = y if y > 0 else y * under
+            ring.append(c + Vector((rx * math.sin(th) * math.cos(ph) * k, ry * y * k, rz * math.sin(th) * math.sin(ph) * k)))
+        rings.append(ring)
+    for a in range(lat):
+        for b in range(lon):
+            p = [rings[a][b], rings[a][(b + 1) % lon], rings[a + 1][(b + 1) % lon], rings[a + 1][b]]
+            uv = C._win(rng, 0.5)
+            ids = [m.v(q, reg, uv[k][0], uv[k][1]) for k, q in enumerate(p)]
+            for q, idx in zip(p, ids):
+                d = (q - c)
+                m.nfix[idx] = Vector((d.x / rx, d.y / ry + 0.25, d.z / rz)).normalized()
+            if (m.p[ids[1]] - m.p[ids[0]]).cross(m.p[ids[2]] - m.p[ids[0]]).dot(p[0] + p[2] - c * 2) < 0:
+                ids = ids[::-1]
+            if a == 0:
+                m.tri(ids[0], ids[2], ids[3]) if (p[0] - p[1]).length < 1e-4 else m.quad(*ids)
+            else:
+                m.quad(*ids)
+
+
+def frond(m, base, az, length, rise=0.5, droop=0.9, width=1.0, reg="frond", seg=4, twist=0.0):
+    """A palm frond from `base` toward the azimuth `az`: it rises, arches and droops; a strip folded a little along its midrib,
+    the swatch's cut-out giving the leaflets."""
+    b = Vector(base)
+    d = Vector((math.cos(az), 0.0, math.sin(az)))
+    s_ = Vector((-math.sin(az), 0.0, math.cos(az)))
+    if DETAIL < 1.0:
+        seg = 2
+    pts = []
+    for k in range(seg + 1):
+        t = k / seg
+        out = length * (t - 0.12 * t * t)
+        up = length * (rise * math.sin(t * math.pi * 0.62) - droop * t * t * 0.55)
+        pts.append(b + d * out + Vector((0, up, 0)))
+    for k in range(seg):
+        t0, t1 = k / seg, (k + 1) / seg
+        w0 = width * (0.5 + 0.5 * math.sin(math.pi * min(t0 * 0.9 + 0.1, 1.0))) * 0.5
+        w1 = width * (0.5 + 0.5 * math.sin(math.pi * min(t1 * 0.9 + 0.1, 1.0))) * 0.5
+        sag0, sag1 = w0 * 0.3, w1 * 0.3
+        for sgn in (-1, 1):
+            a0, a1 = pts[k], pts[k + 1]
+            e0 = a0 + s_ * (sgn * w0) - Vector((0, sag0, 0))
+            e1 = a1 + s_ * (sgn * w1) - Vector((0, sag1, 0))
+            u_mid, u_edge = 0.5, (0.5 + 0.5 * sgn)
+            ids = [m.v(a0, reg, u_mid, t0), m.v(e0, reg, u_edge, t0), m.v(e1, reg, u_edge, t1), m.v(a1, reg, u_mid, t1)]
+            m.quad(*ids)
+
+
+def cross_card(m, at, w, h, reg, n=2, yaw=0.0, lean=0.0):
+    """Cut-out cards crossed on a spot (a tuft, a reed clump): n upright quads through one axis."""
+    b = Vector(at)
+    for k in range(n):
+        a = yaw + math.pi * k / n
+        r = Vector((math.cos(a), 0.0, math.sin(a))) * (w / 2)
+        t = Vector((math.sin(a) * lean, 1.0, -math.cos(a) * lean)) * h
+        ids = [m.v(b - r, reg, 0.0, 0.0), m.v(b + r, reg, 1.0, 0.0), m.v(b + r + t, reg, 1.0, 1.0), m.v(b - r + t, reg, 0.0, 1.0)]
+        m.quad(*ids)
+
+
+def b_pl_palm_a(m):             # a royal palm: a tall pale column swelling a little, a green crownshaft, a round head of fronds
+    h = 9.0
+    m.chain([(0, -0.4, 0), (0.03, 2.5, 0.0), (0.0, 5.5, 0.02), (0.02, h - 1.3, 0.0)], 0.62, "palmbark", sides=7, w1=0.4)
+    m.bar((0.02, h - 1.3, 0.0), (0.02, h, 0.0), 0.4, "canopy", sides=7, w1=0.26)
+    rng = np.random.default_rng(3)
+    nf = 11 if DETAIL >= 1.0 else 7
+    for k in range(nf):
+        az = 2 * math.pi * k / nf + rng.uniform(-0.15, 0.15)
+        frond(m, (0.02, h - 0.1, 0.0), az, rng.uniform(3.6, 4.4), rise=(0.75 if k % 3 == 0 else 0.42), droop=rng.uniform(0.7, 1.1), width=1.3)
+    frond(m, (0.02, h, 0.0), 0.4, 2.6, rise=1.5, droop=0.2, width=0.9)
+
+
+def b_pl_palm_b(m):             # a coconut palm: a slim grey trunk leaning and curving up, long drooping fronds, a cluster of nuts
+    pts = [(0, -0.4, 0), (0.5, 2.0, 0.1), (1.2, 4.2, 0.25), (1.6, 6.3, 0.3), (1.75, 8.0, 0.3)]
+    m.chain(pts, 0.5, "palmbark", sides=6, w1=0.3)
+    top = pts[-1]
+    rng = np.random.default_rng(5)
+    nf = 10 if DETAIL >= 1.0 else 7
+    for k in range(nf):
+        az = 2 * math.pi * k / nf + rng.uniform(-0.2, 0.2)
+        frond(m, top, az, rng.uniform(3.8, 4.8), rise=(0.6 if k % 2 == 0 else 0.3), droop=rng.uniform(1.0, 1.5), width=1.25)
+    for k in range(4):
+        a = 2 * math.pi * k / 4 + 0.4
+        lump(m, (top[0] + 0.3 * math.cos(a), top[1] - 0.45, top[2] + 0.3 * math.sin(a)), 0.2, 0.22, 0.2, "wood_dk", seed=k, lat=2, lon=5, wob=0.05, under=1.0)
+
+
+def b_pl_palm_c(m):             # a young palm or palmetto: a short stout stem, a spray of fronds from the ground up
+    m.bar((0, -0.3, 0), (0.05, 1.3, 0.0), 0.55, "palmbark", sides=6, w1=0.4)
+    rng = np.random.default_rng(7)
+    for k in range(9):
+        az = 2 * math.pi * k / 9 + rng.uniform(-0.2, 0.2)
+        frond(m, (0.05, 1.3, 0.0), az, rng.uniform(2.0, 2.8), rise=(0.9 if k % 2 == 0 else 0.5), droop=rng.uniform(0.5, 0.9), width=1.0)
+
+
+def _tree(m, seed, h, trunk_r, crowns, reg="canopy", lean=0.0, roots=0, bark="bark"):
+    """A broadleaf on a wire armature: a trunk, a limb to each crown lump, the lumps (x, y, z, rx, ry, rz)."""
+    rng = np.random.default_rng(seed)
+    fork = h * 0.42
+    m.chain([(0, -0.4, 0), (lean * 0.4, fork * 0.6, 0.0), (lean, fork, 0.0)], trunk_r * 2, bark, sides=6, w1=trunk_r * 1.4)
+    for k in range(roots):
+        a = 2 * math.pi * k / roots + 0.3
+        m.bar((math.cos(a) * trunk_r * 0.6, 1.3, math.sin(a) * trunk_r * 0.6), (math.cos(a) * trunk_r * 2.6, -0.3, math.sin(a) * trunk_r * 2.6), trunk_r * 0.9, bark,
+              sides=4, w1=trunk_r * 0.35)
+    for k, (x, y, z, rx, ry, rz) in enumerate(crowns):
+        m.bar((lean, fork, 0.0), (x * 0.8, y - ry * 0.35, z * 0.8), trunk_r * 0.9, bark, sides=4, w1=trunk_r * 0.4)
+        lump(m, (x, y, z), rx, ry, rz, reg if k % 3 else (reg if reg != "canopy" else "canopy_dk"), seed=seed * 7 + k)
+
+
+def b_pl_broad_a(m):            # a ceiba: a stout buttressed trunk, level limbs, a broad flat-topped crown
+    _tree(m, 11, 11.0, 0.55, [(-2.6, 8.6, 0.4, 2.6, 1.5, 2.4), (2.4, 9.0, -0.6, 2.8, 1.6, 2.6), (0.2, 9.8, 2.3, 2.5, 1.5, 2.4), (-0.3, 9.5, -2.5, 2.4, 1.4, 2.3),
+                                (0.0, 10.4, 0.0, 2.6, 1.5, 2.6)], roots=5)
+
+
+def b_pl_broad_b(m):            # a mango or sea grape: a short trunk, a dense round head
+    _tree(m, 13, 7.0, 0.36, [(-1.3, 4.6, 0.3, 2.0, 1.7, 1.9), (1.4, 4.9, -0.4, 2.1, 1.8, 2.0), (0.1, 5.2, 1.5, 1.9, 1.6, 1.9), (0.0, 6.2, -0.2, 2.2, 1.8, 2.1)])
+
+
+def b_pl_broad_c(m):            # a tall forest tree: a clean bole, a narrow head of three lumps
+    _tree(m, 17, 12.0, 0.34, [(0.5, 8.6, 0.2, 1.9, 1.7, 1.8), (-0.6, 10.2, -0.3, 2.0, 1.8, 1.9), (0.2, 11.8, 0.3, 1.6, 1.6, 1.6)], lean=0.3)
+
+
+def b_pl_bush_a(m):             # a bush: two low lumps
+    lump(m, (-0.4, 0.75, 0.1), 1.0, 0.85, 0.95, "canopy", seed=21, under=0.9)
+    lump(m, (0.55, 0.6, -0.2), 0.8, 0.7, 0.8, "canopy_dk", seed=22, under=0.9)
+
+
+def b_pl_bush_b(m):             # a flowering shrub (hibiscus, bougainvillea gone wild)
+    lump(m, (0.0, 0.8, 0.0), 1.05, 0.9, 1.0, "canopy", seed=25, under=0.9)
+    lump(m, (0.5, 1.15, 0.3), 0.55, 0.45, 0.5, "bloom", seed=26, lat=2, lon=6, under=0.9)
+    lump(m, (-0.55, 1.0, -0.3), 0.5, 0.4, 0.5, "bloom", seed=27, lat=2, lon=6, under=0.9)
+
+
+def b_pl_banana(m):             # a banana plant: a soft green stem, great torn leaves, one hanging
+    m.bar((0, -0.3, 0), (0.05, 1.9, 0.0), 0.36, "canopy", sides=6, w1=0.2)
+    rng = np.random.default_rng(31)
+    for k in range(7):
+        az = 2 * math.pi * k / 7 + rng.uniform(-0.2, 0.2)
+        frond(m, (0.05, 1.8, 0.0), az, rng.uniform(1.9, 2.6), rise=(1.0 if k % 2 == 0 else 0.55), droop=rng.uniform(0.5, 1.1), width=1.15, reg="banana", seg=3)
+
+
+def b_pl_agave(m):              # an agave: a rosette of stiff blue-green blades
+    rng = np.random.default_rng(35)
+    for k in range(11):
+        az = 2 * math.pi * k / 11
+        up = 0.9 if k % 2 == 0 else 0.45
+        tip = (math.cos(az) * (1.1 - up * 0.5), up * 1.1 + 0.1, math.sin(az) * (1.1 - up * 0.5))
+        m.bar((math.cos(az) * 0.12, 0.05, math.sin(az) * 0.12), tip, 0.26, "agave", sides=3, w1=0.02)
+
+
+def b_pl_tuft_a(m):             # a tuft of static grass
+    cross_card(m, (0, -0.03, 0), 0.9, 0.6, "blade", n=3)
+
+
+def b_pl_tuft_b(m):             # a taller, leaning tuft
+    cross_card(m, (0, -0.03, 0), 0.8, 0.9, "blade", n=2, yaw=0.5, lean=0.15)
+    cross_card(m, (0.25, -0.03, 0.1), 0.6, 0.5, "blade", n=2, yaw=1.3)
+
+
+def b_pl_reed(m):               # reeds at the water's edge
+    cross_card(m, (0, -0.05, 0), 1.3, 1.9, "reed", n=3)
+    cross_card(m, (0.5, -0.05, 0.3), 1.0, 1.5, "reed", n=2, yaw=0.7)
+
+
+def b_pl_maize(m):              # a hill of maize (a field's rows are these)
+    cross_card(m, (0, -0.03, 0), 1.1, 2.0, "maize", n=3)
+
+
+def b_pl_fern(m):               # undergrowth in a wood: a low spray of fronds
+    rng = np.random.default_rng(41)
+    for k in range(7):
+        az = 2 * math.pi * k / 7 + rng.uniform(-0.2, 0.2)
+        frond(m, (0, 0.05, 0), az, rng.uniform(0.8, 1.2), rise=0.8, droop=0.9, width=0.5, seg=2)
+
+
+def b_pl_pine(m):               # a stone pine (the Mediterranean's umbrella pine): a bare leaning trunk, a flat dark parasol
+    _tree(m, 51, 11.0, 0.34, [(-1.7, 9.4, 0.2, 2.3, 1.0, 2.1), (1.8, 9.6, -0.3, 2.4, 1.0, 2.2), (0.1, 10.0, 1.6, 2.2, 1.0, 2.1), (0.0, 10.3, -1.2, 2.5, 1.1, 2.3)],
+          reg="canopy_pine", lean=0.5)
+
+
+def b_pl_cypress(m):            # a cypress: a dark spire
+    m.bar((0, -0.4, 0), (0, 1.3, 0), 0.34, "bark", sides=5, w1=0.26)
+    lathe(m, (0.0, 1.0, 0.0), [(0.0, 0.0), (0.75, 0.5), (1.0, 2.0), (0.95, 4.2), (0.7, 6.4), (0.4, 8.2), (0.0, 9.6)], 8 if DETAIL >= 1.0 else 6, "canopy_pine", rep=3)
+
+
+def b_pl_olive(m):              # an olive: a twisted grey trunk forked low, a silver-green head
+    _tree(m, 71, 5.0, 0.4, [(-1.2, 3.2, 0.2, 1.7, 1.2, 1.6), (1.3, 3.5, -0.3, 1.8, 1.3, 1.7), (0.1, 4.0, 1.0, 1.6, 1.2, 1.5), (0.0, 4.3, -0.6, 1.5, 1.1, 1.5)],
+          reg="canopy_olive", lean=0.35)
+
+
+def b_pl_oak(m):                # an oak or plane: a thick trunk, a wide rounded head
+    _tree(m, 81, 9.0, 0.48, [(-2.0, 6.0, 0.3, 2.4, 1.9, 2.3), (2.1, 6.3, -0.5, 2.5, 2.0, 2.4), (0.2, 6.8, 2.0, 2.3, 1.9, 2.2), (-0.2, 6.6, -2.1, 2.2, 1.8, 2.2),
+                               (0.0, 8.0, 0.0, 2.7, 2.0, 2.6)], reg="canopy_dk")
+
+
+def _lo(fn):
+    def g(m):
+        global DETAIL
+        DETAIL = 0.5
+        try:
+            fn(m)
+        finally:
+            DETAIL = 1.0
+    return g
+
+
+PLANTS = {
+    "pl_palm_a": b_pl_palm_a, "pl_palm_b": b_pl_palm_b, "pl_palm_c": b_pl_palm_c, "pl_broad_a": b_pl_broad_a, "pl_broad_b": b_pl_broad_b,
+    "pl_broad_c": b_pl_broad_c, "pl_bush_a": b_pl_bush_a, "pl_bush_b": b_pl_bush_b, "pl_banana": b_pl_banana, "pl_agave": b_pl_agave,
+    "pl_tuft_a": b_pl_tuft_a, "pl_tuft_b": b_pl_tuft_b, "pl_reed": b_pl_reed, "pl_maize": b_pl_maize, "pl_fern": b_pl_fern,
+    "pl_pine": b_pl_pine, "pl_cypress": b_pl_cypress, "pl_olive": b_pl_olive, "pl_oak": b_pl_oak,
+}
+# the trees' light forms (fewer fronds and segments, coarser lumps: about a third of the triangles)
+PLANTS.update({k + ".lo": _lo(v) for k, v in list(PLANTS.items()) if k in ("pl_palm_a", "pl_palm_b", "pl_palm_c", "pl_broad_a", "pl_broad_b", "pl_broad_c",
+                                                                           "pl_banana", "pl_pine", "pl_cypress", "pl_olive", "pl_oak", "pl_bush_a", "pl_bush_b")})
+PIECES.update(PLANTS)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
 def paint_atlas(path):
     """The swatches, painted as a miniature is: a base coat, a dark wash in the joints, a dry-brushed highlight on the edges. In a
     swatch's array the row 0 is its top (v = 1)."""
@@ -1366,9 +1608,13 @@ def paint_atlas(path):
         a[(f >= 0.07) & (f < 0.14)] *= 1.1
         return a
 
-    def put(reg, arr):
+    def put(reg, arr, alpha=None):
         c, r = REG[reg] % COLS, REG[reg] // COLS
-        img[r * S:(r + 1) * S, c * S:(c + 1) * S, :3] = np.clip(arr, 0, 1)
+        # (v runs up a swatch, as the camp's atlas: a painting's top row is its v 1. Until 2026-11-16 the rows went in unturned and
+        # every decal stood on its head: the arches' round heads were at the bottom.)
+        img[r * S:(r + 1) * S, c * S:(c + 1) * S, :3] = np.clip(arr, 0, 1)[::-1]
+        if alpha is not None:
+            img[r * S:(r + 1) * S, c * S:(c + 1) * S, 3] = np.clip(alpha, 0, 1)[::-1]
 
     G = (0.85, 0.85, 0.85)   # the palette's parts are painted in this grey
     # --- the palette's parts
@@ -1391,8 +1637,8 @@ def paint_atlas(path):
     tones = (1.0 + r_.uniform(-0.1, 0.1, (rows_, cols_))).astype(np.float32)
     tl[:] = G
     tl *= (tone * tones[ky, np.floor(xx * cols_).astype(int)])[..., None]
-    tl *= (1.0 - 0.38 * np.clip((fy - 0.86) / 0.14, 0, 1))[..., None]                        # the shade under the course above's lip
-    tl *= (1.0 + 0.12 * np.clip((0.1 - fy) / 0.1, 0, 1))[..., None]                         # the lip itself
+    tl *= (1.0 - 0.38 * np.clip((0.14 - fy) / 0.14, 0, 1))[..., None]                        # the shade under the course above's lip
+    tl *= (1.0 + 0.12 * np.clip((fy - 0.9) / 0.1, 0, 1))[..., None]                         # the course's own lip, low on it
     tl *= (0.93 + 0.14 * noise(7, 12))[..., None]
     put("tile", tl + grain(0.015, 13))
     tr = np.empty((S, S, 3), np.float32)
@@ -1496,6 +1742,76 @@ def paint_atlas(path):
     inside = (np.abs(xx - 0.5) < 0.36) & ((yy > 0.42) | (((xx - 0.5) / 0.36) ** 2 + ((0.42 - yy) / 0.34) ** 2 < 1.0))
     ar[inside] = (0.08, 0.07, 0.08)
     put("arch", ar)
+    # --- plants. In a cut-out swatch the row 0 is the leaf's tip (v = 1) and the last row its stalk (v = 0).
+    def dabs(c0, c1, c2, seed, dark=(0.10, 0.17, 0.08)):
+        a = np.empty((S, S, 3), np.float32)
+        a[:] = dark
+        n1, n2, n3 = noise(38, seed), noise(57, seed + 1), noise(23, seed + 2)
+        a[:] = np.array(c0, np.float32) * 0.8
+        a[n1 > 0.40] = c0
+        a[(n1 > 0.50) & (n2 > 0.42)] = c1
+        a[(n2 > 0.64) & (n3 > 0.45)] = c2
+        a[(n1 < 0.24) & (n3 < 0.5)] = dark
+        return a * (0.92 + 0.16 * noise(6, seed + 3))[..., None] + grain(0.02, seed + 4)
+    put("canopy", dabs((0.20, 0.38, 0.14), (0.30, 0.50, 0.18), (0.46, 0.62, 0.24), 201))
+    put("canopy_dk", dabs((0.14, 0.30, 0.13), (0.20, 0.40, 0.16), (0.32, 0.50, 0.20), 211, dark=(0.07, 0.13, 0.07)))
+    put("canopy_olive", dabs((0.36, 0.42, 0.30), (0.48, 0.54, 0.40), (0.62, 0.66, 0.52), 221, dark=(0.18, 0.22, 0.16)))
+    pn = dabs((0.12, 0.27, 0.16), (0.17, 0.34, 0.19), (0.26, 0.44, 0.24), 231, dark=(0.06, 0.12, 0.08))
+    pn *= (0.86 + 0.28 * np.abs(np.sin((xx + yy * 0.4) * 60.0)))[..., None]                 # needles lie one way
+    put("canopy_pine", pn)
+    w_ = 1.0 - yy                                                                          # 0 at the stalk, 1 at the tip
+    ax = np.abs(xx - 0.5)
+    half = 0.47 * np.clip(np.sin(math.pi * np.clip(w_ * 0.93 + 0.05, 0, 1)), 0, 1) ** 0.55
+    leaflet = ((w_ * 17.0 + ax * 7.0) % 1.0) < 0.6
+    al = ((ax < half) & leaflet) | (ax < 0.035)
+    fr = np.empty((S, S, 3), np.float32)
+    fr[:] = (0.20, 0.40, 0.14)
+    fr *= (0.82 + 0.5 * ax / 0.5)[..., None] * (0.9 + 0.2 * w_)[..., None]
+    fr[ax < 0.035] = (0.52, 0.56, 0.26)
+    put("frond", fr + grain(0.015, 241), al.astype(np.float32))
+    half = 0.44 * np.clip(np.sin(math.pi * np.clip(w_ * 0.9 + 0.08, 0, 1)), 0, 1) ** 0.7
+    tear = (((w_ * 9.0 + ax * 1.5) % 1.0) < 0.07) & (ax > half * 0.45)
+    al = ((ax < half) & ~tear) | ((ax < 0.04) & (w_ < 0.9))
+    bn = np.empty((S, S, 3), np.float32)
+    bn[:] = (0.34, 0.56, 0.20)
+    bn *= (0.86 + 0.2 * (((w_ * 26.0 + ax * 4.0) % 1.0) < 0.5))[..., None]
+    bn[ax < 0.04] = (0.62, 0.70, 0.34)
+    put("banana", bn + grain(0.015, 243), al.astype(np.float32))
+
+    def blades(seed, n, tall, wide, col0, col1, heads=None, wbase=0.03):
+        r = np.random.default_rng(seed)
+        a = np.empty((S, S, 3), np.float32)
+        a[:] = col0
+        al_ = np.zeros((S, S), np.float32)
+        for _ in range(n):
+            x0 = 0.5 + r.uniform(-0.1, 0.1)
+            x1 = 0.5 + r.uniform(-wide, wide)
+            h = r.uniform(tall * 0.6, tall)
+            bend = r.uniform(-0.12, 0.12)
+            wb = wbase * r.uniform(0.7, 1.2)
+            t = np.clip(w_ / h, 0, 1)
+            cx_ = x0 + (x1 - x0) * t + bend * np.sin(t * math.pi)
+            mk = (np.abs(xx - cx_) < wb * (1.02 - t)) & (w_ < h)
+            al_[mk] = 1.0
+            tone = r.uniform(0.85, 1.15)
+            a[mk] = (np.array(col0, np.float32) * (1 - t[mk])[..., None] + np.array(col1, np.float32) * t[mk][..., None]) * tone
+            if heads is not None and r.uniform() < 0.6:
+                hd = ((xx - x1 - bend * 0.0) / 0.022) ** 2 + ((w_ - h) / 0.07) ** 2 < 1.0
+                al_[hd] = 1.0
+                a[hd] = heads
+        return a + grain(0.012, seed + 1), al_
+    put("blade", *blades(251, 13, 0.95, 0.42, (0.22, 0.40, 0.14), (0.56, 0.62, 0.26)))
+    put("reed", *blades(261, 9, 0.98, 0.3, (0.30, 0.42, 0.18), (0.62, 0.60, 0.30), heads=(0.40, 0.27, 0.14), wbase=0.02))
+    put("maize", *blades(271, 7, 0.98, 0.46, (0.30, 0.48, 0.16), (0.50, 0.62, 0.22), heads=(0.80, 0.70, 0.36), wbase=0.05))
+    bk = planks((0.36, 0.31, 0.25), 14, vert=True, seed=281, jit=0.14, seam=0.6)
+    put("bark", bk * (0.9 + 0.2 * noise(9, 282))[..., None])
+    pb = coat((0.52, 0.47, 0.38), blot=0.06, seed=291)
+    pb *= (0.80 + 0.2 * (((yy * 14.0) % 1.0) > 0.18))[..., None]                                # the scars of fallen fronds, ring on ring
+    put("palmbark", pb)
+    ag = np.empty((S, S, 3), np.float32)
+    ag[:] = (0.34, 0.50, 0.42)
+    ag *= (0.8 + 0.3 * (1.0 - yy))[..., None] * (0.9 + 0.2 * np.abs(xx - 0.5) / 0.5)[..., None]
+    put("agave", ag + grain(0.012, 295))
     im = bpy.data.images.new("town3d", S * COLS, S * RWS, alpha=True)
     im.colorspace_settings.name = "Non-Color"
     im.pixels[:] = img[::-1].ravel()
@@ -1508,6 +1824,8 @@ def export(key, out):
     m = M()
     PIECES[key](m)
     nrm, ao = m.finish()
+    for i, nv in getattr(m, "nfix", {}).items():
+        nrm[i] = nv
     V, Nn, UV, Cc, A = [], [], [], [], []
     lo, hi = Vector((1e9, 1e9, 1e9)), Vector((-1e9, -1e9, -1e9))
     for i, p in enumerate(m.p):

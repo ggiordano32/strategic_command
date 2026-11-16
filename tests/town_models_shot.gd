@@ -75,8 +75,13 @@ func _initialize() -> void:
 	mat.set_shader_parameter("pal_r", PackedVector3Array(BattleKit.PAL_R))
 	mat.set_shader_parameter("pal_g", PackedVector3Array(BattleKit.PAL_G))
 	mat.set_shader_parameter("pal_b", PackedVector3Array(BattleKit.PAL_B))
+	var pmat := ShaderMaterial.new()   # (the plants: the same with the atlas's cut-out, game/plant3d.gdshader)
+	pmat.shader = load("res://game/plant3d.gdshader")
+	for prm in ["kit_tex", "stone_tint", "pal_r", "pal_g", "pal_b"]:
+		pmat.set_shader_parameter(prm, mat.get_shader_parameter(prm))
 	var ld := -lamp.global_transform.basis.z
 	mat.set_shader_parameter("key_dir", -ld)
+	pmat.set_shader_parameter("key_dir", -ld)
 	var i := 0
 	for k in keys:
 		if not models.has(k):
@@ -94,7 +99,7 @@ func _initialize() -> void:
 			mm.set_instance_custom_data(0, Color(float(c), 0, 0, 0))
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
-			mi.material_override = mat
+			mi.material_override = pmat if str(k).begins_with("pl_") else mat
 			world.add_child(mi)
 			if men:
 				var man := MeshInstance3D.new()
