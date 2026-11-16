@@ -3308,6 +3308,109 @@ PI = {
 }
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# the native towns of the West: the Itza of Tayasal ("it_": pole-and-thatch houses with rounded ends on low stone platforms, the
+# walls limewashed, as the Maya build still) and the Miskito of the coast ("mi_": houses on posts over the wet ground, palm thatch
+# to the floor's edge, a dugout drawn up beside). On the oppidum kit's pieces: hut_round, hut_thatch, longhouse.
+def oval(lx, lz, r=1.0, n=14):
+    return [(lx * r * math.cos(2 * math.pi * k / n), lz * r * math.sin(2 * math.pi * k / n)) for k in range(n)]
+
+
+def maya_house(m, lx, lz, h=2.1, plat=0.45, doors=1, dado=False, rise=None, n=14):
+    """A Maya house, lx by lz half-lengths: an oval stone platform, a limewashed wattle wall, a steep thatch roof to a short ridge."""
+    lathe(m, (0, 0, 0), [(1.14, -SKIRT), (1.1, plat)], n, "stone_rough", rep=4, sx=lx, sz=lz)
+    pave(m, [oval(lx, lz, 1.1, n)], plat, reg="stone")
+    lathe(m, (0, 0, 0), [(0.92, plat), (0.92, plat + h)], n, "plaster", rep=4, sx=lx, sz=lz)
+    if dado:
+        lathe(m, (0, 0, 0), [(0.93, plat), (0.93, plat + 0.6)], n, "trim", rep=4, sx=lx, sz=lz)
+    rise = rise or min(lx, lz) * 1.25
+    y0 = plat + h - 0.35
+    lathe(m, (0, 0, 0), [(1.16, y0), (0.72, y0 + rise * 0.55), (0.3, y0 + rise * 0.95), (0.0, y0 + rise)], n, "thatch", rep=4, sx=lx, sz=lz)
+    lathe(m, (0, 0, 0), [(1.16, y0), (1.12, y0 - 0.12), (0.9, y0 - 0.05)], n, "thatch", rep=4, sx=lx, sz=lz)
+    m.bar((-lx * 0.34, y0 + rise * 0.97, 0.0), (lx * 0.34, y0 + rise * 0.97, 0.0), 0.3, "thatch", sides=5)
+    for k in range(doors):
+        x = 0.0 if doors == 1 else (-lx * 0.5 + lx * k / (doors - 1))
+        zz = -lz * 0.92 * math.sqrt(max(0.05, 1 - (x / (lx * 0.92)) ** 2))
+        decal(m, (x, plat + 0.9, zz), 0.95, 1.8, FRONT, "dark", 0.05)
+        box(m, x - 0.6, x + 0.6, plat + 1.8, plat + 1.95, zz - 0.12, zz + 0.05, "wood_dk")
+    for q in range(2):                                        # the step up
+        box(m, -0.9 - 0.2 * q, 0.9 + 0.2 * q, -0.3, plat - 0.15 - 0.15 * q, -lz * 1.1 - 0.35 - 0.3 * q, -lz * 1.1 - 0.05 - 0.3 * q, "stone")
+
+
+def b_it_hut_round(m):
+    maya_house(m, 3.1, 2.6)
+    pot(m, (2.2, 0.0, -3.2), 0.3, 0.6, plant=False)
+    lathe(m, (-2.3, 0.0, -3.3), [(0.42, 0.0), (0.5, 0.12), (0.5, 0.2), (0.3, 0.2)], 8, "stone", rep=2)     # a metate's stone
+
+
+def b_it_hut_thatch(m):
+    maya_house(m, 3.9, 2.7, h=2.2)
+    # the cook house: an open lean-to at the end
+    for z in (-1.6, 1.6):
+        m.bar((5.4, -0.2, z), (5.4, 1.9, z), 0.12, "wood_dk", sides=4)
+    fill(m, [(3.3, 2.7, -2.0), (5.7, 1.9, -2.0), (5.7, 1.9, 2.0), (3.3, 2.7, 2.0)], "thatch", out=(4.5, 0, 0), udir=(0, 0, 1))
+    lathe(m, (4.7, 0.0, 0.0), [(0.4, 0.0), (0.4, 0.15), (0.2, 0.15)], 6, "stone_dk", rep=2)
+    pot(m, (4.7, 0.15, 0.0), 0.26, 0.4, plant=False)
+    pot(m, (-2.6, 0.0, -3.4), 0.3, 0.6, plant=False)
+
+
+def b_it_longhouse(m):          # the council house (popol nah): a long hall on a higher platform with a broad stair, the wall painted
+    # in the accent colour below, three doorways, a stela before it
+    lx, lz, plat = 7.9, 3.1, 1.0
+    maya_house(m, lx, lz, h=2.5, plat=plat, doors=3, dado=True, rise=4.2, n=18)
+    stair_z(m, 2.4, -lz * 1.1 - 2.2, -lz * 1.1 + 0.1, plat, cheek="stone_rough", rail=0.45)
+    block(m, -6.0, -5.2, -SKIRT, 2.3, -5.6, -5.3, "stone")
+    lathe(m, (5.6, -0.3, -5.4), [(0.7, 0.0), (0.7, 0.8), (0.55, 0.8)], 8, "stone", rep=2)
+
+
+def stilt_house(m, w, d, floor=1.3, wall=1.5, veranda=0.0, seed=0, canoe=True):
+    """A Miskito house: a floor of split palm on posts, low walls of cane under a steep palm thatch that comes down past them, a
+    notched log for a stair."""
+    rng = np.random.default_rng(seed)
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    nx, nz = max(2, int(w / 2.6)) + 1, max(2, int(d / 2.6)) + 1
+    for i in range(nx):
+        for j in range(nz):
+            x, z = lerp(x0 + 0.2, x1 - 0.2, i / (nx - 1)), lerp(z0 + 0.2, z1 - 0.2, j / (nz - 1))
+            edge = i in (0, nx - 1) or j in (0, nz - 1)
+            m.bar((x, -0.3, z), (x, floor + (wall + 0.2 if edge else 0.0), z), 0.2, "wood_dk", sides=5)
+    C.deck(m, x0, x1, z0 - veranda, z1, floor, "wood_grey", rep=max(2, int(w / 2.4)))
+    zb = z0
+    for a, b in [((x0, zb), (x1, zb)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, zb)), ((x1, zb), (x1, z1))]:
+        fill(m, [(a[0], floor, a[1]), (b[0], floor, b[1]), (b[0], floor + wall, b[1]), (a[0], floor + wall, a[1])], "thatch", out=(0, floor + 1, (zb + z1) / 2),
+             size=(1.6, 1.6))
+        fill(m, [(a[0], floor, a[1]), (b[0], floor, b[1]), (b[0], floor + wall, b[1]), (a[0], floor + wall, a[1])], "wood_grey",
+             out=(a[0] * 3 + b[0] * 3, floor + 1, a[1] * 3 + b[1] * 3), size=(1.2, 2.4))
+    decal(m, (0.0, floor + 0.85, zb), 0.9, 1.6, FRONT, "dark", 0.05)
+    thatch_hip(m, x0 - 0.3, x1 + 0.3, z0 - veranda - 0.3, z1 + 0.3, floor + wall + 0.15, min(w, d + veranda) * 0.52, eave=0.75)
+    if veranda:
+        for x in (x0 + 0.2, x1 - 0.2):
+            m.bar((x, -0.3, z0 - veranda + 0.15), (x, floor + wall + 0.1, z0 - veranda + 0.15), 0.16, "wood_dk", sides=5)
+    zs = z0 - veranda
+    m.bar((0.6, -0.2, zs - 1.5), (0.6, floor + 0.05, zs + 0.1), 0.3, "wood", sides=5)                 # the notched log
+    if canoe:
+        sub = M()
+        hull(sub, 5.2, 0.85, 0.42, ns=6, na=4, low="wood_dk", up="wood_dk", deck_reg="dark")
+        put(m, sub, (x1 + 1.3, 0.38, 0.4), yaw=math.pi / 2 + rng.uniform(-0.3, 0.3), roll=0.12)
+    m.bar((x0 - 0.9, -0.2, z0 + 0.5), (x0 - 0.9, 2.0, z0 + 0.5), 0.1, "wood_dk", sides=4)             # a rack of drying fish
+    m.bar((x0 - 0.9, -0.2, z0 + 2.3), (x0 - 0.9, 2.0, z0 + 2.3), 0.1, "wood_dk", sides=4)
+    m.bar((x0 - 0.9, 1.9, z0 + 0.4), (x0 - 0.9, 1.9, z0 + 2.4), 0.06, "wood", sides=3)
+    for k in range(5):
+        tri(m, [(x0 - 0.9, 1.87, z0 + 0.6 + 0.36 * k), (x0 - 0.9, 1.87, z0 + 0.78 + 0.36 * k), (x0 - 0.9, 1.4, z0 + 0.69 + 0.36 * k)], "sack", both=True)
+
+
+NATIVE = {
+    "it_hut_round": b_it_hut_round, "it_hut_thatch": b_it_hut_thatch, "it_longhouse": b_it_longhouse,
+    "it_hut_round.b": lambda m: maya_house(m, 2.9, 2.9, h=2.0, rise=3.9),
+    "it_hut_thatch.b": lambda m: maya_house(m, 3.9, 2.8, h=2.2, dado=True),
+    "mi_hut_round": lambda m: stilt_house(m, 5.4, 5.0, seed=901),
+    "mi_hut_thatch": lambda m: stilt_house(m, 6.4, 4.6, veranda=1.4, seed=903),
+    "mi_longhouse": lambda m: stilt_house(m, 14.6, 5.6, floor=1.5, wall=1.7, veranda=1.4, seed=905),
+    "mi_hut_round.b": lambda m: stilt_house(m, 5.4, 5.0, floor=1.0, seed=907, canoe=False),
+    "mi_hut_thatch.b": lambda m: stilt_house(m, 6.4, 4.6, veranda=1.4, floor=1.6, seed=909, canoe=False),
+}
+
+
 def _turned(fn):
     """The piece turned half round: a landmark's -z is the side the plan turns to the town, so a harbour fort built here with the
     water at -z shows the town its gate."""
@@ -3361,6 +3464,7 @@ PIECES.update(EN)
 PIECES.update(FR)
 PIECES.update(NL)
 PIECES.update(PI)
+PIECES.update(NATIVE)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
