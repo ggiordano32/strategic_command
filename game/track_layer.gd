@@ -13,6 +13,7 @@ const BattleSim := preload("res://sim/battle_sim.gd")
 const PrintLayer := preload("res://game/print_layer.gd")
 const UT := preload("res://sim/unit_types.gd")
 const MapGen := preload("res://sim/mapgen.gd")
+const Ground2 := preload("res://game/ground2.gd")
 
 const TEX_PPM := 2.0           # texels per metre (1 px per 0.5 m)
 const MAX_PX := 2048           # the texture's longest side (a big field gets fewer texels per metre)
@@ -81,7 +82,9 @@ func setup(p_sim, p_px_per_m: float, mat: ShaderMaterial, p_viewer_side := -1) -
 		return
 	vp = SubViewport.new()
 	vp.size = Vector2i(maxi(int(_size_px.x * _sc), 1), maxi(int(_size_px.y * _sc), 1))
-	vp.transparent_bg = false
+	# (the ground pass: the target's clear colour is the project's (0.09, 0.098, 0.09), not black: every texel read as a faint track and the
+	# board shader let a brown speck through wherever its noise threshold dipped; transparent clears to 0. The flat views keep the old target.)
+	vp.transparent_bg = Ground2.enabled()
 	vp.disable_3d = true
 	vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE
 	vp.render_target_update_mode = SubViewport.UPDATE_ONCE   # (the first update clears it to black: no marks)

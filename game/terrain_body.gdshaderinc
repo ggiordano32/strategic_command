@@ -66,6 +66,17 @@ uniform bool splat_on = false;
 uniform sampler2DArray tile_array : filter_linear_mipmap, repeat_enable;
 uniform vec3 grass_mean = vec3(0.39, 0.49, 0.235);
 uniform float splat_sat = 1.0;
+// The ground pass (game/ground2.gd; the 3D view on High only, false everywhere else so the flat views and Low draw as before): the array
+// holds eight 512 px tiles at their true scale (0 grass or dry, 1 dirt, 2 rock, 3 sand, 4 plough, 5 cobble, 6 flag, 7 litter), the grass reads as
+// flock close up, the tracks layer's leak is gated, the woods' floor can be litter instead of the lit crown discs (crown_discs 0.0).
+uniform bool ground2 = false;
+uniform bool g2_streets = false;      // the street texture (terrain3d.gdshader) paints the streets and the plaza: the vegmap's road / plaza channel stays quiet
+uniform float crown_discs = 1.0;      // 1.0 the lit crown discs and their shadows (as before); 0.0 none: the litter floor under the wood (the plant models stand there)
+const float G2_S8 = 8.0;              // metres a tile repeats over: grass, dry, sand, plough, litter
+const float G2_S6 = 6.0;              // ... dirt, cobble, flag, rock
+const vec3 G2_SAND_MEAN = vec3(0.80, 0.72, 0.53);
+const vec3 G2_ROCK_MEAN = vec3(0.46, 0.445, 0.40);
+const float G2_DIRT_K = 1.49;         // the old dirt tile's mean (0.487) x 2 over the new one's (0.654): streets and trodden ground keep their tone
 // The painterly ground (2026-10-27): grass and earth patches in two octaves (one on Low), a brushed grain
 // along the hill shade's light, and the woods' canopy drawn as clumped crowns (rounded clusters whose size
 // follows the vegetation density, each with a soft shadow to the lower right and a darker scalloped rim).
@@ -127,6 +138,13 @@ float vnoise(vec2 p) {
 	float c = hash12(i + vec2(0.0, 1.0));
 	float d = hash12(i + vec2(1.0, 1.0));
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+// The edge wobble the ground pass cuts a soft zone field with, in metres (about +-0.6): two octaves, 1.2 m and 0.35 m.
+float g2_wob(vec2 wm) {
+	float a = vnoise(wm / 1.2 + vec2(3.7, 1.9));
+	float b = vnoise(wm / 0.35 + vec2(9.1, 4.3));
+	return ((a - 0.5) * 0.65 + (b - 0.5) * 0.35) * 1.2;
 }
 
 // Flock: short specks of coloured fibre on the board, a colour multiplier. The cell is snapped to an octave of
@@ -255,8 +273,19 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 	col *= 1.0 + grain;
 	bool splat = splat_on && !low;
 	if (splat) {
-		vec3 gt = texture(tile_array, vec3(wm / 64.0, 0.0)).rgb;
-		col *= mix(vec3(1.0), clamp(gt / grass_mean, vec3(0.55), vec3(1.55)), 0.85);
+		if (ground2) {
+			// flock: the tile's own detail within a pixel of 0.12 m, the old brightness ratio past 0.5 m, the palette's tint on both;
+			// a second read of the layer at 3.7 x the scale turned 30 degrees (35 %) hides the 8 m repeat
+			vec3 gt = texture(tile_array, vec3(wm / G2_S8, 0.0)).rgb;
+			vec2 wr2 = vec2(wm.x * 0.8660 - wm.y * 0.5, wm.x * 0.5 + wm.y * 0.8660) / (G2_S8 * 3.7);
+			gt = mix(gt, texture(tile_array, vec3(wr2, 0.0)).rgb, 0.35);
+			vec3 far_c = col * mix(vec3(1.0), clamp(gt / grass_mean, vec3(0.55), vec3(1.55)), 0.85);
+			vec3 near_c = gt * (0.4 + 0.6 * col / grass_mean);
+			col = mix(far_c, near_c, 1.0 - smoothstep(0.12, 0.5, mpp));
+		} else {
+			vec3 gt = texture(tile_array, vec3(wm / 64.0, 0.0)).rgb;
+			col *= mix(vec3(1.0), clamp(gt / grass_mean, vec3(0.55), vec3(1.55)), 0.85);
+		}
 	}
 	float contour_k = 1.0;
 	highp float hm_w = 0.0;
@@ -288,6 +317,9 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 	vec2 wgr = vec2(dFdx(wr), dFdy(wr));
 	if (veg_on) {
 		vec4 v = texture(vegmap, world / veg_size_px);
+		if (ground2 && g2_streets) {
+			v.a = 0.0;
+		}
 		float wd = texture(woodmap, world / veg_size_px).r;
 		// Forest floor: darker and a little greener under the trees.
 		col = mix(col, wood_col, wd * 0.55);
@@ -300,7 +332,7 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 			if (felt_m > 0.0 || dpx > -3.0) {
 				float fib = hash12(floor(wm / max(0.12, mpp * 1.2)) + vec2(9.1, 2.7));
 				vec3 fc = felt_col * (0.9 + 0.2 * fib) * (0.85 + 0.3 * n2) * (1.0 + 0.5 * clamp(wd - 0.2, 0.0, 0.3));
-				col = mix(col, fc, felt_m * 0.9);
+				col = mix(col, fc, felt_m * (ground2 && crown_discs < 0.5 ? 0.9 * 0.4 : 0.9));
 				float rim = (1.0 - smoothstep(0.8, 2.2, dpx)) * felt_m;
 				col = mix(col, fc * 1.9 + vec3(0.03), rim * 0.55);
 				col *= 1.0 - 0.28 * (1.0 - felt_m) * (1.0 - smoothstep(0.0, 3.0, -dpx)) * step(-3.0, dpx);
@@ -309,7 +341,13 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		float vgate = smoothstep(0.04, 0.14, wd);
 		vec2 sh_off = vec2(1.5, 1.7);  // metres, the shadow falls to the lower right
 		float vr_s = low ? 0.0 : texture(woodmap, (world - sh_off * ppm) / veg_size_px).r;
-		if (wd > 0.03 || vr_s > 0.03) {
+		if (ground2 && crown_discs < 0.5 && splat) {
+			// The wood's floor without the discs: the litter tile by the drawn density, an edge cut by the wobble that fades out in about 3 m
+			float lw = smoothstep(0.015, 0.10, wd + g2_wob(wm) * 0.03);
+			vec3 lt = texture(tile_array, vec3(wm / G2_S8, 7.0)).rgb;
+			col = mix(col, lt * (0.94 + 0.12 * n2), lw * 0.6);
+		}
+		if ((wd > 0.03 || vr_s > 0.03) && (crown_discs > 0.5 || !ground2)) {
 			// Crowns: rounded clusters sized by the density, shadow to the lower right, a darker scalloped rim.
 			vec4 cw = crown_at(wm, wd);
 			float cm = smoothstep(-0.12, 0.3, cw.x) * smoothstep(0.27, 0.40, wd);  // discs only where the sim's density is real wood
@@ -331,7 +369,7 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		vec3 pv = pave_col * worn;
 		vec3 pl = pave_col * 1.12 * (0.92 + 0.16 * n3);
 		if (splat && (v.g > 0.02 || v.a > 0.02)) {
-			vec3 dt = texture(tile_array, vec3(wm / 24.0, 1.0)).rgb * 2.0;
+			vec3 dt = ground2 ? texture(tile_array, vec3(wm / G2_S6, 1.0)).rgb * G2_DIRT_K : texture(tile_array, vec3(wm / 24.0, 1.0)).rgb * 2.0;
 			pv = dt * pave_col * 0.95 * worn;
 			pl = dt * pave_col * 1.0 * (0.92 + 0.16 * n3);
 		}
@@ -353,6 +391,10 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 			pv = mix(col, pv, 0.6 + 0.35 * trod_floor);
 			trod = clamp(v.g * tw * (1.0 + 0.5 * trod_floor), 0.0, 1.0) * (splat ? 0.7 + 0.25 * trod_floor : 0.45 + 0.4 * trod_floor);
 		}
+		if (ground2) {
+			// the 4 m trodden cells must not show at close range: the edge is cut by the wobble, not by the cell's blur
+			trod *= clamp((v.g - 0.10 - g2_wob(wm) * 0.18) / 0.22, 0.0, 1.0);
+		}
 		col = mix(col, pv, trod);
 		// (The native lesson's village: its plaza and streets beaten earth, paler than the floor, not grey.)
 		pl = mix(pl, vec3(0.70, 0.58, 0.42) * (0.92 + 0.16 * n3), 0.65 * trod_floor);
@@ -360,7 +402,7 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		// Fields: straw-coloured strips (ploughed earth with the splatted ground).
 		float strip = 0.85 + 0.15 * step(0.5, fract(world.y / 30.0));
 		if (splat && v.b > 0.02) {
-			vec3 pt = texture(tile_array, vec3(wm / 32.0, 4.0)).rgb * 1.25;
+			vec3 pt = texture(tile_array, vec3(wm / (ground2 ? G2_S8 : 32.0), 4.0)).rgb * 1.25;
 			col = mix(col, pt * strip, v.b * 0.8);
 		} else {
 			col = mix(col, field_col * strip * (0.92 + 0.16 * n2), v.b * 0.55);
@@ -414,7 +456,8 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		rock_o = rock;
 		vec3 rc = rock_col * (0.88 + 0.24 * n3);
 		if (splat && rock > 0.02) {
-			rc = texture(tile_array, vec3(wm / 24.0, 2.0)).rgb * (rock_col / vec3(0.5)) * 0.95;
+			rc = ground2 ? texture(tile_array, vec3(wm / G2_S6, 2.0)).rgb * (rock_col / G2_ROCK_MEAN) * 0.95
+				: texture(tile_array, vec3(wm / 24.0, 2.0)).rgb * (rock_col / vec3(0.5)) * 0.95;
 		}
 		col = mix(col, rc * (1.0 + shade_k * shade * 0.8), rock * 0.78);
 		// Contours at h_base + (k + 0.5) * minor_m: the plain (the commonest
@@ -525,11 +568,14 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 				vec3 dirt = vec3(0.34, 0.265, 0.15) * (1.0 - 0.3 * damp) * (0.85 + 0.3 * n2);   // (wet brown earth)
 				dirt *= 1.0 - 0.28 * wx_surf.z;   // (the weather pass: mud is darker)
 				dirt = mix(dirt, vec3(0.62, 0.6, 0.6), wx_surf.y * 0.55);   // (trodden snow: slush, greyer than the earth)
+				// (the ground pass: where the marks are nearly zero nothing shows; the old threshold let a speck through wherever it dipped to 0)
+				float mk_gate = ground2 ? smoothstep(0.03, 0.09, max(mk.r, max(mk.g, mk.b))) : 1.0;
+				wear *= mk_gate;
 				col = mix(col, dirt, wear * (0.5 + 0.3 * far_k));   // (a faint wear near, where the prints read; the far look)
 				float rut = smoothstep(0.1, 0.6, mk.g) * 0.85;
 				col = mix(col, dirt * 0.7, rut);
 				float clod = low ? 0.0 : step(0.62, hash12(floor(wm / 0.45) + vec2(3.3, 8.8)));   // (dark clods of turned earth)
-				float hoof = smoothstep(thr - 0.1, thr + 0.1, mk.b * bare) * (0.4 + 0.45 * far_k);   // (fainter near: the hoof prints carry it)
+				float hoof = smoothstep(thr - 0.1, thr + 0.1, mk.b * bare) * (0.4 + 0.45 * far_k) * mk_gate;   // (fainter near: the hoof prints carry it)
 				col = mix(col, mix(dirt * 1.05, dirt * 0.58, clod), hoof);
 			}
 		}
@@ -562,7 +608,8 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		float w2 = clamp(wet * (0.75 + 0.6 * n3), 0.0, 1.0) * (1.0 - sea) * (1.0 - ford);
 		vec3 sc = sand_col * (0.9 + 0.2 * n2);
 		if (splat) {
-			sc = texture(tile_array, vec3(wm / 20.0, 3.0)).rgb * (sand_col / vec3(0.76, 0.685, 0.49));
+			sc = ground2 ? texture(tile_array, vec3(wm / G2_S8, 3.0)).rgb * (sand_col / G2_SAND_MEAN)
+				: texture(tile_array, vec3(wm / 20.0, 3.0)).rgb * (sand_col / vec3(0.76, 0.685, 0.49));
 		}
 		col = mix(col, sc, w2 * 0.8);
 		col *= 1.0 - 0.18 * w2;

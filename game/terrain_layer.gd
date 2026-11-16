@@ -30,6 +30,7 @@ const BattleLook := preload("res://game/battle_look.gd")
 const BoardView := preload("res://game/board_view.gd")
 const TuftLayer := preload("res://game/tuft_layer.gd")
 const TerrainNodes := preload("res://game/terrain_nodes.gd")
+const Ground2 := preload("res://game/ground2.gd")
 const NODE_M := 2.0                       # texture node spacing (metres)
 const LIGHT := Vector3(-0.55, -0.7, 0.85) # from the upper left, fairly high
 const RELIEF_EXAGGERATE := 3.4            # shading reads on gentle slopes too
@@ -291,8 +292,14 @@ func _splat(m: ShaderMaterial, pal_i: int) -> void:
 	if not diorama:
 		return
 	var dry := pal_i == MapGen.PAL_ARID or pal_i == MapGen.PAL_DRY
-	m.set_shader_parameter("tile_array", _tile_array("dry" if dry else "grass"))
-	m.set_shader_parameter("grass_mean", Vector3(0.62, 0.565, 0.335) if dry else Vector3(0.39, 0.49, 0.235))
+	if Ground2.enabled():
+		# the ground pass: eight 512 px tiles at their true scale (game/ground2.gd), the shader's `ground2` branches on
+		m.set_shader_parameter("tile_array", Ground2.tile_array("dry" if dry else "grass"))
+		m.set_shader_parameter("grass_mean", Ground2.DRY_MEAN if dry else Ground2.GRASS_MEAN)
+		m.set_shader_parameter("ground2", true)
+	else:
+		m.set_shader_parameter("tile_array", _tile_array("dry" if dry else "grass"))
+		m.set_shader_parameter("grass_mean", Vector3(0.62, 0.565, 0.335) if dry else Vector3(0.39, 0.49, 0.235))
 	m.set_shader_parameter("splat_sat", 1.12)
 	# Sculpted board: a clear NW hill shade from the height field, no valley darkening (that was the dark
 	# ring round every hill), stepped contour bands like layered foam and a slope tone.

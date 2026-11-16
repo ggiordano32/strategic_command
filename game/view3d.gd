@@ -29,6 +29,7 @@ extends Node3D
 
 const BoardView := preload("res://game/board_view.gd")
 const Quality := preload("res://game/quality.gd")
+const Ground2 := preload("res://game/ground2.gd")
 const KitOb := preload("res://game/kit_ob.gd")
 const TERRAIN_SHADER := preload("res://game/terrain3d.gdshader")
 const Table3D := preload("res://game/table3d.gd")
@@ -307,6 +308,19 @@ func _build_board() -> void:
 				var tsz := sp.texture.get_size() * sp.scale
 				terrain_mat.set_shader_parameter("street_tex", sp.texture)
 				terrain_mat.set_shader_parameter("street_rect", Vector4(sp.position.x, sp.position.y, tsz.x, tsz.y))
+				if sp.has_meta("g2"):
+					# the ground pass (game/ground2.gd): the texture holds soft zone fields, the shader draws them
+					var g2: Dictionary = sp.get_meta("g2")
+					var pal_sand: Vector3 = terrain_mat.get_shader_parameter("sand_col") if terrain_mat.get_shader_parameter("sand_col") is Vector3 else Vector3(0.55, 0.49, 0.36)
+					var stc: Vector3 = g2["street"]
+					if float(g2["paved"]) < 0.5 and stc.x > 0.75:
+						stc = stc.lerp(pal_sand * 1.35, 0.25)   # a West street takes a quarter of the palette's sand
+					terrain_mat.set_shader_parameter("g2_streets", true)
+					terrain_mat.set_shader_parameter("street_tone", stc)
+					terrain_mat.set_shader_parameter("yard_tone", g2["yard"])
+					terrain_mat.set_shader_parameter("st_paved", float(g2["paved"]))
+					terrain_mat.set_shader_parameter("plaza_m", g2["plaza"])
+					terrain_mat.set_shader_parameter("g2_ramp_m", Ground2.RAMP_M)
 				break
 	terrain_mi = MeshInstance3D.new()
 	terrain_mi.mesh = am

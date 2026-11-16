@@ -7,11 +7,14 @@ extends Sprite2D
 
 const MapGen := preload("res://sim/mapgen.gd")
 const BoardView := preload("res://game/board_view.gd")
+const Ground2 := preload("res://game/ground2.gd")
 
 const CELL := 0.5
 const LANE_GROW := 3.0      # metres: a lane runs this far from the houses' footprints
 const MARGIN := 6.0
 const LANE_FEATHER := 6     # cells (3 m): a West yard fades out over this far in from its edge
+const G2_TAPER_M := 5.0     # the ground pass: a street's free end narrows to a point over this far (about 3.5 m of visible taper)
+const G2_FOOT_M := 1.0      # ... the foot against a house wall: a field 1 at the wall, 0 this far out (the shader cuts it at 0.5 m)
 
 
 func build(lay: Dictionary, k: float, style: int, sim = null) -> void:
@@ -52,6 +55,9 @@ func build(lay: Dictionary, k: float, style: int, sim = null) -> void:
 	var org := (lo - Vector2(MARGIN, MARGIN)).floor()
 	var w := int((hi.x + MARGIN - org.x) / CELL) + 1
 	var h := int((hi.y + MARGIN - org.y) / CELL) + 1
+	if Ground2.enabled():
+		_build_g2(lay, k, style, sim, rects, segs, ag, org, w, h)
+		return
 	var zone := PackedByteArray()
 	zone.resize(w * h)
 	var marked := PackedInt32Array()
@@ -211,3 +217,141 @@ static func _fill(zone: PackedByteArray, marked: PackedInt32Array, w: int, h: in
 				marked.append(i)
 			if zone[i] < val:
 				zone[i] = val
+
+
+# --------------------------------------------------------------------------------------------- the ground pass
+
+## The ground pass's texture (game/ground2.gd; the 3D view on High): not colours but soft zone fields, one byte each, the shader
+## (game/terrain3d.gdshader g2_ground) cuts at a threshold wobbled by noise. R streets (a free end tapers to a point), G the yards and
+## lanes (3 m round every footprint), B the plaza (a West town's), A the foot against a house wall. Each is 0.5 at the zone's edge
+## and ramps over Ground2.RAMP_M metres, computed from the distance (no blur pass). `set_meta("g2")` hands the view what the shader needs.
+func _build_g2(lay: Dictionary, k: float, style: int, sim, rects: Array, segs: Array, ag: Array, org: Vector2, w: int, h: int) -> void:
+	var t0 := Time.get_ticks_usec()
+	var west := MapGen.west_kit(lay)
+	var wring := int(lay.get("wring", 0)) != 0
+	var paved := style != 3 and style != 5 and not west
+	var ramp := Ground2.RAMP_M
+	var px := PackedByteArray()
+	px.resize(w * h * 4)
+	# yards and feet
+	for r in rects:
+		var rc: Rect2 = r
+		_g2_rect(px, w, h, org, rc, LANE_GROW, ramp, 1, paved)
+		_g2_rect(px, w, h, org, rc, 0.5, G2_FOOT_M, 3, false)
+	# streets: the sim's segments
+	var gates: Array = lay.get("gates", [])
+	var agp := Vector2(float(int(ag[0])), float(int(ag[1])))
+	var ahs := float(int(ag[2]))
+	for si in segs.size():
+		var s: Array = segs[si]
+		var a0 := Vector2(float(int(s[0])), float(int(s[1])))
+		var a1 := Vector2(float(int(s[2])), float(int(s[3])))
+		var hw := float(int(s[4])) * 0.5 + 0.5
+		var d := a1 - a0
+		var seg_len := maxf(d.length(), 0.01)
+		var dir := d / seg_len
+		var free0 := _g2_free_end(a0, si, segs, gates, agp, ahs)
+		var free1 := _g2_free_end(a1, si, segs, gates, agp, ahs)
+		var reach := hw + ramp * 0.5 + 0.5
+		var bb := Rect2(a0.min(a1), a0.max(a1) - a0.min(a1)).grow(reach)
+		var x0 := maxi(int((bb.position.x - org.x) / CELL), 0)
+		var x1 := mini(int((bb.end.x - org.x) / CELL) + 1, w - 1)
+		var y0 := maxi(int((bb.position.y - org.y) / CELL), 0)
+		var y1 := mini(int((bb.end.y - org.y) / CELL) + 1, h - 1)
+		var l2 := maxf(d.length_squared(), 0.01)
+		for cy in range(y0, y1 + 1):
+			for cx in range(x0, x1 + 1):
+				var p := org + Vector2((cx + 0.5) * CELL, (cy + 0.5) * CELL)
+				var u := (p - a0).dot(dir)
+				var t := clampf((p - a0).dot(d) / l2, 0.0, 1.0)
+				var dist := p.distance_to(a0 + d * t)
+				var f := clampf(0.5 + (hw - dist) / ramp, 0.0, 1.0)
+				if f <= 0.0:
+					continue
+				if free0:
+					f *= smoothstep(0.0, 1.0, clampf(u / G2_TAPER_M, 0.0, 1.0))
+				if free1:
+					f *= smoothstep(0.0, 1.0, clampf((seg_len - u) / G2_TAPER_M, 0.0, 1.0))
+				var v := int(f * 255.0)
+				var o := (cy * w + cx) * 4
+				if v > px[o]:
+					px[o] = v
+	# the plaza: a West town's in B (zone 3), the others' a street's
+	var prc := Rect2(agp.x - ahs, agp.y - ahs, ahs * 2.0, ahs * 2.0)
+	_g2_rect(px, w, h, org, prc, 0.0, ramp, 2 if (west and not wring) else 0, true)
+	# what the sim says of this ground: no paint on rock, cliff, wall and sea cells
+	if sim != null and sim.obs_on != 0:
+		for cy in h:
+			var sy := int((org.y + (cy + 0.5) * CELL) * 0.5)
+			for cx in w:
+				var o := (cy * w + cx) * 4
+				if (px[o] | px[o + 1] | px[o + 2] | px[o + 3]) == 0:
+					continue
+				var sx := int((org.x + (cx + 0.5) * CELL) * 0.5)
+				if sx >= 0 and sy >= 0 and sx < sim.ob_w and sy < sim.ob_h:
+					var k0: int = sim.obs[sy * sim.ob_w + sx]
+					if k0 != MapGen.C_OPEN and k0 != MapGen.C_DITCH and k0 != MapGen.C_BUILDING:
+						px[o] = 0
+						px[o + 1] = 0
+						px[o + 2] = 0
+						px[o + 3] = 0
+	var img := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, px)
+	texture = ImageTexture.create_from_image(img)
+	centered = false
+	position = org * k
+	scale = Vector2.ONE * CELL * k
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	var st := Vector3(0.76, 0.69, 0.55)
+	var yd := Vector3(0.62, 0.50, 0.35)
+	if wring:
+		st = Vector3(0.72, 0.60, 0.44)
+	elif paved:
+		st = Vector3(0.68, 0.64, 0.57)
+		yd = Vector3(0.54, 0.49, 0.42)
+	elif not west:
+		st = Vector3(0.53, 0.42, 0.30)
+		yd = Vector3(0.48, 0.38, 0.27)
+	set_meta("g2", {"paved": 1.0 if paved else 0.0, "street": st, "yard": yd,
+		"plaza": Vector3(agp.x, agp.y, ahs) if ((west and not wring) or paved) else Vector3.ZERO,
+		"ms": float(Time.get_ticks_usec() - t0) / 1000.0})
+
+
+## A soft field for one rectangle: channel `ch` of every cell within `grow` of rc takes 0.5 + (grow - d) / ramp (d the distance to the
+## rectangle, 0 inside; `square`: the larger of the two axes' distances, a square corner for a paved town's lanes), as a byte, the largest over the rectangles.
+static func _g2_rect(px: PackedByteArray, w: int, h: int, org: Vector2, rc: Rect2, grow: float, ramp: float, ch: int, square: bool) -> void:
+	var reach := grow + ramp * 0.5
+	var x0 := maxi(int((rc.position.x - reach - org.x) / CELL), 0)
+	var x1 := mini(int((rc.end.x + reach - org.x) / CELL) + 1, w - 1)
+	var y0 := maxi(int((rc.position.y - reach - org.y) / CELL), 0)
+	var y1 := mini(int((rc.end.y + reach - org.y) / CELL) + 1, h - 1)
+	for cy in range(y0, y1 + 1):
+		var py := org.y + (cy + 0.5) * CELL
+		var dy := maxf(maxf(rc.position.y - py, py - rc.end.y), 0.0)
+		for cx in range(x0, x1 + 1):
+			var pxm := org.x + (cx + 0.5) * CELL
+			var dx := maxf(maxf(rc.position.x - pxm, pxm - rc.end.x), 0.0)
+			var f := clampf(0.5 + (grow - (maxf(dx, dy) if square else sqrt(dx * dx + dy * dy))) / ramp, 0.0, 1.0)
+			var v := int(f * 255.0)
+			var o := (cy * w + cx) * 4 + ch
+			if v > px[o]:
+				px[o] = v
+
+
+## A street's end is free (it tapers) unless it meets the plaza, a gate, or another street.
+static func _g2_free_end(pt: Vector2, si: int, segs: Array, gates: Array, agp: Vector2, ahs: float) -> bool:
+	if absf(pt.x - agp.x) <= ahs + 3.0 and absf(pt.y - agp.y) <= ahs + 3.0:
+		return false
+	for gd in gates:
+		if pt.distance_to(Vector2(float(int(gd["x"])), float(int(gd["y"])))) < 8.0:
+			return false
+	for j in segs.size():
+		if j == si:
+			continue
+		var s: Array = segs[j]
+		var b0 := Vector2(float(int(s[0])), float(int(s[1])))
+		var b1 := Vector2(float(int(s[2])), float(int(s[3])))
+		var d := b1 - b0
+		var t := clampf((pt - b0).dot(d) / maxf(d.length_squared(), 0.01), 0.0, 1.0)
+		if pt.distance_to(b0 + d * t) < float(int(s[4])) * 0.5 + 2.0:
+			return false
+	return true

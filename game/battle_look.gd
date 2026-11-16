@@ -12,7 +12,12 @@ const DIORAMA := {"amb": 0.50, "key": 0.88, "rim": 0.22, "outline": 0.55, "sat":
 const PAINTERLY := {"amb": 0.66, "key": 0.55, "rim": 0.05, "outline": 0.24, "sat": 0.86, "contrast": 1.04}
 
 
+static var force := ""   # tests: "diorama" / "painterly" over the setting and the command line
+
+
 static func pref() -> String:
+	if force == "diorama" or force == "painterly":
+		return force
 	for a in OS.get_cmdline_user_args():
 		if str(a).begins_with("--battle-look="):
 			var v := str(a).get_slice("=", 1).to_lower()
