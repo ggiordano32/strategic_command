@@ -45,11 +45,13 @@ REGS = [
     ("maize", NONE), ("bark", NONE), ("palmbark", NONE), ("agave", NONE),
     # landmarks (2026-11-16): bare rock (a crag, a reef), turf on a made slope
     ("rock", NONE), ("turf", NONE),
+    # the other nations' towns (2026-11-16): wooden shingles, slate, a timber frame with its limewashed panels, a leaded casement
+    ("shingle", NONE), ("slate", NONE), ("halftimber", NONE), ("casement", NONE),
 ]
 REG = {n: i for i, (n, _c) in enumerate(REGS)}
 CLASS = {n: c for n, c in REGS}
 # the size in metres one swatch covers where it is laid by the metre (fill): width, height
-SIZE = {"tile": (1.2, 1.5), "stone": (2.0, 1.6), "stone_rough": (2.0, 2.0), "stone_dk": (2.0, 1.6), "brick": (1.2, 1.0), "adobe": (1.6, 1.2),
+SIZE = {"tile": (1.2, 1.5), "stone": (2.0, 1.6), "stone_rough": (2.0, 2.0), "stone_dk": (2.0, 1.6), "brick": (2.4, 2.0), "shingle": (1.6, 1.5), "slate": (1.5, 1.5), "halftimber": (2.4, 2.8), "adobe": (1.6, 1.2),
         "cobble": (2.0, 2.0), "wood": (2.4, 1.2), "wood_dk": (2.4, 1.2), "wood_grey": (2.4, 1.2), "thatch": (1.6, 1.6), "floor": (1.6, 1.6),
         "coral": (2.4, 1.8), "render": (3.0, 3.0), "plaster": (3.0, 3.0), "plaster_old": (3.0, 3.0), "azotea": (3.0, 3.0), "earth": (3.0, 3.0),
         "white": (2.0, 2.0), "rock": (3.0, 3.0), "turf": (3.0, 3.0), "canvas": (1.5, 1.5), "awning": (1.0, 1.0), "trim": (2.0, 2.0), "vine": (1.4, 1.4), "bloom": (1.2, 1.2)}
@@ -2238,6 +2240,337 @@ def b_cv_itza_temple(m):        # a temple of the Itza (Tayasal, free until 1697
     lathe(m, (0.0, 0.6, -14.2), [(0.85, 0.0), (0.0, 0.0)], 8, "stone_dk", rep=1)
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# the English town (england: Port Royal, Bridgetown): red brick and timber frames as at home, steep roofs of shingle or tile, brick
+# stacks, leaded casements, an upper storey jettied over the street. Keys "en_" + the Spanish piece's name, on the same footprints
+# and the same roof decks (sim/mapgen.gd DECK_DM); the view takes them where the town's owner is English.
+def chimney(m, x, z, y0, y1, w=0.8, reg="brick"):
+    block(m, x - w / 2, x + w / 2, y0, y1, z - w / 2, z + w / 2, reg)
+    box(m, x - w / 2 - 0.08, x + w / 2 + 0.08, y1, y1 + 0.14, z - w / 2 - 0.08, z + w / 2 + 0.08, "stone")
+    box(m, x - w / 4, x + w / 4, y1 + 0.14, y1 + 0.42, z - w / 4, z + w / 4, "clay")
+
+
+def walls4(m, x0, x1, z0, z1, y0, y1, reg, size=None):
+    ctr = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    for a, b in [((x0, z0), (x1, z0)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, z0)), ((x1, z0), (x1, z1))]:
+        wall(m, a, b, y0, y1, reg, ctr, size)
+
+
+def casement(m, face, at, along, y, w=0.9, h=1.2, sill="white"):
+    decal(m, _on(face, along, y, 0.0, at), w, h, face, "casement", 0.04)
+    if sill:
+        box_on(m, face, at, along, y - h / 2 - 0.1, y - h / 2, w / 2 + 0.08, 0.1, sill)
+
+
+def english(m, w, d, storeys=1, roof="gable", seed=0, wall_h=None, along="x", timber=None, big_door=False):
+    """An English town house, w on the street (x), d deep: brick, or a timber frame over a brick ground floor with the upper storey
+    jettied; a steep roof, its ridge along x or (the gable to the street) along z; a brick stack."""
+    rng = np.random.default_rng(seed)
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    h = wall_h or (3.3 if storeys == 1 else 6.0)
+    h1 = h if storeys == 1 else h / 2
+    tim = (rng.uniform() < 0.45) if timber is None else timber
+    upr = "halftimber" if tim else "brick"
+    jet = 0.35 if (tim and storeys > 1) else 0.0
+    usz = (2.4, h - h1) if (tim and storeys > 1) else ((2.4, h - 0.5) if tim else None)
+    if storeys == 1:
+        walls4(m, x0, x1, z0, z1, -SKIRT, 0.5, "stone_rough" if tim else "brick")
+        walls4(m, x0, x1, z0, z1, 0.5, h, upr, usz)
+    else:
+        walls4(m, x0, x1, z0, z1, -SKIRT, h1, "brick")
+        walls4(m, x0, x1, z0 - jet, z1, h1, h, upr, usz)
+        if jet:
+            flat(m, x0, x1, z0 - jet, z0, h1, "wood_dk", False)
+            box(m, x0 - 0.05, x1 + 0.05, h1 - 0.2, h1 + 0.05, z0 - jet - 0.06, z0 - jet + 0.14, "wood_dk")
+        else:
+            box(m, x0 - 0.06, x1 + 0.06, h1 - 0.12, h1 + 0.08, z0 - 0.06, z0 + 0.02, "white")
+    if not tim:                                             # stone quoins on a brick house's street corners
+        for xx in (x0, x1):
+            for k in range(int(h / 0.6)):
+                if k % 2 == 0:
+                    box(m, xx - 0.2, xx + 0.2, 0.1 + 0.6 * k, 0.1 + 0.6 * k + 0.4, z0 - 0.05, z0 + 0.05, "white")
+    hw, hd = w / 2, d / 2
+    bays = max(2, int(w / 2.3))
+    xs = [x0 + w * (k + 0.5) / bays for k in range(bays)]
+    dk = int(rng.integers(0, bays))
+    for k, x in enumerate(xs):
+        if k == dk:
+            if big_door:
+                decal(m, (x, 1.35, z0), 2.2, 2.7, FRONT, "door", 0.04)
+                box_on(m, FRONT, hd, x, 2.72, 2.95, 1.3, 0.12, "wood_dk")
+            else:
+                door(m, FRONT, hd, x, 1.2, 2.2, "door", surround="white")
+                tri(m, [(x - 0.95, 2.5, z0 - 0.1), (x + 0.95, 2.5, z0 - 0.1), (x, 2.95, z0 - 0.1)], "white", both=True)
+        else:
+            casement(m, FRONT, hd, x, 1.7, 0.95, 1.25)
+        if storeys > 1:
+            casement(m, FRONT, hd + jet, x, h1 + 1.45, 0.95, 1.2, sill=None if tim else "white")
+    for face, half, ln in ((LEFT, hw, d), (RIGHT, hw, d), (BACK, hd, w)):
+        n = max(1, int(ln / 3.4))
+        for k in range(n):
+            al = -ln / 2 + ln * (k + 0.5) / n
+            if rng.uniform() < 0.7:
+                casement(m, face, half, al, 1.7, 0.8, 1.1)
+            if storeys > 1 and rng.uniform() < 0.75:
+                casement(m, face, half, al, h1 + 1.45, 0.8, 1.1, sill=None if tim else "white")
+    rz0 = z0 - jet
+    if roof == "flat":
+        parapet(m, x0, x1, z0, z1, h, h=0.7, reg="brick", cap="stone", deck="stone", finials=False)
+        chimney(m, x1 - 0.7, z1 - 0.7, h, h + 1.9)
+        return
+    rreg = "shingle" if rng.uniform() < 0.6 else "tile"
+    span = (z1 - rz0) if along == "x" else w
+    rise = span * 0.46
+    roof_gable(m, x0, x1, rz0, z1, h, rise, eave=0.35, verge=0.25, reg=rreg, ridge_reg=rreg, along=along, gable=upr)
+    if along == "x":
+        sx = x1 - 0.5 if rng.uniform() < 0.5 else x0 + 0.5
+        chimney(m, sx, (rz0 + z1) / 2 + 0.4, h, h + rise + 1.0)
+        if storeys > 1 and w > 9.5:
+            for x in (xs[0], xs[-1]):
+                dormer(m, x, h + rise * 0.18, rz0 + span / 2 * 0.18, FRONT, wall=upr if not tim else "plaster", roof=rreg)
+    else:
+        chimney(m, x1 - 0.55, 0.6, h - 0.5, h + rise * 0.3 + 1.7)
+        casement(m, FRONT, hd + jet, 0.0, h + rise * 0.38, 0.7, 0.9, sill=None)
+
+
+def dormer(m, x, y, z, face, w=1.1, h=1.15, depth=2.4, wall="plaster", roof="tile", win="casement"):
+    """A dormer on a roof's slope: its front at z (the eave's side `face`), running back into the roof."""
+    sg = face[1]
+    za, zb = sorted((z, z - sg * depth))
+    block(m, x - w / 2, x + w / 2, y, y + h, za, zb, wall)
+    decal(m, (x, y + h * 0.5, z), w * 0.72, h * 0.78, face, win, 0.03)
+    zf = z + sg * 0.12
+    for sx in (-1, 1):
+        fill(m, [(x + sx * (w / 2 + 0.12), y + h - 0.06, zf), (x + sx * (w / 2 + 0.12), y + h - 0.06, z - sg * depth), (x, y + h + w * 0.42, z - sg * depth),
+                 (x, y + h + w * 0.42, zf)], roof, out=(x, y, z - sg * depth / 2), udir=(0, 0, 1))
+    tri(m, [(x - w / 2, y + h, z), (x + w / 2, y + h, z), (x, y + h + w * 0.4, z)], wall, both=True)
+
+
+def b_en_tavern(m):             # an English tavern: a timber frame jettied over the street, a great sign on its bracket, casks, a settle
+    w, d = 11.4, 8.4
+    english(m, w, d, 2, "gable", seed=142, timber=True)
+    zf = -d / 2 - 0.35
+    m.bar((w / 2 - 0.4, 4.4, zf), (w / 2 - 0.4, 4.4, zf - 1.7), 0.09, "iron", sides=4)
+    box(m, w / 2 - 0.46, w / 2 - 0.34, 3.2, 4.3, zf - 1.65, zf - 0.55, "wood_dk")
+    box(m, w / 2 - 0.48, w / 2 - 0.32, 3.45, 4.05, zf - 1.4, zf - 0.8, "gold")
+    C.cask(m, (-w / 2 + 0.9, 0.0, -d / 2 - 0.75), 0.42, 1.0)
+    C.cask(m, (-w / 2 + 1.9, 0.0, -d / 2 - 0.7), 0.42, 1.0)
+    C.cask(m, (-w / 2 + 1.4, 0.0, -d / 2 - 1.6), 0.36, 0.9, lying=True, yaw=0.3)
+    box(m, 1.6, 3.6, 0.38, 0.48, -d / 2 - 0.85, -d / 2 - 0.45, "wood")
+    box(m, 1.6, 3.6, 0.48, 1.1, -d / 2 - 0.5, -d / 2 - 0.42, "wood")
+    for x in (1.75, 3.45):
+        box(m, x - 0.06, x + 0.06, 0.0, 0.38, -d / 2 - 0.82, -d / 2 - 0.48, "wood_dk")
+
+
+def b_en_shop(m):               # an English shop: brick under a flat lead roof (its deck the Spanish shop's), a bowed shop window, a
+    # hanging sign, goods at the door
+    w, d, h = 7.4, 7.0, 3.8
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    walls4(m, x0, x1, z0, z1, -SKIRT, h, "brick")
+    parapet(m, x0, x1, z0, z1, h, h=0.6, reg="brick", cap="stone", deck="stone", finials=False)
+    box(m, -3.0, 0.9, 0.7, 2.6, z0 - 0.45, z0, "white")
+    decal(m, (-1.05, 1.65, z0 - 0.45), 3.5, 1.6, FRONT, "casement", 0.03)
+    box(m, -3.1, 1.0, 2.6, 2.75, z0 - 0.55, z0, "wood_dk")
+    door(m, FRONT, d / 2, 2.4, 1.2, 2.3, "door", surround="white")
+    m.bar((x1 - 0.3, 3.3, z0), (x1 - 0.3, 3.3, z0 - 1.3), 0.07, "iron", sides=4)
+    box(m, x1 - 0.36, x1 - 0.24, 2.4, 3.2, z0 - 1.25, z0 - 0.45, "trim")
+    casement(m, LEFT, w / 2, 0.5, 1.8, 0.8, 1.2)
+    casement(m, RIGHT, w / 2, -0.5, 1.8, 0.8, 1.2)
+    goods(m, (2.4 + 1.1, 0.0, z0 - 0.5), seed=9, n=2, spread=0.3)
+    chimney(m, x0 + 0.7, z1 - 0.7, h, h + 1.8)
+
+
+def en_shed(m, w, d, h, doors, seed=0, hoist=True, reg="wood_grey"):
+    """An English storehouse: weatherboards on a brick footing, cart doors, a shingle roof, a hoist over the loft door."""
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    walls4(m, x0, x1, z0, z1, -SKIRT, 0.6, "brick")
+    walls4(m, x0, x1, z0, z1, 0.6, h, reg, (2.4, 1.2))
+    for (x, z) in ((x0, z0), (x1, z0), (x1, z1), (x0, z1)):
+        m.bar((x, 0.5, z), (x, h, z), 0.2, "wood_dk", sides=4)
+    n = len(doors)
+    for x in doors:
+        decal(m, (x, 1.45, z0), 2.4, 2.9, FRONT, "door", 0.04)
+        box_on(m, FRONT, d / 2, x, 2.92, 3.14, 1.4, 0.12, "wood_dk")
+    rise = d * 0.44
+    roof_gable(m, x0, x1, z0, z1, h, rise, eave=0.4, verge=0.3, reg="shingle", ridge_reg="shingle", along="x", gable=reg)
+    if hoist:
+        decal(m, (x1, h + rise * 0.3, 0.0), 1.1, 1.4, RIGHT, "door", 0.04)
+        m.bar((x1 - 0.2, h + rise * 0.72, 0.0), (x1 + 1.3, h + rise * 0.72, 0.0), 0.14, "wood_dk", sides=4)
+        m.bar((x1 + 1.2, h + rise * 0.7, 0.0), (x1 + 1.2, h * 0.5, 0.0), 0.03, "rope", sides=3)
+    for al in (-d / 4, d / 4):
+        casement(m, LEFT, w / 2, al, 1.9, 0.8, 1.0, sill=None)
+
+
+def b_en_store(m):
+    en_shed(m, 10.4, 8.6, 4.0, [0.0], seed=1)
+    C.cask(m, (3.6, 0.0, -4.9), 0.42, 1.0)
+    C.cask(m, (4.4, 0.0, -4.8), 0.4, 0.95)
+
+
+def b_en_warehouse(m):
+    en_shed(m, 17.6, 12.2, 4.6, [-5.4, 0.0, 5.4], seed=2)
+
+
+def b_en_chandler(m):           # the chandler: a boarded store with an open lean-to of cordage and spars beside it, an anchor at the door
+    en_shed(m, 7.6, 8.0, 3.8, [-0.6], seed=3, hoist=False)
+    x0 = 3.8
+    for z in (-3.6, 3.6):
+        m.bar((x0 + 3.2, -0.2, z), (x0 + 3.2, 2.5, z), 0.18, "wood_dk", sides=4)
+    fill(m, [(x0, 3.4, -4.1), (x0 + 3.6, 2.5, -4.1), (x0 + 3.6, 2.5, 4.1), (x0, 3.4, 4.1)], "shingle", out=(x0 + 2, 0, 0), udir=(0, 0, 1))
+    for k in range(4):
+        m.bar((x0 + 0.5 + 0.2 * k, 0.2 + 0.16 * k, -3.4), (x0 + 0.5 + 0.2 * k, 0.2 + 0.16 * k, 3.2), 0.16, "wood", sides=5)
+    lathe(m, (x0 + 2.3, 0.0, -2.2), [(0.5, 0.0), (0.5, 0.5), (0.3, 0.5)], 8, "rope", rep=2)
+    lathe(m, (x0 + 2.4, 0.0, 0.2), [(0.42, 0.0), (0.42, 0.4), (0.26, 0.4)], 8, "rope", rep=2)
+    m.bar((-3.0, 0.1, -4.6), (-1.6, 1.5, -4.2), 0.1, "iron", sides=4)
+    m.bar((-3.3, 0.15, -4.3), (-2.6, 0.15, -5.0), 0.09, "iron", sides=4)
+
+
+def b_en_governor(m):           # the King's House: seven bays of brick with stone quoins and a stone doorcase, a flat lead roof behind a
+    # balustrade (its deck the Spanish governor's), a cupola, two stacks, the flag
+    w, d, h = 19.0, 12.6, 7.0
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    walls4(m, x0, x1, z0, z1, -SKIRT, h, "brick")
+    box(m, x0 - 0.06, x1 + 0.06, 3.4, 3.6, z0 - 0.07, z0 + 0.02, "white")
+    box(m, x0 - 0.1, x1 + 0.1, h - 0.3, h, z0 - 0.14, z0 + 0.02, "white")
+    for xx in (x0, x1):
+        for k in range(int(h / 0.6)):
+            if k % 2 == 0:
+                box(m, xx - 0.25, xx + 0.25, 0.1 + 0.6 * k, 0.5 + 0.6 * k, z0 - 0.06, z0 + 0.06, "white")
+    xs = [x0 + w * (k + 0.5) / 7 for k in range(7)]
+    for k, x in enumerate(xs):
+        if k == 3:
+            decal(m, (x, 1.5, z0), 1.7, 3.0, FRONT, "door", 0.05)
+            for sgn in (-1, 1):
+                box(m, x + sgn * 1.1 - 0.16, x + sgn * 1.1 + 0.16, 0.0, 3.1, z0 - 0.22, z0, "white")
+            box(m, x - 1.45, x + 1.45, 3.1, 3.38, z0 - 0.3, z0, "white")
+            tri(m, [(x - 1.45, 3.38, z0 - 0.26), (x + 1.45, 3.38, z0 - 0.26), (x, 4.1, z0 - 0.26)], "white", both=True)
+            for q in range(3):
+                box(m, x - 1.6 - 0.3 * q, x + 1.6 + 0.3 * q, -0.3, 0.42 - 0.14 * q, z0 - 0.5 - 0.3 * q, z0 - 0.2 - 0.3 * q, "stone")
+        else:
+            casement(m, FRONT, d / 2, x, 1.9, 1.0, 1.5)
+        casement(m, FRONT, d / 2, x, 5.2, 1.0, 1.5)
+    for face, half, ln in ((LEFT, w / 2, d), (RIGHT, w / 2, d), (BACK, d / 2, w)):
+        n = max(2, int(ln / 3.2))
+        for k in range(n):
+            al = -ln / 2 + ln * (k + 0.5) / n
+            casement(m, face, half, al, 1.9, 0.9, 1.4)
+            casement(m, face, half, al, 5.2, 0.9, 1.4)
+    parapet(m, x0, x1, z0, z1, h, h=0.8, reg="brick", cap="stone", deck="stone", finials=True)
+    # the cupola, the stacks, the flag
+    lathe(m, (0.0, h, 0.6), [(1.5, 0.0), (1.5, 2.1)], 8, "white", rep=4)
+    lathe(m, (0.0, h + 2.1, 0.6), [(1.7, 0.0), (1.7, 0.15), (1.3, 0.6), (0.7, 1.15), (0.0, 1.45)], 8, "slate", rep=3)
+    for a in range(8):
+        n_ = (math.cos(a * math.pi / 4 + math.pi / 8), math.sin(a * math.pi / 4 + math.pi / 8))
+        decal(m, (n_[0] * 1.4, h + 1.1, 0.6 + n_[1] * 1.4), 0.6, 1.3, n_, "casement", 0.02)
+    lathe(m, (0.0, h + 3.55, 0.6), [(0.1, 0.0), (0.18, 0.2), (0.0, 0.5)], 5, "gold")
+    chimney(m, x0 + 1.4, z1 - 1.4, h, h + 2.4, w=1.1)
+    chimney(m, x1 - 1.4, z1 - 1.4, h, h + 2.4, w=1.1)
+    flag(m, (x0 + 1.2, h + 0.8, z0 + 1.2), 4.4, 2.2, 1.3)
+
+
+def kirk(m, W, L, h, tower_w=4.0, tower_h=13.0, reg="stone_rough", spire=3.0):
+    """An English parish church, its west tower on the plaza at -z: a square tower with battlements and a short leaded spire, the
+    door in its foot, a nave under a steep shingle roof with lancet windows, a lower chancel."""
+    hw = W / 2
+    tw = tower_w / 2
+    zt0 = -L / 2
+    zn0, zn1 = zt0 + tower_w - 0.3, L / 2 - L * 0.2
+    zc1 = L / 2
+    walls4(m, -hw, hw, zn0, zn1, -SKIRT, h, reg)
+    rise = W * 0.5
+    roof_gable(m, -hw, hw, zn0, zn1, h, rise, eave=0.3, verge=0.15, reg="shingle", ridge_reg="shingle", along="z", gable=reg)
+    cw = hw * 0.72
+    walls4(m, -cw, cw, zn1, zc1, -SKIRT, h * 0.82, reg)
+    roof_gable(m, -cw, cw, zn1, zc1, h * 0.82, cw * 2 * 0.5, eave=0.3, verge=0.15, reg="shingle", ridge_reg="shingle", along="z", gable=reg)
+    decal(m, (0.0, h * 0.82 * 0.55, zc1), 1.2, h * 0.5, BACK, "arch", 0.03)
+    nb = max(2, int((zn1 - zn0) / 3.4))
+    for k in range(nb):
+        al = zn0 + (zn1 - zn0) * (k + 0.5) / nb
+        for face in (LEFT, RIGHT):
+            decal(m, _on(face, al, h * 0.55, 0.0, hw), 0.8, h * 0.5, face, "arch", 0.03)
+    # the tower
+    block(m, -tw, tw, -SKIRT, tower_h, zt0, zt0 + tower_w, reg, top="stone")
+    for yy in (tower_h * 0.36, tower_h * 0.7):
+        box(m, -tw - 0.08, tw + 0.08, yy, yy + 0.16, zt0 - 0.08, zt0 + tower_w + 0.08, "white")
+    box(m, -tw - 0.12, tw + 0.12, tower_h - 0.1, tower_h + 0.12, zt0 - 0.12, zt0 + tower_w + 0.12, "white")
+    decal(m, (0.0, 1.5, zt0), 1.7, 3.0, FRONT, "arch", 0.03)
+    decal(m, (0.0, 1.3, zt0), 1.25, 2.5, FRONT, "door", 0.05)
+    decal(m, (0.0, tower_h * 0.52, zt0), 0.8, 1.7, FRONT, "arch", 0.03)
+    for face, at in ((FRONT, -zt0), (LEFT, tw), (RIGHT, tw)):
+        c = _on(face, 0.0 if face[0] == 0 else zt0 + tw, tower_h * 0.84, 0.0, at)
+        decal(m, c, 0.9, 1.6, face, "arch", 0.03)
+    decal(m, (0.0, tower_h * 0.84, zt0 + tower_w), 0.9, 1.6, BACK, "arch", 0.03)
+    sq = [(tw, zt0 + tower_w), (-tw, zt0 + tower_w), (-tw, zt0), (tw, zt0)]
+    inn = offs(sq, -0.22)
+    for k in range(4):
+        a, b = inn[k], inn[(k + 1) % 4]
+        nm_ = 5
+        for q in range(nm_):
+            if q % 2 == 0:
+                t0, t1 = q / nm_, (q + 1) / nm_
+                parapet_run(m, (lerp(a[0], b[0], t0), lerp(a[1], b[1], t0)), (lerp(a[0], b[0], t1), lerp(a[1], b[1], t1)), tower_h + 0.12, hgt=0.9, thick=0.4,
+                            gaps=0, reg=reg)
+            else:
+                t0, t1 = q / nm_, (q + 1) / nm_
+                parapet_run(m, (lerp(a[0], b[0], t0), lerp(a[1], b[1], t0)), (lerp(a[0], b[0], t1), lerp(a[1], b[1], t1)), tower_h + 0.12, hgt=0.45, thick=0.4,
+                            gaps=0, reg=reg)
+    if spire > 0:
+        lathe(m, (0.0, tower_h + 0.12, zt0 + tw), [(tw * 0.78, 0.0), (0.0, spire)], 4, "slate", rep=2, a0=math.pi / 4)
+        m.bar((0.0, tower_h + spire, zt0 + tw), (0.0, tower_h + spire + 0.9, zt0 + tw), 0.05, "iron", sides=3)
+        box(m, -0.3, 0.2, tower_h + spire + 0.7, tower_h + spire + 0.95, zt0 + tw - 0.03, zt0 + tw + 0.03, "gold")
+
+
+def b_en_cv_chapel(m):
+    kirk(m, 7.0, 11.6, 4.0, tower_w=3.2, tower_h=7.6, spire=2.2)
+
+
+def b_en_cv_church(m):
+    kirk(m, 8.6, 18.2, 5.0, tower_w=4.0, tower_h=12.2, spire=3.4)
+
+
+def b_en_cv_cathedral(m):
+    kirk(m, 11.4, 19.0, 6.0, tower_w=4.8, tower_h=13.4, spire=3.6)
+
+
+def b_en_cv_twin_cathedral(m):
+    kirk(m, 13.4, 23.2, 6.6, tower_w=5.4, tower_h=14.6, spire=4.2)
+
+
+def b_en_church(m):             # (the long parish church of a generated town: the nave along the street, the tower at its left end)
+    sub = M()
+    kirk(sub, 9.0, 25.0, 5.4, tower_w=4.4, tower_h=12.6, spire=3.4)
+    put(m, sub, (0, 0, 0), yaw=-math.pi / 2)
+
+
+def b_en_cv_mansion(m):
+    english(m, 9.0, 6.6, 2, "gable", seed=151, timber=False)
+
+
+EN = {
+    "en_house_hip_s": lambda m: english(m, 7.0, 7.0, 1, "gable", seed=103, along="z", wall_h=3.6),
+    "en_house_hip_m": lambda m: english(m, 9.0, 9.0, 2, "gable", seed=107, along="z"),
+    "en_house_gable_s": lambda m: english(m, 8.0, 6.2, 1, "gable", seed=111, wall_h=3.5),
+    "en_house_gable_m": lambda m: english(m, 10.0, 7.2, 2, "gable", seed=114),
+    "en_house_gable_l": lambda m: english(m, 13.0, 8.0, 2, "gable", seed=131),
+    "en_house_flat_s": lambda m: english(m, 7.6, 6.4, 1, "flat", seed=121, wall_h=3.2, timber=False),
+    "en_house_flat_m": lambda m: english(m, 10.6, 7.8, 1, "flat", seed=125, wall_h=3.5, timber=False),
+    "en_house_hip_s.b": lambda m: english(m, 7.0, 7.0, 1, "gable", seed=203, along="z", wall_h=3.6),
+    "en_house_hip_s.c": lambda m: english(m, 7.0, 7.0, 1, "gable", seed=204, wall_h=3.6),
+    "en_house_hip_m.b": lambda m: english(m, 9.0, 9.0, 2, "gable", seed=207, along="z"),
+    "en_house_hip_m.c": lambda m: english(m, 9.0, 9.0, 2, "gable", seed=208),
+    "en_house_gable_s.b": lambda m: english(m, 8.0, 6.2, 1, "gable", seed=211, wall_h=3.5),
+    "en_house_gable_s.c": lambda m: english(m, 8.0, 6.2, 1, "gable", seed=212, wall_h=3.5),
+    "en_house_gable_m.b": lambda m: english(m, 10.0, 7.2, 2, "gable", seed=214),
+    "en_house_gable_m.c": lambda m: english(m, 10.0, 7.2, 2, "gable", seed=215),
+    "en_house_gable_l.b": lambda m: english(m, 13.0, 8.0, 2, "gable", seed=231),
+    "en_house_flat_s.b": lambda m: english(m, 7.6, 6.4, 1, "flat", seed=221, wall_h=3.2, timber=False),
+    "en_house_flat_m.b": lambda m: english(m, 10.6, 7.8, 1, "flat", seed=225, wall_h=3.5, timber=False),
+    "en_tavern": b_en_tavern, "en_shop": b_en_shop, "en_store": b_en_store, "en_warehouse": b_en_warehouse, "en_chandler": b_en_chandler,
+    "en_governor": b_en_governor, "en_church": b_en_church, "en_cv_chapel": b_en_cv_chapel, "en_cv_church": b_en_cv_church,
+    "en_cv_cathedral": b_en_cv_cathedral, "en_cv_twin_cathedral": b_en_cv_twin_cathedral, "en_cv_mansion": b_en_cv_mansion,
+}
+
+
 def _turned(fn):
     """The piece turned half round: a landmark's -z is the side the plan turns to the town, so a harbour fort built here with the
     water at -z shows the town its gate."""
@@ -2287,6 +2620,7 @@ VARIANTS = {
     "house_flat_m.c": lambda m: casa(m, 10.2, 8.0, 1, "flat", seed=126, wall_h=3.5),
 }
 PIECES.update(VARIANTS)
+PIECES.update(EN)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -2747,7 +3081,24 @@ def paint_atlas(path):
     tf[noise(19, 312) > 0.7] *= np.array((1.12, 1.06, 0.8), np.float32)                   # dry tufts
     tf[noise(13, 313) < 0.22] *= 0.8
     put("turf", tf)
-    put("brick", courses((0.56, 0.28, 0.21), 8, 4, (0.63, 0.56, 0.48), seed=49, jit=0.11))   # (darker 2026-11-16: Fort Charles read pink)
+    put("brick", courses((0.56, 0.28, 0.21), 16, 8, (0.63, 0.56, 0.48), seed=49, jit=0.11))   # (darker 2026-11-16: Fort Charles read pink; 16 courses to 2 m)
+    put("shingle", courses((0.44, 0.38, 0.31), 7, 9, (0.22, 0.19, 0.15), seed=331, jit=0.13))
+    put("slate", courses((0.33, 0.36, 0.42), 7, 7, (0.17, 0.19, 0.23), seed=335, jit=0.1))
+    ht = coat((0.87, 0.85, 0.78), blot=0.03, fine=0.012, seed=341, scale=6)
+    tb = (0.24, 0.17, 0.11)
+    fr_ = (xx < 0.035) | (xx > 0.965) | (np.abs(xx - 0.5) < 0.035) | (yy < 0.04) | (yy > 0.96) | (np.abs(yy - 0.5) < 0.03)
+    fr_ |= (np.abs((xx - 0.035) / 0.465 - (yy - 0.5) / 0.46) < 0.07) & (xx < 0.5) & (yy > 0.5)     # a brace in the lower left panel
+    fr_ |= (np.abs((0.965 - xx) / 0.465 - (yy - 0.5) / 0.46) < 0.07) & (xx > 0.5) & (yy > 0.5)     # and its fellow
+    ht[fr_] = (np.array(tb, np.float32) * (0.85 + 0.3 * noise(9, 343))[..., None])[fr_]
+    put("halftimber", ht)
+    cm = np.empty((S, S, 3), np.float32)
+    cm[:] = (0.10, 0.12, 0.15)
+    cm += (0.06 * (1 - yy))[..., None] * np.array((0.6, 0.8, 1.0), np.float32)
+    lat = (np.abs(((xx + yy) * 7) % 1.0 - 0.5) < 0.06) | (np.abs(((xx - yy) * 7) % 1.0 - 0.5) < 0.06)
+    cm[lat] = (0.30, 0.31, 0.33)
+    wf = (xx < 0.09) | (xx > 0.91) | (yy < 0.07) | (yy > 0.93) | (np.abs(xx - 0.5) < 0.04)
+    cm[wf] = (0.88, 0.86, 0.80)
+    put("casement", cm)
     put("adobe", courses((0.70, 0.56, 0.40), 5, 3, (0.56, 0.44, 0.31), seed=51, jit=0.05))
     put("cobble", courses((0.58, 0.55, 0.50), 8, 8, (0.34, 0.31, 0.27), seed=53, jit=0.14, round_=1.0))
     put("floor", courses((0.72, 0.45, 0.31), 5, 5, (0.50, 0.36, 0.27), seed=55, jit=0.07, stagger=False))
