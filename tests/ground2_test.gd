@@ -6,6 +6,10 @@ extends SceneTree
 ##  - the street texture holds soft values with the switch on (more than 16 distinct levels in R, G and A) and the old texture with it off
 ##  - a field map without a town sets neither the street uniforms nor the plaza
 ##  - `crown_discs` exists on the ground shader, defaults to 1.0, and can be set to 0.0
+##  - the second pass (2026-11-16): with the switch on a town's vegmap B holds the fields as a signed distance (many levels) and A their codes (1 .. 248),
+##    `g2_fa` is set, the terrain layer counts field cells and the ground canvas leaves the field decals out; a fort ring's parade ground fills the street
+##    texture's B (many levels, none without the switch); with it off the vegmap's B is the old 0 / 255 mask and none of that is set; a field map without
+##    fields sets no field cells; the field code's decode (game/field_sdf.gd) round-trips
 ##  - the tracks layer's target is black with the switch on (the leak behind the brown specks) and the project's clear colour with it off
 
 const Battle := preload("res://game/battle.gd")
@@ -17,6 +21,7 @@ const Ground2 := preload("res://game/ground2.gd")
 const TerrainLayer := preload("res://game/terrain_layer.gd")
 const Scenarios := preload("res://sim/scenarios.gd")
 const CData := preload("res://campaign/cdata.gd")
+const FieldSdf := preload("res://game/field_sdf.gd")
 
 var ok := true
 var battle: Battle
@@ -67,10 +72,29 @@ func _levels(tex: Texture2D, ch: int) -> int:
 	for y in img.get_height():
 		for x in img.get_width():
 			var c := img.get_pixel(x, y)
-			var v := int(round((c.r if ch == 0 else (c.g if ch == 1 else c.a)) * 255.0))
+			var v := int(round((c.r if ch == 0 else (c.g if ch == 1 else (c.b if ch == 2 else c.a))) * 255.0))
 			if v > 0 and v < 255:
 				seen[v] = true
 	return seen.size()
+
+
+## (levels strictly between 0 and 255 in channel ch of the vegmap, and the number of distinct nonzero A codes)
+func _veg_stats(m: ShaderMaterial) -> Dictionary:
+	var img: Image = (m.get_shader_parameter("vegmap") as Texture2D).get_image()
+	var seen := {}
+	var codes := {}
+	var amax := 0
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			var v := int(round(c.b * 255.0))
+			if v > 0 and v < 255:
+				seen[v] = true
+			var a := int(round(c.a * 255.0))
+			if a > 0:
+				codes[a] = true
+				amax = maxi(amax, a)
+	return {"b_levels": seen.size(), "codes": codes.size(), "amax": amax}
 
 
 func _street_sprite() -> Sprite2D:
@@ -115,6 +139,26 @@ func _run() -> void:
 		var c0 := mi.get_pixel(3, 3)
 		_check(c0.r + c0.g + c0.b < 0.01, "on: the tracks target starts black (%s)" % str(c0))
 
+	var vs := _veg_stats(m)
+	_check(int(vs["b_levels"]) > 16, "fields on: the vegmap's B is a distance field (%d levels)" % int(vs["b_levels"]))
+	_check(int(vs["codes"]) > 0 and int(vs["amax"]) <= 248, "fields on: A holds field codes 1 .. 248 (%d distinct, max %d)" % [int(vs["codes"]), int(vs["amax"])])
+	_check(m.get_shader_parameter("g2_fa") == true, "fields on: g2_fa is set")
+	_check(battle.terrain.field_cells > 0, "fields on: the terrain layer counted its field cells (%d)" % battle.terrain.field_cells)
+	_check(battle.view3d._gc_node != null and battle.view3d._gc_node.g2, "fields on: the ground canvas leaves the field decals out")
+	for cd in [FieldSdf.code(0, 0, 0), FieldSdf.code(1, 3, 30), FieldSdf.code(0, 2, 15)]:
+		_check(cd >= 1 and cd <= 248, "field code %d in range" % cd)
+	_check(is_equal_approx(FieldSdf.code_rot(FieldSdf.code(0, 1, 15)), 0.0) and is_equal_approx(FieldSdf.code_rot(FieldSdf.code(1, 1, 30)), 0.15 + PI * 0.5),
+		"the code's rows turn decodes (%f, %f)" % [FieldSdf.code_rot(FieldSdf.code(0, 1, 15)), FieldSdf.code_rot(FieldSdf.code(1, 1, 30))])
+
+	# a West fort: the ring's parade ground fills the street texture's B
+	await _open("west_fort_storm", "3d", 1)
+	sp = _street_sprite()
+	var lb := _levels(sp.texture, 2) if sp != null else 0
+	_check(sp != null and lb > 16, "fort on: the parade ground is a soft field in B (%d levels)" % lb)
+	await _open("west_fort_storm", "3d", 0)
+	sp = _street_sprite()
+	_check(sp != null and not sp.has_meta("g2"), "fort off: the old street texture (colours, no parade field)")
+
 	# the same town, switch off
 	await _open("west_town", "3d", 0)
 	m = battle.view3d.terrain_mat
@@ -125,6 +169,10 @@ func _run() -> void:
 	_check(pz == null or (pz is Vector3 and pz.z == 0.0), "off: plaza_m unset")
 	sp = _street_sprite()
 	_check(sp != null and not sp.has_meta("g2"), "off: the old street texture (no ground pass meta)")
+	vs = _veg_stats(m)
+	_check(int(vs["b_levels"]) == 0 and int(vs["codes"]) <= 2 and m.get_shader_parameter("g2_fa") != true and battle.terrain.field_cells == 0,
+		"fields off: the vegmap's B is the old 0 / 255 mask (%d levels), no g2_fa, no field cells" % int(vs["b_levels"]))
+	_check(not battle.view3d._gc_node.g2, "fields off: the ground canvas keeps the field decals")
 	if battle.tracks != null and battle.tracks.vp != null:
 		var mi2: Image = battle.tracks.vp.get_texture().get_image()
 		var c1 := mi2.get_pixel(3, 3)
@@ -136,6 +184,7 @@ func _run() -> void:
 	_check(m.get_shader_parameter("g2_streets") != true, "field: no street uniforms")
 	pz = m.get_shader_parameter("plaza_m")
 	_check(pz == null or (pz is Vector3 and pz.z == 0.0), "field: no plaza")
+	_check(battle.terrain.field_cells == 0 and m.get_shader_parameter("g2_fa") == true, "field: a map without fields sets no field cells (g2_fa on)")
 
 	# the flat views never switch it on (Ground2.enabled() follows the view)
 	Ground2.force = -1

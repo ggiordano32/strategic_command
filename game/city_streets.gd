@@ -14,6 +14,9 @@ const LANE_GROW := 3.0      # metres: a lane runs this far from the houses' foot
 const MARGIN := 6.0
 const LANE_FEATHER := 6     # cells (3 m): a West yard fades out over this far in from its edge
 const G2_TAPER_M := 5.0     # the ground pass: a street's free end narrows to a point over this far (about 3.5 m of visible taper)
+const G2_FORT_REACH := 40.0  # ... a fort's ring: the texture reaches this far past its polygon (the gate path and the foot outside the walls)
+const G2_PATH_M := 30.0      # ... the trodden path out of a fort's main gate
+const G2_PARADE_GAP := 1.5   # ... the parade ground stops this far short of the wall
 const G2_FOOT_M := 1.0      # ... the foot against a house wall: a field 1 at the wall, 0 this far out (the shader cuts it at 0.5 m)
 
 
@@ -52,11 +55,15 @@ func build(lay: Dictionary, k: float, style: int, sim = null) -> void:
 	var ahs := float(int(ag[2]))
 	lo = lo.min(Vector2(float(int(ag[0])) - ahs, float(int(ag[1])) - ahs))
 	hi = hi.max(Vector2(float(int(ag[0])) + ahs, float(int(ag[1])) + ahs))
+	var ring := _g2_ring(lay) if Ground2.enabled() else PackedVector2Array()
+	for rp in ring:
+		lo = lo.min(rp - Vector2(G2_FORT_REACH, G2_FORT_REACH))
+		hi = hi.max(rp + Vector2(G2_FORT_REACH, G2_FORT_REACH))
 	var org := (lo - Vector2(MARGIN, MARGIN)).floor()
 	var w := int((hi.x + MARGIN - org.x) / CELL) + 1
 	var h := int((hi.y + MARGIN - org.y) / CELL) + 1
 	if Ground2.enabled():
-		_build_g2(lay, k, style, sim, rects, segs, ag, org, w, h)
+		_build_g2(lay, k, style, sim, rects, segs, ag, org, w, h, ring)
 		return
 	var zone := PackedByteArray()
 	zone.resize(w * h)
@@ -225,7 +232,7 @@ static func _fill(zone: PackedByteArray, marked: PackedInt32Array, w: int, h: in
 ## (game/terrain3d.gdshader g2_ground) cuts at a threshold wobbled by noise. R streets (a free end tapers to a point), G the yards and
 ## lanes (3 m round every footprint), B the plaza (a West town's), A the foot against a house wall. Each is 0.5 at the zone's edge
 ## and ramps over Ground2.RAMP_M metres, computed from the distance (no blur pass). `set_meta("g2")` hands the view what the shader needs.
-func _build_g2(lay: Dictionary, k: float, style: int, sim, rects: Array, segs: Array, ag: Array, org: Vector2, w: int, h: int) -> void:
+func _build_g2(lay: Dictionary, k: float, style: int, sim, rects: Array, segs_in: Array, ag: Array, org: Vector2, w: int, h: int, ring: PackedVector2Array) -> void:
 	var t0 := Time.get_ticks_usec()
 	var west := MapGen.west_kit(lay)
 	var wring := int(lay.get("wring", 0)) != 0
@@ -238,8 +245,16 @@ func _build_g2(lay: Dictionary, k: float, style: int, sim, rects: Array, segs: A
 		var rc: Rect2 = r
 		_g2_rect(px, w, h, org, rc, LANE_GROW, ramp, 1, paved)
 		_g2_rect(px, w, h, org, rc, 0.5, G2_FOOT_M, 3, false)
-	# streets: the sim's segments
+	# streets: the sim's segments, and a fort's trodden path out of its main gate
 	var gates: Array = lay.get("gates", [])
+	var segs: Array = segs_in.duplicate()
+	if ring.size() >= 3:
+		for gd in gates:
+			if int(gd.get("fort", 0)) != 0 and int(gd.get("main", 0)) != 0:
+				var ga := float(int(gd["dir"])) * TAU / 1024.0
+				var g0 := Vector2(float(int(gd["x"])), float(int(gd["y"])))
+				var g1 := g0 + Vector2(cos(ga), sin(ga)) * G2_PATH_M
+				segs.append([int(g0.x), int(g0.y), int(g1.x), int(g1.y), 3, 14])
 	var agp := Vector2(float(int(ag[0])), float(int(ag[1])))
 	var ahs := float(int(ag[2]))
 	for si in segs.size():
@@ -250,6 +265,7 @@ func _build_g2(lay: Dictionary, k: float, style: int, sim, rects: Array, segs: A
 		var d := a1 - a0
 		var seg_len := maxf(d.length(), 0.01)
 		var dir := d / seg_len
+		var taper := float(int(s[5])) if s.size() > 5 else G2_TAPER_M
 		var free0 := _g2_free_end(a0, si, segs, gates, agp, ahs)
 		var free1 := _g2_free_end(a1, si, segs, gates, agp, ahs)
 		var reach := hw + ramp * 0.5 + 0.5
@@ -269,16 +285,17 @@ func _build_g2(lay: Dictionary, k: float, style: int, sim, rects: Array, segs: A
 				if f <= 0.0:
 					continue
 				if free0:
-					f *= smoothstep(0.0, 1.0, clampf(u / G2_TAPER_M, 0.0, 1.0))
+					f *= smoothstep(0.0, 1.0, clampf(u / taper, 0.0, 1.0))
 				if free1:
-					f *= smoothstep(0.0, 1.0, clampf((seg_len - u) / G2_TAPER_M, 0.0, 1.0))
+					f *= smoothstep(0.0, 1.0, clampf((seg_len - u) / taper, 0.0, 1.0))
 				var v := int(f * 255.0)
 				var o := (cy * w + cx) * 4
 				if v > px[o]:
 					px[o] = v
 	# the plaza: a West town's in B (zone 3), the others' a street's
 	var prc := Rect2(agp.x - ahs, agp.y - ahs, ahs * 2.0, ahs * 2.0)
-	_g2_rect(px, w, h, org, prc, 0.0, ramp, 2 if (west and not wring) else 0, true)
+	if not (west and not wring):
+		_g2_rect(px, w, h, org, prc, 0.0, ramp, 0, true)   # (a West town's plaza is drawn from its rectangle, not from the texture)
 	# what the sim says of this ground: no paint on rock, cliff, wall and sea cells
 	if sim != null and sim.obs_on != 0:
 		for cy in h:
@@ -295,6 +312,8 @@ func _build_g2(lay: Dictionary, k: float, style: int, sim, rects: Array, segs: A
 						px[o + 1] = 0
 						px[o + 2] = 0
 						px[o + 3] = 0
+	if ring.size() >= 3 and sim != null and sim.obs_on != 0:
+		_g2_fort(px, w, h, org, ring, sim)
 	var img := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, px)
 	texture = ImageTexture.create_from_image(img)
 	centered = false
@@ -355,3 +374,111 @@ static func _g2_free_end(pt: Vector2, si: int, segs: Array, gates: Array, agp: V
 		if pt.distance_to(b0 + d * t) < float(int(s[4])) * 0.5 + 2.0:
 			return false
 	return true
+
+
+## A fort's ring (the citadel's trace, lay["cit"]["poly"], metres) when the settlement has one; else empty.
+static func _g2_ring(lay: Dictionary) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var cit = lay.get("cit", {})
+	if not (cit is Dictionary) or int((cit as Dictionary).get("fort", 0)) == 0:
+		return out
+	var poly = (cit as Dictionary).get("poly", [])
+	if poly.size() < 6:
+		return out
+	for i in poly.size() / 2:
+		out.append(Vector2(float(int(poly[i * 2])), float(int(poly[i * 2 + 1]))))
+	return out
+
+
+static func _g2_in_ring(ring: PackedVector2Array, p: Vector2) -> bool:
+	var inside := false
+	var j := ring.size() - 1
+	for i in ring.size():
+		var a := ring[i]
+		var b := ring[j]
+		if (a.y > p.y) != (b.y > p.y) and p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x:
+			inside = not inside
+		j = i
+	return inside
+
+
+## A fort's ground (the ground pass): B the parade ground (the open ground inside the ring, stopping G2_PARADE_GAP short of any wall, tower, stair,
+## gate, building, rock or water cell: a soft field, 0.5 at its edge), A the darker foot on the open ground against the walls, inside and outside. Both
+## come from the sim's 2 m cells (a distance from them, read with bilinear weights), so the ground follows what the walls really are; neither is
+## clipped by the cells (the walls and the gate cover what the paint shares with them).
+func _g2_fort(px: PackedByteArray, w: int, h: int, org: Vector2, ring: PackedVector2Array, sim) -> void:
+	var lo := Vector2(1e9, 1e9)
+	var hi := Vector2(-1e9, -1e9)
+	for p in ring:
+		lo = lo.min(p)
+		hi = hi.max(p)
+	lo -= Vector2(14.0, 14.0)
+	hi += Vector2(14.0, 14.0)
+	var ox0 := maxi(int(lo.x / 2.0), 0)
+	var oy0 := maxi(int(lo.y / 2.0), 0)
+	var ox1 := mini(int(hi.x / 2.0), sim.ob_w - 1)
+	var oy1 := mini(int(hi.y / 2.0), sim.ob_h - 1)
+	var gw := ox1 - ox0 + 1
+	var gh := oy1 - oy0 + 1
+	if gw < 2 or gh < 2:
+		return
+	var wall := PackedByteArray()   # 1: a wall-ish cell (the foot), 2: any other blocking cell (the parade)
+	wall.resize(gw * gh)
+	for j in gh:
+		for i in gw:
+			var kk: int = sim.obs[(oy0 + j) * sim.ob_w + ox0 + i]
+			if kk == MapGen.C_WALL or kk == MapGen.C_WALK or kk == MapGen.C_TOWER or kk == MapGen.C_STAIR or (kk >= MapGen.C_GATE and kk < MapGen.C_GATE + 5):
+				wall[j * gw + i] = 1
+			elif kk == MapGen.C_BUILDING or kk == MapGen.C_WATER or kk == MapGen.C_ROCK or kk == MapGen.C_CLIFF:
+				wall[j * gw + i] = 2
+	var dw := PackedFloat32Array()   # metres from a cell's centre to the nearest wall cell's edge
+	var dp := PackedFloat32Array()   # ... to the nearest blocking cell's edge
+	dw.resize(gw * gh)
+	dp.resize(gw * gh)
+	for j in gh:
+		for i in gw:
+			var bw := 9.0
+			var bp := 9.0
+			for dj in range(-4, 5):
+				var nj := j + dj
+				if nj < 0 or nj >= gh:
+					continue
+				for di in range(-4, 5):
+					var ni := i + di
+					if ni < 0 or ni >= gw:
+						continue
+					var wv := wall[nj * gw + ni]
+					if wv == 0:
+						continue
+					var dd := maxf(sqrt(float(di * di + dj * dj)) * 2.0 - 1.0, 0.0)
+					bp = minf(bp, dd)
+					if wv == 1:
+						bw = minf(bw, dd)
+			dw[j * gw + i] = bw
+			dp[j * gw + i] = bp
+	var ramp := Ground2.RAMP_M
+	var x0 := maxi(int((lo.x - org.x) / CELL), 0)
+	var x1 := mini(int((hi.x - org.x) / CELL), w - 1)
+	var y0 := maxi(int((lo.y - org.y) / CELL), 0)
+	var y1 := mini(int((hi.y - org.y) / CELL), h - 1)
+	for cy in range(y0, y1 + 1):
+		for cx in range(x0, x1 + 1):
+			var p := org + Vector2((cx + 0.5) * CELL, (cy + 0.5) * CELL)
+			# bilinear over the 2 m cells' centres
+			var fx := clampf(p.x / 2.0 - 0.5 - float(ox0), 0.0, float(gw - 1) - 0.001)
+			var fy := clampf(p.y / 2.0 - 0.5 - float(oy0), 0.0, float(gh - 1) - 0.001)
+			var ix := int(fx)
+			var iy := int(fy)
+			var tx := fx - float(ix)
+			var ty := fy - float(iy)
+			var i00 := iy * gw + ix
+			var vw_ := lerpf(lerpf(dw[i00], dw[i00 + 1], tx), lerpf(dw[i00 + gw], dw[i00 + gw + 1], tx), ty)
+			var vp_ := lerpf(lerpf(dp[i00], dp[i00 + 1], tx), lerpf(dp[i00 + gw], dp[i00 + gw + 1], tx), ty)
+			var o := (cy * w + cx) * 4
+			var foot := clampf(0.5 + (0.9 - vw_) / G2_FOOT_M, 0.0, 1.0)
+			var v := int(foot * 255.0)
+			if v > px[o + 3]:
+				px[o + 3] = v
+			if _g2_in_ring(ring, p):
+				var par := clampf(0.5 + (vp_ - G2_PARADE_GAP) / ramp, 0.0, 1.0)
+				px[o + 2] = int(par * 255.0)

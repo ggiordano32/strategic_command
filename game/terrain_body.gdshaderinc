@@ -70,6 +70,7 @@ uniform float splat_sat = 1.0;
 // holds eight 512 px tiles at their true scale (0 grass or dry, 1 dirt, 2 rock, 3 sand, 4 plough, 5 cobble, 6 flag, 7 litter), the grass reads as
 // flock close up, the tracks layer's leak is gated, the woods' floor can be litter instead of the lit crown discs (crown_discs 0.0).
 uniform bool ground2 = false;
+uniform bool g2_fa = false;           // the vegmap's A is the fields' code (game/field_sdf.gd), not the street / plaza mask: the streets come from the street texture
 uniform bool g2_streets = false;      // the street texture (terrain3d.gdshader) paints the streets and the plaza: the vegmap's road / plaza channel stays quiet
 uniform float crown_discs = 1.0;      // 1.0 the lit crown discs and their shadows (as before); 0.0 none: the litter floor under the wood (the plant models stand there)
 const float G2_S8 = 8.0;              // metres a tile repeats over: grass, dry, sand, plough, litter
@@ -145,6 +146,65 @@ float g2_wob(vec2 wm) {
 	float a = vnoise(wm / 1.2 + vec2(3.7, 1.9));
 	float b = vnoise(wm / 0.35 + vec2(9.1, 4.3));
 	return ((a - 0.5) * 0.65 + (b - 0.5) * 0.35) * 1.2;
+}
+
+// A crop field of the ground pass (game/field_sdf.gd): fb the vegmap's B (the signed distance inside the edge, G2_FIELD_R metres across), fcode its A
+// (kind, row turn), fg the distance's gradient in the world (metres per metre, pointing into the field). A raised bank about 1 m wide at the edge,
+// lit from the lamp's side (darker on the far side), then the field by kind: 0 bare plough, 1 green rows, 2 ripe pale crop, 3 fallow. The furrows
+// are the plough tile along the rows' own direction, so they run the way the plants' rows (game/plants3d.gd _maize) do.
+const float G2_FIELD_R = 8.0;
+vec3 g2_field(vec3 col, float fb, float fcode, vec2 fg, vec2 wm, float mpp, float n2) {
+	float sd = (fb - 0.5) * G2_FIELD_R;
+	float c1 = max(fcode, 1.0) - 1.0;
+	float sk = floor(c1 / 31.0);
+	float kind = mod(sk, 4.0);
+	float rot = (c1 - sk * 31.0) / 30.0 * 0.3 - 0.15 + (sk >= 4.0 ? 1.5707963 : 0.0);
+	vec2 u = vec2(cos(rot), sin(rot));
+	vec2 fq = vec2(dot(wm, u), dot(wm, vec2(-u.y, u.x)));
+	float d = sd + g2_wob(wm) * 0.4;
+	float aa = max(mpp * 0.7, 0.012);
+	float outer = smoothstep(-0.3 - aa, -0.3 + aa, d);
+	if (outer < 0.002) {
+		return col;
+	}
+	float inside = smoothstep(0.7 - aa, 0.7 + aa, d);
+	float rowfade = 1.0 - smoothstep(0.16, 0.42, mpp);
+	vec3 pt = texture(tile_array, vec3(fq / G2_S8, 4.0)).rgb;
+	vec3 soil = pt * 1.25;
+	float plum = dot(pt, vec3(0.3, 0.59, 0.11)) / 0.27;
+	vec3 fcol;
+	if (kind < 0.5) {
+		fcol = soil * (0.9 + 0.2 * vnoise(wm / 9.0 + vec2(2.1, 5.7)));
+	} else if (kind < 1.5) {
+		float row = 0.5 + 0.5 * cos(6.2832 * fq.y / 1.3);
+		vec3 leaf = vec3(0.24, 0.45, 0.13) * (0.8 + 0.4 * vnoise(wm / 0.5 + vec2(7.3, 1.9)));
+		float lm = mix(0.55, smoothstep(0.3, 0.75, row), rowfade);
+		fcol = mix(soil * 0.78, leaf, lm * 0.85);
+	} else if (kind < 2.5) {
+		float stripe = 0.5 + 0.5 * cos(6.2832 * fq.y / 1.5);
+		vec3 straw = vec3(0.74, 0.64, 0.38) * (0.92 + 0.16 * vnoise(wm / 7.0 + vec2(3.3, 8.1)));
+		fcol = mix(straw * 0.82, straw * 1.04, mix(0.5, stripe, rowfade * 0.8));
+		fcol *= mix(1.0, clamp(plum, 0.8, 1.2), 0.1 * rowfade);
+	} else {
+		vec3 dt = texture(tile_array, vec3(wm / G2_S6, 1.0)).rgb * G2_DIRT_K;
+		float patch_ = smoothstep(0.55, 0.8, vnoise(wm / 1.1 + vec2(4.4, 9.2)));
+		fcol = mix(col * 0.95, vec3(0.50, 0.46, 0.26), 0.45);
+		fcol = mix(fcol, dt * 0.6, patch_ * 0.4);
+		fcol *= mix(1.0, clamp(plum, 0.8, 1.2), 0.5 * rowfade + 0.15);
+	}
+	fcol *= 0.92 + 0.16 * vnoise(wm / 6.0 + vec2(1.7, 3.9));
+	fcol = mix(fcol, soil * 0.75, (1.0 - smoothstep(0.7, 2.4, d)) * 0.45);   // the headland, worn dark
+	// the bank
+	vec3 dtb = texture(tile_array, vec3(wm / G2_S6, 1.0)).rgb * G2_DIRT_K;
+	vec3 bank = mix(col * 0.82, dtb * 0.58, 0.4);
+	bank = mix(bank, col * 1.05, smoothstep(0.45, 0.72, vnoise(wm / 0.18 + vec2(5.5, 2.2))) * 0.6);
+	float gl = length(fg);
+	vec2 nrm = gl > 1e-4 ? fg / gl : vec2(0.0);
+	float side = clamp((d - 0.2) / 0.35, -1.0, 1.0);   // the outer slope faces out, the inner one in
+	float lit = dot(side * nrm, -fake_ld);
+	bank *= 1.0 + 0.3 * lit - 0.22 * (1.0 - smoothstep(-0.3, 0.05, d));
+	vec3 c1_ = mix(col, bank, outer);
+	return mix(c1_, fcol, inside);
 }
 
 // Flock: short specks of coloured fibre on the board, a colour multiplier. The cell is snapped to an octave of
@@ -314,11 +374,27 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		wet = max(wet, rw.b);
 	}
 	float wfw = fwidth(wr);   // (derivatives taken here, in uniform flow, for the resin edge below)
+	float wetw = fwidth(wet);
 	vec2 wgr = vec2(dFdx(wr), dFdy(wr));
 	if (veg_on) {
 		vec4 v = texture(vegmap, world / veg_size_px);
-		if (ground2 && g2_streets) {
-			v.a = 0.0;
+		float fcode = 0.0;
+		vec2 fgw = vec2(0.0);
+		if (ground2) {
+			// (the field's distance gradient in the world, from the screen derivatives: taken here, in uniform flow)
+			vec2 ax = dFdx(wm);
+			vec2 ay = dFdy(wm);
+			float det = ax.x * ay.y - ax.y * ay.x;
+			vec2 sg = vec2(dFdx(v.b), dFdy(v.b)) * G2_FIELD_R;
+			if (abs(det) > 1e-9) {
+				fgw = vec2(sg.x * ay.y - sg.y * ax.y, sg.y * ax.x - sg.x * ay.x) / det;
+			}
+			if (g2_fa) {
+				fcode = floor(v.a * 255.0 + 0.5);
+				v.a = 0.0;
+			} else if (g2_streets) {
+				v.a = 0.0;
+			}
 		}
 		float wd = texture(woodmap, world / veg_size_px).r;
 		// Forest floor: darker and a little greener under the trees.
@@ -401,7 +477,11 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		col = mix(col, pl, clamp(v.a, 0.0, 1.0) * (splat ? 0.75 : 0.55));
 		// Fields: straw-coloured strips (ploughed earth with the splatted ground).
 		float strip = 0.85 + 0.15 * step(0.5, fract(world.y / 30.0));
-		if (splat && v.b > 0.02) {
+		if (ground2) {
+			if (v.b > 0.02) {
+				col = g2_field(col, v.b, fcode, fgw, wm, mpp, n2);
+			}
+		} else if (splat && v.b > 0.02) {
 			vec3 pt = texture(tile_array, vec3(wm / (ground2 ? G2_S8 : 32.0), 4.0)).rgb * 1.25;
 			col = mix(col, pt * strip, v.b * 0.8);
 		} else {
@@ -606,6 +686,14 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 	// Wet sand along the banks and the shore: darker, sandy, ragged edge.
 	if (wet > 0.0) {
 		float w2 = clamp(wet * (0.75 + 0.6 * n3), 0.0, 1.0) * (1.0 - sea) * (1.0 - ford);
+		float wstrip = 0.0;
+		if (ground2) {
+			// the ground pass: the band's edge cut at the wobbled threshold (crisp and ragged, not the 4 m cells' blur), a darker wet strip along the water
+			float wth = 0.42 + g2_wob(wm) * 0.22;
+			w2 = smoothstep(wth - max(wetw * 0.6, 0.004), wth + max(wetw * 0.6, 0.004), wet) * (0.9 + 0.1 * n3) * (1.0 - sea) * (1.0 - ford);
+			float wdm = (0.5 - wr) * mpp / max(wfw, 1e-5);   // metres from the waterline, on the land side
+			wstrip = (1.0 - smoothstep(0.15, 0.9 + 0.5 * n3, wdm + g2_wob(wm) * 0.3)) * w2 * (1.0 - sea) * step(0.001, wfw);
+		}
 		vec3 sc = sand_col * (0.9 + 0.2 * n2);
 		if (splat) {
 			sc = ground2 ? texture(tile_array, vec3(wm / G2_S8, 3.0)).rgb * (sand_col / G2_SAND_MEAN)
@@ -613,6 +701,7 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		}
 		col = mix(col, sc, w2 * 0.8);
 		col *= 1.0 - 0.18 * w2;
+		col *= 1.0 - 0.3 * wstrip;
 	}
 	if ((sea_on || riv_on) && sea > 0.0) {
 		// Water: depth tint (the river bed lies below the plain), two

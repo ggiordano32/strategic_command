@@ -42,11 +42,23 @@ float g2_cut(float f, float th) {
 }
 
 // The weather on a drawn street: the season's grade a little, snow half, the rain's darkening (terrain_col's passes, which the street covers).
-vec3 g2_wx(vec3 col) {
-	col = mix(col, wx_veg(col), 0.4);
+// `earth` 1: packed earth (not paving) that rain turns to mud: darker, browner and a touch more saturated, not the grey of the season's
+// desaturation (the grade is held back as the ground gets wet).
+vec3 g2_wx(vec3 col, float earth) {
+	float wet = clamp(wx_surf.x, 0.0, 1.0) * earth * (1.0 - clamp(wx_surf.y, 0.0, 1.0));
+	col = mix(col, wx_veg(col), 0.4 * (1.0 - 0.85 * wet));
 	float lum = dot(col, vec3(0.3, 0.59, 0.11));
 	col = mix(col, vec3(0.90, 0.93, 0.99) * (0.86 + 0.5 * (lum - 0.35)), clamp(wx_surf.y * 0.46, 0.0, 1.0));
-	return col * (1.0 - 0.17 * wx_surf.x);
+	vec3 mud = pow(max(col, vec3(0.0)), vec3(1.6)) * vec3(1.0, 0.89, 0.76) * 0.9;   // (wet earth: darker, warmer, more saturated)
+	col = mix(col, mud, wet * 0.8);
+	return col * (1.0 - 0.17 * wx_surf.x * (1.0 - 0.6 * wet));
+}
+
+// A tone variation from the tile's own blurred colour at another scale and turn (a low mip, no detail), against the tile's repeat.
+float g2_tone(vec2 wm, float layer, float scale, vec3 mean) {
+	vec2 q = vec2(wm.x * 0.8660 - wm.y * 0.5, wm.x * 0.5 + wm.y * 0.8660) / (scale * 3.7);
+	vec3 t = textureLod(tile_array, vec3(q, layer), 5.0).rgb;
+	return mix(1.0, clamp(dot(t, vec3(0.3, 0.59, 0.11)) / dot(mean, vec3(0.3, 0.59, 0.11)), 0.7, 1.3), 0.6);
 }
 
 // Streets, lanes, yards, the houses' foot and the plaza over the board's colour c.
@@ -59,14 +71,19 @@ vec3 g2_ground(vec3 c, vec4 sf, highp vec2 vw) {
 	float cs = g2_cut(sf.r, th);
 	float cy = g2_cut(sf.g, 0.5 + wob * 0.8 / g2_ramp_m);
 	float cf = g2_cut(sf.a, 0.5 + wob * 0.35);
+	float cp = g2_cut(sf.b, 0.5 + wob * 0.8 / g2_ramp_m);   // a fort's parade ground
+	float ea = paved ? 0.0 : 1.0;
 	float dsr = (sf.r - th) * g2_ramp_m;   // metres in from the street's edge (about)
-	if (cs > 0.001 || cy > 0.001 || cf > 0.001) {
+	if (cs > 0.001 || cy > 0.001 || cf > 0.001 || cp > 0.001) {
 		vec3 dn = texture(tile_array, vec3(wm / G2_S6, paved ? 5.0 : 1.0)).rgb / (paved ? G2_COBBLE_MEAN : G2_DIRT_MEAN);
+		if (paved) {
+			dn *= g2_tone(wm, 5.0, G2_S6, G2_COBBLE_MEAN);   // (the 6 m repeat broken by the tile at 3.7 x the scale, turned: its tone only)
+		}
 		float ydeep = smoothstep(0.0, 2.0, (sf.g - 0.5) * g2_ramp_m);
 		float ypatch = paved ? 0.0 : smoothstep(0.42, 0.7, vnoise(wm / 1.6 + vec2(8.0, 2.0)));
 		vec3 ycol = yard_tone * dn * (0.98 - 0.08 * (1.0 - ydeep));
 		float ya = cy * (0.9 - 0.45 * ypatch * (1.0 - ydeep));
-		c = mix(c, g2_wx(ycol), ya);
+		c = mix(c, g2_wx(ycol, ea), ya);
 		float inner = smoothstep(0.3, 1.8, dsr);
 		float margin = 1.0 - smoothstep(0.1, 0.8, dsr);
 		vec3 dn2 = max(vec3(1.0) + (dn - 1.0) * 1.5, vec3(0.5));   // (the street keeps the tile's grain: packed earth is not smooth)
@@ -79,8 +96,17 @@ vec3 g2_ground(vec3 c, vec4 sf, highp vec2 vw) {
 		if (paved) {
 			scol *= 1.0 - 0.28 * (1.0 - smoothstep(0.0, 0.2, dsr));   // the kerb
 		}
-		c = mix(c, g2_wx(scol), cs * (1.0 - hole * 0.9));
-		c = mix(c, g2_wx(ycol * 0.85), cf * 0.92 * (1.0 - cs));   // the darker foot against the wall
+		if (cp > 0.001) {
+			// the parade ground: packed earth, browner than the street, a margin where the grass breaks in
+			float pdeep = (sf.b - 0.5) * g2_ramp_m;
+			float pm = 1.0 - smoothstep(0.1, 1.0, pdeep);
+			float phole = smoothstep(-0.04, 0.04, pm * 0.7 - vn);
+			vec3 pcol2 = mix(yard_tone, street_tone, 0.55) * dn2 * (0.93 + 0.14 * vnoise(wm / 2.6 + vec2(6.1, 3.3)));
+			pcol2 *= 1.0 - 0.14 * pm;
+			c = mix(c, g2_wx(pcol2, ea), cp * (1.0 - phole * 0.9));
+		}
+		c = mix(c, g2_wx(scol, ea), cs * (1.0 - hole * 0.9));
+		c = mix(c, g2_wx(ycol * 0.85, ea), cf * 0.92 * (1.0 - cs));   // the darker foot against the wall
 	}
 	if (plaza_m.z > 0.0) {
 		vec2 pq = wm - plaza_m.xy;
@@ -90,11 +116,11 @@ vec3 g2_ground(vec3 c, vec4 sf, highp vec2 vw) {
 		float inside = 1.0 - smoothstep(-aa, aa, dbox);
 		if (inside > 0.001) {
 			vec3 pcol;
-			vec3 flg = texture(tile_array, vec3(wm / G2_S6, 6.0)).rgb * mix(vec3(1.0), pave_col / G2_FLAG_MEAN, 0.5);
+			vec3 flg = texture(tile_array, vec3(wm / G2_S6, 6.0)).rgb * mix(vec3(1.0), pave_col / G2_FLAG_MEAN, 0.5) * g2_tone(wm, 6.0, G2_S6, G2_FLAG_MEAN);
 			if (paved) {
 				pcol = flg;
 			} else {
-				vec3 cob = texture(tile_array, vec3(wm / G2_S6, 5.0)).rgb * mix(vec3(1.0), pave_col / G2_COBBLE_MEAN, 0.5);
+				vec3 cob = texture(tile_array, vec3(wm / G2_S6, 5.0)).rgb * mix(vec3(1.0), pave_col / G2_COBBLE_MEAN, 0.5) * g2_tone(wm, 5.0, G2_S6, G2_COBBLE_MEAN);
 				vec2 q = abs(mod(pq + 4.5, 9.0) - 4.5);   // bands every 9 m in the plaza's own frame, one through its centre
 				float band = 1.0 - smoothstep(0.45 - aa, 0.45 + aa, min(q.x, q.y));
 				float border = 1.0 - smoothstep(-1.2 - aa, -1.2 + aa, dbox);
@@ -107,7 +133,7 @@ vec3 g2_ground(vec3 c, vec4 sf, highp vec2 vw) {
 			}
 			float kerb = 1.0 - smoothstep(0.075, 0.075 + aa, abs(dbox + 0.075));   // the clean straight edge: a 0.15 m dark joint
 			pcol *= 1.0 - 0.45 * kerb;
-			c = mix(c, g2_wx(pcol), inside);
+			c = mix(c, g2_wx(pcol, 0.0), inside);
 		}
 	}
 	return c;

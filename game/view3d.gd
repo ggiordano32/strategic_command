@@ -316,6 +316,7 @@ func _build_board() -> void:
 					if float(g2["paved"]) < 0.5 and stc.x > 0.75:
 						stc = stc.lerp(pal_sand * 1.35, 0.25)   # a West street takes a quarter of the palette's sand
 					terrain_mat.set_shader_parameter("g2_streets", true)
+					terrain_mat.set_shader_parameter("g2_fa", true)   # (the vegmap's A is the fields' code now: the streets come from this texture)
 					terrain_mat.set_shader_parameter("street_tone", stc)
 					terrain_mat.set_shader_parameter("yard_tone", g2["yard"])
 					terrain_mat.set_shader_parameter("st_paved", float(g2["paved"]))
@@ -1039,6 +1040,7 @@ func _build_ground_canvas() -> void:
 	_gc_node.low = Quality.is_low()
 	_gc_node.board = BattleLook.is_diorama() and not ("--no-splat" in OS.get_cmdline_user_args())
 	_gc_node.decals = tl != null and tl._decals != null
+	_gc_node.g2 = Ground2.enabled() and tl != null and tl.field_cells > 0
 	_gc_vp.add_child(_gc_node)
 	add_child(_gc_vp)
 	_gc_vp.canvas_transform = Transform2D.IDENTITY.scaled(Vector2(sc, sc))   # (once in the tree: its canvas exists)
@@ -1071,11 +1073,12 @@ class _GroundDraw extends Node2D:
 	var low := false
 	var board := false
 	var decals := true
+	var g2 := false   # the ground pass: the fields are the board shader's (game/field_sdf.gd), not decals
 	var cells := PackedInt32Array()
 
 	func _draw() -> void:
 		if decals:
-			CityDraw.draw_surround(self, plan, k, Vector2.ZERO, base, pal_i, low, board)
+			CityDraw.draw_surround(self, plan, k, Vector2.ZERO, base, pal_i, low, board, g2)
 		CityDraw.draw_sea_passage(self, sim, k, Vector2.ZERO)
 		if not cells.is_empty():
 			CityDraw.draw_rubble(self, sim, cells, k, Vector2.ZERO, false)

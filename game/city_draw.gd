@@ -1012,7 +1012,7 @@ static func _blob(v: PackedVector2Array, c: PackedColorArray, ctr: Vector2, r: f
 
 ## Draw plan_surround's tracks and fields (and the ground under the orchard
 ## rows) at scale k px a metre, offset o; `base` is the ground colour.
-static func draw_surround(ci: CanvasItem, plan: Dictionary, k: float, o: Vector2, base: Color, _pal_i: int, low := false, board := false) -> void:
+static func draw_surround(ci: CanvasItem, plan: Dictionary, k: float, o: Vector2, base: Color, _pal_i: int, low := false, board := false, no_fields := false) -> void:
 	var earth := base.lerp(Color(0.50, 0.40, 0.27), 0.62)
 	for trk in plan.get("tracks", []):
 		var pts := PackedVector2Array()
@@ -1048,7 +1048,7 @@ static func draw_surround(ci: CanvasItem, plan: Dictionary, k: float, o: Vector2
 	var crop := base.lerp(Color(0.46, 0.64, 0.25), 0.55)
 	var stub := Color(0.72, 0.64, 0.38).lerp(base, 0.18)
 	var fallow := base.lerp(Color(0.56, 0.56, 0.32), 0.4)
-	for f in plan.get("fields", []):
+	for f in ([] if no_fields else plan.get("fields", [])):   # (no_fields: the ground pass draws the fields in the board shader, game/field_sdf.gd)
 		var fa: Array = f
 		var w: float = fa[2]
 		var h: float = fa[3]

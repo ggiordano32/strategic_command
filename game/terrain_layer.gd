@@ -31,6 +31,7 @@ const BoardView := preload("res://game/board_view.gd")
 const TuftLayer := preload("res://game/tuft_layer.gd")
 const TerrainNodes := preload("res://game/terrain_nodes.gd")
 const Ground2 := preload("res://game/ground2.gd")
+const FieldSdf := preload("res://game/field_sdf.gd")
 const NODE_M := 2.0                       # texture node spacing (metres)
 const LIGHT := Vector3(-0.55, -0.7, 0.85) # from the upper left, fairly high
 const RELIEF_EXAGGERATE := 3.4            # shading reads on gentle slopes too
@@ -52,6 +53,7 @@ var heights := PackedFloat32Array()
 var nx := 2
 var ny := 2
 var build_ms := 0.0
+var field_cells := 0   # the ground pass: cells with a field edge value in the vegmap's B (tests)
 
 
 func setup(p_sim, p_px_per_m: float) -> void:
@@ -464,6 +466,11 @@ func _build_veg() -> void:
 		bytes[o + 3] = 255 if (b & MapGen.V_PLAZA) != 0 else (130 if (b & MapGen.V_ROAD) != 0 else 0)
 	if not built.is_empty():
 		_soften_trodden(bytes, vw, vh)
+	if Ground2.enabled() and BattleLook.is_diorama() and not ("--no-splat" in OS.get_cmdline_user_args()):
+		# the ground pass (the splatted ground's, as `_splat` sets `ground2`): B the fields as a signed distance, A their kind and row direction (game/field_sdf.gd); the old street / plaza A is
+		# dropped (a town's streets and plaza come from its street texture, game/city_streets.gd)
+		field_cells = FieldSdf.build(bytes, vw, vh, veg, CityDraw.plan_surround(sim), int(sim.ter_hash) & 0xFFFFFF, sim)
+		m.set_shader_parameter("g2_fa", true)
 	m.set_shader_parameter("trod_soft", not built.is_empty())
 	m.set_shader_parameter("trod_floor", 1.0 if wring else 0.0)
 	var img := Image.create_from_data(vw, vh, false, Image.FORMAT_RGBA8, bytes)
