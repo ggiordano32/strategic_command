@@ -43,6 +43,8 @@ REGS = [
     ("canopy", NONE), ("canopy_dk", NONE), ("canopy_olive", NONE), ("canopy_pine", NONE), ("frond", NONE), ("banana", NONE), ("blade", NONE),
     ("reed", NONE),
     ("maize", NONE), ("bark", NONE), ("palmbark", NONE), ("agave", NONE),
+    # landmarks (2026-11-16): bare rock (a crag, a reef), turf on a made slope
+    ("rock", NONE), ("turf", NONE),
 ]
 REG = {n: i for i, (n, _c) in enumerate(REGS)}
 CLASS = {n: c for n, c in REGS}
@@ -50,9 +52,9 @@ CLASS = {n: c for n, c in REGS}
 SIZE = {"tile": (1.2, 1.5), "stone": (2.0, 1.6), "stone_rough": (2.0, 2.0), "stone_dk": (2.0, 1.6), "brick": (1.2, 1.0), "adobe": (1.6, 1.2),
         "cobble": (2.0, 2.0), "wood": (2.4, 1.2), "wood_dk": (2.4, 1.2), "wood_grey": (2.4, 1.2), "thatch": (1.6, 1.6), "floor": (1.6, 1.6),
         "coral": (2.4, 1.8), "render": (3.0, 3.0), "plaster": (3.0, 3.0), "plaster_old": (3.0, 3.0), "azotea": (3.0, 3.0), "earth": (3.0, 3.0),
-        "white": (2.0, 2.0), "canvas": (1.5, 1.5), "awning": (1.0, 1.0), "trim": (2.0, 2.0), "vine": (1.4, 1.4), "bloom": (1.2, 1.2)}
+        "white": (2.0, 2.0), "rock": (3.0, 3.0), "turf": (3.0, 3.0), "canvas": (1.5, 1.5), "awning": (1.0, 1.0), "trim": (2.0, 2.0), "vine": (1.4, 1.4), "bloom": (1.2, 1.2)}
 # swatches with no pattern to keep in step: each cell takes a random window of the swatch, so a long wall shows no repeat
-LOOSE = {"plaster", "plaster_old", "azotea", "earth", "render", "white", "vine", "bloom", "trim"}
+LOOSE = {"plaster", "plaster_old", "azotea", "earth", "render", "white", "vine", "bloom", "trim", "rock", "turf"}
 
 # the camp's mesh class reads these module globals when it places a corner in the atlas
 C.COLS, C.RWS, C.REG = COLS, RWS, REG
@@ -1291,7 +1293,7 @@ def rampart(m, poly, h, batter=0.9, reg="render", foot="coral", top="stone", cor
     fill(m, [(q[0], h, q[1]) for q in poly], top, out=(cx, h - 3.0, cz), udir=(1, 0, 0))
 
 
-def parapet_run(m, a, b, y, hgt=1.2, thick=1.3, gaps=1, reg="render", inset=None, gap_w=1.3):
+def parapet_run(m, a, b, y, hgt=1.2, thick=1.3, gaps=1, reg="render", inset=None, gap_w=1.3, cap="white"):
     """A thick parapet along the edge a to b (x, z) of a platform at height y, standing `inset` in from the edge, cut by `gaps`
     cannon embrasures; its top splays down outward."""
     A, B = Vector((a[0], y, a[1])), Vector((b[0], y, b[1]))
@@ -1315,7 +1317,7 @@ def parapet_run(m, a, b, y, hgt=1.2, thick=1.3, gaps=1, reg="render", inset=None
         p0 = A + d * s0 + Vector((0, hgt / 2, 0))
         p1 = A + d * s1 + Vector((0, hgt / 2, 0))
         slab(m, p0, p1, (0, 1, 0), hgt, thick, reg)
-        slab(m, p0 + Vector((0, hgt / 2 + 0.05, 0)), p1 + Vector((0, hgt / 2 + 0.05, 0)), (0, 1, 0), 0.1, thick + 0.12, "white")
+        slab(m, p0 + Vector((0, hgt / 2 + 0.05, 0)), p1 + Vector((0, hgt / 2 + 0.05, 0)), (0, 1, 0), 0.1, thick + 0.12, cap)
 
 
 def b_lm_bast_wall(m):          # the harbour's sea wall, one 8.4 m length (the pieces stand end to end along the shore, the sea at -z):
@@ -1366,6 +1368,680 @@ def b_lm_baluarte(m):           # a baluarte of the sea wall: a pointed bastion 
     put(m, sub, (4.6, h, 2.6))
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# the West's landmark forts (2026-11-16): the Spanish Main's castillos as the 1650s knew them, on the kit's footprints
+# (sim/mapgen.gd TP_FOOT; a model is fitted into the old mesh's bounds by view3d._town_lm_row). The street / the water at -z.
+def _area2(poly):
+    n = len(poly)
+    return sum(poly[k][0] * poly[(k + 1) % n][1] - poly[(k + 1) % n][0] * poly[k][1] for k in range(n))
+
+
+def offs(poly, d):
+    """The ground polygon (x, z) moved out by d (in by a negative d), its corners mitred."""
+    n = len(poly)
+    sg = 1.0 if _area2(poly) > 0 else -1.0
+    res = []
+    for k in range(n):
+        p0, p1, p2 = poly[k - 1], poly[k], poly[(k + 1) % n]
+        e0 = (p1[0] - p0[0], p1[1] - p0[1])
+        e1 = (p2[0] - p1[0], p2[1] - p1[1])
+        l0, l1 = math.hypot(*e0) or 1.0, math.hypot(*e1) or 1.0
+        n0 = (e0[1] / l0 * sg, -e0[0] / l0 * sg)
+        n1 = (e1[1] / l1 * sg, -e1[0] / l1 * sg)
+        bx, bz = n0[0] + n1[0], n0[1] + n1[1]
+        bl = math.hypot(bx, bz)
+        if bl < 1e-6:
+            bx, bz, c = n0[0], n0[1], 1.0
+        else:
+            bx, bz = bx / bl, bz / bl
+            c = max(bx * n0[0] + bz * n0[1], 0.4)
+        res.append((p1[0] + bx * d / c, p1[1] + bz * d / c))
+    return res
+
+
+def scarp(m, poly, h, y0=0.0, batter=1.0, reg="render", foot="coral", foot_h=0.9, cordon=True, skip=(), cord="white"):
+    """The faces of a rampart round the trace `poly` (at the cordon), from y0 up h: each leans out `batter` at its foot up to 55 %
+    of the height (its own lean, the corners mitred), a foot of bared stone, a cordon. `skip` the edges left open."""
+    n = len(poly)
+    hb = h * 0.55
+    fh = min(foot_h, hb * 0.6)
+    base = offs(poly, batter)
+    mid = offs(poly, batter * (1.0 - fh / hb))
+    ins = offs(poly, -2.0)
+    yb = y0 - SKIRT if y0 <= 0.01 else y0
+    cs = [poly, offs(poly, 0.2)]
+    for k in range(n):
+        if k in skip:
+            continue
+        j = (k + 1) % n
+        a, b = poly[k], poly[j]
+        look = ((ins[k][0] + ins[j][0]) / 2, y0 + h / 2, (ins[k][1] + ins[j][1]) / 2)
+        ud = (b[0] - a[0], 0.0, b[1] - a[1])
+        if foot:
+            fill(m, [(base[k][0], yb, base[k][1]), (base[j][0], yb, base[j][1]), (mid[j][0], y0 + fh, mid[j][1]), (mid[k][0], y0 + fh, mid[k][1])],
+                 foot, out=look, udir=ud)
+            fill(m, [(mid[k][0], y0 + fh, mid[k][1]), (mid[j][0], y0 + fh, mid[j][1]), (b[0], y0 + hb, b[1]), (a[0], y0 + hb, a[1])], reg, out=look, udir=ud)
+        else:
+            fill(m, [(base[k][0], yb, base[k][1]), (base[j][0], yb, base[j][1]), (b[0], y0 + hb, b[1]), (a[0], y0 + hb, a[1])], reg, out=look, udir=ud)
+        fill(m, [(a[0], y0 + hb, a[1]), (b[0], y0 + hb, b[1]), (b[0], y0 + h, b[1]), (a[0], y0 + h, a[1])], reg, out=look, udir=ud)
+        if cordon:
+            for (ya, yc, d0, d1) in ((h - 0.2, h - 0.03, 0, 1), (h - 0.03, h + 0.14, 1, 1), (h + 0.14, h + 0.2, 1, 0)):
+                m.face([(cs[d0][k][0], y0 + ya, cs[d0][k][1]), (cs[d0][j][0], y0 + ya, cs[d0][j][1]), (cs[d1][j][0], y0 + yc, cs[d1][j][1]),
+                        (cs[d1][k][0], y0 + yc, cs[d1][k][1])], cord, out=look)
+
+
+def pave(m, polys, y, reg="stone"):
+    """Convex ground polygons paved at height y."""
+    for q in polys:
+        cx, cz = sum(c[0] for c in q) / len(q), sum(c[1] for c in q) / len(q)
+        fill(m, [(c[0], y, c[1]) for c in q], reg, out=(cx, y - 3.0, cz), udir=(1, 0, 0))
+
+
+def gun(m, at=(0, 0, 0), yaw=0.0, ln=2.3, reg="iron"):
+    """A gun on its truck carriage, the muzzle toward -z (turned by yaw), standing on `at`."""
+    sub = M()
+    for sx in (-0.34, 0.34):
+        box(sub, sx - 0.07, sx + 0.07, 0.22, 0.62, -0.75, 0.75, "wood_dk")
+    box(sub, -0.34, 0.34, 0.2, 0.3, -0.7, 0.7, "wood_dk")
+    for sz in (-0.5, 0.5):
+        for sx in (-0.45, 0.45):
+            sub.bar((sx - 0.05, 0.2, sz), (sx + 0.05, 0.2, sz), 0.4, "wood_dk", sides=6)
+    sub.bar((0.0, 0.72, 0.85), (0.0, 0.76, 0.85 - ln), 0.34, reg, sides=6, w1=0.22)
+    sub.bar((0.0, 0.76, 0.85 - ln), (0.0, 0.76, 0.75 - ln), 0.3, reg, sides=6)
+    put(m, sub, at, yaw=yaw)
+
+
+def parapets(m, poly, y, edges=None, inset=0.7, every=5.5, thick=1.1, hgt=1.2, reg="render", guns=0, gaps=None, gun_reg="iron", cap="white"):
+    """Parapets along the trace's edges at height y, an embrasure about each `every` metres (or `gaps`[edge]); `guns` n: a gun
+    behind every n-th embrasure."""
+    n = len(poly)
+    inn = offs(poly, -inset)
+    sg = 1.0 if _area2(poly) > 0 else -1.0
+    cnt = 0
+    for k in (range(n) if edges is None else edges):
+        a, b = inn[k], inn[(k + 1) % n]
+        ln = math.hypot(b[0] - a[0], b[1] - a[1])
+        if ln < 0.6:
+            continue
+        g = int(ln / every) if gaps is None else int(gaps.get(k, 0))
+        parapet_run(m, a, b, y, hgt=hgt, thick=thick, gaps=g, reg=reg, cap=cap)
+        dx, dz = (b[0] - a[0]) / ln, (b[1] - a[1]) / ln
+        nx, nz = dz * sg, -dx * sg
+        for q in range(g):
+            cnt += 1
+            if guns and cnt % guns == 0:
+                c = (a[0] + dx * ln / g * (q + 0.5), a[1] + dz * ln / g * (q + 0.5))
+                gun(m, (c[0] - nx * 1.3, y, c[1] - nz * 1.3), yaw=math.atan2(-nx, -nz), reg=gun_reg)
+
+
+def garita_on(m, poly, k, y):
+    """A garita on corner k of the trace, looking out along the corner."""
+    o = offs(poly, 1.0)[k]
+    q = poly[k]
+    dx, dz = o[0] - q[0], o[1] - q[1]
+    sub = M()
+    b_fort_garita(sub)
+    put(m, sub, (q[0], y, q[1]), yaw=math.atan2(-dx, -dz))
+
+
+def star_trace(X, Z, s=4.0, f=2.6, g=5.5):
+    """A square fort's trace with an arrowhead bastion on each corner: the curtains at +-X / +-Z, a bastion's flanks `s` from the
+    corner and `f` long, its salient `g` out along both axes. Returns the trace, the bastions' tops (convex polygons) and the
+    salients' indices."""
+    tr, tops, sal = [], [], []
+    for sx, sz in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
+        cc = (sx * X, sz * Z)
+        p1, p2 = (sx * (X - s), sz * Z), (sx * (X - s), sz * (Z + f))
+        ss = (sx * (X + g), sz * (Z + g))
+        q2, q1 = (sx * (X + f), sz * (Z - s)), (sx * X, sz * (Z - s))
+        seq = [q1, q2, ss, p2, p1] if sx * sz > 0 else [p1, p2, ss, q2, q1]
+        sal.append(len(tr) + 2)
+        tr += seq
+        tops += [[p1, p2, ss, cc], [cc, ss, q2, q1]]
+    return tr, tops, sal
+
+
+def court(m, X, Z, cx, cz, h, reg="render", floor="earth", y0=0.0):
+    """A fort's terreplein between the curtains (+-X, +-Z) and its court (+-cx, +-cz): the walk paved at h, the court's walls
+    down to its floor."""
+    pave(m, [[(-X, Z), (X, Z), (cx, cz), (-cx, cz)], [(X, -Z), (-X, -Z), (-cx, -cz), (cx, -cz)],
+             [(X, Z), (X, -Z), (cx, -cz), (cx, cz)], [(-X, -Z), (-X, Z), (-cx, cz), (-cx, -cz)]], y0 + h)
+    wall(m, (-cx, cz), (cx, cz), y0, y0 + h, reg, (0, y0 + 2, cz + 5))
+    wall(m, (cx, -cz), (-cx, -cz), y0, y0 + h, reg, (0, y0 + 2, -cz - 5))
+    wall(m, (cx, cz), (cx, -cz), y0, y0 + h, reg, (cx + 5, y0 + 2, 0))
+    wall(m, (-cx, -cz), (-cx, cz), y0, y0 + h, reg, (-cx - 5, y0 + 2, 0))
+    flat(m, -cx, cx, -cz, cz, y0 + 0.12, floor)
+
+
+def ramp(m, x0, x1, z0, z1, h, y0=0.12, reg="stone", side="render"):
+    """A ramp rising along x from (x0, y0) to (x1, y0 + h), between z0 and z1."""
+    fill(m, [(x0, y0, z0), (x1, y0 + h, z0), (x1, y0 + h, z1), (x0, y0, z1)], reg, out=((x0 + x1) / 2, y0 - 3, (z0 + z1) / 2), udir=(0, 0, 1))
+    for zz, oz in ((z0, z1), (z1, z0)):
+        fill(m, [(x0, y0, zz), (x1, y0, zz), (x1, y0 + h, zz)], side, out=((x0 + x1) / 2, y0 + h / 2, oz), udir=(1, 0, 0))
+
+
+def portal(m, x, zf, w=2.4, h=3.2, depth=1.3, top=4.6, arms=True):
+    """A gate standing proud of a curtain's face (the face at z = -zf, the field at -z): a stone block, a round-headed door, the
+    arms over it, a plank bridge to it."""
+    z1, z0 = -zf, -zf - depth
+    block(m, x - w / 2 - 1.0, x + w / 2 + 1.0, -SKIRT, top, z0, z1, "stone")
+    box(m, x - w / 2 - 1.2, x + w / 2 + 1.2, top, top + 0.3, z0 - 0.15, z1, "white")
+    decal(m, (x, h / 2, z0), w, h, FRONT, "arch", 0.03)
+    decal(m, (x, h / 2 - 0.15, z0), w - 0.5, h - 0.5, FRONT, "door", 0.05)
+    for sgn in (-1, 1):
+        box(m, x + sgn * (w / 2 + 0.3) - 0.2, x + sgn * (w / 2 + 0.3) + 0.2, 0.0, h + 0.3, z0 - 0.16, z0, "white")
+    box(m, x - w / 2 - 0.6, x + w / 2 + 0.6, h + 0.3, h + 0.55, z0 - 0.2, z0, "white")
+    if arms:
+        box(m, x - 0.45, x + 0.45, h + 0.65, top - 0.15, z0 - 0.1, z0, "gold")
+        box(m, x - 0.3, x + 0.3, h + 0.8, top - 0.4, z0 - 0.14, z0 - 0.1, "trim")
+    C.deck(m, x - w / 2 - 0.1, x + w / 2 + 0.1, z0 - 3.4, z0, 0.22, "wood", rep=2)
+    for sgn in (-1, 1):
+        m.bar((x + sgn * (w / 2), 0.25, z0 - 3.3), (x + sgn * (w / 2), 1.1, z0 - 3.3), 0.16, "wood_dk", sides=4)
+        m.bar((x + sgn * (w / 2), 1.0, z0 - 3.3), (x + sgn * (w / 2), 2.9, z0 - 0.1), 0.05, "iron", sides=3)
+
+
+def quarters(m, x0, x1, z0, z1, h=3.0, y0=0.12, along="x", roof="tile", reg="plaster", doors=1, face=FRONT):
+    """A plain range inside a fort (barracks, the governor's lodging): limewashed walls under a hipped tile roof, doors and
+    shuttered windows on one long face."""
+    ctr = ((x0 + x1) / 2, y0 + h / 2, (z0 + z1) / 2)
+    wall(m, (x0, z0), (x1, z0), y0, y0 + h, reg, ctr)
+    wall(m, (x1, z1), (x0, z1), y0, y0 + h, reg, ctr)
+    wall(m, (x0, z1), (x0, z0), y0, y0 + h, reg, ctr)
+    wall(m, (x1, z0), (x1, z1), y0, y0 + h, reg, ctr)
+    if roof == "flat":
+        flat(m, x0, x1, z0, z1, y0 + h, "azotea")
+        box(m, x0 - 0.1, x1 + 0.1, y0 + h, y0 + h + 0.25, z0 - 0.1, z0 + 0.2, "white")
+        box(m, x0 - 0.1, x1 + 0.1, y0 + h, y0 + h + 0.25, z1 - 0.2, z1 + 0.1, "white")
+    else:
+        roof_hip(m, x0, x1, z0, z1, y0 + h, min(x1 - x0, z1 - z0) * 0.32, eave=0.35, along=along)
+    if face[0] == 0:
+        zz = z0 if face[1] < 0 else z1
+        ln, mid = x1 - x0, (x0 + x1) / 2
+        n = max(2, int(ln / 2.4))
+        for k in range(n):
+            al = x0 + ln * (k + 0.5) / n
+            if doors and (k == n // 2 or (doors > 1 and k in (0, n - 1))):
+                decal(m, (al, y0 + 1.1, zz), 1.2, 2.2, face, "door", 0.04)
+            else:
+                decal(m, (al, y0 + 1.6, zz), 0.8, 1.1, face, "shutter", 0.04)
+    else:
+        xx = x0 if face[0] < 0 else x1
+        ln = z1 - z0
+        n = max(2, int(ln / 2.4))
+        for k in range(n):
+            al = z0 + ln * (k + 0.5) / n
+            if doors and (k == n // 2 or (doors > 1 and k in (0, n - 1))):
+                decal(m, (xx, y0 + 1.1, al), 1.2, 2.2, face, "door", 0.04)
+            else:
+                decal(m, (xx, y0 + 1.6, al), 0.8, 1.1, face, "shutter", 0.04)
+
+
+def cubo(m, cx, cz, r, h, n=10, y0=0.0, reg="render", foot="coral", cren=True, cap=None, batter=0.8):
+    """A round tower: a flared foot, a cordon, a paved top behind merlons (`cren`) or a parapet with embrasures; `cap` "tile" a
+    conical roof."""
+    yb = y0 - SKIRT if y0 <= 0.01 else y0
+    hb = h * 0.5
+    lathe(m, (cx, 0.0, cz), [(r + batter, yb), (r + batter * 0.55, y0 + 0.9)], n, foot or reg, rep=4)
+    lathe(m, (cx, 0.0, cz), [(r + batter * 0.55, y0 + 0.9), (r, y0 + hb), (r, y0 + h - 0.2)], n, reg, rep=3)
+    lathe(m, (cx, 0.0, cz), [(r, y0 + h - 0.2), (r + 0.2, y0 + h - 0.03), (r + 0.2, y0 + h + 0.14), (r, y0 + h + 0.2)], n, "white", rep=3)
+    ring = [(cx + r * math.cos(2 * math.pi * k / n), cz + r * math.sin(2 * math.pi * k / n)) for k in range(n)]
+    pave(m, [ring], y0 + h)
+    inn = offs(ring, -0.45)
+    for k in range(n):
+        a, b = inn[k], inn[(k + 1) % n]
+        if cap:
+            parapet_run(m, a, b, y0 + h, hgt=1.5, thick=0.7, gaps=0, reg=reg)
+        elif cren:
+            parapet_run(m, a, b, y0 + h, hgt=(1.7 if k % 2 == 0 else 0.8), thick=0.7, gaps=0, reg=reg)
+        else:
+            parapet_run(m, a, b, y0 + h, hgt=1.2, thick=0.8, gaps=(1 if k % 2 == 0 else 0), reg=reg, gap_w=1.0)
+    if cap:
+        lathe(m, (cx, y0 + h + 1.5, cz), [(r + 0.45, 0.0), (0.0, r * 1.15)], n, cap, rep=4)
+        lathe(m, (cx, y0 + h + 1.5 + r * 1.15, cz), [(0.08, -0.1), (0.08, 0.5), (0.0, 0.6)], 4, "iron")
+
+
+def b_lm_fuerza(m):             # the Castillo de la Real Fuerza (Havana): a square with four arrowhead bastions round a small court, a
+    # round watchtower on one bastion with its bronze weathervane (the Giraldilla, 1630s), the governor's lodging on the far curtain
+    X, h = 6.5, 7.4
+    tr, tops, sal = star_trace(X, X, s=3.2, f=2.2, g=5.0)
+    scarp(m, tr, h, batter=1.1)
+    pave(m, tops, h)
+    court(m, X, X, 3.4, 3.4, h)
+    parapets(m, tr, h, every=4.6, guns=2)
+    for k in (sal[2], sal[3], sal[0]):
+        garita_on(m, tr, k, h)
+    portal(m, 0.0, X + 0.55, w=2.2, h=3.0, depth=1.2, top=4.4)
+    # the tower on the back-left bastion
+    tx, tz = -X - 1.6, X + 1.6
+    cubo(m, tx, tz, 1.9, 5.6, n=10, y0=h, foot=None, cap=None, cren=False, batter=0.25)
+    lathe(m, (tx, h + 5.8, tz), [(1.25, 0.0), (1.25, 2.4)], 8, "render", rep=3)
+    lathe(m, (tx, h + 8.2, tz), [(1.4, 0.0), (1.4, 0.2), (1.15, 0.5), (0.7, 1.0), (0.0, 1.3)], 8, "white", rep=3)
+    for a in range(4):
+        n_ = (math.cos(a * math.pi / 2 + 0.4), math.sin(a * math.pi / 2 + 0.4))
+        decal(m, (tx + n_[0] * 1.26, h + 7.0, tz + n_[1] * 1.26), 0.6, 1.3, n_, "arch", 0.01)
+    m.bar((tx, h + 9.5, tz), (tx, h + 10.5, tz), 0.06, "iron", sides=4)
+    box(m, tx - 0.12, tx + 0.12, h + 10.5, h + 11.2, tz - 0.08, tz + 0.08, "bronze")
+    box(m, tx - 0.4, tx + 0.1, h + 10.9, h + 11.0, tz - 0.03, tz + 0.03, "bronze")
+    # the lodging over the far curtain, a ramp in the court, the colours
+    quarters(m, -4.6, 4.6, X - 2.6, X - 0.2, h=3.2, y0=h, doors=1, face=FRONT)
+    ramp(m, -3.2, 2.6, 2.3, 3.4, h - 0.12)
+    sub = M()
+    b_fort_flag(sub)
+    put(m, sub, (X + 2.2, h, X + 2.2))
+
+
+def b_lm_san_marcos(m):         # the Castillo de San Marcos kind (the full square of the 1670s): four bastions, casemates round a parade,
+    # a ravelin before the gate, a tall watch turret on the seaward bastion
+    X, h = 11.5, 7.0
+    tr, tops, sal = star_trace(X, X, s=5.0, f=3.2, g=7.0)
+    scarp(m, tr, h, batter=1.3, foot_h=1.4)
+    pave(m, tops, h)
+    court(m, X, X, 6.4, 6.4, h, floor="earth")
+    parapets(m, tr, h, every=5.0, guns=3)
+    for k in (sal[1], sal[2], sal[3]):
+        garita_on(m, tr, k, h)
+    # the watch turret (a garita grown to a bell tower) on the back-right salient
+    tx, tz = X + 5.2, X + 5.2
+    lathe(m, (tx, h, tz), [(1.5, 0.0), (1.3, 0.3), (1.3, 5.2)], 8, "render", rep=3)
+    lathe(m, (tx, h + 5.2, tz), [(1.3, 0.0), (1.5, 0.1), (1.5, 0.3), (1.2, 0.4)], 8, "white", rep=3)
+    lathe(m, (tx, h + 5.6, tz), [(1.2, 0.0), (1.05, 0.5), (0.7, 0.95), (0.0, 1.25)], 8, "tile", rep=3)
+    for a in range(4):
+        n_ = (math.cos(a * math.pi / 2), math.sin(a * math.pi / 2))
+        decal(m, (tx + n_[0] * 1.31, h + 4.1, tz + n_[1] * 1.31), 0.55, 1.2, n_, "arch", 0.01)
+    portal(m, 0.0, X + 0.7, w=2.6, h=3.3, depth=1.3, top=4.9)
+    # the ravelin: a low triangle before the gate, its own parapet
+    rv = [(4.0, -X - 4.6), (0.0, -X - 9.4), (-4.0, -X - 4.6)]
+    scarp(m, rv, 3.6, batter=0.8, foot_h=0.8)
+    pave(m, [rv], 3.6)
+    parapets(m, rv, 3.6, edges=(0, 1), every=6.0, hgt=1.0, thick=0.9)
+    # the casemate doors round the parade, the well, the ramp, the colours
+    for k in range(4):
+        al = -4.8 + 3.2 * k
+        decal(m, (al, 1.3, 6.4), 1.3, 2.3, FRONT, "door", 0.04)
+        decal(m, (6.4, 1.3, al), 1.3, 2.3, LEFT, "door", 0.04)
+        decal(m, (-6.4, 1.3, al), 1.3, 2.3, RIGHT, "door", 0.04)
+    sub = M()
+    b_well(sub)
+    put(m, sub, (0.0, 0.12, 0.6))
+    ramp(m, -6.0, 3.8, -6.4, -4.9, h - 0.12)
+    sub = M()
+    b_fort_flag(sub)
+    put(m, sub, (-X - 3.0, h, -X - 3.0))
+
+
+def b_cv_fort(m):               # a town's old fort (a casa fuerte of the conquest's century): a square of curtains between four round
+    # towers with merlons, a keep over the gate side, a lodging in the court
+    X, h = 7.0, 5.6
+    sq = [(X, X), (-X, X), (-X, -X), (X, -X)]
+    scarp(m, sq, h, batter=0.8)
+    court(m, X, X, 4.4, 4.4, h)
+    parapets(m, sq, h, every=4.5, hgt=1.3, thick=0.8, inset=0.55)
+    for sx, sz in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
+        cubo(m, sx * X, sz * X, 2.7, h + 1.6, n=10, cren=True)
+    portal(m, 0.0, X + 0.45, w=2.2, h=3.0, depth=1.0, top=4.3)
+    # the keep: a square tower astride the gate curtain
+    block(m, -2.6, 2.6, h, h + 5.0, -X + 0.3, -X + 4.2, "render", top="stone", size=(3.0, 3.0))
+    box(m, -2.8, 2.8, h + 5.0, h + 5.25, -X + 0.1, -X + 4.4, "white")
+    kp = [(2.6, -X + 4.2), (-2.6, -X + 4.2), (-2.6, -X + 0.3), (2.6, -X + 0.3)]
+    inn = offs(kp, -0.3)
+    for k in range(4):
+        a, b = inn[k], inn[(k + 1) % 4]
+        ln = math.hypot(b[0] - a[0], b[1] - a[1])
+        nm = int(ln / 1.3)
+        for q in range(nm):
+            if q % 2 == 0:
+                t0, t1 = q / nm, (q + 1) / nm
+                parapet_run(m, (lerp(a[0], b[0], t0), lerp(a[1], b[1], t0)), (lerp(a[0], b[0], t1), lerp(a[1], b[1], t1)), h + 5.25, hgt=1.0, thick=0.5, gaps=0)
+    decal(m, (0.0, h + 3.0, -X + 0.3), 0.9, 1.5, FRONT, "arch", 0.03)
+    decal(m, (0.0, h + 3.0, -X + 4.2), 0.9, 1.5, BACK, "arch", 0.03)
+    quarters(m, -4.0, 4.0, 1.4, 4.2, h=3.0, doors=1, face=FRONT)
+    sub = M()
+    b_fort_flag(sub)
+    put(m, sub, (0.0, h + 5.25, -X + 2.3))
+
+
+def b_lm_harbour_fort(m):       # a harbour battery: a half-round gun platform on the water, a tall square tower (torreon) behind it
+    # with its beacon, a walled yard and the guard's lodging
+    R, h = 10.2, 4.8
+    n = 9
+    arc = [(R * math.cos(math.pi + math.pi * k / n), R * math.sin(math.pi + math.pi * k / n) + 1.0) for k in range(n + 1)]   # from -x round by -z to +x
+    tr = arc + [(R, 9.6), (-R, 9.6)]
+    scarp(m, tr, h, batter=1.0)
+    pave(m, [arc], h)
+    pave(m, [[(-R, 1.0), (R, 1.0), (R, 9.6), (-R, 9.6)]], h)
+    parapets(m, tr, h, edges=range(n), gaps={k: 1 for k in range(n)}, guns=2)
+    parapets(m, tr, h, edges=(n, n + 1, n + 2), gaps={}, hgt=1.0, thick=0.7, inset=0.5)
+    # the torreon
+    tw, th = 3.4, 9.5
+    block(m, -tw, tw, h, h + th, 2.6, 2.6 + 2 * tw, "render", top="stone", size=(3.0, 3.0))
+    box(m, -tw - 0.2, tw + 0.2, h + th, h + th + 0.25, 2.4, 2.8 + 2 * tw, "white")
+    kp = [(tw, 2.6 + 2 * tw), (-tw, 2.6 + 2 * tw), (-tw, 2.6), (tw, 2.6)]
+    parapets(m, kp, h + th + 0.25, gaps={0: 1, 1: 1, 2: 1, 3: 1}, hgt=1.1, thick=0.6, inset=0.4)
+    decal(m, (0.0, h + 1.25, 2.6), 1.3, 2.4, FRONT, "door", 0.04)
+    for yy in (4.2, 7.2):
+        decal(m, (0.0, h + yy, 2.6), 0.7, 1.3, FRONT, "arch", 0.03)
+        decal(m, (tw, h + yy, 2.6 + tw), 0.7, 1.3, RIGHT, "arch", 0.03)
+        decal(m, (-tw, h + yy, 2.6 + tw), 0.7, 1.3, LEFT, "arch", 0.03)
+    # the beacon: an iron basket on a post at the tower's corner
+    bx, bz = tw - 0.9, 2.6 + 0.9
+    m.bar((bx, h + th + 0.25, bz), (bx, h + th + 3.2, bz), 0.14, "wood_dk", sides=5)
+    lathe(m, (bx, h + th + 3.2, bz), [(0.15, 0.0), (0.42, 0.5), (0.42, 0.6)], 6, "iron")
+    garita_on(m, tr, 0, h)
+    garita_on(m, tr, n, h)
+    # the way up from the land side, the guard's lodging against the tower, the colours
+    fill(m, [(-2.0, 0.0, 15.0), (2.0, 0.0, 15.0), (2.0, h, 9.6), (-2.0, h, 9.6)], "stone", out=(0, -3, 12), udir=(1, 0, 0))
+    for sx in (-2.0, 2.0):
+        fill(m, [(sx, -SKIRT, 15.0), (sx, -SKIRT, 9.6), (sx, h, 9.6), (sx, 0.0, 15.0)], "render", out=(0, 1, 12), udir=(0, 0, 1))
+    quarters(m, 4.2, 9.2, 3.6, 8.4, h=2.8, y0=h, along="z", doors=1, face=LEFT)
+    sub = M()
+    b_fort_flag(sub)
+    put(m, sub, (-6.4, h, 6.4))
+
+
+def b_lm_fort_charles(m):       # Fort Charles (Port Royal): the English fort in red brick, low and broad, two pointed bastions on the
+    # water, stone quoins and a stone cordon, a brick guardhouse, a tall staff
+    h = 5.0
+    tr = [(13.6, 12.6), (-13.6, 12.6), (-13.6, -3.0), (-9.0, -3.0), (-10.4, -12.4), (-3.6, -6.2), (3.6, -6.2), (10.4, -12.4), (9.0, -3.0), (13.6, -3.0)]
+    scarp(m, tr, h, batter=0.6, reg="brick", foot="stone_rough", foot_h=1.0, cord="stone")
+    pave(m, [[(13.6, 12.6), (-13.6, 12.6), (-13.6, 8.6), (13.6, 8.6)], [(-13.6, 8.6), (-13.6, -3.0), (-9.6, -3.0), (-9.6, 8.6)],
+             [(13.6, -3.0), (13.6, 8.6), (9.6, 8.6), (9.6, -3.0)], [(-9.6, -3.0), (9.6, -3.0), (9.6, -2.2), (-9.6, -2.2)],
+             [(-9.0, -3.0), (-10.4, -12.4), (-3.6, -6.2)], [(9.0, -3.0), (3.6, -6.2), (10.4, -12.4)],
+             [(-9.0, -3.0), (-3.6, -6.2), (3.6, -6.2), (9.0, -3.0)]], h)
+    # the parade: the court between the walks
+    wall(m, (-9.6, 8.6), (9.6, 8.6), 0.0, h, "brick", (0, 2, 12))
+    wall(m, (9.6, -2.2), (-9.6, -2.2), 0.0, h, "brick", (0, 2, -6))
+    wall(m, (9.6, 8.6), (9.6, -2.2), 0.0, h, "brick", (13, 2, 3))
+    wall(m, (-9.6, -2.2), (-9.6, 8.6), 0.0, h, "brick", (-13, 2, 3))
+    flat(m, -9.6, 9.6, -2.2, 8.6, 0.12, "earth")
+    parapets(m, tr, h, edges=(2, 3, 4, 5, 6, 7, 8, 9), every=3.6, reg="brick", guns=2, hgt=1.1, thick=1.0, cap="stone")
+    parapets(m, tr, h, edges=(0, 1), gaps={}, reg="brick", hgt=1.0, thick=0.7, inset=0.5, cap="stone")
+    # the gate on the land side (+z): a brick arch under a stone pediment
+    block(m, -2.6, 2.6, -SKIRT, h + 1.4, 12.6, 13.5, "brick", top="stone")
+    decal(m, (0.0, 1.6, 13.5), 2.4, 3.2, BACK, "arch", 0.03)
+    decal(m, (0.0, 1.45, 13.5), 1.9, 2.7, BACK, "door", 0.05)
+    for sgn in (-1, 1):
+        box(m, sgn * 2.3 - 0.3, sgn * 2.3 + 0.3, 0.0, h + 1.4, 13.5, 13.7, "stone")
+    box(m, -2.9, 2.9, h + 1.4, h + 1.7, 12.5, 13.8, "stone")
+    tri(m, [(-2.9, h + 1.7, 13.75), (2.9, h + 1.7, 13.75), (0.0, h + 3.0, 13.75)], "stone", both=True)
+    # the guardhouse and the powder house on the parade, the staff
+    quarters(m, -8.4, -1.0, 3.6, 7.8, h=3.0, reg="brick", doors=1, face=FRONT)
+    quarters(m, 3.0, 8.2, 4.4, 7.8, h=2.6, reg="brick", doors=1, face=FRONT)
+    ramp(m, -8.8, -1.4, -2.2, -0.8, h - 0.12, side="brick")
+    sub = M()
+    b_fort_flag(sub)
+    put(m, sub, (0.0, h, -4.4))
+
+
+def b_lm_ulua(m):               # San Juan de Ulua (Veracruz) as the flota knew it: a walled square on its reef, the long curtain of
+    # the mooring rings toward the port, the tall Caballero Alto on one corner and a round tower on the other, two bastions seaward
+    X, Z, h = 13.2, 12.4, 7.0
+    tr, tops, sal = star_trace(X, Z, s=4.4, f=2.4, g=4.6)
+    scarp(m, tr, h, batter=1.2, foot_h=1.6)
+    pave(m, tops, h)
+    court(m, X, Z, 8.4, 7.6, h)
+    parapets(m, tr, h, every=5.2, guns=3)
+    garita_on(m, tr, sal[0], h)
+    garita_on(m, tr, sal[1], h)
+    # the Caballero Alto on the port side's right corner, the old round tower on its left
+    cx, cz = X - 0.6, -Z + 0.6
+    block(m, cx - 3.4, cx + 3.4, h, h + 8.6, cz - 3.4, cz + 3.4, "render", top="stone", size=(3.0, 3.0))
+    box(m, cx - 3.6, cx + 3.6, h + 8.6, h + 8.85, cz - 3.6, cz + 3.6, "white")
+    kp = [(cx + 3.4, cz + 3.4), (cx - 3.4, cz + 3.4), (cx - 3.4, cz - 3.4), (cx + 3.4, cz - 3.4)]
+    parapets(m, kp, h + 8.85, gaps={0: 1, 1: 1, 2: 1, 3: 1}, hgt=1.1, thick=0.6, inset=0.4, guns=2)
+    for yy in (3.0, 6.2):
+        decal(m, (cx, h + yy, cz - 3.4), 0.8, 1.4, FRONT, "arch", 0.03)
+        decal(m, (cx - 3.4, h + yy, cz), 0.8, 1.4, LEFT, "arch", 0.03)
+    cubo(m, -X + 0.4, -Z + 0.4, 3.0, 4.6, n=10, y0=h, foot=None, cren=False, batter=0.3)
+    # the wall of the rings: bronze rings along the port curtain, the water gate
+    for k in range(7):
+        al = -7.8 + 2.6 * k
+        if abs(al) > 1.6:
+            box(m, al - 0.22, al + 0.22, 1.5, 1.94, -Z - 0.72, -Z - 0.6, "bronze")
+            box(m, al - 0.1, al + 0.1, 1.62, 1.82, -Z - 0.74, -Z - 0.58, "dark")
+    portal(m, 0.0, Z + 0.75, w=2.4, h=3.0, depth=1.2, top=4.4)
+    # the long quarters and the chapel in the court, the ramp, the colours
+    quarters(m, -7.6, 7.6, 4.2, 7.4, h=3.2, doors=2, face=FRONT)
+    quarters(m, -8.0, -4.8, -6.6, 2.6, h=2.8, along="z", doors=1, face=RIGHT)
+    ramp(m, -3.0, 7.6, -7.6, -6.2, h - 0.12)
+    sub = M()
+    b_fort_flag(sub)
+    put(m, sub, (cx, h + 8.85, cz))
+
+
+def crag(m, poly, h, seed=0, levels=3, inset=2.0, reg="rock", top=None, jag=0.6, step=3.2):
+    """A rock (or a made hill) on the ground polygon: rings drawn in and shaken level by level up to a flat top at h, each facet
+    its own flat shade. Returns the top's ring (x, z)."""
+    rng = np.random.default_rng(seed)
+    pts = []
+    for k in range(len(poly)):
+        a, b = poly[k], poly[(k + 1) % len(poly)]
+        nn = max(1, int(round(math.hypot(b[0] - a[0], b[1] - a[1]) / step)))
+        for q in range(nn):
+            pts.append((lerp(a[0], b[0], q / nn), lerp(a[1], b[1], q / nn)))
+    n = len(pts)
+    cx, cz = sum(q[0] for q in pts) / n, sum(q[1] for q in pts) / n
+    rings = []
+    for L in range(levels + 1):
+        t = L / levels
+        ring = offs(pts, -inset * t ** 0.8)
+        y = -SKIRT if L == 0 else h * t ** 0.85
+        j = jag * (0.4 if L in (0, levels) else 1.0)
+        r3 = []
+        for (x, z) in ring:
+            yy = y if L in (0, levels) else y + rng.uniform(-0.18, 0.18) * h / levels
+            r3.append(Vector((x + rng.uniform(-j, j), yy, z + rng.uniform(-j, j))))
+        rings.append(r3)
+    ctr = Vector((cx, h * 0.4, cz))
+
+    def facet(a, b, c, rg, up=False):
+        uv = C._win(rng, 0.5)
+        ids = [m.v(q, rg, uv[k][0], uv[k][1]) for k, q in enumerate((a, b, c))]
+        nn = (b - a).cross(c - a)
+        want = Vector((0, 1, 0)) if up else ((a + b + c) / 3 - ctr)
+        if nn.dot(want) < 0:
+            ids = ids[::-1]
+        m.tri(*ids)
+    for L in range(levels):
+        for k in range(n):
+            a, b, c, d = rings[L][k], rings[L][(k + 1) % n], rings[L + 1][(k + 1) % n], rings[L + 1][k]
+            if (k + L) % 2:
+                facet(a, b, c, reg)
+                facet(a, c, d, reg)
+            else:
+                facet(a, b, d, reg)
+                facet(b, c, d, reg)
+    tr = rings[-1]
+    c3 = Vector((sum(q.x for q in tr) / n, h, sum(q.z for q in tr) / n))
+    for k in range(n):
+        facet(c3, tr[k], tr[(k + 1) % n], top or reg, up=True)
+    return [(q.x, q.z) for q in tr]
+
+
+def gate_at(m, at, yaw, w=2.4, h=3.0, top=4.4):
+    """A portal standing at `at` (its curtain's face), turned by yaw (0: the field at -z)."""
+    sub = M()
+    portal(sub, 0.0, 0.0, w=w, h=h, depth=1.3, top=top)
+    put(m, sub, at, yaw=yaw)
+
+
+def b_lm_morro(m):              # the Castillo de los Tres Reyes del Morro (Havana) on its rock at the harbour's mouth: a horned front
+    # to the land, the walls following the rock to a point, a whitewashed watchtower with its beacon at the tip, a low battery on the water
+    hr, h = 4.2, 6.2
+    P = [(14.5, 16.5), (7.0, 12.0), (-7.0, 12.0), (-14.5, 16.5), (-12.5, 6.0), (-11.0, -6.0), (-5.0, -13.0), (0.0, -15.0), (5.0, -13.0), (11.0, -6.0),
+         (12.5, 6.0)]
+    crag(m, offs(P, 3.4), hr, seed=3, levels=2, inset=2.2)
+    scarp(m, P, h, y0=hr, batter=1.0, foot=None)
+    pave(m, [P[1:3] + P[4:], [P[0], P[1], P[10]], [P[3], P[4], P[2]]], hr + h)
+    parapets(m, P, hr + h, every=5.0, guns=2)
+    garita_on(m, P, 0, hr + h)
+    garita_on(m, P, 3, hr + h)
+    # the low battery under the point
+    LB = [(6.5, -12.5), (-6.5, -12.5), (-4.5, -17.5), (0.0, -19.2), (4.5, -17.5)]
+    scarp(m, LB, hr + 2.4, batter=1.0, skip=(0,))
+    pave(m, [LB], hr + 2.4)
+    parapets(m, LB, hr + 2.4, edges=(1, 2, 3, 4), gaps={1: 1, 2: 1, 3: 1, 4: 1}, guns=1, hgt=1.0, thick=0.9)
+    # the watchtower and its beacon
+    tx, tz, ty = 0.0, -10.6, hr + h
+    cubo(m, tx, tz, 2.3, 7.6, n=10, y0=ty, reg="white", foot=None, cren=False, batter=0.35)
+    m.bar((tx, ty + 7.8, tz), (tx, ty + 9.6, tz), 0.16, "wood_dk", sides=5)
+    lathe(m, (tx, ty + 9.6, tz), [(0.18, 0.0), (0.5, 0.55), (0.5, 0.7)], 6, "iron")
+    decal(m, (tx, ty + 1.1, tz + 2.32), 0.9, 2.0, BACK, "door", 0.02)
+    # the quarters, the chapel with its bell gable, the gate in the horned front and the way up to it
+    quarters(m, -8.6, 1.0, 5.6, 9.6, h=3.2, y0=hr + h, doors=2, face=FRONT)
+    quarters(m, 4.6, 8.8, -2.0, 6.0, h=3.4, y0=hr + h, along="z", doors=1, face=LEFT)
+    block(m, 4.9, 8.5, hr + h + 3.4, hr + h + 5.6, -2.0, -1.6, "plaster")
+    decal(m, (6.7, hr + h + 4.6, -2.0), 0.8, 1.1, FRONT, "arch", 0.02)
+    box(m, 6.64, 6.76, hr + h + 5.6, hr + h + 6.5, -1.86, -1.74, "iron")
+    box(m, 6.4, 7.0, hr + h + 6.1, hr + h + 6.22, -1.86, -1.74, "iron")
+    gate_at(m, (0.0, hr, 12.0), math.pi)
+    fill(m, [(1.7, 0.0, 21.6), (-1.7, 0.0, 21.6), (-1.7, hr + 0.2, 16.6), (1.7, hr + 0.2, 16.6)], "stone", out=(0, -3, 19), udir=(1, 0, 0))
+    for sx in (-1.7, 1.7):
+        fill(m, [(sx, -SKIRT, 21.6), (sx, -SKIRT, 16.6), (sx, hr + 0.2, 16.6), (sx, 0.0, 21.6)], "rock", out=(0, 1, 19), udir=(0, 0, 1))
+    sub = M()
+    b_fort_flag(sub)
+    put(m, sub, (-11.5, hr + h, 13.2))
+
+
+def b_lm_morro_sj(m):           # San Felipe del Morro (San Juan) in the 1650s: a high hornwork across the headland, the batteries
+    # stepping down the point in three tiers to the old round tower over the channel
+    hr = 3.6
+    up = [(15.0, 15.5), (8.0, 12.0), (-8.0, 12.0), (-15.0, 15.5), (-13.0, 2.0), (13.0, 2.0)]
+    mid = [(12.0, 2.4), (-12.0, 2.4), (-9.5, -7.5), (9.5, -7.5)]
+    low = [(9.0, -7.1), (-9.0, -7.1), (-5.5, -13.5), (0.0, -15.5), (5.5, -13.5)]
+    hull = [(15.0, 15.5), (-15.0, 15.5), (-13.0, 2.0), (-9.5, -7.5), (-5.5, -13.5), (0.0, -15.5), (5.5, -13.5), (9.5, -7.5), (13.0, 2.0)]
+    crag(m, offs(hull, 3.2), hr, seed=7, levels=2, inset=2.0)
+    hu, hm, hl = 7.4, 4.6, 2.2
+    scarp(m, up, hu, y0=hr, batter=1.1, foot=None)
+    pave(m, [[up[1], up[2], up[4], up[5]], [up[0], up[1], up[5]], [up[3], up[4], up[2]]], hr + hu)
+    parapets(m, up, hr + hu, edges=(0, 1, 2, 3, 5), every=5.0, guns=2)
+    parapets(m, up, hr + hu, edges=(4,), gaps={}, hgt=1.0, thick=0.7, inset=0.5)
+    scarp(m, mid, hm, y0=hr, batter=1.0, foot=None, skip=(0,))
+    pave(m, [mid], hr + hm)
+    parapets(m, mid, hr + hm, edges=(1, 3), every=4.5, guns=1)
+    parapets(m, mid, hr + hm, edges=(2,), gaps={}, hgt=1.0, thick=0.7, inset=0.5)
+    scarp(m, low, hl, y0=hr, batter=0.8, foot=None, skip=(0,))
+    pave(m, [low], hr + hl)
+    parapets(m, low, hr + hl, edges=(1, 2, 3, 4), gaps={1: 1, 2: 1, 3: 1, 4: 1}, guns=1, hgt=1.0, thick=0.9)
+    cubo(m, 0.0, -11.2, 2.7, 4.8, n=10, y0=hr + hl, foot=None, cren=False, batter=0.3)
+    garita_on(m, up, 0, hr + hu)
+    garita_on(m, up, 3, hr + hu)
+    garita_on(m, mid, 2, hr + hm)
+    garita_on(m, mid, 3, hr + hm)
+    # the ramps between the tiers, the quarters on the hornwork, its gate and the way up
+    ramp(m, -6.5, 2.5, 0.9, 2.3, hu - hm, y0=hr + hm)
+    ramp(m, 6.0, -1.5, -8.6, -7.3, hm - hl, y0=hr + hl)
+    quarters(m, -9.0, 9.0, 6.4, 10.2, h=3.2, y0=hr + hu, doors=2, face=FRONT)
+    gate_at(m, (0.0, hr, 12.0), math.pi, top=4.6)
+    fill(m, [(1.7, 0.0, 20.6), (-1.7, 0.0, 20.6), (-1.7, hr + 0.2, 16.6), (1.7, hr + 0.2, 16.6)], "stone", out=(0, -3, 19), udir=(1, 0, 0))
+    for sx in (-1.7, 1.7):
+        fill(m, [(sx, -SKIRT, 20.6), (sx, -SKIRT, 16.6), (sx, hr + 0.2, 16.6), (sx, 0.0, 20.6)], "rock", out=(0, 1, 19), udir=(0, 0, 1))
+    sub = M()
+    b_fort_flag(sub)
+    put(m, sub, (11.5, hr + hu, 12.6))
+
+
+def b_lm_san_felipe(m):         # the Castillo de San Felipe de Barajas (Cartagena) on the hill of San Lazaro: the hill itself cut to
+    # long leaning revetments, the bonnet of the upper castle, a low battery at its foot, the ramp along its flank and a gate into the hill
+    hh = 5.2
+    hill = [(13.5, 13.0), (-13.5, 13.0), (-15.5, 0.0), (-12.0, -9.0), (12.0, -9.0), (15.5, 0.0)]
+    crag(m, hill, hh, seed=5, levels=2, inset=5.0, reg="turf", jag=0.5)
+    T = [(7.0, 7.5), (-7.0, 7.5), (-9.5, 0.5), (-5.5, -4.5), (5.5, -4.5), (9.5, 0.5)]
+    ht = 5.6
+    scarp(m, T, ht + 1.6, y0=hh - 1.6, batter=2.2, foot=None)
+    pave(m, [T], hh + ht)
+    parapets(m, T, hh + ht, every=4.4, guns=2)
+    for k in (0, 1, 3, 4):
+        garita_on(m, T, k, hh + ht)
+    LB = [(11.5, -8.0), (-11.5, -8.0), (-9.5, -15.5), (9.5, -15.5)]
+    scarp(m, LB, 4.4, batter=1.8, skip=(0,))
+    pave(m, [LB], 4.4)
+    parapets(m, LB, 4.4, edges=(1, 2, 3), every=4.6, guns=2)
+    garita_on(m, LB, 2, 4.4)
+    garita_on(m, LB, 3, 4.4)
+    # the keep on the bonnet, the cistern's kerb, the colours
+    block(m, -2.6, 2.6, hh + ht, hh + ht + 3.2, 1.6, 5.4, "render", top="azotea", size=(3.0, 3.0))
+    box(m, -2.8, 2.8, hh + ht + 3.2, hh + ht + 3.45, 1.4, 5.6, "white")
+    decal(m, (0.0, hh + ht + 1.15, 1.6), 1.1, 2.1, FRONT, "door", 0.03)
+    for sx in (-1.6, 1.6):
+        decal(m, (sx, hh + ht + 1.9, 1.6), 0.6, 0.9, FRONT, "shutter", 0.03)
+    lathe(m, (-4.6, hh + ht, -1.0), [(0.9, 0.0), (0.9, 0.6), (0.7, 0.6)], 8, "stone", rep=2)
+    sub = M()
+    b_fort_flag(sub)
+    put(m, sub, (0.0, hh + ht + 3.45, 3.5))
+    # the ramp along the landward flank up to the gate in the hill
+    ramp(m, 15.6, 1.6, 10.3, 13.3, hh + 0.1, y0=0.05)
+    gate_at(m, (0.0, hh, 8.7), math.pi, top=4.4)
+
+
+def b_lm_rock_fort(m):          # the Fort de Rocher (Tortuga): a crag over the harbour, a platform levelled on its top for a few guns,
+    # the governor's stone lodging, the last climb by a ladder that is drawn up
+    hr = 9.0
+    base = [(8.5, 6.5), (2.0, 8.2), (-6.5, 7.0), (-8.6, 0.0), (-6.0, -7.0), (2.5, -7.8), (8.0, -3.5)]
+    crag(m, base, hr, seed=9, levels=3, inset=2.7, jag=0.7, step=2.8)
+    plat = offs(base, -3.5)
+    parapets(m, plat, hr, edges=(3, 4, 5, 6), gaps={4: 1, 5: 1, 6: 1}, hgt=0.9, thick=0.7, inset=0.2, reg="stone_rough", cap="stone", guns=1)
+    parapets(m, plat, hr, edges=(0, 1, 2), gaps={}, hgt=0.6, thick=0.6, inset=0.2, reg="stone_rough", cap="stone")
+    quarters(m, -3.4, 1.4, 0.4, 3.4, h=2.7, y0=hr, reg="stone_rough", doors=1, face=FRONT)
+    sub = M()
+    b_fort_flag(sub)
+    put(m, sub, (3.0, hr, 1.6))
+    # the ladder up the last face, a lower ledge with a cask and the hoist's beam
+    for sx in (-0.3, 0.3):
+        m.bar((5.9 + sx, -0.2, -6.6), (4.2 + sx, hr + 0.3, -4.3), 0.1, "wood_dk", sides=4)
+    for k in range(11):
+        t = (k + 0.5) / 11
+        m.bar((lerp(5.9, 4.2, t) - 0.3, lerp(-0.2, hr + 0.3, t), lerp(-6.6, -4.3, t)), (lerp(5.9, 4.2, t) + 0.3, lerp(-0.2, hr + 0.3, t), lerp(-6.6, -4.3, t)),
+              0.07, "wood", sides=3)
+    m.bar((-4.6, hr, -2.6), (-4.6, hr + 2.4, -2.6), 0.16, "wood_dk", sides=4)
+    m.bar((-4.6, hr + 2.3, -2.6), (-6.6, hr + 2.9, -4.2), 0.12, "wood_dk", sides=4)
+    m.bar((-6.5, hr + 2.85, -4.1), (-6.5, hr + 0.6, -4.1), 0.03, "rope", sides=3)
+
+
+def b_lm_alcazar(m):            # the Alcazar de Colon (Santo Domingo): the viceroy's palace of coral stone, two storeys, a double loggia of
+    # five arches between two plain end blocks on both long faces, a flat roof
+    xe, xc, zd, zw = 12.0, 7.2, 4.5, 3.0
+    h1, h2 = 4.4, 8.4
+    for sgn in (-1, 1):
+        xa, xb = (xc, xe) if sgn > 0 else (-xe, -xc)
+        block(m, xa, xb, -SKIRT, h2 + 0.55, -zd, zd, "coral", top="azotea")
+        mid = (xa + xb) / 2
+        for face, at in ((FRONT, zd), (BACK, zd)):
+            window(m, face, at, mid, 1.9, 0.9, 1.5, "grille")
+            window(m, face, at, mid, h1 + 1.9, 0.9, 1.5, "shutter")
+        for al in (-2.0, 2.0):
+            window(m, RIGHT if sgn > 0 else LEFT, xe, al, 1.9, 0.9, 1.5, "grille")
+            window(m, RIGHT if sgn > 0 else LEFT, xe, al, h1 + 1.9, 0.9, 1.5, "shutter")
+    for face, sg in ((FRONT, -1), (BACK, 1)):
+        zz = sg * zw
+        wall(m, (-xc, zz), (xc, zz), -SKIRT, h2 + 0.6, "coral", (0, 3, 0))
+        arcade(m, face, zd - 0.2, -xc, xc, 0.0, 2.7, h1, 5, reg="coral", inner="coral")
+        arcade(m, face, zd - 0.2, -xc, xc, h1, h1 + 2.4, h2, 5, reg="coral", inner="coral")
+        za, zb = sorted((sg * zw, sg * (zd - 0.2)))
+        flat(m, -xc, xc, za, zb, 0.12, "floor")
+        flat(m, -xc, xc, za, zb, h1, "floor")
+        flat(m, -xc, xc, za, zb, h1 - 0.12, "wood_dk", False)
+        box(m, -xc, xc, h2, h2 + 0.6, min(sg * (zd - 0.65), sg * (zd - 0.2)), max(sg * (zd - 0.65), sg * (zd - 0.2)), "coral")
+        for k in range(5):
+            al = -xc + 2 * xc * (k + 0.5) / 5
+            if k == 2:
+                decal(m, (al, 1.4, zz), 1.6, 2.8, face, "door", 0.04)
+            else:
+                decal(m, (al, 1.7, zz), 0.9, 1.4, face, "grille", 0.04)
+            decal(m, (al, h1 + 1.2, zz), 1.0, 2.2, face, "door_p", 0.04)
+    parapet(m, -xe, xe, -zd, zd, h2 + 0.6, h=0.7, reg="coral", deck="azotea", finials=False)
+    flag(m, (xe - 1.2, h2 + 1.3, 0.0), 4.2, 2.0, 1.2)
+
+
+def _turned(fn):
+    """The piece turned half round: a landmark's -z is the side the plan turns to the town, so a harbour fort built here with the
+    water at -z shows the town its gate."""
+    def g(m):
+        sub = M()
+        fn(sub)
+        put(m, sub, (0, 0, 0), yaw=math.pi)
+    return g
+
+
 PIECES_MORE = {
     "house_gable_l": b_house_gable_l, "governor": b_governor, "church": b_church, "tavern": b_tavern, "shop": b_shop, "store": b_store,
     "warehouse": b_warehouse, "chandler": b_chandler, "shack": b_shack, "leanto": b_leanto, "magazine": b_magazine, "lowwall": b_lowwall,
@@ -1373,6 +2049,9 @@ PIECES_MORE = {
     "fort_garita": b_fort_garita, "fort_gate": b_fort_gate, "fort_flag": b_fort_flag,
     "cv_chapel": b_cv_chapel, "cv_church": b_cv_church, "cv_cathedral": b_cv_cathedral, "cv_twin_cathedral": b_cv_twin_cathedral,
     "cv_mansion": b_cv_mansion, "lm_bast_wall": b_lm_bast_wall, "lm_baluarte": b_lm_baluarte,
+    "lm_fuerza": b_lm_fuerza, "lm_san_marcos": b_lm_san_marcos, "cv_fort": b_cv_fort, "lm_harbour_fort": _turned(b_lm_harbour_fort),
+    "lm_fort_charles": _turned(b_lm_fort_charles), "lm_ulua": b_lm_ulua, "lm_morro": _turned(b_lm_morro), "lm_morro_sj": _turned(b_lm_morro_sj),
+    "lm_san_felipe": _turned(b_lm_san_felipe), "lm_rock_fort": b_lm_rock_fort, "lm_alcazar": b_lm_alcazar,
 }
 
 
@@ -1850,7 +2529,17 @@ def paint_atlas(path):
     rd *= (0.95 + 0.1 * noise(11, 44))[..., None]
     rd *= (1.0 - 0.16 * np.clip((noise(2, 47) - 0.55) / 0.3, 0, 1) * (0.4 + 0.6 * yy))[..., None]   # weather streaks, darker low down
     put("render", rd)
-    put("brick", courses((0.68, 0.37, 0.27), 8, 4, (0.80, 0.74, 0.64), seed=49, jit=0.09))
+    rk = coat((0.47, 0.45, 0.41), blot=0.16, fine=0.03, seed=301, scale=4)
+    crk = np.abs(noise(5, 302) - 0.5) + 0.35 * np.abs(noise(11, 303) - 0.5)
+    rk[crk < 0.035] *= 0.55                                                               # cracks
+    rk[(crk >= 0.035) & (crk < 0.06)] *= 1.14                                             # their lit lips
+    rk *= (0.9 + 0.2 * noise(17, 304))[..., None]
+    put("rock", rk)
+    tf = coat((0.33, 0.43, 0.20), blot=0.14, fine=0.035, seed=311, scale=5)
+    tf[noise(19, 312) > 0.7] *= np.array((1.12, 1.06, 0.8), np.float32)                   # dry tufts
+    tf[noise(13, 313) < 0.22] *= 0.8
+    put("turf", tf)
+    put("brick", courses((0.56, 0.28, 0.21), 8, 4, (0.63, 0.56, 0.48), seed=49, jit=0.11))   # (darker 2026-11-16: Fort Charles read pink)
     put("adobe", courses((0.70, 0.56, 0.40), 5, 3, (0.56, 0.44, 0.31), seed=51, jit=0.05))
     put("cobble", courses((0.58, 0.55, 0.50), 8, 8, (0.34, 0.31, 0.27), seed=53, jit=0.14, round_=1.0))
     put("floor", courses((0.72, 0.45, 0.31), 5, 5, (0.50, 0.36, 0.27), seed=55, jit=0.07, stagger=False))
