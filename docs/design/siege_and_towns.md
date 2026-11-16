@@ -1227,6 +1227,44 @@ alone, the bank the defender holds) for the dedicated crossing map, and a
 battle on a hill cell is fought on hill ground, so high ground on the
 overworld is a real position.
 
+### Picking up equipment: shapes and badges (as built, 2026-11-15)
+
+The owner, from his phone (Firefox on Android, landscape, the 3D view): "it's very difficult to choose the siege defenses with a
+unit in the deployment phase (or any part of the battle); the arrow defense mats are the hardest." View and UI only (nothing
+in `sim/`, `campaign/` or `game/net/`; orders still go through `_queue` as an `ORDER_PICKUP`). Code: `game/battle.gd`
+(`_equip_at`, `_equip_shape_at`, `_equip_badge_at`, `_equip_priority`, `_badge_pieces`, `_sync_badges`, `_equip_name`,
+`_tap_equip`), `game/overlay.gd` (`equip_footprint`, `equip_hull`, `equip_badge_board`, `_draw_equip_badges`),
+`game/ui_icons.gd` ("poles"), tests `tests/equip_pick_test.gd` (headless; the top and 3D views, the deployment and the
+battle) and `tests/equip_pick_shot.gd` (stills).
+
+- **What made it hard.** A piece was hit only by its centre (nearest within 5 m): a mantlet is a line of 6 m and up (25 m
+  and more in a siege), so its ends missed; in the oblique and 3D views the pieces stand up, so a tap on the planks the
+  player sees came down on ground behind the piece; and a tap that touched a neighbouring unit's marker circle (loose
+  on touch, 2.3 times the marker) selected that unit before equipment was looked at, the pieces lying in a row among
+  the units in the deployment.
+- **The hit shape.** A piece's shape is its footprint on the ground (oriented rectangle from the sim's sizes: the mantlet's
+  panel line `q_len` by its thickness, the ladder set and poles, the ram, the siege tower's `EQ_DEPTH2` square, the wagon's
+  body); in the oblique and 3D views the convex hull of the footprint at ground level and at the piece's height (mantlet
+  1.9 m, ram and wagon 2.3, ladders and poles 1.2, tower walkway + 2.6), projected with `BoardView.to_board(w, h)`.
+  Padded by a finger (the larger of 2 m and the tight marker radius, so finger-sized at any zoom) for the plain tap; the
+  old centre rule stays as a fallback. Several shapes: the nearest shape centre on the screen wins.
+- **Badges.** While the selection holds a unit for which `pickup_refusal` is empty, each piece on the ground (`Q_GROUND`)
+  it may take shows a round badge: the kind's icon (mantlet, ladder, poles, ram, siege tower, wagon) on a parchment
+  disc with a gold ring (a unit marker's disc is a side colour), a unit marker's size and hit radius (`_marker_hit_r()`),
+  floating above the piece's top (top view: 2.2 radii over its centre; oblique and 3D: 1.6 radii over its top, upright
+  as the markers) and nudged up while its centre is within 1.6 radii of a unit marker. None for the enemy's pieces a
+  unit may not take, nor carried, planted or wrecked pieces, nor with an empty or cavalry-only selection. A piece
+  the selection may not take (a mantlet with a unit standing on its place in the deployment) shows none, and a tap on
+  it flashes the reason as before.
+- **Priority in a tap.** With a selection that could take piece q: a tap on q's badge takes q; a tap inside q's own
+  shape (not padded) takes q even with a friendly unit's body under the finger, unless it is on that unit's tight marker
+  (a marker tap still selects); not for a double tap, add mode or shift (they keep their meaning); the padded shape counts
+  only when no unit is under the tap, as before. With nothing selected nothing changes. A real mouse's left click takes
+  the same rule. The flashes name the piece by kind (`_equip_name`: before, a mantlet could be called "the ladders").
+- **Telemetry.** `equip_badge_tap`, `equip_shape_tap`, `equip_over_unit` (the priority rule fired with a unit under the
+  finger), beside `equip_pickup` / `equip_refused`.
+- Not verified: a real phone (Firefox on Android); the shapes of pieces mid-motion are not tested.
+
 ### Battle-map landforms and shaped settlements (as built, slice 2d, 2026-10-14)
 
 Why (user, 2026-10-14): "The towns also don't need to be perfectly

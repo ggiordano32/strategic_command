@@ -108,7 +108,7 @@ static var BINDINGS: Array = [
 	{"id": "man_wall", "s": "battle", "label": "Walls (defending): up onto the stretch you click, facing out (M: the nearest stretch, facing the enemy)",
 		"touch": "Tap the wall stretch you want (the wall, a tower or the walkway); it lights up", "mouse": "Click the wall stretch you want (it lights under the mouse)",
 		"keys": [KEY_M]},
-	{"id": "drop", "s": "battle", "label": "Equipment: put down the ladders, the ram, a wagon or engines (take up: tap the piece)",
+	{"id": "drop", "s": "battle", "label": "Equipment: put down the ladders, the ram, a wagon or engines (take up: tap the piece or its round badge)",
 		"touch": "Drop button", "mouse": "Drop button", "keys": [KEY_X]},
 	{"id": "land", "s": "battle", "label": "A ship off the shore: her landing party goes ashore in the boats",
 		"touch": "Land button", "mouse": "Land button", "keys": [KEY_L]},

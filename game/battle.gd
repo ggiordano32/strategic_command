@@ -236,6 +236,7 @@ var _cg_last_n := 0
 var _cg_last_ms := -100000
 ## "+ Add" mode: taps on units and cards add to / remove from the selection.
 var add_mode := false
+var _badge_sig := 0            # the selection etc. the pick-up badges were last set for
 ## "Release" pressed: the next tap on an enemy unit lets the selected
 ## handlers' war dogs loose at it (any other tap cancels).
 var release_armed := false
@@ -1373,6 +1374,7 @@ func dive_finish() -> void:
 func _process(delta: float) -> void:
 	if not loaded:
 		return   # (the setup is still running, step by step)
+	_sync_badges()
 	if overlay != null and not _last_touch:
 		_mark_hover_update(get_viewport().get_mouse_position(), Time.get_ticks_msec())
 	if dive_t >= 0.0:
@@ -3594,10 +3596,15 @@ func _tap_engines(g: int, w: Vector2) -> void:
 
 
 ## The piece of siege equipment on the ground under world point w (px), or
-## -1: the nearest within 5 m (at least the marker hit radius / 2).
+## -1: the piece whose footprint (its on-screen shape in the oblique and 3D
+## views, padded by a finger) holds the point, else the nearest centre within
+## 5 m (at least the marker hit radius / 2).
 func _equip_at(w: Vector2) -> int:
 	if sim.n_eq == 0:
 		return -1
+	var sq := _equip_shape_at(w, true, false)
+	if sq >= 0:
+		return sq
 	var x := int(w.x / PX_PER_M * M)
 	var y := int(w.y / PX_PER_M * M)
 	var r := maxi(5 * 1024, _marker_hit_r() / 2)
@@ -3615,9 +3622,136 @@ func _equip_at(w: Vector2) -> int:
 	return best
 
 
+## The finger's pad round a piece's shape, board px: 2 m, at least the tight marker radius (finger-sized at any zoom).
+func _equip_pad_px() -> float:
+	return maxf(2.0 * PX_PER_M, float(_tight_marker_r()) / M * PX_PER_M)
+
+
+## The pieces on the ground that some selected unit may take now (the badges' set).
+func _badge_pieces() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if sim == null or sim.n_eq == 0 or selection.is_empty() or not interactive:
+		return out
+	for q in sim.n_eq:
+		if sim.q_state[q] != BattleSim.Q_GROUND:
+			continue
+		for u in selection:
+			if u < sim.n_units and sim.u_side[u] == player_side and BattleSim.pickup_refusal(sim, u, q) == "":
+				out.append(q)
+				break
+	return out
+
+
+## Keep the overlay's badges equal to _badge_pieces (a few times a second, at once when `force`).
+func _sync_badges(force := false) -> void:
+	if overlay == null:
+		return
+	var sig := hash([selection, sim.phase, sim.n_eq, interactive])
+	if not force and sig == _badge_sig and Engine.get_process_frames() % 8 != 0:
+		return
+	_badge_sig = sig
+	var bp := _badge_pieces()
+	if bp != overlay.equip_badges:
+		overlay.equip_badges = bp
+		overlay.queue_redraw()
+
+
+## Distance (board px) from point p to polygon poly: 0 inside.
+static func _poly_dist(p: Vector2, poly: PackedVector2Array) -> float:
+	if poly.size() >= 3 and Geometry2D.is_point_in_polygon(p, poly):
+		return 0.0
+	var best := 1e18
+	for i in poly.size():
+		var a := poly[i]
+		var b := poly[(i + 1) % poly.size()]
+		best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)))
+	return best
+
+
+## The piece on the ground whose shape (the footprint's on-screen hull) holds world point w, padded by a finger when
+## `padded`; the one whose shape centre is nearest the tap wins. `takeable`: only pieces the selection may take.
+func _equip_shape_at(w: Vector2, padded: bool, takeable: bool) -> int:
+	if sim.n_eq == 0:
+		return -1
+	var tb := BoardView.to_board(w)
+	var pad := _equip_pad_px() if padded else 0.0
+	var ok := _badge_pieces() if takeable else PackedInt32Array()
+	var best := -1
+	var bd := 0.0
+	for q in sim.n_eq:
+		if sim.q_state[q] != BattleSim.Q_GROUND or (takeable and not ok.has(q)):
+			continue
+		var hull := overlay.equip_hull(q)
+		if hull.size() < 3 or _poly_dist(tb, hull) > pad:
+			continue
+		var cen := Vector2.ZERO
+		for p in hull:
+			cen += p
+		cen /= float(hull.size())
+		var d := tb.distance_squared_to(cen)
+		if best < 0 or d < bd:
+			best = q
+			bd = d
+	return best
+
+
+## The badge under world point w, or -1 (the badge's hit radius is a unit marker's loose one).
+func _equip_badge_at(w: Vector2) -> int:
+	if sim.n_eq == 0 or selection.is_empty():
+		return -1
+	var tb := BoardView.to_board(w)
+	var mr := maxf(Overlay.MARKER_MIN_R, Overlay.MARKER_SCREEN_R / camera.zoom.x)
+	var rr := float(_marker_hit_r()) / M * PX_PER_M
+	var best := -1
+	var bd := 0.0
+	for q in _badge_pieces():
+		var d := tb.distance_squared_to(overlay.equip_badge_board(q, mr))
+		if d <= rr * rr and (best < 0 or d < bd):
+			best = q
+			bd = d
+	return best
+
+
+## The piece a tap takes before the units are looked at, as (piece, how), or (-1, 0): how 1 its badge; 2 inside its own
+## shape; 3 inside its shape with a friendly unit's body also under the finger (not its marker). `strong`: the shape rule
+## applies (not a double tap, add mode or shift, not a gate doorway).
+func _equip_priority(w: Vector2, strong: bool) -> Vector2i:
+	if sim.n_eq == 0 or selection.is_empty():
+		return Vector2i(-1, 0)
+	var bq := _equip_badge_at(w)
+	if bq >= 0:
+		return Vector2i(bq, 1)
+	if not strong:
+		return Vector2i(-1, 0)
+	var sq := _equip_shape_at(w, false, true)
+	if sq < 0:
+		return Vector2i(-1, 0)
+	if not _rmb_order and _marker_unit(w, _tight_marker_r()) >= 0:
+		return Vector2i(-1, 0)   # (a marker tap still selects)
+	var under := _pick_unit(w)
+	return Vector2i(sq, 3 if under >= 0 and sim.u_side[under] == player_side else 2)
+
+
+## What a piece is called in a flash.
+func _equip_name(q: int) -> String:
+	var k: int = sim.q_kind[q]
+	if BattleSim.EQ_SCREEN[k] != 0:
+		return "the mantlet"
+	if BattleSim.EQ_EXPOSED[k] != 0:
+		return "the siege tower"
+	match k:
+		BattleSim.EQ_RAM:
+			return "the ram"
+		BattleSim.EQ_WAGON:
+			return "the wagon"
+		BattleSim.EQ_POLES:
+			return "the scaling poles"
+	return "the ladders"
+
+
 ## A tap on piece q with units selected: the selected unit nearest it that
 ## may carry it goes and picks it up (one unit a piece).
-func _tap_equip(q: int, w: Vector2) -> void:
+func _tap_equip(q: int, w: Vector2, how := 2) -> void:
 	var best := -1
 	var bd := 0
 	var why := ""
@@ -3632,19 +3766,14 @@ func _tap_equip(q: int, w: Vector2) -> void:
 			best = u
 			bd = d
 	_count("equip_pickup" if best >= 0 else "equip_refused")
+	_count("equip_badge_tap" if how == 1 else "equip_shape_tap")
+	if how == 3:
+		_count("equip_over_unit")
 	if best < 0:
 		overlay.flash(why, w)
 		return
 	_queue({"type": BattleSim.ORDER_PICKUP, "unit": best, "equip": q, "run": orders.value(best, "run")})
-	var what := "the ram" if sim.q_kind[q] == BattleSim.EQ_RAM else "the ladders"
-	if sim.q_kind[q] == BattleSim.EQ_POLES:
-		what = "the scaling poles"
-	elif sim.q_kind[q] == BattleSim.EQ_WAGON:
-		what = "the wagon"
-	elif BattleSim.EQ_SCREEN[sim.q_kind[q]] != 0:
-		what = "the mantlet"
-	elif BattleSim.EQ_EXPOSED[sim.q_kind[q]] != 0:
-		what = "the siege tower"
+	var what := _equip_name(q)
 	if sim.phase == BattleSim.PHASE_DEPLOY:
 		overlay.flash("Assigned to %s: %s" % [what, Hud.carry_pattern_text(sim.q_kind[q],
 			BattleSim.carry_files(sim, best, q))], w)
@@ -3933,6 +4062,12 @@ func _tap(screen_pos: Vector2, double: bool, long_press := false) -> void:
 	var door := _gate_doorway(w)
 	if door >= 0 and _tap_gate(door, w):
 		return
+	if not selection.is_empty() and sim.n_eq > 0:
+		# (Equipment the selection could take: its badge, or its own shape under a friendly unit's body, before the units.)
+		var ep := _equip_priority(w, door < 0 and not double and not add_mode and not _shift_held())
+		if ep.x >= 0:
+			_tap_equip(ep.x, w, ep.y)
+			return
 	var u := -1 if door >= 0 else _pick_unit(w)
 	var friend_move := false
 	if u >= 0 and sim.u_side[u] == player_side and not selection.is_empty():
@@ -4675,6 +4810,9 @@ func _left_click(pos: Vector2, double: bool, long_press: bool) -> void:
 		if hit.x >= 0:
 			_wp_remove(hit.x, hit.y)
 			return
+	if not selection.is_empty() and sim.n_eq > 0 and _equip_priority(w, not _shift_held() and not add_mode and not double).x >= 0:
+		_tap(pos, double, long_press)
+		return
 	var u := _pick_unit(w)
 	if u >= 0:
 		if sim.u_side[u] != player_side:

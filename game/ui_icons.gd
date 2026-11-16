@@ -35,6 +35,7 @@ const NAMES: Array[String] = [
 	"hat", "knife", "cross", "feathers", "broken_shield",
 	"am_poison", "am_fire", "am_heavy", "am_lead", "am_pots", "am_blast",
 	"wx_clear", "wx_cloud", "wx_rain", "wx_storm", "wx_snow", "wx_fog",
+	"poles",
 ]
 ## The West pack's variants (display only): where the pack is "west" the Rome
 ## icons that show a bow, an arrow, a crested helmet, a Roman shield, a spear
@@ -195,7 +196,11 @@ static func _fill(xy: Array) -> void:
 	var pts := PackedVector2Array()
 	for i in range(0, xy.size(), 2):
 		pts.append(_p(float(xy[i]), float(xy[i + 1])))
-	RenderingServer.canvas_item_add_polygon(_rid, pts, PackedColorArray([_col]))
+	var ext := Vector2.ZERO
+	for p in pts:
+		ext = ext.max((p - pts[0]).abs())
+	if ext.x + ext.y > 3.0:   # (a speck of a glyph, as on a small badge, is only its outline: the triangulator refuses it)
+		RenderingServer.canvas_item_add_polygon(_rid, pts, PackedColorArray([_col]))
 	pts.append(pts[0])
 	RenderingServer.canvas_item_add_polyline(_rid, pts, PackedColorArray([_col]), maxf(_w * 0.35, 0.6), true)
 
@@ -753,6 +758,13 @@ static func _glyph(icon: String, c: Vector2, s: float) -> void:
 			_l(0.42, 0.88, 0.42, -0.88)
 			for y in [-0.55, -0.15, 0.25, 0.62]:
 				_l(-0.42, y, 0.42, y, 0.8)
+		"poles":  # two notched scaling poles leaning together
+			_l(-0.5, 0.88, -0.1, -0.88)
+			_l(0.1, 0.88, 0.5, -0.88)
+			for t: float in [0.2, 0.45, 0.7]:
+				var y: float = 0.88 - 1.76 * t
+				_l(-0.5 + 0.4 * t - 0.2, y, -0.5 + 0.4 * t + 0.2, y, 0.7)
+				_l(0.1 + 0.4 * t - 0.2, y, 0.1 + 0.4 * t + 0.2, y, 0.7)
 		"ram":  # covered ram on wheels
 			_pl([-0.75, 0.3, -0.45, -0.45, 0.55, -0.45, 0.85, 0.3], true)
 			_l(-0.92, -0.05, 0.62, -0.05, 1.3)

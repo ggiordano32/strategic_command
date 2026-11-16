@@ -915,6 +915,8 @@ func _draw() -> void:
 	if trays != null:
 		_draw_standards(r)
 	_draw_markers(r, lw)
+	if not equip_badges.is_empty():
+		_draw_equip_badges(r)
 	if _mark_plate_u >= 0 or mark_hover_u >= 0:
 		_draw_mark_plate(r)
 	if not last_seen.recs.is_empty():
@@ -3784,3 +3786,123 @@ var place_face := 0   # the ghost's facing (0..1023), set by the battle
 
 func place_face_angle() -> float:
 	return place_face * TAU / 1024.0
+
+
+# ------------------------------------------- picking up equipment (view only) ---
+# docs/design/siege_and_towns.md "Picking up equipment: shapes and badges". A piece's hit shape is its footprint, in the
+# oblique and 3D views the hull of the footprint on the ground and at the piece's height; the badge floats over a piece the
+# selection could take. Game/battle.gd sets equip_badges and reads equip_hull / equip_badge_board for its taps.
+var equip_badges := PackedInt32Array()   # pieces on the ground the selection may take (set by Battle each frame)
+
+## The name of the icon a piece's badge carries.
+func equip_icon(q: int) -> String:
+	var k: int = sim.q_kind[q]
+	if BattleSim.EQ_SCREEN[k] != 0:
+		return "mantlet"
+	if BattleSim.EQ_EXPOSED[k] != 0:
+		return "siege_tower"
+	match k:
+		BattleSim.EQ_RAM:
+			return "ram"
+		BattleSim.EQ_WAGON:
+			return "wagon"
+		BattleSim.EQ_POLES:
+			return "poles"
+	return "ladder"
+
+
+## A piece's height in metres (as the oblique solids stand it).
+func equip_h_m(q: int) -> float:
+	var k: int = sim.q_kind[q]
+	if BattleSim.EQ_SCREEN[k] != 0:
+		return 1.9
+	if BattleSim.EQ_EXPOSED[k] != 0:
+		return maxf(float(sim.wall_h) / 1024.0, 5.0) + 2.6
+	match k:
+		BattleSim.EQ_RAM:
+			return 2.3
+		BattleSim.EQ_WAGON:
+			return 2.3
+	return 1.2
+
+
+## The footprint of a piece lying on the ground: its four corners, world px.
+func equip_footprint(q: int) -> PackedVector2Array:
+	var k: int = sim.q_kind[q]
+	var c := to_px(sim.q_x[q], sim.q_y[q])
+	var a := 0.0
+	var hf := 3.0   # half length along its way, m
+	var hs := 1.0   # half width, m
+	if BattleSim.EQ_SCREEN[k] != 0:
+		a = sim.q_face[q] * TAU / 1024.0
+		var ln: int = sim.q_len[q] if sim.q_len[q] > 0 else BattleSim.EQ_SCREEN_W[k]
+		hf = 0.3
+		hs = float(ln) / 1024.0 / 2.0
+	else:
+		a = (sim.q_x[q] / 1024 % 7) * 0.4
+		if BattleSim.EQ_EXPOSED[k] != 0:
+			hf = float(BattleSim.EQ_DEPTH2[k]) / 1024.0
+			hs = hf
+		elif k == BattleSim.EQ_RAM:
+			hf = 3.5
+			hs = 1.4
+		elif k == BattleSim.EQ_WAGON:
+			hf = 2.2
+			hs = 1.1
+		elif k == BattleSim.EQ_POLES:
+			hf = 3.6
+			hs = 0.7
+	var f := Vector2(cos(a), sin(a)) * px_per_m
+	var s := Vector2(-f.y, f.x)
+	return PackedVector2Array([c + f * hf + s * hs, c + f * hf - s * hs, c - f * hf - s * hs, c - f * hf + s * hs])
+
+
+## A piece's on-screen shape, board px: the convex hull of its footprint at ground level and (oblique, 3D) at its height.
+func equip_hull(q: int) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var foot := equip_footprint(q)
+	var h := equip_h_m(q)
+	for p in foot:
+		pts.append(BoardView.to_board(p))
+		if BoardView.oblique:
+			pts.append(BoardView.to_board(p, h))
+	return Geometry2D.convex_hull(pts)
+
+
+## The board point of a piece's badge centre (marker radius r, world px): lifted above the piece's top like a unit marker
+## over its men, then up clear of any unit marker it would sit on.
+func equip_badge_board(q: int, r: float) -> Vector2:
+	var w := Vector2(sim.q_x[q], sim.q_y[q]) * (px_per_m / M)
+	var g := BoardView.to_board(w)
+	var lift := g.y - BoardView.to_board(w, equip_h_m(q)).y if BoardView.oblique else 0.0
+	var b := g - Vector2(0, lift + r * (1.6 if BoardView.oblique else 2.2))
+	for _i in 4:
+		var hit := false
+		for u in sim.n_units:
+			if sim.u_state[u] >= BattleSim.U_DESTROYED or sim.hidden_from(u, player_side):
+				continue
+			var mb := BoardView.to_board(to_px(sim.u_cx[u], sim.u_cy[u])) - Vector2(0, marker_dy(r) + TrayLayer.wall_lift(sim, u))
+			if b.distance_to(mb) < r * 1.6:
+				hit = true
+				break
+		if not hit:
+			break
+		b.y -= r * 1.8
+	return b
+
+
+func _draw_equip_badges(r: float) -> void:
+	var gold := Color(1.0, 0.85, 0.45)
+	var ink := Color(0.2, 0.12, 0.05)
+	for q in equip_badges:
+		if q >= sim.n_eq or sim.q_state[q] != BattleSim.Q_GROUND:
+			continue
+		var anc := to_px(sim.q_x[q], sim.q_y[q])
+		var b := equip_badge_board(q, r)
+		_up(anc)   # (upright over the piece in the oblique and 3D views, as the unit markers)
+		b = anc + (b - BoardView.to_board(anc))
+		draw_circle(b, r, Color(0.93, 0.86, 0.66))
+		draw_arc(b, r, 0, TAU, 24, Color(0, 0, 0, 0.75), maxf(r * 0.34, 1.5), true)
+		draw_arc(b, r * 0.88, 0, TAU, 24, gold, maxf(r * 0.2, 1.2), true)
+		UIIcons.draw_icon(self, equip_icon(q), Rect2(b - Vector2(r, r) * 0.68, Vector2(r, r) * 1.36), ink)
+		_flat()
