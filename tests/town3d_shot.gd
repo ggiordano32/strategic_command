@@ -138,6 +138,10 @@ func _run() -> void:
 			if not bk.has(kk): bk[kk] = Vector2(float(int(rr[0]) + int(rr[2])), float(int(rr[1]) + int(rr[3]))) * 0.5
 		print("KINDPOS ", bk)
 		print("AGORA ", city.get("agora", city.get("plaza", [])))
+		if b.view3d != null:
+			for ch in b.view3d.get_children():
+				if ch is MultiMeshInstance3D and (str(ch.name).contains("kit3d_") or str(ch.name).contains("town3d_")) and ch.multimesh.instance_count > 0:
+					print("MM ", ch.name, " ", ch.multimesh.instance_count)
 	if A.has("zoom") or A.has("z"):
 		var c := b.get_viewport_rect().size * 0.5
 		b._zoom_at(c, float(A.get("z", A.get("zoom", 1.0))) / b.camera.zoom.x)

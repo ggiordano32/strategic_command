@@ -615,7 +615,12 @@ func _fill_meshes(km: Dictionary) -> void:
 	for lm in km["lm"]:
 		var yaw: float = lm[4]
 		var sc: float = lm[5]
-		_mesh_row(rows, str(lm[1]), lm[3], Vector2(cos(yaw), sin(yaw)), sc, sc, sc, float(k.culture))
+		var ln := str(lm[1])
+		var le := Vector2(cos(yaw), sin(yaw))
+		if km["town"] and Town3D.has(ln):
+			_town_lm_row(rows, ln, lm[3], le, sc, float(k.culture))
+			continue
+		_mesh_row(rows, ln, lm[3], le, sc, sc, sc, float(k.culture))
 	var mmis: Dictionary = km["mmis"]
 	for nm in rows:
 		var buf: PackedFloat32Array = rows[nm]
@@ -709,6 +714,23 @@ func _town_row(rows: Dictionary, k, i: int, nm: String, e: Vector2) -> void:
 		BattleKit.held_dm[int(k.i_bld[i])] = int(BattleKit.DECK_DM[nm])
 	var pal := town_palette(nm, int(k.i_cul[i]), is_bld, k.i_pos[i])
 	_mesh_row(rows, TOWN_KEY + vn, o, e, scx, s, 1.0, float(pal))
+
+
+## A civic or landmark piece with a new model (the plaza's church, the great house): fitted into the footprint the old mesh covered
+## (its bounds times its scale), one scale for all three axes (0.85 .. 1.35: it stands no men, so its height may follow), its
+## middle on the old footprint's middle, turned as the old mesh was.
+func _town_lm_row(rows: Dictionary, nm: String, o: Vector2, e: Vector2, sc: float, cul: float) -> void:
+	var old := Kit3D.mesh(nm).get_aabb() if Kit3D.has(nm) else AABB()
+	var nb := Town3D.box(nm)
+	var f := Vector2(-e.y, e.x)
+	var s := sc
+	if old.size.x > 0.1 and old.size.z > 0.1 and nb.size.x > 0.1 and nb.size.z > 0.1:
+		s = clampf(minf(old.size.x * sc / nb.size.x, old.size.z * sc / nb.size.z), 0.85, 1.35)
+	var oc := old.position + old.size * 0.5
+	var c := nb.position + nb.size * 0.5
+	var at := o + e * (oc.x * sc - c.x * s) + f * (oc.z * sc - c.z * s)
+	town_fit_log.append([nm, s, false])
+	_mesh_row(rows, TOWN_KEY + nm, at, e, s, s, s, cul)
 
 
 ## One instance: the piece's origin `o` (m, the map), its right `e` (a unit vector on the map, y down), scales along its right,

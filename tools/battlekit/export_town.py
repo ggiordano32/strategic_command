@@ -1093,11 +1093,175 @@ def b_fort_flag(m):             # the colours on a tall staff, for a bastion or 
     m.bar((0.0, 0.5, 0.0), (0.0, 9.0, 0.0), 0.14, "wood_dk", sides=5)
 
 
+
+def bell_tower(m, x0, x1, z0, z1, h, belfry=3.4, cap="tile", bells=True):
+    """A church's bell tower: a plain shaft, limewashed string courses, a belfry open on four sides with a bell in each of the two
+    street faces, a small dome with a lantern and a cross, finials on the corners."""
+    block(m, x0, x1, -SKIRT, h, z0, z1, "plaster")
+    cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+    for yb in (h - belfry, h - 0.28, h * 0.45):
+        for a, b in [((x0 - 0.1, z0 - 0.1), (x1 + 0.1, z0 - 0.1)), ((x1 + 0.1, z1 + 0.1), (x0 - 0.1, z1 + 0.1)), ((x0 - 0.1, z1 + 0.1), (x0 - 0.1, z0 - 0.1)),
+                     ((x1 + 0.1, z0 - 0.1), (x1 + 0.1, z1 + 0.1))]:
+            wall(m, a, b, yb, yb + 0.26, "white", (cx, h, cz))
+    aw = min(1.4, (x1 - x0) * 0.36)
+    for face, half, al in ((FRONT, -z0, cx), (BACK, z1, cx), (LEFT, -x0, cz), (RIGHT, x1, cz)):
+        decal(m, _on(face, al, h - belfry / 2, 0.0, half), aw, belfry * 0.68, face, "arch", 0.05)
+        decal(m, _on(face, al, h * 0.3, 0.0, half), 0.45, 1.0, face, "dark", 0.04)
+    if bells:
+        for (bx, bz) in ((cx, z0 - 0.1), (x0 - 0.1 if cx < 0 else x1 + 0.1, cz)):
+            lathe(m, (bx, h - belfry / 2 - 0.55, bz), [(0.0, 0.7), (0.22, 0.62), (0.34, 0.22), (0.44, 0.0), (0.0, 0.0)], 6, "bronze")
+    dome(m, (cx, h + 0.03, cz), (x1 - x0) / 2 - 0.45, cap, drum=0.5, lantern=True, cross=True)
+    for fx, fz in ((x0 + 0.3, z0 + 0.3), (x1 - 0.3, z0 + 0.3), (x1 - 0.3, z1 - 0.3), (x0 + 0.3, z1 - 0.3)):
+        lathe(m, (fx, h, fz), [(0.26, 0.0), (0.26, 0.3), (0.12, 0.5), (0.2, 0.7), (0.0, 1.0)], 5, "white")
+
+
+def west_front(m, xa, xb, zf, h, peak, t=0.6, bells=0):
+    """A church's front on the plaza (at -z): a wall risen into a curved gable capped in limewash, the great door in a stone
+    surround, a round window, `bells` openings with their bells in the gable (an espadana), a cross on the peak."""
+    w = xb - xa
+    cx = (xa + xb) / 2
+    block(m, xa, xb, -SKIRT, h, zf, zf + t, "plaster")
+    hw = w / 2
+    prof = [(-hw, 0.0), (-hw + 0.5, 0.3), (-hw + 0.9, peak * 0.42), (-hw * 0.42, peak * 0.5), (-hw * 0.34, peak * 0.86), (0.0, peak), (hw * 0.34, peak * 0.86),
+            (hw * 0.42, peak * 0.5), (hw - 0.9, peak * 0.42), (hw - 0.5, 0.3), (hw, 0.0)]
+    for k in range(len(prof) - 1):
+        (ua, va), (ub, vb) = prof[k], prof[k + 1]
+        for zz, look in ((zf, (cx, h, zf + 3.0)), (zf + t, (cx, h, zf - 3.0))):
+            m.face([(cx + ua, h, zz), (cx + ub, h, zz), (cx + ub, h + vb, zz), (cx + ua, h + va, zz)], "plaster", uvs=C._win(np.random.default_rng(k + 3)), out=look)
+        m.face([(cx + ua, h + va, zf - 0.05), (cx + ub, h + vb, zf - 0.05), (cx + ub, h + vb, zf + t + 0.05), (cx + ua, h + va, zf + t + 0.05)], "white",
+               out=(cx, h - 2.0, zf + t / 2))
+    dw = min(2.6, w * 0.3)
+    dh = dw * 1.45
+    decal(m, (cx, dh / 2, zf), dw, dh, FRONT, "door", 0.05)
+    for sgn in (-1, 1):
+        box(m, cx + sgn * (dw / 2 + 0.3) - 0.24, cx + sgn * (dw / 2 + 0.3) + 0.24, -0.2, dh + 0.5, zf - 0.32, zf, "stone")
+    box(m, cx - dw / 2 - 0.7, cx + dw / 2 + 0.7, dh + 0.3, dh + 0.85, zf - 0.38, zf, "stone")
+    for k in range(4):   # a little broken pediment over the door, a niche in it
+        t0, t1 = k / 4, (k + 1) / 4
+        for sgn in (-1, 1):
+            m.face([(cx + sgn * (dw / 2 + 0.7) * (1 - t0), dh + 0.85, zf - 0.3), (cx + sgn * (dw / 2 + 0.7) * (1 - t1), dh + 0.85, zf - 0.3),
+                    (cx + sgn * (dw / 2 + 0.7) * (1 - t1), dh + 0.85 + 1.0 * t1, zf - 0.3), (cx + sgn * (dw / 2 + 0.7) * (1 - t0), dh + 0.85 + 1.0 * t0, zf - 0.3)],
+                   "white", out=(cx, dh, zf + 2.0))
+    decal(m, (cx, min(h - 1.0, dh + 2.6), zf), 1.25, 1.25, FRONT, "dark", 0.05)
+    lathe(m, (cx, min(h - 1.0, dh + 2.6), zf - 0.02), [(0.82, -0.05), (0.82, 0.05)], 10, "white", sx=1.0, sz=0.01) if False else None
+    for k in range(bells):
+        bx = cx + (k - (bells - 1) / 2) * 1.5
+        by = h + peak * (0.5 if bells > 1 and k != (bells - 1) / 2 else 0.6) - 0.3
+        decal(m, (bx, by, zf), 0.85, 1.35, FRONT, "dark", 0.05)
+        decal(m, (bx, by, zf + t), 0.85, 1.35, BACK, "dark", 0.05)
+        lathe(m, (bx, by - 0.5, zf - 0.14), [(0.0, 0.6), (0.2, 0.52), (0.3, 0.2), (0.38, 0.0), (0.0, 0.0)], 6, "bronze")
+    m.bar((cx, h + peak - 0.05, zf + t / 2), (cx, h + peak + 1.5, zf + t / 2), 0.1, "iron", sides=4)
+    m.bar((cx - 0.45, h + peak + 0.95, zf + t / 2), (cx + 0.45, h + peak + 0.95, zf + t / 2), 0.1, "iron", sides=4)
+    box(m, xa - 0.2, xb + 0.2, -0.3, 0.16, zf - 1.3, zf, "stone")
+    box(m, xa + 0.4, xb - 0.4, -0.3, 0.08, zf - 1.9, zf - 1.3, "stone")
+
+
+def iglesia(m, W, L, h, towers=1, tower_w=4.0, tower_h=14.0, crossing=0.0, aisle=0.0, bells=0, peak=4.0):
+    """A church of the Spanish Indies, its west front on the plaza at -z and the nave running back along z: a nave under barrel
+    tile with buttresses (or lower aisles under lean-to roofs), `towers` bell towers at the front corners, a dome on a drum over
+    the crossing when `crossing` is its radius, a polygonal apse at the east end."""
+    zf = -L / 2 + 1.9
+    zb = L / 2 - 2.3
+    nw = W / 2 - aisle - (tower_w * 0.42 if towers and aisle == 0.0 else 0.25)
+    z0 = zf + 0.5
+    shell(m, -nw, nw, z0, zb, h, dado=None)
+    rise = nw * 0.6
+    roof_gable(m, -nw, nw, z0, zb, h, rise, eave=0.35, verge=0.0, along="z")
+    n = max(2, int((zb - z0) / 4.0))
+    zs = [z0 + (zb - z0) * (k + 0.5) / n for k in range(n)]
+    if aisle > 0.0:
+        ha = h * 0.55
+        for sgn, face in ((-1, LEFT), (1, RIGHT)):
+            xa, xb = sgn * nw, sgn * (nw + aisle)
+            lo, hi = min(xa, xb), max(xa, xb)
+            az0, az1 = z0 + (tower_w if towers else 1.0), zb - 0.8
+            ctr = ((lo + hi) / 2, 2.0, (az0 + az1) / 2)
+            wall(m, (xb, az0), (xb, az1), -SKIRT, ha, "plaster", ctr)
+            wall(m, (lo, az0), (hi, az0), -SKIRT, ha + aisle * 0.5, "plaster", ctr)
+            wall(m, (lo, az1), (hi, az1), -SKIRT, ha + aisle * 0.5, "plaster", ctr)
+            fill(m, [(xb + sgn * 0.35, ha - 0.15, az0 - 0.2), (xb + sgn * 0.35, ha - 0.15, az1 + 0.2), (xa, ha + aisle * 0.5, az1 + 0.2), (xa, ha + aisle * 0.5, az0 - 0.2)], "tile",
+                 out=ctr, udir=(0, 0, 1))
+            for z in zs:
+                if az0 + 0.8 < z < az1 - 0.8:
+                    decal(m, _on(face, z, ha * 0.55, 0.0, nw + aisle), 0.8, 1.7, face, "arch", 0.04)
+                    decal(m, _on(face, z, h - 1.3, 0.0, nw), 0.7, 1.2, face, "dark", 0.04)
+    else:
+        for z in zs:
+            for face in (LEFT, RIGHT):
+                decal(m, _on(face, z, h * 0.66, 0.0, nw), 0.9, 2.0, face, "arch", 0.04)
+        for k in range(n + 1):
+            z = z0 + (zb - z0) * k / n
+            if towers and z < z0 + tower_w + 0.4:
+                continue
+            for face in (LEFT, RIGHT):
+                buttress(m, face, nw, min(max(z, z0 + 0.6), zb - 0.6), h - 0.6)
+        door(m, RIGHT, nw, zs[len(zs) // 2] - 1.9, 1.5, 2.6, "door", surround="stone", arch=True, step=True)
+    # the front, between the towers or across the whole nave
+    if towers == 2:
+        west_front(m, -nw + 0.0, nw - 0.0, zf, h + 0.6, peak, bells=bells)
+    elif towers == 1:
+        west_front(m, -nw - 0.3, nw + 0.3, zf, h + 0.6, peak, bells=bells)
+    else:
+        west_front(m, -nw - 0.4, nw + 0.4, zf, h + 0.6, peak, bells=bells)
+    for k in range(towers):
+        sgn = -1 if k == 0 else 1
+        xo = sgn * (W / 2)
+        xi = sgn * (W / 2 - tower_w)
+        bell_tower(m, min(xo, xi), max(xo, xi), zf - 0.35, zf - 0.35 + tower_w, tower_h)
+    # the crossing's dome
+    if crossing > 0.0:
+        cz = zb - crossing - 1.0
+        r = crossing
+        block(m, -r - 0.3, r + 0.3, h, h + rise + 0.5, cz - r - 0.3, cz + r + 0.3, "plaster")
+        lathe(m, (0.0, h + rise + 0.5, cz), [(r, 0.0), (r, 1.7), (r + 0.15, 1.75), (r + 0.15, 1.95)], 8, "plaster", rep=1)
+        for q in range(8):
+            a = math.pi * 2 * (q + 0.5) / 8
+            nrm = (math.cos(a), math.sin(a))
+            rr = r * math.cos(math.pi / 8)
+            decal(m, (rr * nrm[0], h + rise + 1.35, cz + rr * nrm[1]), 0.5, 1.0, nrm, "dark", 0.03)
+        dome(m, (0.0, h + rise + 2.45, cz), r + 0.05, "tile", n=8, lantern=True, cross=True)
+    # the apse
+    ah = h - 1.4
+    aw = nw - 0.8
+    apse = [(aw, zb), (aw * 0.7, zb + 1.5), (0.0, zb + 2.2), (-aw * 0.7, zb + 1.5), (-aw, zb)]
+    for k in range(len(apse) - 1):
+        wall(m, apse[k], apse[k + 1], -SKIRT, ah, "plaster", (0.0, 3.0, zb - 2.0))
+        fill(m, [(apse[k][0], ah, apse[k][1]), (apse[k + 1][0], ah, apse[k + 1][1]), (0.0, ah + 1.7, zb)], "tile", out=(0.0, 0.0, zb),
+             udir=(apse[k + 1][0] - apse[k][0], 0, apse[k + 1][1] - apse[k][1]))
+    decal(m, (0.0, ah * 0.6, zb + 2.2 - 0.02), 0.6, 1.3, BACK, "dark", 0.0) if False else None
+
+
+def b_cv_chapel(m):             # the town's chapel (a small town's church): a nave, the front risen into an espadana with one bell
+    iglesia(m, 6.4, 12.4, 5.0, towers=0, bells=1, peak=4.2)
+
+
+def b_cv_church(m):             # the parish church: a bell tower on the front's left, a curved gable, buttresses, an apse
+    iglesia(m, 9.6, 19.2, 7.6, towers=1, tower_w=3.8, tower_h=14.5, peak=3.6)
+
+
+def b_cv_cathedral(m):          # the cathedral: two towers, a dome over the crossing
+    iglesia(m, 11.8, 19.8, 9.0, towers=2, tower_w=3.6, tower_h=15.2, crossing=2.3, peak=4.0)
+
+
+def b_cv_twin_cathedral(m):     # the great cathedral: taller twin towers, aisles under lean-to roofs, a larger dome
+    iglesia(m, 14.2, 24.2, 10.5, towers=2, tower_w=3.9, tower_h=15.6, crossing=2.7, aisle=2.4, peak=4.2)
+
+
+def b_cv_mansion(m):            # a great house on the plaza: two storeys, a stone portal with the family's arms, a long balcony
+    w, d = 8.4, 5.8
+    casa(m, w, d, 2, "hip", seed=64, balc=False, rise=1.9, wall_h=6.0)
+    balcony(m, FRONT, d / 2, -w / 2 + 0.5, w / 2 - 0.5, 3.4, roofed=False)
+    box(m, -0.4, 0.4, 2.75, 3.3, -d / 2 - 0.12, -d / 2, "stone")
+    lathe(m, (0.0, 3.0, -d / 2 - 0.13), [(0.0, -0.22), (0.2, -0.08), (0.2, 0.14), (0.0, 0.22)], 6, "gold", sx=1.0, sz=0.2)
+
+
 PIECES_MORE = {
     "house_gable_l": b_house_gable_l, "governor": b_governor, "church": b_church, "tavern": b_tavern, "shop": b_shop, "store": b_store,
     "warehouse": b_warehouse, "chandler": b_chandler, "shack": b_shack, "leanto": b_leanto, "magazine": b_magazine, "lowwall": b_lowwall,
     "stakes": b_stakes, "stall": b_stall, "well": b_well, "cart": b_cart, "barrels": b_barrels, "crates": b_crates, "pier": b_pier,
     "fort_garita": b_fort_garita, "fort_gate": b_fort_gate, "fort_flag": b_fort_flag,
+    "cv_chapel": b_cv_chapel, "cv_church": b_cv_church, "cv_cathedral": b_cv_cathedral, "cv_twin_cathedral": b_cv_twin_cathedral,
+    "cv_mansion": b_cv_mansion,
 }
 
 
