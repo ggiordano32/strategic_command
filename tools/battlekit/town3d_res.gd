@@ -7,6 +7,7 @@ extends SceneTree
 ## then `godot --headless --import` for the atlas's .import.
 
 const OUT := "res://assets/battlekit_ob/"
+const PART_MAX := 200
 
 
 func _initialize() -> void:
@@ -19,7 +20,11 @@ func _initialize() -> void:
 		if f.ends_with(".json"):
 			names.append(f.get_basename())
 	names.sort()
-	var mesh := ArrayMesh.new()
+	# (an ArrayMesh holds at most 256 surfaces: past PART_MAX pieces the rest go into further meshes kept in the first one's meta
+	# "more"; a piece's entry names its part. 2026-11-16, at 311 models.)
+	var first := ArrayMesh.new()
+	var mesh := first
+	var more: Array = []
 	var meta := {}
 	var tris := 0
 	for n in names:
@@ -58,13 +63,17 @@ func _initialize() -> void:
 		arr[Mesh.ARRAY_TEX_UV] = uvs
 		arr[Mesh.ARRAY_TEX_UV2] = cls
 		arr[Mesh.ARRAY_INDEX] = idx
+		if mesh.get_surface_count() >= PART_MAX:
+			mesh = ArrayMesh.new()
+			more.append(mesh)
 		var s := mesh.get_surface_count()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		mesh.surface_set_name(s, n)
-		meta[n] = [s, int(d["tris"]), d["box"]]
+		meta[n] = [s, int(d["tris"]), d["box"], more.size()]
 		tris += int(d["tris"])
-	mesh.set_meta("models", meta)
-	var err := ResourceSaver.save(mesh, OUT + "town3d.res", ResourceSaver.FLAG_COMPRESS)
+	first.set_meta("models", meta)
+	first.set_meta("more", more)
+	var err := ResourceSaver.save(first, OUT + "town3d.res", ResourceSaver.FLAG_COMPRESS)
 	var img := Image.load_from_file(frames + "/town3d_albedo.png")
 	var err2 := ERR_FILE_NOT_FOUND
 	if img != null:

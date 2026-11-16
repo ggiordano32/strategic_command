@@ -88,7 +88,9 @@ func _initialize() -> void:
 			print("no model: ", k)
 			continue
 		var am := ArrayMesh.new()
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(int(models[k][0])))
+		var part := int(models[k][3]) if (models[k] as Array).size() > 3 else 0
+		var from: ArrayMesh = mesh if part == 0 else (mesh.get_meta("more") as Array)[part - 1]
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, from.surface_get_arrays(int(models[k][0])))
 		for c in culs:
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D

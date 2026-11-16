@@ -151,6 +151,13 @@ func _snap() -> Array:
 func _run() -> void:
 	await _f(3)
 	_check(Town3D.ok(), "the town models load")
+	# (an ArrayMesh holds 256 surfaces at most; the pack is cut into parts past that: every piece must give a mesh)
+	var no_mesh := 0
+	for pk in Town3D.pieces():
+		var pm: ArrayMesh = Town3D.mesh(str(pk))
+		if pm == null or pm.get_surface_count() != 1 or pm.get_aabb().size.y <= 0.0:
+			no_mesh += 1
+	_check(no_mesh == 0, "every piece of the pack gives a mesh (%d pieces, %d without)" % [Town3D.pieces().size(), no_mesh])
 	await _open("west_town")
 	var c := _count()
 	var want: Dictionary = c["want"]

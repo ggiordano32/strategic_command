@@ -16,7 +16,7 @@ static var _done := false
 static var _ok := false
 static var src: ArrayMesh
 static var tex: Texture2D
-static var _info := {}          # piece -> [surface, triangles, [x0, y0, z0, x1, y1, z1]]
+static var _info := {}          # piece -> [surface, triangles, [x0, y0, z0, x1, y1, z1], part (0 the source, n its meta "more"[n - 1])]
 static var _cache := {}         # piece -> its own one-surface ArrayMesh
 
 
@@ -69,7 +69,16 @@ static func mesh(piece: String) -> ArrayMesh:
 	if _cache.has(piece):
 		return _cache[piece]
 	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, src.surface_get_arrays(int((_info[piece] as Array)[0])))
+	var e: Array = _info[piece]
+	var part := int(e[3]) if e.size() > 3 else 0
+	var from: ArrayMesh = src
+	if part > 0:
+		# (an ArrayMesh holds 256 surfaces at most: the pack's later pieces are in further meshes)
+		var more: Array = src.get_meta("more", [])
+		if part > more.size():
+			return null
+		from = more[part - 1]
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, from.surface_get_arrays(int(e[0])))
 	am.surface_set_name(0, piece)
 	_cache[piece] = am
 	return am

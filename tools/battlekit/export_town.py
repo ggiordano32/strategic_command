@@ -3553,6 +3553,573 @@ DRESS = {"pz_cross": b_pz_cross, "pz_fountain": b_pz_fountain, "pz_rollo": b_pz_
          "ft_gun": b_ft_gun, "ft_shot": b_ft_shot}
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# the Rome pack's cities (2026-11-16): the same kit pieces by culture. "ro_" Roman and Latin (stuccoed houses with a painted dado
+# round an atrium, shop fronts on the street, low tiled roofs), "gr_" Greek (limewashed, a porch of posts on the yard, pale tile),
+# "pu_" Punic (tall whitewashed cubes with roof terraces), "ce_" Gallic and Iberian (thatch on wattle and dry stone).
+def column(m, x, z, y0, h, r=0.32, reg="white", n=8, base=True):
+    """A column: a base, a tapering shaft, an echinus and a square abacus."""
+    b = 0.2 if base else 0.0
+    if base:
+        lathe(m, (x, y0, z), [(r * 1.4, 0.0), (r * 1.4, 0.1), (r * 1.08, 0.2)], n, reg)
+    lathe(m, (x, y0 + b, z), [(r, 0.0), (r * 0.85, h - b - 0.3)], n, reg, rep=2)
+    lathe(m, (x, y0 + h - 0.3, z), [(r * 0.85, 0.0), (r * 1.25, 0.16)], n, reg)
+    box(m, x - r * 1.35, x + r * 1.35, y0 + h - 0.14, y0 + h, z - r * 1.35, z + r * 1.35, reg)
+
+
+def roof_compluvium(m, x0, x1, z0, z1, y, rise=1.25, reg="tile"):
+    """An atrium house's roof: four slopes up from the eaves to a ridge round the court, four down inward to the open compluvium."""
+    e = 0.4
+    ye = y - 0.14
+    w, d = x1 - x0, z1 - z0
+    ri = min(w, d) * 0.26
+    cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+    hx, hz = max(0.7, w / 2 - ri * 1.9), max(0.7, d / 2 - ri * 1.9)
+    E = [(x0 - e, z0 - e), (x1 + e, z0 - e), (x1 + e, z1 + e), (x0 - e, z1 + e)]
+    R = [(x0 + ri, z0 + ri), (x1 - ri, z0 + ri), (x1 - ri, z1 - ri), (x0 + ri, z1 - ri)]
+    H = [(cx - hx, cz - hz), (cx + hx, cz - hz), (cx + hx, cz + hz), (cx - hx, cz + hz)]
+    yr, yh = y + rise, y + rise * 0.45
+    below = (cx, y - 4.0, cz)
+    for k in range(4):
+        j = (k + 1) % 4
+        ud = (E[j][0] - E[k][0], 0.0, E[j][1] - E[k][1])
+        fill(m, [(E[k][0], ye, E[k][1]), (E[j][0], ye, E[j][1]), (R[j][0], yr, R[j][1]), (R[k][0], yr, R[k][1])], reg, out=below, udir=ud)
+        fill(m, [(R[k][0], yr, R[k][1]), (R[j][0], yr, R[j][1]), (H[j][0], yh, H[j][1]), (H[k][0], yh, H[k][1])], reg, out=below, udir=ud)
+        m.bar((R[k][0], yr + 0.03, R[k][1]), (R[j][0], yr + 0.03, R[j][1]), 0.28, "tile_ridge", CLASS["tile_ridge"], sides=5)
+        m.bar((E[k][0], ye, E[k][1]), (R[k][0], yr, R[k][1]), 0.24, "tile_ridge", CLASS["tile_ridge"], sides=4)
+        m.face([(E[k][0], ye - 0.14, E[k][1]), (E[j][0], ye - 0.14, E[j][1]), (E[j][0], ye, E[j][1]), (E[k][0], ye, E[k][1])], "wood_dk", out=below)
+    fill(m, [(q[0], yh - 0.04, q[1]) for q in H], "dark", out=below, udir=(1, 0, 0), size=(4.0, 4.0))
+
+
+def domus(m, w, d, storeys=1, roof="hip", seed=0, wall_h=None, shops=None, porch=False, dado="trim", along="x"):
+    """A house of the ancient city, w on the street (x), d deep: stuccoed walls (a painted dado for the Romans), a door between
+    pilasters, shop fronts or small high windows on the street, shuttered windows above; `roof` "hip", "gable", "atrium" or
+    "flat"; `porch` a row of posts under a pent of tiles (the Greeks' pastas)."""
+    rng = np.random.default_rng(seed)
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    h = wall_h or (3.6 if storeys == 1 else 6.4)
+    h1 = h if storeys == 1 else h / 2 + 0.2
+    shell(m, x0, x1, z0, z1, h, dado=dado, dado_h=1.0)
+    hw, hd = w / 2, d / 2
+    bays = max(2, int(w / 2.6))
+    xs = [x0 + w * (k + 0.5) / bays for k in range(bays)]
+    dk = bays // 2 if shops else int(rng.integers(0, bays))
+    sh = (rng.uniform() < 0.5) if shops is None else shops
+    for k, x in enumerate(xs):
+        if k == dk:
+            decal(m, (x, 1.25, z0), 1.3, 2.5, FRONT, "door", 0.04)
+            for sgn in (-1, 1):
+                box(m, x + sgn * 0.82 - 0.12, x + sgn * 0.82 + 0.12, 0.0, 2.7, z0 - 0.1, z0, "white")
+            box(m, x - 1.05, x + 1.05, 2.7, 2.92, z0 - 0.14, z0, "white")
+        elif sh and not porch:
+            decal(m, (x, 1.2, z0), 1.9, 2.4, FRONT, "dark", 0.04)
+            box(m, x - 1.0, x + 0.3, 0.0, 0.9, z0 - 0.35, z0, "stone")                    # the counter with its jars
+            lathe(m, (x - 0.6, 0.9, z0 - 0.17), [(0.14, 0.0), (0.18, 0.12), (0.1, 0.24)], 5, "clay")
+            box_on(m, FRONT, hd, x, 2.4, 2.6, 1.05, 0.1, "wood_dk")
+        else:
+            decal(m, (x, 2.55, z0), 0.6, 0.7, FRONT, "dark", 0.04)
+            box_on(m, FRONT, hd, x, 2.14, 2.2, 0.38, 0.08, "white")
+        if storeys > 1:
+            window(m, FRONT, hd, x, h1 + 1.5, 0.8, 1.1, "shutter")
+    for face, half, ln in ((LEFT, hw, d), (RIGHT, hw, d), (BACK, hd, w)):
+        n = max(1, int(ln / 3.6))
+        for k in range(n):
+            al = -ln / 2 + ln * (k + 0.5) / n
+            if rng.uniform() < 0.6:
+                decal(m, _on(face, al, 2.55, 0.0, half), 0.5, 0.6, face, "dark", 0.04)
+            if storeys > 1 and rng.uniform() < 0.6:
+                window(m, face, half, al, h1 + 1.5, 0.7, 1.0, "shutter")
+    if storeys > 1 and not porch and rng.uniform() < 0.55:
+        b0, b1 = max(x0 + 0.3, xs[dk] - 2.2), min(x1 - 0.3, xs[dk] + 2.2)
+        balcony(m, FRONT, hd, b0, b1, h1 + 0.2, roofed=rng.uniform() < 0.5)
+    if porch:
+        pz = z0 - 1.9
+        np_ = max(3, int(w / 2.4))
+        for k in range(np_):
+            x = x0 + 0.3 + (w - 0.6) * k / (np_ - 1)
+            m.bar((x, -0.2, pz), (x, 2.5, pz), 0.2, "wood", sides=6)
+            box(m, x - 0.22, x + 0.22, 2.5, 2.62, pz - 0.22, pz + 0.22, "wood_dk")
+        m.bar((x0 + 0.1, 2.7, pz), (x1 - 0.1, 2.7, pz), 0.18, "wood_dk", sides=4)
+        fill(m, [(x0 - 0.2, 2.75, pz - 0.35), (x1 + 0.2, 2.75, pz - 0.35), (x1 + 0.2, 3.3, z0), (x0 - 0.2, 3.3, z0)], "tile", out=(0, 0, z0), udir=(1, 0, 0))
+        flat(m, x0, x1, pz - 0.2, z0, 0.1, "floor")
+    if roof == "flat":
+        parapet(m, x0, x1, z0, z1, h, h=0.7)
+    elif roof == "atrium":
+        roof_compluvium(m, x0, x1, z0, z1, h)
+    elif roof == "gable":
+        roof_gable(m, x0, x1, z0, z1, h, (d if along == "x" else w) * 0.2, eave=0.4, along=along)
+    else:
+        roof_hip(m, x0, x1, z0, z1, h, min(w, d) * 0.2, eave=0.4, along=along)
+    if rng.uniform() < 0.6:
+        lathe(m, (xs[dk] + (1.5 if dk < bays - 1 else -1.5), 0.0, z0 - 0.5), [(0.2, 0.0), (0.34, 0.5), (0.2, 0.95), (0.26, 1.05)], 6, "clay")   # an amphora
+
+
+def temple(m, W, L, podium=1.7, col_h=5.2, nf=4, greek=False, roof="tile", ns=None, doors=1, acro="gold", porch=1):
+    """A temple, its front on -z. Roman (`greek` False): a high podium with a stair between cheeks at the front only, a porch
+    of nf columns (`porch` rows deep), the cella's wall behind. Greek: three steps all round, columns all round (nf by ns)."""
+    hw, hl = W / 2, L / 2
+    r = col_h / 15.0
+    if greek:
+        podium = 0.9
+        for k in range(3):
+            o = 0.3 * (2 - k)
+            block(m, -hw - o, hw + o, -SKIRT if k == 0 else 0.3 * k, 0.3 * (k + 1), -hl - o, hl + o, "stone", size=(2.0, 0.6))
+        zf, zb = -hl + r * 1.6, hl - r * 1.6
+    else:
+        run = podium * 1.25
+        block(m, -hw, hw, -SKIRT, podium, -hl + run, hl, "stone", top="floor")
+        box(m, -hw - 0.1, hw + 0.1, podium - 0.24, podium - 0.04, -hl + run - 0.1, hl + 0.1, "white")
+        stair_z(m, hw - 1.0, -hl, -hl + run, podium, cheek="stone", rail=1.0)
+        zf, zb = -hl + run + r * 1.8, hl - 0.2
+    yt = podium + col_h
+    xs = [-hw + r * 1.6 + (W - r * 3.2) * k / (nf - 1) for k in range(nf)]
+    sp = xs[1] - xs[0]
+    for x in xs:
+        column(m, x, zf, podium, col_h, r)
+    if greek:
+        ns = ns or max(3, int(round((zb - zf) / sp)) + 1)
+        zs = [zf + (zb - zf) * k / (ns - 1) for k in range(ns)]
+        for z in zs[1:]:
+            for x in (xs[0], xs[-1]):
+                column(m, x, z, podium, col_h, r)
+        for x in xs[1:-1]:
+            column(m, x, zb, podium, col_h, r)
+        c0x, c0z, c1z = hw - sp * 0.95, zf + (zs[1] - zs[0]) * 1.5, zb - (zs[1] - zs[0]) * 1.2
+    else:
+        for q in range(1, porch + 1):
+            for x in (xs[0], xs[-1]):
+                column(m, x, zf + sp * q, podium, col_h, r)
+        c0x, c0z, c1z = hw - 0.25, zf + sp * (porch + 0.55), zb
+    walls4(m, -c0x, c0x, c0z, c1z, podium, yt, "plaster")
+    for k in range(doors):
+        x = 0.0 if doors == 1 else (-c0x * 0.62 + c0x * 1.24 * k / (doors - 1))
+        dw = min(2.0, c0x * 0.5) if doors == 1 else 1.5
+        decal(m, (x, podium + col_h * 0.36, c0z), dw, col_h * 0.72, FRONT, "door", 0.04)
+        for sgn in (-1, 1):
+            box(m, x + sgn * (dw / 2 + 0.12) - 0.12, x + sgn * (dw / 2 + 0.12) + 0.12, podium, podium + col_h * 0.76, c0z - 0.1, c0z, "white")
+        box(m, x - dw / 2 - 0.35, x + dw / 2 + 0.35, podium + col_h * 0.74, podium + col_h * 0.8, c0z - 0.16, c0z, "white")
+    e0, e1 = (zf - r * 1.5, (zb + r * 1.5) if greek else zb)
+    block(m, -hw, hw, yt, yt + col_h * 0.14, e0, e1, "white", size=(2.0, 2.0), bottom=True)
+    box(m, -hw - 0.05, hw + 0.05, yt + col_h * 0.07, yt + col_h * 0.14, e0 - 0.05, e1 + 0.05, "trim")       # the painted frieze
+    yc = yt + col_h * 0.14
+    box(m, -hw - 0.25, hw + 0.25, yc, yc + 0.18, e0 - 0.25, e1 + 0.25, "white")
+    rise = W * 0.19
+    roof_gable(m, -hw - 0.1, hw + 0.1, e0 - 0.1, e1 + 0.1, yc + 0.18, rise, eave=0.2, verge=0.15, reg=roof, ridge_reg="tile_ridge", along="z", gable="white",
+               fascia="white")
+    for zz in (e0 - 0.27, e1 + 0.27):
+        for sgn in (-1, 1):
+            m.bar((sgn * (hw + 0.3), yc + 0.2, zz), (0.0, yc + 0.2 + rise + 0.04, zz), 0.2, "white", sides=4)
+        if acro:
+            lathe(m, (0.0, yc + 0.2 + rise, zz), [(0.2, 0.0), (0.34, 0.3), (0.12, 0.6), (0.0, 0.85)], 6, acro, sz=0.4)
+            for sgn in (-1, 1):
+                lathe(m, (sgn * (hw + 0.1), yc + 0.2, zz), [(0.16, 0.0), (0.26, 0.2), (0.0, 0.5)], 5, acro, sz=0.4)
+    return podium
+
+
+def b_ro_cv_temple(m):          # a town's temple: a broad Tuscan front of six columns on a podium, the altar before the stair
+    temple(m, 11.2, 7.2, podium=1.5, col_h=4.4, nf=6, porch=0)
+    block(m, -0.9, 0.9, -SKIRT, 1.0, -5.2, -4.2, "stone", top="white")
+
+
+def b_ro_cv_capitol(m):         # the Capitolium: a high podium, a deep porch of six columns, the three doors of the triad
+    temple(m, 17.0, 17.4, podium=2.4, col_h=6.6, nf=6, porch=2, doors=3)
+    block(m, -1.3, 1.3, -SKIRT, 1.2, -10.6, -9.2, "stone", top="white")
+
+
+def b_ro_temple(m):             # the great temple of a generated town: eight columns across a broad podium
+    temple(m, 21.0, 13.6, podium=2.0, col_h=6.2, nf=8, porch=1, doors=1)
+
+
+def b_ro_cv_basilica(m):        # the basilica: a long hall on the forum, a portico of columns along its face, a clerestory over the nave
+    w, d, h = 13.0, 6.6, 4.6
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2 + 1.6, d / 2
+    shell(m, x0, x1, z0, z1, h, dado="trim", dado_h=1.0)
+    for k in range(7):
+        column(m, x0 + 0.4 + (w - 0.8) * k / 6, -d / 2 + 0.35, 0.0, 3.6, 0.26)
+    block(m, x0, x1, 3.6, 4.05, -d / 2 + 0.05, -d / 2 + 0.65, "white", size=(2.0, 2.0), bottom=True)
+    fill(m, [(x0 - 0.2, 4.0, -d / 2 - 0.15), (x1 + 0.2, 4.0, -d / 2 - 0.15), (x1 + 0.2, 4.55, z0), (x0 - 0.2, 4.55, z0)], "tile", out=(0, 0, z0), udir=(1, 0, 0))
+    flat(m, x0, x1, -d / 2, z0, 0.12, "floor")
+    for k in range(5):
+        x = x0 + w * (k + 0.5) / 5
+        decal(m, (x, 1.45, z0), 1.5, 2.9, FRONT, "arch", 0.03)
+        if k != 2:
+            decal(m, (x, 1.2, z0), 1.0, 2.2, FRONT, "dark", 0.05)
+        else:
+            decal(m, (x, 1.3, z0), 1.1, 2.5, FRONT, "door", 0.05)
+    fill(m, [(x0 - 0.3, h - 0.1, z0 - 0.3), (x1 + 0.3, h - 0.1, z0 - 0.3), (x1 + 0.3, h + 0.5, z0 + 1.3), (x0 - 0.3, h + 0.5, z0 + 1.3)], "tile", out=(0, 0, 0),
+         udir=(1, 0, 0))
+    fill(m, [(x1 + 0.3, h - 0.1, z1 + 0.3), (x0 - 0.3, h - 0.1, z1 + 0.3), (x0 - 0.3, h + 0.5, z1 - 1.3), (x1 + 0.3, h + 0.5, z1 - 1.3)], "tile", out=(0, 0, 0),
+         udir=(-1, 0, 0))
+    walls4(m, x0 + 0.6, x1 - 0.6, z0 + 1.3, z1 - 1.3, h + 0.3, h + 2.2, "plaster")
+    for k in range(6):
+        x = x0 + 1.2 + (w - 2.4) * k / 5
+        decal(m, (x, h + 1.3, z0 + 1.3), 0.7, 1.0, FRONT, "arch", 0.03)
+        decal(m, (x, h + 1.3, z1 - 1.3), 0.7, 1.0, BACK, "arch", 0.03)
+    roof_gable(m, x0 + 0.6, x1 - 0.6, z0 + 1.3, z1 - 1.3, h + 2.2, 0.9, eave=0.35, verge=0.25, along="x", gable="plaster")
+
+
+def b_ro_cv_tower_rome(m):      # a watch tower of the city: squared stone in four stages, arched lights in the top one, a low tiled cap
+    hw, h = 3.4, 14.4
+    block(m, -hw, hw, -SKIRT, h, -hw, hw, "stone", top="stone")
+    for yy in (4.2, 8.2, 11.6):
+        box(m, -hw - 0.1, hw + 0.1, yy, yy + 0.22, -hw - 0.1, hw + 0.1, "white")
+    decal(m, (0.0, 1.4, -hw), 1.4, 2.8, FRONT, "arch", 0.03)
+    decal(m, (0.0, 1.25, -hw), 1.0, 2.4, FRONT, "door", 0.05)
+    for face, c in ((FRONT, lambda al: (al, 13.0, -hw)), (BACK, lambda al: (al, 13.0, hw)), (LEFT, lambda al: (-hw, 13.0, al)), (RIGHT, lambda al: (hw, 13.0, al))):
+        for al in (-1.3, 1.3):
+            decal(m, c(al), 0.9, 1.7, face, "arch", 0.03)
+        decal(m, c(0.0)[:1] + (6.4,) + c(0.0)[2:], 0.5, 1.1, face, "dark", 0.03)
+    box(m, -hw - 0.2, hw + 0.2, h, h + 0.25, -hw - 0.2, hw + 0.2, "white")
+    roof_hip(m, -hw, hw, -hw, hw, h + 0.25, 1.5, eave=0.45)
+
+
+RO = {
+    "ro_house_hip_s": lambda m: domus(m, 7.0, 7.0, 1, "hip", seed=1003, wall_h=3.7),
+    "ro_house_hip_m": lambda m: domus(m, 9.0, 9.0, 1, "atrium", seed=1007, wall_h=4.0, shops=False),
+    "ro_house_gable_s": lambda m: domus(m, 8.0, 6.2, 1, "gable", seed=1011, shops=True),
+    "ro_house_gable_m": lambda m: domus(m, 10.0, 7.2, 2, "gable", seed=1014, shops=True),
+    "ro_house_gable_l": lambda m: domus(m, 13.0, 8.0, 2, "hip", seed=1031, shops=True),
+    "ro_house_flat_s": lambda m: domus(m, 7.6, 6.4, 1, "flat", seed=1021, wall_h=3.2),
+    "ro_house_flat_m": lambda m: domus(m, 10.6, 7.8, 1, "flat", seed=1025, wall_h=3.5),
+    "ro_house_hip_s.b": lambda m: domus(m, 7.0, 7.0, 1, "hip", seed=1103, wall_h=3.7, shops=True),
+    "ro_house_hip_s.c": lambda m: domus(m, 7.0, 7.0, 1, "atrium", seed=1104, wall_h=3.7, shops=False),
+    "ro_house_hip_m.b": lambda m: domus(m, 9.0, 9.0, 2, "hip", seed=1107),
+    "ro_house_hip_m.c": lambda m: domus(m, 9.0, 9.0, 1, "atrium", seed=1108, wall_h=4.0, shops=True),
+    "ro_house_gable_s.b": lambda m: domus(m, 8.0, 6.2, 1, "gable", seed=1111, shops=False),
+    "ro_house_gable_m.b": lambda m: domus(m, 10.0, 7.2, 2, "gable", seed=1114, shops=False),
+    "ro_house_gable_m.c": lambda m: domus(m, 10.0, 7.2, 2, "hip", seed=1115, shops=True),
+    "ro_cv_temple": b_ro_cv_temple, "ro_cv_capitol": b_ro_cv_capitol, "ro_temple": b_ro_temple, "ro_cv_basilica": b_ro_cv_basilica,
+    "ro_cv_tower_rome": b_ro_cv_tower_rome,
+}
+
+
+def b_gr_temple(m):             # a Greek temple, its long colonnade to the street: columns all round on three steps, pale tile, painted frieze
+    sub = M()
+    temple(sub, 13.2, 21.0, col_h=6.0, nf=6, greek=True)
+    put(m, sub, (0, 0, 0), yaw=-math.pi / 2)
+
+
+def b_lm_greek_temple(m):
+    sub = M()
+    temple(sub, 9.6, 14.6, col_h=5.2, nf=6, greek=True)
+    put(m, sub, (0, 0, 0), yaw=-math.pi / 2)
+
+
+GR = {
+    "gr_house_hip_s": lambda m: domus(m, 7.0, 5.4, 1, "hip", seed=1203, wall_h=3.4, porch=True, dado=None),
+    "gr_house_hip_m": lambda m: domus(m, 9.0, 7.2, 2, "hip", seed=1207, porch=True, dado=None),
+    "gr_house_gable_s": lambda m: domus(m, 8.0, 6.2, 1, "gable", seed=1211, shops=False, dado=None),
+    "gr_house_gable_m": lambda m: domus(m, 10.0, 5.6, 2, "gable", seed=1214, porch=True, dado=None),
+    "gr_house_gable_l": lambda m: domus(m, 13.0, 6.2, 2, "hip", seed=1231, porch=True, dado=None),
+    "gr_house_flat_s": lambda m: domus(m, 7.6, 6.4, 1, "flat", seed=1221, wall_h=3.2, dado=None, shops=False),
+    "gr_house_flat_m": lambda m: domus(m, 10.6, 7.8, 1, "flat", seed=1225, wall_h=3.5, dado=None, shops=False),
+    "gr_house_hip_s.b": lambda m: domus(m, 7.0, 7.0, 1, "hip", seed=1303, wall_h=3.4, shops=False, dado=None),
+    "gr_house_hip_m.b": lambda m: domus(m, 9.0, 9.0, 1, "atrium", seed=1307, wall_h=3.8, shops=False, dado=None),
+    "gr_house_gable_s.b": lambda m: domus(m, 8.0, 4.6, 1, "gable", seed=1311, porch=True, dado=None),
+    "gr_house_gable_m.b": lambda m: domus(m, 10.0, 7.2, 2, "gable", seed=1314, shops=True, dado=None),
+    "gr_cv_temple": lambda m: temple(m, 11.2, 7.0, col_h=4.4, nf=6, greek=True, ns=3),
+    "gr_temple": b_gr_temple,
+    "gr_cv_tower_rome": b_ro_cv_tower_rome,
+}
+
+
+def punic(m, w, d, storeys=2, seed=0, wall_h=None, deck=None):
+    """A Punic house: whitewashed cubes stepped back storey on storey, roof terraces behind low parapets, few small windows,
+    a stair up the outside, jars on the roof. `deck`: the height of the flat roof men stand on (a flat lot keeps the kit's)."""
+    rng = np.random.default_rng(seed)
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    h1 = deck or wall_h or 3.4
+    walls4(m, x0, x1, z0, z1, -SKIRT, h1, "plaster")
+    parapet(m, x0, x1, z0, z1, h1, h=0.6, finials=False)
+    bays = max(2, int(w / 2.8))
+    xs = [x0 + w * (k + 0.5) / bays for k in range(bays)]
+    dk = int(rng.integers(0, bays))
+    for k, x in enumerate(xs):
+        if k == dk:
+            decal(m, (x, 1.15, z0), 1.1, 2.3, FRONT, "door", 0.04)
+            box_on(m, FRONT, d / 2, x, 2.32, 2.5, 0.75, 0.1, "wood_dk")
+        else:
+            decal(m, (x, 2.3, z0), 0.45, 0.6, FRONT, "dark", 0.04)
+    for face, half, ln in ((LEFT, w / 2, d), (RIGHT, w / 2, d)):
+        decal(m, _on(face, rng.uniform(-ln / 4, ln / 4), 2.3, 0.0, half), 0.45, 0.6, face, "dark", 0.04)
+    if storeys > 1 and deck is None:
+        ux0, ux1 = (x0, x0 + w * 0.62) if rng.uniform() < 0.5 else (x1 - w * 0.62, x1)
+        uz0, uz1 = z1 - d * 0.66, z1
+        h2 = h1 + 2.9
+        walls4(m, ux0, ux1, uz0, uz1, h1, h2, "plaster")
+        parapet(m, ux0, ux1, uz0, uz1, h2, h=0.5, finials=False)
+        decal(m, ((ux0 + ux1) / 2, h1 + 1.1, uz0), 0.9, 2.0, FRONT, "door", 0.04)
+        decal(m, ((ux0 + ux1) / 2 + 1.4, h1 + 1.7, uz0), 0.45, 0.6, FRONT, "dark", 0.04)
+        if storeys > 2:
+            h3 = h2 + 2.6
+            walls4(m, ux0 + 0.3, ux1 - 1.0, uz0 + 1.2, uz1 - 0.2, h2, h3, "plaster")
+            parapet(m, ux0 + 0.3, ux1 - 1.0, uz0 + 1.2, uz1 - 0.2, h3, h=0.4, finials=False)
+            decal(m, ((ux0 + ux1) / 2 - 0.3, h2 + 1.5, uz0 + 1.2), 0.45, 0.6, FRONT, "dark", 0.04)
+    elif deck is None or deck >= 3.0:
+        rx0 = x1 - 2.4                                         # the stair head's hut on a flat lot's corner
+        walls4(m, rx0, x1 - 0.3, z1 - 2.4, z1 - 0.3, h1, h1 + 2.1, "plaster")
+        flat(m, rx0 - 0.05, x1 - 0.25, z1 - 2.45, z1 - 0.25, h1 + 2.1, "azotea")
+        decal(m, (rx0, h1 + 0.95, z1 - 1.35), 0.8, 1.8, LEFT, "dark", 0.04)
+    for k in range(9):                                         # the outside stair along the right wall
+        zz = z0 + 0.6 + 0.42 * k
+        box(m, x1 + 0.03, x1 + 1.0, -0.3 if k == 0 else h1 * k / 9 - 0.2, h1 * (k + 1) / 9, zz, zz + 0.42, "plaster")
+    for q in range(3):
+        lathe(m, (x0 + 0.8 + 0.7 * q, h1, z0 + 0.8), [(0.16, 0.0), (0.3, 0.4), (0.18, 0.8), (0.22, 0.88)], 6, "clay")
+
+
+def roundhouse(m, r=3.0, wall_h=1.7, reg="stone_rough", rise=3.4, n=12):
+    """A round house of the Celts: a low wall of dry stone (or wattle and daub), a great cone of thatch, a porch."""
+    lathe(m, (0, 0, 0), [(r + 0.06, -SKIRT), (r, wall_h)], n, reg, rep=5)
+    lathe(m, (0, 0, 0), [(r + 0.75, wall_h - 0.5), (r * 0.5, wall_h + rise * 0.55), (0.12, wall_h + rise)], n, "thatch", rep=5)
+    lathe(m, (0, 0, 0), [(r + 0.75, wall_h - 0.5), (r + 0.68, wall_h - 0.62), (r - 0.1, wall_h - 0.2)], n, "thatch", rep=5)
+    lathe(m, (0, wall_h + rise - 0.25, 0), [(0.3, 0.0), (0.22, 0.3), (0.0, 0.34)], 6, "wood_dk")
+    for sx in (-0.75, 0.75):
+        m.bar((sx, -0.2, -r - 0.9), (sx, 1.9, -r - 0.9), 0.18, "wood_dk", sides=5)
+    box(m, -0.95, 0.95, 1.9, 2.06, -r - 1.0, -r + 0.3, "wood_dk")
+    fill(m, [(-1.1, 2.1, -r - 1.2), (1.1, 2.1, -r - 1.2), (1.1, 2.5, -r + 0.6), (-1.1, 2.5, -r + 0.6)], "thatch", out=(0, 0, -r), udir=(1, 0, 0))
+    decal(m, (0.0, 0.95, -r + 0.02), 1.0, 1.8, FRONT, "dark", 0.05)
+
+
+def gaul_house(m, w, d, wall_h=1.9, seed=0, hall=False):
+    """A Gallic house: posts and wattle daubed with clay, a steep thatch roof down to shoulder height, a carved lintel; `hall`
+    the chief's: planked, shields along the wall, a pair of carved door posts with skulls' niches, antlers on the gable."""
+    rng = np.random.default_rng(seed)
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    reg = "wood_dk" if hall else "adobe"
+    walls4(m, x0, x1, z0, z1, -SKIRT, wall_h, reg, (2.4, 1.2) if hall else None)
+    n = max(3, int(w / 2.2)) + 1
+    for k in range(n):
+        x = lerp(x0, x1, k / (n - 1))
+        for z in (z0, z1):
+            m.bar((x, -0.2, z), (x, wall_h + 0.05, z), 0.2, "wood_dk", sides=4)
+    rise = d * (0.62 if not hall else 0.58)
+    roof_gable(m, x0, x1, z0, z1, wall_h, rise, eave=0.8, verge=0.5, reg="thatch", ridge_reg="thatch", along="x", gable=reg, fascia="thatch")
+    dx = 0.0 if hall else rng.uniform(-w / 5, w / 5)
+    decal(m, (dx, 0.95, z0), 1.2 if hall else 0.95, 1.85, FRONT, "dark", 0.05)
+    for sgn in (-1, 1):
+        m.bar((dx + sgn * 0.8, -0.2, z0 - 0.12), (dx + sgn * 0.8, 2.3 if hall else 1.95, z0 - 0.12), 0.26 if hall else 0.2, "wood", sides=5)
+    box(m, dx - 1.0, dx + 1.0, 1.9 if not hall else 2.25, 2.12 if not hall else 2.5, z0 - 0.24, z0, "wood")
+    if hall:
+        for k in range(6):
+            x = x0 + 1.2 + (w - 2.4) * k / 5
+            if abs(x - dx) > 1.6:
+                lathe(m, (x, 1.25, z0 - 0.06), [(0.0, -0.02), (0.42, -0.02), (0.42, 0.04), (0.12, 0.1), (0.0, 0.12)], 8, "trim" if k % 2 else "bronze", sz=1.0, sx=1.0)
+        for sgn in (-1, 1):
+            m.bar((x0 - 0.5, wall_h + rise + 0.1, 0.0), (x0 - 0.9, wall_h + rise + 0.8, sgn * 0.6), 0.07, "white", sides=3)
+        lathe(m, (x1 + 1.6, 0.0, z0 + 0.5), [(0.5, 0.0), (0.6, 0.5), (0.45, 0.55), (0.4, 0.15)], 8, "iron")       # the cauldron
+    else:
+        lathe(m, (x1 + 0.9, 0.0, z0 + 0.6), [(0.34, 0.0), (0.42, 0.3), (0.38, 0.32), (0.3, 0.05)], 7, "wood")
+        for k in range(3):
+            m.bar((x0 - 0.9, 0.1 + 0.2 * k, z0 + 0.3), (x0 - 0.9, 0.1 + 0.2 * k, z0 + 1.6), 0.2, "wood_dk", sides=5)
+
+
+def b_ce_cv_temple(m):          # a sanctuary of the Gauls: a square shrine of posts under thatch inside a fence of stakes, the
+    # trophies of arms on its gate
+    walls4(m, -1.8, 1.8, -0.6, 2.6, -SKIRT, 2.6, "wood_dk", (2.4, 1.2))
+    roof_hip(m, -1.8, 1.8, -0.6, 2.6, 2.6, 2.6, eave=1.3, reg="thatch", ridge_reg="thatch", fascia="thatch")
+    for (x, z) in ((-3.0, -1.8), (3.0, -1.8), (3.0, 3.8), (-3.0, 3.8)):
+        m.bar((x, -0.2, z), (x, 2.2, z), 0.22, "wood", sides=5)
+    decal(m, (0.0, 1.05, -0.6), 1.0, 2.0, FRONT, "dark", 0.05)
+    P = [(-5.4, -3.4), (5.4, -3.4), (5.4, 3.6), (-5.4, 3.6)]
+    for k in range(4):
+        a, b = P[k], P[(k + 1) % 4]
+        nn = int(math.hypot(b[0] - a[0], b[1] - a[1]) / 0.55)
+        for q in range(nn):
+            x, z = lerp(a[0], b[0], q / nn), lerp(a[1], b[1], q / nn)
+            if k == 0 and abs(x) < 1.2:
+                continue
+            m.bar((x, -0.3, z), (x, 1.5 + 0.15 * ((q * 5) % 3), z), 0.16, "wood_dk", sides=4, w1=0.05)
+    for sx in (-1.3, 1.3):
+        m.bar((sx, -0.3, -3.4), (sx, 3.0, -3.4), 0.26, "wood", sides=5)
+        lathe(m, (sx, 2.2, -3.52), [(0.0, -0.02), (0.4, -0.02), (0.4, 0.04), (0.0, 0.1)], 8, "bronze")
+    m.bar((-1.5, 2.9, -3.4), (1.5, 2.9, -3.4), 0.2, "wood", sides=4)
+
+
+def b_ce_cv_tower(m):           # a watch tower of timber: four legs braced, a floor under a thatch cap, a ladder
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            m.bar((sx * 2.3, -0.3, sz * 2.3), (sx * 1.7, 9.6, sz * 1.7), 0.32, "wood", sides=5)
+    for yy, hw in ((3.2, 2.12), (6.4, 1.92)):
+        for a, b in (((-hw, -hw), (hw, -hw)), ((hw, -hw), (hw, hw)), ((hw, hw), (-hw, hw)), ((-hw, hw), (-hw, -hw))):
+            m.bar((a[0], yy, a[1]), (b[0], yy, b[1]), 0.16, "wood_dk", sides=4)
+            m.bar((a[0], yy - 3.0, a[1]), (b[0], yy, b[1]), 0.1, "wood_dk", sides=4)
+    C.deck(m, -2.2, 2.2, -2.2, 2.2, 8.0, "wood", rep=2)
+    walls4(m, -2.2, 2.2, -2.2, 2.2, 8.0, 9.1, "wood_dk", (2.4, 1.2))
+    roof_hip(m, -2.2, 2.2, -2.2, 2.2, 10.2, 2.4, eave=0.7, reg="thatch", ridge_reg="thatch", fascia="thatch")
+    for sx in (-0.3, 0.3):
+        m.bar((sx, -0.2, -3.6), (sx, 8.2, -2.25), 0.09, "wood_dk", sides=4)
+    for q in range(14):
+        t = (q + 0.5) / 14
+        m.bar((-0.3, lerp(-0.2, 8.2, t), lerp(-3.6, -2.25, t)), (0.3, lerp(-0.2, 8.2, t), lerp(-3.6, -2.25, t)), 0.06, "wood", sides=3)
+
+
+PU = {
+    "pu_house_flat_s": lambda m: punic(m, 7.6, 6.4, 1, seed=1421, deck=3.2),
+    "pu_house_flat_m": lambda m: punic(m, 10.6, 7.8, 1, seed=1425, deck=3.5),
+    "pu_house_flat_s.b": lambda m: punic(m, 7.6, 6.4, 1, seed=1422, deck=3.2),
+    "pu_house_flat_m.b": lambda m: punic(m, 10.6, 7.8, 1, seed=1426, deck=3.5),
+    "pu_house_hip_s": lambda m: punic(m, 7.0, 7.0, 2, seed=1403),
+    "pu_house_hip_m": lambda m: punic(m, 9.0, 9.0, 3, seed=1407),
+    "pu_house_gable_s": lambda m: punic(m, 8.0, 6.2, 2, seed=1411),
+    "pu_house_gable_m": lambda m: punic(m, 10.0, 7.2, 3, seed=1414),
+    "pu_house_gable_l": lambda m: punic(m, 13.0, 8.0, 3, seed=1431),
+    "pu_house_hip_s.b": lambda m: punic(m, 7.0, 7.0, 3, seed=1503),
+    "pu_house_hip_m.b": lambda m: punic(m, 9.0, 9.0, 2, seed=1507),
+    "pu_house_gable_m.b": lambda m: punic(m, 10.0, 7.2, 2, seed=1514),
+    "pu_cv_temple": lambda m: temple(m, 11.2, 7.2, podium=1.9, col_h=4.2, nf=4, porch=0, acro=None),
+    "pu_temple": lambda m: temple(m, 21.0, 13.6, podium=2.6, col_h=5.6, nf=6, porch=1, acro=None),
+    "pu_cv_tower_rome": b_ro_cv_tower_rome,
+}
+CE = {
+    "ce_hut_round": lambda m: roundhouse(m, 2.9),
+    "ce_hut_round.b": lambda m: roundhouse(m, 2.7, wall_h=1.5, reg="adobe", rise=3.8),
+    "ce_hut_round.c": lambda m: roundhouse(m, 3.1, wall_h=1.9, rise=3.2),
+    "ce_hut_thatch": lambda m: gaul_house(m, 7.4, 5.2, seed=1601),
+    "ce_hut_thatch.b": lambda m: gaul_house(m, 7.4, 5.2, wall_h=1.7, seed=1602),
+    "ce_longhouse": lambda m: gaul_house(m, 15.6, 6.2, wall_h=2.3, seed=1611, hall=True),
+    "ce_cv_temple": b_ce_cv_temple, "ce_cv_tower_rome": b_ce_cv_tower,
+}
+
+
+def b_lm_acropolis(m):          # an acropolis: a crag walled round its top, the temple of the city's god, a gate building and a
+    # ramp up to it, a small shrine, the bronze goddess with her spear
+    hr = 7.0
+    base = [(15.0, 17.5), (-14.5, 17.0), (-16.5, 3.0), (-14.0, -13.0), (-3.0, -17.5), (10.0, -15.5), (16.5, -2.0)]
+    top = crag(m, base, hr, seed=21, levels=3, inset=3.4, jag=0.7)
+    ring = offs(base, -4.2)
+    parapets(m, ring, hr, gaps={}, hgt=1.6, thick=0.9, inset=0.0, reg="stone", cap="stone")
+    sub = M()
+    temple(sub, 8.4, 15.0, col_h=4.8, nf=6, greek=True)
+    put(m, sub, (0.5, hr, 3.6), yaw=-math.pi / 2)
+    sub = M()
+    temple(sub, 5.2, 4.6, col_h=3.4, nf=4, greek=True, ns=2)
+    put(m, sub, (-6.0, hr, -6.2), yaw=0.3)
+    # the propylon and the ramp on the town's side
+    sub = M()
+    temple(sub, 6.0, 4.0, col_h=3.8, nf=4, greek=True, ns=2)
+    put(m, sub, (5.2, hr, -9.4), yaw=0.0)
+    fill(m, [(3.4, 0.0, -18.6), (7.0, 0.0, -18.6), (7.0, hr, -11.8), (3.4, hr, -11.8)], "stone", out=(5, -3, -15), udir=(1, 0, 0))
+    for sx in (3.4, 7.0):
+        fill(m, [(sx, -SKIRT, -18.6), (sx, -SKIRT, -11.8), (sx, hr, -11.8), (sx, 0.0, -18.6)], "rock", out=(5.2, 1, -15), udir=(0, 0, 1))
+    block(m, -1.2, -0.2, hr, hr + 1.2, -3.6, -2.6, "stone")
+    m.bar((-0.7, hr + 1.2, -3.1), (-0.7, hr + 3.9, -3.1), 0.5, "bronze", sides=6, w1=0.3)
+    lathe(m, (-0.7, hr + 3.9, -3.1), [(0.2, 0.0), (0.26, 0.25), (0.0, 0.55)], 6, "bronze")
+    m.bar((-0.2, hr + 1.3, -3.2), (-0.1, hr + 5.2, -3.3), 0.05, "gold", sides=3)
+
+
+def b_lm_byrsa(m):              # the Byrsa of Carthage: the citadel hill stepped in retaining walls, tall white houses on its
+    # terraces, the temple of Eshmun on the summit at the head of its sixty steps
+    hh = 4.2
+    hill = [(15.0, 17.0), (-15.0, 17.0), (-16.5, 0.0), (-13.5, -15.0), (13.5, -15.0), (16.5, 0.0)]
+    crag(m, hill, hh, seed=31, levels=2, inset=3.0, reg="turf", jag=0.4)
+    T1 = [(11.5, 13.0), (-11.5, 13.0), (-12.5, -7.0), (12.5, -7.0)]
+    scarp(m, T1, 3.4, y0=hh - 0.8, batter=0.7, reg="stone", foot=None, cord="white")
+    pave(m, [T1], hh + 2.6)
+    T2 = [(7.0, 11.5), (-7.0, 11.5), (-7.0, -1.0), (7.0, -1.0)]
+    scarp(m, T2, 3.0, y0=hh + 2.6, batter=0.5, reg="stone", foot=None, cord="white")
+    pave(m, [T2], hh + 5.6)
+    sub = M()
+    temple(sub, 10.0, 9.4, podium=1.4, col_h=4.6, nf=4, porch=1, acro=None)
+    put(m, sub, (0.0, hh + 5.6, 5.6))
+    stair_z(m, 2.6, -16.4, -1.0, hh + 5.6, cheek="stone", rail=0.7)
+    for k, (x, z, w_, d_, st) in enumerate(((-9.6, 3.0, 4.2, 5.0, 3), (9.6, 4.0, 4.2, 5.4, 2), (-9.8, -3.6, 4.0, 4.6, 2), (9.8, -3.2, 4.0, 4.6, 3))):
+        sub = M()
+        punic(sub, w_, d_, st, seed=1700 + k)
+        put(m, sub, (x, hh + 2.6, z))
+    for k, (x, z) in enumerate(((-8.5, -11.5), (8.5, -11.5))):
+        sub = M()
+        punic(sub, 5.0, 4.6, 2, seed=1710 + k)
+        put(m, sub, (x, hh * 0.55, z))
+
+
+def b_lm_cothon(m):             # the cothon (the round war harbour of Carthage): a ring of ship sheds roofed in tile behind a
+    # colonnade on the water, the round island with its own sheds and the admiral's tower
+    n = 20
+    ro, rs, rw, ri = 15.6, 14.8, 10.2, 5.4
+    lathe(m, (0, 0, 0), [(ro, -SKIRT), (ro, 4.2)], n, "stone", rep=12)
+    lathe(m, (0, 0, 0), [(ro + 0.12, 4.2), (ro + 0.12, 4.45), (ro - 0.3, 4.45)], n, "white", rep=12)
+    lathe(m, (0, 0, 0), [(ro - 0.3, 4.45), (rw - 0.3, 3.3)], n, "tile", rep=10)             # the sheds' roof, falling to the water
+    lathe(m, (0, 0, 0), [(rw - 0.3, 3.3), (rw - 0.3, 3.0), (rw, 3.0)], n, "white", rep=10)
+    lathe(m, (0, 0, 0), [(rw + 0.9, -0.2), (rw + 0.9, 0.35)], n, "stone", rep=10)           # the quay's edge
+    ring = lambda r, y: [(r * math.cos(2 * math.pi * k / n), y, r * math.sin(2 * math.pi * k / n)) for k in range(n)]
+    for k in range(n):
+        a0, a1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+        am = (a0 + a1) / 2
+        column(m, (rw + 0.3) * math.cos(a0), (rw + 0.3) * math.sin(a0), 0.3, 2.7, 0.24, n=6)
+        q = [((rw + 0.9) * math.cos(a0), 0.35, (rw + 0.9) * math.sin(a0)), ((rw + 0.9) * math.cos(a1), 0.35, (rw + 0.9) * math.sin(a1)),
+             (rs * math.cos(a1), 0.35, rs * math.sin(a1)), (rs * math.cos(a0), 0.35, rs * math.sin(a0))]
+        fill(m, q, "floor", out=(0, -3, 0), udir=(math.cos(am), 0, math.sin(am)))
+        w_ = [(ri * math.cos(a0), 0.12, ri * math.sin(a0)), (ri * math.cos(a1), 0.12, ri * math.sin(a1)), ((rw + 0.9) * math.cos(a1), 0.12, (rw + 0.9) * math.sin(a1)),
+              ((rw + 0.9) * math.cos(a0), 0.12, (rw + 0.9) * math.sin(a0))]
+        ids = [m.v(p_, "water", (j % 2), (j // 2)) for j, p_ in enumerate(w_)]
+        m.quad(ids[0], ids[1], ids[2], ids[3]) if (m.p[ids[1]] - m.p[ids[0]]).cross(m.p[ids[2]] - m.p[ids[0]]).y > 0 else m.quad(ids[3], ids[2], ids[1], ids[0])
+        if k % 2 == 0:                                         # a galley's stern showing in every other shed
+            m.bar(((rw + 1.6) * math.cos(am), 0.5, (rw + 1.6) * math.sin(am)), ((rs - 0.6) * math.cos(am), 1.0, (rs - 0.6) * math.sin(am)), 1.3, "wood_dk", sides=5, w1=0.9)
+    # the channel to the sea on the far side is the plan's; the island
+    lathe(m, (0, 0, 0), [(ri, -0.3), (ri, 0.5)], n, "stone", rep=8)
+    pave(m, [[(ri * math.cos(2 * math.pi * k / n), ri * math.sin(2 * math.pi * k / n)) for k in range(n)]], 0.5)
+    lathe(m, (0, 0.5, 0), [(ri - 0.9, 0.0), (ri - 0.9, 2.6)], n, "plaster", rep=8)
+    lathe(m, (0, 3.1, 0), [(ri - 0.5, 0.0), (2.2, 1.0)], n, "tile", rep=8)
+    for k in range(n // 2):
+        a = 2 * math.pi * (k + 0.5) / (n // 2)
+        decal(m, ((ri - 0.9) * math.cos(a), 1.6, (ri - 0.9) * math.sin(a)), 1.2, 2.0, (math.cos(a), math.sin(a)), "arch", 0.02)
+    lathe(m, (0, 3.6, 0), [(2.2, 0.0), (2.2, 5.6)], 10, "plaster", rep=5)
+    lathe(m, (0, 9.2, 0), [(2.4, 0.0), (2.4, 0.2), (2.0, 0.2), (2.0, 0.9)], 10, "white", rep=5)
+    pave(m, [[(2.0 * math.cos(2 * math.pi * k / 10), 2.0 * math.sin(2 * math.pi * k / 10)) for k in range(10)]], 9.6)
+    for k in range(4):
+        a = math.pi / 2 * k + 0.4
+        decal(m, (2.2 * math.cos(a), 7.6, 2.2 * math.sin(a)), 0.7, 1.3, (math.cos(a), math.sin(a)), "arch", 0.02)
+    C.banner(m, (0.0, 9.6, 0.0), 4.0, 2.0, 1.2, reg="trim", mask=ACCENT, pole="wood_dk", fin="gold", tails=0)
+    # the gate from the town at -z
+    block(m, -2.4, 2.4, -SKIRT, 5.6, -ro - 0.8, -ro + 0.6, "stone")
+    decal(m, (0.0, 1.9, -ro - 0.8), 2.6, 3.8, FRONT, "arch", 0.03)
+    box(m, -2.6, 2.6, 5.6, 5.9, -ro - 1.0, -ro + 0.8, "white")
+
+
+def b_lm_euryalus(m):           # the Euryalus (Dionysius' fortress above Syracuse): three ditches cut in the rock before a battery of
+    # five great towers for the catapults, the keep behind them, long walls running back to the city
+    h = 6.4
+    for k, z in enumerate((-17.5, -14.6, -11.9)):              # the ditches
+        fill(m, [(-13.0 + k, 0.06, z), (13.0 - k, 0.06, z), (13.0 - k, 0.06, z + 1.7), (-13.0 + k, 0.06, z + 1.7)], "dark", out=(0, -3, z), udir=(1, 0, 0),
+             size=(4.0, 4.0))
+        for zz, dz in ((z - 0.25, 0.25), (z + 1.7, 0.25)):
+            block(m, -13.2 + k, 13.2 - k, -0.2, 0.35, zz, zz + dz, "rock")
+    keep = [(11.0, 8.0), (-11.0, 8.0), (-13.0, -4.6), (13.0, -4.6)]
+    scarp(m, keep, h, batter=0.6, reg="stone", foot="rock", cordon=False)
+    pave(m, [keep], h)
+    parapets(m, keep, h, edges=(0, 1, 3), gaps={}, hgt=1.5, thick=0.8, inset=0.5, reg="stone", cap="stone")
+    for k in range(5):                                         # the five towers
+        x = -10.4 + 5.2 * k
+        block(m, x - 2.1, x + 2.1, -SKIRT, h + 4.4, -8.8, -4.4, "stone", top="floor")
+        box(m, x - 2.25, x + 2.25, h + 4.4, h + 4.6, -8.95, -4.25, "white")
+        sq = [(x + 2.1, -4.4), (x - 2.1, -4.4), (x - 2.1, -8.8), (x + 2.1, -8.8)]
+        inn = offs(sq, -0.25)
+        for e in range(4):
+            a, b = inn[e], inn[(e + 1) % 4]
+            for q in range(3):
+                if q != 1 or e != 2:
+                    t0, t1 = q / 3 + 0.04, (q + 1) / 3 - 0.04
+                    parapet_run(m, (lerp(a[0], b[0], t0), lerp(a[1], b[1], t0)), (lerp(a[0], b[0], t1), lerp(a[1], b[1], t1)), h + 4.6, hgt=1.0, thick=0.45, gaps=0,
+                                reg="stone", cap="stone")
+        decal(m, (x, h + 2.6, -8.8), 1.0, 1.2, FRONT, "dark", 0.03)
+        # a catapult's frame on the top
+        m.bar((x - 0.5, h + 4.6, -7.4), (x + 0.5, h + 4.6, -7.4), 0.14, "wood_dk", sides=4)
+        m.bar((x, h + 4.7, -7.6), (x, h + 5.6, -5.6), 0.12, "wood", sides=4)
+        m.bar((x - 0.5, h + 4.6, -7.4), (x, h + 5.3, -6.2), 0.08, "wood_dk", sides=4)
+        m.bar((x + 0.5, h + 4.6, -7.4), (x, h + 5.3, -6.2), 0.08, "wood_dk", sides=4)
+    # the long walls back to the city and the gate between them
+    for sx in (-1, 1):
+        wl = [(sx * 11.0, 8.0), (sx * 11.0, 18.6), (sx * 8.6, 18.6), (sx * 8.6, 8.0)]
+        scarp(m, wl if sx < 0 else wl[::-1], 4.8, batter=0.4, reg="stone", foot="rock", cordon=False)
+        pave(m, [wl], 4.8)
+        parapets(m, wl if sx < 0 else wl[::-1], 4.8, edges=(0,) if sx < 0 else (3,), gaps={}, hgt=1.3, thick=0.6, inset=0.4, reg="stone", cap="stone")
+    block(m, -2.6, 2.6, -SKIRT, 5.4, 17.4, 18.8, "stone")
+    decal(m, (0.0, 1.8, 18.8), 2.6, 3.6, BACK, "arch", 0.03)
+    for sx in (-1, 1):
+        block(m, min(sx * 2.6, sx * 8.6), max(sx * 2.6, sx * 8.6), -SKIRT, 4.8, 17.6, 18.6, "stone")
+    ramp(m, -9.0, -1.0, 6.4, 7.8, h - 0.12, reg="stone", side="stone")
+
+
 def _turned(fn):
     """The piece turned half round: a landmark's -z is the side the plan turns to the town, so a harbour fort built here with the
     water at -z shows the town its gate."""
@@ -3608,6 +4175,12 @@ PIECES.update(NL)
 PIECES.update(PI)
 PIECES.update(NATIVE)
 PIECES.update(DRESS)
+PIECES.update(RO)
+PIECES.update(GR)
+PIECES["lm_greek_temple"] = b_lm_greek_temple
+PIECES.update(PU)
+PIECES.update(CE)
+PIECES.update({"lm_acropolis": b_lm_acropolis, "lm_byrsa": b_lm_byrsa, "lm_cothon": b_lm_cothon, "lm_euryalus": b_lm_euryalus})
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
