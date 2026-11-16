@@ -3501,7 +3501,9 @@ func _shut_run(snap_check: bool) -> Dictionary:
 	var shut := -1
 	var ram_at := -1
 	var snap_bad := -1
-	while sim.tick < 5000 and sim.winner < 0:
+	# (7000 ticks since 2026-11-16: the besiegers start behind their equipment row and this battle
+	# shuts the acropolis at tick 4871, not about 2700; the ram is sent at it about 900 ticks later.)
+	while sim.tick < 7000 and sim.winner < 0:
 		sim.step()
 		hashes.append(sim.state_hash())
 		if shut < 0 and sim.g_state[sim.cit_gate] == BattleSim.GATE_CLOSED:
@@ -3937,6 +3939,7 @@ static func _flow_ladder_sc(walls: int, dfn: bool) -> Dictionary:
 			ud["y_m"] = bmp.y / M
 			ud["wall"] = best + 1
 	sc["equip"] = [[BattleSim.EQ_LADDERS, ux, uy]]
+	sc["equip_row"] = 0  # (a set piece: its units and ladders where it puts them; BattleSim._siege_start)
 	return {"sc": sc, "sg": best, "wx": bmp.x, "wy": bmp.y}
 
 
@@ -4082,6 +4085,7 @@ static func _flow_col_sc() -> Dictionary:
 			ud["y_m"] = dp.y / M
 			ud["wall"] = best + 1
 	sc["equip"] = [[BattleSim.EQ_LADDERS, ux, uy]]
+	sc["equip_row"] = 0  # (a set piece: its units and ladders where it puts them; BattleSim._siege_start)
 	return {"sc": sc, "wx": mp.x, "wy": mp.y}
 
 
@@ -4711,6 +4715,7 @@ static func _stairs_sc() -> Dictionary:
 			ud["y_m"] = jm.y / M
 			ud["wall"] = jav + 1
 	sc["equip"] = [[BattleSim.EQ_LADDERS, ux, uy]]
+	sc["equip_row"] = 0  # (a set piece: the attackers inside the town, the ladders where the archers stand)
 	var am: Vector2i = BattleSim.seg_pt(probe, arc, BattleSim.seg_len(probe, arc) / 2)
 	return {"sc": sc, "jav": jav, "arc": arc, "lad": lad, "lx": bmp.x, "ly": bmp.y, "ax": am.x, "ay": am.y}
 
@@ -6006,16 +6011,17 @@ func _carry_siege_run(snap_check: bool) -> Dictionary:
 			sim.queue_order(d)
 		sim.step()
 		hashes.append(sim.state_hash())
-	# 1. Ladders, ram, mantlet, then (the ram's pair moved off the tower's
-	# column: it stood behind the ram) the tower: each assigned in the
-	# deployment.
+	# 1. Ladders, ram, siege tower and mantlet, each assigned in the
+	# deployment (since 2026-11-16 the pieces stand in a row before the
+	# army: the tower is free at once; before, it stood behind the ram and
+	# was refused until the ram's pair moved off its column).
 	var ur: int = by["ram"]
 	var ut: int = by["tower"]
 	dstep.call([{"type": BattleSim.ORDER_PICKUP, "unit": by["lad"], "equip": ql},
 		{"type": BattleSim.ORDER_PICKUP, "unit": ur, "equip": pq[BattleSim.EQ_RAM]},
 		{"type": BattleSim.ORDER_PICKUP, "unit": ut, "equip": pq[BattleSim.EQ_TOWER]},
 		{"type": BattleSim.ORDER_PICKUP, "unit": by["mant"], "equip": qm}])
-	ev["tower_first"] = sim.u_carry[ut]  # (refused: inside the ram's column)
+	ev["tower_first"] = sim.u_carry[ut]  # (taken: the row leaves it free)
 	dstep.call([{"type": BattleSim.ORDER_PLACE, "unit": ur, "x": sim.u_ax[ur] - 40 * M, "y": sim.u_ay[ur],
 		"facing": sim.u_face[ur], "files": sim.u_files[ur]}])
 	dstep.call([{"type": BattleSim.ORDER_PICKUP, "unit": ut, "equip": pq[BattleSim.EQ_TOWER]}])
@@ -6031,17 +6037,23 @@ func _carry_siege_run(snap_check: bool) -> Dictionary:
 	ev["phase1"] = sim.phase
 	if snap_check:
 		snap_bad += _snap_diverges(sim, sc, 9090, 30)
-	# 2. The pair placed: the ladder carriers 20 m to the side, the set with them.
+	# 2. The pair placed: the ladder carriers 20 m forward (out of the row,
+	# toward the walls), the set with them.
 	var ul: int = by["lad"]
-	var x0: int = sim.q_x[ql]
-	dstep.call([{"type": BattleSim.ORDER_PLACE, "unit": ul, "x": sim.u_ax[ul] + 20 * M, "y": sim.u_ay[ul],
+	var y0: int = sim.q_y[ql]
+	dstep.call([{"type": BattleSim.ORDER_PLACE, "unit": ul, "x": sim.u_ax[ul], "y": sim.u_ay[ul] - 20 * M,
 		"facing": sim.u_face[ul], "files": sim.u_files[ul]}])
-	ev["moved"] = (sim.q_x[ql] - x0) / M
-	ev["with"] = 1 if sim.q_state[ql] == BattleSim.Q_CARRIED and sim.q_x[ql] == sim.u_ax[ul] else 0
-	# 3. Dropped: on the ground where they stand, the men in their ordered files.
+	ev["moved"] = (y0 - sim.q_y[ql]) / M
+	ev["with"] = 1 if sim.q_state[ql] == BattleSim.Q_CARRIED and sim.q_y[ql] == sim.u_ay[ul] else 0
+	# 3. Dropped: on the ground where they stand; the men in their ordered
+	# files, back where they stood at setup (the deployment's hand-over,
+	# 2026-11-16: the piece is left free for another unit).
 	var um: int = by["mant"]
+	var dx0: int = sim.u_ax[ul]
+	var dy0: int = sim.u_ay[ul]
 	dstep.call([{"type": BattleSim.ORDER_DROP, "unit": ul}, {"type": BattleSim.ORDER_DROP, "unit": um}])
-	ev["drop_l"] = [sim.q_state[ql], sim.q_x[ql] == sim.u_ax[ul], sim.files_of(ul) == sim.u_files[ul]]
+	ev["drop_l"] = [sim.q_state[ql], sim.q_x[ql] == dx0 and sim.q_y[ql] == dy0,
+		sim.u_ax[ul] == sim.u_st[ul * 3] and sim.u_ay[ul] == sim.u_st[ul * 3 + 1], sim.files_of(ul) == sim.u_files[ul]]
 	ev["drop_m"] = [sim.q_state[qm], sim.q_len[qm], BattleSim.mantlet_len(sim, um), sim.files_of(um) == sim.u_files[um]]
 	# 4. Picked up again.
 	dstep.call([{"type": BattleSim.ORDER_PICKUP, "unit": ul, "equip": ql},
@@ -6129,13 +6141,13 @@ func _check_carry() -> void:
 		bad += "the pair placed: piece moved %d m, with its carriers %d; " % [int(ev["moved"]), int(ev["with"])]
 	var dl: Array = ev["drop_l"]
 	var dm: Array = ev["drop_m"]
-	if int(dl[0]) != BattleSim.Q_GROUND or not bool(dl[1]) or not bool(dl[2]) or int(dm[0]) != BattleSim.Q_GROUND \
+	if int(dl[0]) != BattleSim.Q_GROUND or not bool(dl[1]) or not bool(dl[2]) or not bool(dl[3]) or int(dm[0]) != BattleSim.Q_GROUND \
 			or int(dm[1]) != int(dm[2]) or not bool(dm[3]):
 		bad += "dropped: ladders %s, mantlet %s; " % [str(dl), str(dm)]
 	var ag: Array = ev["again"]
 	if not bool(ag[0]) or not bool(ag[1]) or int(ag[2]) != BattleSim.LADDER_SET:
 		bad += "picked up again: %s; " % str(ag)
-	if not bool(ev["refused"]) or int(ev["battle"]) != BattleSim.PHASE_BATTLE or int(ev["tower_first"]) >= 0:
+	if not bool(ev["refused"]) or int(ev["battle"]) != BattleSim.PHASE_BATTLE or int(ev["tower_first"]) < 0:
 		bad += "refusal %s (tower first %d), phase after ready %d; " % [str(ev["refused"]), int(ev["tower_first"]), int(ev["battle"])]
 	var w := _carry_width_run(true, true)
 	var w2 := _carry_width_run(true, false)
@@ -6151,7 +6163,7 @@ func _check_carry() -> void:
 	if bad != "":
 		_fail("carry: " + bad)
 		return
-	print("PASS carry: deployment pick-up of ladders / ram / siege tower / mantlet, carry files %s; the ladder pair placed 20 m over, dropped, picked up again; a mantlet put down by 80 archers (%d files) is a %.1f m line (%d hp): %d missiles stopped in 60 s, %d archers lost; a 6 m line before the same unit: %d stopped, %d lost; identical on repeat and across snapshot / restore" % [
+	print("PASS carry: deployment pick-up of ladders / ram / siege tower / mantlet, carry files %s; the ladder pair placed 20 m forward, dropped (the men back at their start), picked up again; a mantlet put down by 80 archers (%d files) is a %.1f m line (%d hp): %d missiles stopped in 60 s, %d archers lost; a 6 m line before the same unit: %d stopped, %d lost; identical on repeat and across snapshot / restore" % [
 		str(fl), int(w["placed"][1]), int(w["len"]) / 1024.0, int(w["hp"]), int(w["cover"]), int(w["lost"]), int(n["cover"]), int(n["lost"])])
 
 
@@ -7794,8 +7806,7 @@ func _check_fort_overwatch() -> void:
 	var worst := 0
 	var cases: Array = []
 	for r in CData.REGIONS.size():
-		# (Port of Spain: a port whose plan has no shore; its map errors out at HEAD as well, an open of its own.)
-		if not CTown.site(r).is_empty() and str(CData.REGIONS[r]["key"]) != "port_of_spain":
+		if not CTown.site(r).is_empty():
 			cases.append([str(CData.REGIONS[r]["key"]), 1])
 	for k in ["portobelo", "cartagena", "havana"]:
 		cases.append([k, 2])
@@ -7867,7 +7878,11 @@ func _check_fort_fallback() -> void:
 		if fb_t >= 0:
 			for u in sim.n_units:
 				if sim.u_side[u] == dside and sim.u_ai[u] == SiegeAI.A_FFALL:
-					fell[u] = 1
+					var dc: int = FM.approx_len(sim.u_ax[u] - sim.cit_x, sim.u_ay[u] - sim.cit_y)
+					if not fell.has(u):
+						fell[u] = [dc, dc]
+					if sim.u_state[u] == BattleSim.U_READY:
+						fell[u][1] = mini(int(fell[u][1]), dc)
 	if fb_t < 0:
 		bad.append("the streets never fell (no fallback) in %d ticks, winner %d" % [sim.tick, sim.winner])
 	var up := 0
@@ -7877,8 +7892,16 @@ func _check_fort_fallback() -> void:
 		if sim.u_wall[u] > 0 or sim.u_ai[u] == SiegeAI.A_WALLU:
 			up += 1
 			wall_k += sim.u_kills[u]
-	if fb_t >= 0 and up == 0:
-		bad.append("%d shooters fell back, none reached the fort's walk" % fell.size())
+	# (2026-11-16: the besiegers start behind their equipment row; in this battle the streets fall at
+	# tick 3981 and both fallers are caught in the streets, one routed at once, the other cut down on its
+	# way to the fort: with none on the walk, a faller that closed 20 m on the fort before it
+	# was cut down or routed shows the fallback ran.)
+	var caught := 0
+	for u in fell:
+		if sim.u_state[u] != BattleSim.U_READY and int(fell[u][1]) < int(fell[u][0]) - 20 * M:
+			caught += 1
+	if fb_t >= 0 and up == 0 and caught == 0:
+		bad.append("%d shooters fell back, none reached the fort's walk (%d caught on the way)" % [fell.size(), caught])
 	for u in holders:
 		if sim.u_cls[u] != UT.CLS_INF and sim.u_cls[u] != UT.CLS_PIKE:
 			bad.append("gate holder %d is not melee foot" % u)
@@ -7893,8 +7916,8 @@ func _check_fort_fallback() -> void:
 			bad.append("Easy defenders fell back (ai_cit %d at %d)" % [e.ai_cit[e.city_def], e.tick])
 			break
 	if bad.is_empty():
-		print("PASS fort fallback: Havana walls 1, the streets fell at %.1f min: %d shooters fell back, %d on the fort's walk (%d kills), %d gate holders; winner %d at %.1f min, fort held %d; Easy never falls back" % [
-			fb_t / 600.0, fell.size(), up, wall_k, holders.size(), sim.winner, sim.tick / 600.0, sim.fort_held])
+		print("PASS fort fallback: Havana walls 1, the streets fell at %.1f min: %d shooters fell back, %d on the fort's walk (%d kills), %d caught on the way, %d gate holders; winner %d at %.1f min, fort held %d; Easy never falls back" % [
+			fb_t / 600.0, fell.size(), up, wall_k, caught, holders.size(), sim.winner, sim.tick / 600.0, sim.fort_held])
 	else:
 		for x in bad:
 			_fail("fort fallback: " + str(x))

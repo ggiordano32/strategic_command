@@ -4319,9 +4319,14 @@ static func _set_up_at(sim, u: int) -> Vector2i:
 
 ## Mantlet q (on the ground) is set for its place `spot` against gate g: on
 ## the same line (its distance from the gate within MANTLET_SET_R of the
-## place's), so it is carried again only when the line it screens moves.
+## place's), so it is carried again only when the line it screens moves;
+## and (2026-11-16: the pieces start in a row across the army's old front,
+## where a mantlet can stand on a battery's line but far to its side) its
+## panel line within MANTLET_SET_R of the place.
 static func _mantlet_set(sim, q: int, spot: Vector2i, g: int) -> bool:
 	var f: Vector2i = sim.gate_face(g)
+	if BattleAI._d(sim.q_x[q] - spot.x, sim.q_y[q] - spot.y) > sim.q_len[q] / 2 + MANTLET_SET_R:
+		return false
 	return absi(BattleAI._d(sim.q_x[q] - f.x, sim.q_y[q] - f.y) - BattleAI._d(spot.x - f.x, spot.y - f.y)) <= MANTLET_SET_R
 
 

@@ -1265,6 +1265,73 @@ battle) and `tests/equip_pick_shot.gd` (stills).
   finger), beside `equip_pickup` / `equip_refused`.
 - Not verified: a real phone (Firefox on Android); the shapes of pieces mid-motion are not tested.
 
+### The army starts behind its siege equipment (as built, 2026-11-16)
+
+The problem (a view agent's finding): in a siege's deployment most foot units were refused a mantlet with "Another
+unit stands there": a mantlet is set up 2 m before the missile or artillery unit it screens, so a unit placed at it in
+its carry pattern lands on that unit; the ladders, ram and siege towers lay behind the army. The owner was offered a
+swap rule and decided: "No swap, but let's slide the army instantiation back, so all siege equipment can be spawned in
+front of the army to start", and on the hand-over: "The drop button is still present. So they can drop the mantlet and
+be picked up by another unit during deployment".
+
+Rule (sim only, one place: `BattleSim._siege_start`, called in `setup` before the heroes are placed; integers, fixed
+order, no new hashed state):
+- **When.** A settlement map with walls (`city_on`, wall segments) whose attackers (the side not defending the city)
+  have pieces of their own: the scenario's `equip` list or their `mantlets` count. Campaign assaults, the siege
+  scenarios, custom sieges and `fort_storm` all go through it; field battles (custom mantlets on a field map included),
+  open towns and battles without equipment are unchanged. The defenders' pieces (wagons, a custom battle's defending
+  mantlets) and the tower engines are not moved.
+- **The row.** Every piece of the attackers' (ladder sets, rams, siege towers, poles, mantlets) stands in one row on
+  the line of their frontmost unit as the scenario placed it (no piece nearer the walls than that unit stood; the
+  mantlets were 2 m before it, they are now on it). Order across the front: as the pieces stood (then index); each two
+  neighbours `SIEGE_ROW_GAP` 2 m apart beyond the widest carry pattern any of the attackers' foot forms with each
+  (`carry_files`: ladders 5 files, ram 4, tower 8, poles 2; a mantlet the longer of its set-up line and the longest
+  line any of their foot would set it down at, `mantlet_len`, over the carrier's file spacing); the row centred where
+  the pieces' middle was, kept 10 m inside the field. A mantlet keeps its length and facing.
+- **The slide.** Every attacking unit on the field (not reserves, not a tower's engine) moves straight back (against
+  its facing) by the deepest carry pattern any of its foot forms with any of its pieces plus `SIEGE_ARMY_GAP` 2 m,
+  rounded up to whole metres; less only where a unit's rear would leave the field (`SIEGE_EDGE` 2 m; artillery
+  counted 8 m deep); the field is not enlarged. Wagons go with their units, heroes and dog packs are placed after
+  it (behind the slid line).
+- **The zone.** A piece of the row outside the attackers' deployment zone widens their nearest rectangle to take it
+  (`_siege_zones`; only `fort_storm`, which moves the army after the zones are drawn, needed it).
+- **The hand-over.** A unit that puts its piece down in the deployment phase (`ORDER_DROP`, the Drop button) goes back
+  to where it stood at setup, facing as it did (`_deploy_drop_back`; per-unit `u_st` fixed at setup, not hashed, kept
+  by snapshots), so the piece it leaves is free for another unit; it stays where it is if it started on a wall,
+  already stands there, or another unit stands there now. The piece lies where it was dropped.
+- **The AI.** The plan is unchanged (docs/AI.md 23): the siege AI does nothing in the deployment and from the battle's
+  start carries the mantlets from the row to their screen lines and takes up the other pieces from the row. One fix it
+  needed: `SiegeAI._mantlet_set` took a mantlet as set when its distance from the gate matched its place's, and a row
+  piece can stand on a battery's line 50 m to its side (the mantlet siege set piece carried 3 of 4); it now also wants
+  the mantlet within its half length + `MANTLET_SET_R` of the place.
+- **Set pieces.** Scenario key `equip_row` 0 keeps the scenario's own unit and piece positions (the ladder set pieces
+  of `tests/determinism_test.gd` and `tests/matchups.gd`, which put their attackers inside the town or on the ladder).
+- **Measured** (`~/.cache/sc_sim/probe/pick_probe.gd`, before = HEAD with the Port of Spain fix; distances to the
+  nearest wall stretch; Rome = `siege_test(303)`, walls 2, the full kit):
+  - Slide (the rule's: 28-37 m, 68-72 m with poles, 45 m in `fort_storm`; none cut short by the field's edge). Army
+    front to the nearest wall, before -> after: Rome walls 1-3 139 -> 167-176 m (+28 to +37; +68 with poles),
+    West fort walls 1 243 -> 277 (+34; +66 with poles), West walls 3 141 -> 178, `fort_storm` 63 -> 107 (+44: a ladder
+    stood on a blocked cell and stepped back 8 m).
+  - Pieces: mantlets about where they were (Rome 137-156 -> 141-153 m, West fort 241-260 -> 240-255); ladders, ram and
+    towers forward from behind the army to the row (Rome ladders 212-214 -> 139-146, ram 213 -> 143, tower 227 ->
+    140-144; West fort ladders 299-317 -> 266-284; `fort_storm` ladders 110 -> 66-73, ram 113 -> 69): no piece nearer
+    the walls than the attackers' frontmost unit stood before.
+  - Picks in the deployment (every foot unit x every piece, everyone else where they started): refused before 13 of
+    42 (West fort), 25 of 70 (West walls 3), 15 of 40 to 29 of 80 (Rome with mantlets), all mantlets "Another unit
+    stands there"; `fort_storm` 15 of 15 "Outside your deployment zone"; after 0 everywhere. One after another by fresh
+    units: before the tower (behind the ram's column) and the next mantlet were blocked; after none.
+  - Hand-over (each kind; drop where it was taken, drop after carrying it 12 m along the row, drop then the dropper
+    placed 30 m back): before, another unit was refused "Another unit stands there" in every case but ladders and the
+    tower with the dropper moved away (no second unit could take a mantlet at all); after, 84 of 84 hand-overs taken.
+  - The AI's mantlets end on the same screen lines at every level (Rome full kit at 3,600 ticks, Easy: 162 / 116 /
+    118 / 167 m from the wall before, 163 / 112 / 118 / 168 after; Average and Skilled alike, one Average mantlet
+    carried on to 51 m; West walls 3 the same 164 m lines); the West fort's storm does not carry its mantlets, before or after.
+  - Siege balance (`tools/balance`, `rome_walls` and `west_walls` at walls 1-2, 8 seeds a cell, attacker wins %, not
+    retuned): Rome pooled walls 1 50 -> 69 *, walls 2 23 -> 8 *, walls 3 17 -> 6, all 30 -> 28 (the gate down in 58 ->
+    87 % of battles: the ram starts at the row; median 11.9 -> 10.6 min); cells beyond the interval latium walls 1
+    50 -> 100, arverni walls 1 25 -> 75, arverni walls 3 50 -> 0. West walls 1 44 -> 48, walls 2 43 -> 47 (within);
+    beyond: Havana walls 2 25 -> 100, Cartagena (both walls) 31 -> 62. * beyond the interval.
+
 ### Battle-map landforms and shaped settlements (as built, slice 2d, 2026-10-14)
 
 Why (user, 2026-10-14): "The towns also don't need to be perfectly
@@ -3286,7 +3353,7 @@ attackers' road at Cartagena (San Felipe on the high ground) and 105 m off at Po
 - **Known.** Walls 1-2 are now the defenders' (25 / 14 % on main after the cover passes) and the natives' poles take a walls-2 fort town 19 of 48:
   the campaign formula's native weights (refit 2026-11-05 on the old fought tables) now overrate them there; the
   overworld still shows the fort on its headland; a waterline fort's seaward corner drums stand on the sea's ground
-  height in the sim (low obstacles); Port of Spain is a port whose plan has no shore (its map errors out, at HEAD too);
+  height in the sim (low obstacles); Port of Spain is a port whose plan has no shore (its map errored out; fixed 2026-11-16: `_w_outline_tp` keeps the generated coast when the plan has no shore, as the ring path does);
   the glacis is a 24 m lane, the plaza's far corners are seen through the streets only; the named forts' own traces
   (the Morro's triangle, San Marcos's bastions, the Ulua, Fort Charles) are no longer anyone's walled fort at walls
   1-2 (their pieces stand as scenery; the walls-3 citadel keeps them).

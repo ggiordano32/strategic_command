@@ -2125,6 +2125,7 @@ var time_limit: int = TIME_LIMIT
 var sg_on: int = 0
 var u_carry := PackedInt32Array()   # per unit: the piece of siege equipment it carries (-1 none)
 var u_pick := PackedInt32Array()    # ... the piece it is going to pick up (an order field; -1 none)
+var u_st := PackedInt32Array()      # per unit x, y, facing where it stood at setup (-1: on a wall); a deployment drop goes back there (not hashed: fixed at setup)
 var u_lq := PackedInt32Array()      # ... the ladder set it goes up / came up by (-1 none)
 var u_lfx := PackedInt32Array()     # ladders: the foot (outside the wall) it climbs from
 var u_lfy := PackedInt32Array()
@@ -2524,6 +2525,11 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 		# Off the water; the far bank's holder faces the crossing (fortified:
 		# its line brought up to the camp at the crossing's mouth).
 		units = Scenarios.river_units(units, field_w / M, field_h / M, riv, int(scenario.get("fortified", -1)))
+	# The besiegers' start: their army slid back behind a row of their siege
+	# pieces (a walled settlement whose attackers bring any).
+	var sst := _siege_start(scenario, units)
+	if not sst.is_empty():
+		units = sst["units"]
 	# Heroes and agents: one-man units after the scenario's own (behind
 	# their side's line centre, the agents at its rear corners).
 	var chars := _char_units(scenario, units)
@@ -2692,7 +2698,7 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	sg_on = 0
 	for arr in [u_carry, u_pick, u_lq]:
 		arr.fill(-1)
-	_setup_equip(scenario, units)
+	_setup_equip(scenario, units, sst)
 	u_gtarget.fill(-1)
 	pth_x.resize(n_units * PATH_MAX)
 	pth_x.fill(0)
@@ -3045,12 +3051,18 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 						u_dx[u] = a0.x
 						u_dy[u] = a0.y
 
+	u_st.resize(n_units * 3)
+	for u in n_units:
+		u_st[u * 3] = u_ax[u] if u_wall[u] == 0 else -1
+		u_st[u * 3 + 1] = u_ay[u]
+		u_st[u * 3 + 2] = u_face[u]
 	for o in scenario.get("orders", []):
 		var od: Dictionary = (o as Dictionary).duplicate()
 		if not od.has("player"):
 			od["player"] = 50
 		queue_order(od)
 	_setup_deploy(scenario)
+	_siege_zones(sst)
 	if fw_on != 0:
 		# The battle AI puts its side's field works in front of its line
 		# (after its deployment, if there is one).
@@ -11590,6 +11602,7 @@ func _apply_unit(u: int, o: Dictionary, keep_wp := false) -> void:
 		if n_eng > 0 and u_eg[u] >= 0:
 			_drop_engines(u)
 		if phase == PHASE_DEPLOY and had:
+			_deploy_drop_back(u)
 			_place_unit(u, 0)  # (deployment: the men stand in their ordered formation at once)
 	elif u_pick[u] >= 0:
 		_pick_check(u)
@@ -24518,12 +24531,244 @@ func is_tower(u: int) -> bool:
 	return t_fixed[u_type[u]] != 0
 
 
+# ------------------------------------------------- the besiegers' start ---
+# docs/design/siege_and_towns.md "The army starts behind its siege equipment
+# (as built, 2026-11-16)"; the owner: "No swap, but let's slide the army
+# instantiation back, so all siege equipment can be spawned in front of the
+# army to start". On a walled settlement map the side that does not defend
+# the city, when it has pieces of its own (the scenario's "equip", its
+# "mantlets"), starts with every piece in one row on the line of its
+# frontmost unit (no piece nearer the walls than that unit stood) and its
+# whole army slid straight back from where the scenario put it, far enough
+# that any of its foot can be placed at any of its pieces in the piece's
+# carry pattern (deploy_pick_rule, place_clear) with every other unit where
+# it started, and a unit holding one piece leaves the others free.
+const SIEGE_ROW_GAP := 2 * M      # clear ground between the carry patterns of two neighbours in the row
+const SIEGE_ARMY_GAP := 2 * M     # clear ground between the deepest carry pattern and the army's front
+const SIEGE_EDGE := 2 * M         # the slid army's rear kept this far inside the field
+const SIEGE_SNAP := 10            # a piece off open ground goes back at most this many 2 m steps
+
+## The besiegers' start: {} when it does not apply (no city, no walls, no
+## piece of the attackers'); else {"units": the scenario's units with the
+## attackers slid back (copies), "eq": PackedInt32Array x, y (sim units)
+## for each scenario "equip" entry, "mt": the mantlets as
+## _mantlets_at_setup gives them with the attackers' moved, "slide": the
+## distance slid, "want": the distance the rule asked for (less only where
+## the field ran out)}. Pieces in one row on the frontmost attacker's line,
+## in the order they stood across the attackers' front (then index), each
+## two neighbours SIEGE_ROW_GAP apart beyond the widest carry patterns any
+## of the attackers' foot forms with them, the row centred where the
+## pieces' middle was; the army's slide: the deepest such carry pattern
+## plus SIEGE_ARMY_GAP.
+func _siege_start(sc: Dictionary, units: Array) -> Dictionary:
+	var lst: Array = sc.get("equip", [])
+	if city_on == 0 or city_def < 0 or ws_x0.size() == 0 or int(sc.get("equip_row", 1)) == 0:
+		return {}  # (scenario "equip_row" 0: a set piece that puts its units and pieces where it wants them)
+	var a := 1 - city_def
+	var mts := _mantlets_at_setup(sc, units)
+	var nm := 0
+	for m in mts:
+		if int(m[0]) == a:
+			nm += 1
+	if lst.is_empty() and nm == 0:
+		return {}
+	# The attackers that slide: on the field, not a tower's engine.
+	var sl: Array[int] = []
+	for u in units.size():
+		var ud: Dictionary = units[u]
+		if int(ud["side"]) == a and int(ud.get("reserve", 0)) == 0 and UT.stat(int(ud["type"]), "fixed") == 0 \
+				and int(ud.get("wall", 0)) == 0:
+			sl.append(u)
+	if sl.is_empty():
+		return {}
+	var face := int((units[sl[0]] as Dictionary)["facing"]) & FM.ANGLE_MASK
+	var c := FM.cos_a(face)
+	var s := FM.sin_a(face)
+	# The pieces: [lateral, kind, index (equip: k, mantlet: mts index + 1 << 16), half width, depth].
+	var front := -(1 << 40)
+	for u in sl:
+		var ud: Dictionary = units[u]
+		front = maxi(front, (int(ud["x_m"]) * M * c + int(ud["y_m"]) * M * s) / FM.TRIG_ONE)
+	var pcs: Array = []
+	for k in lst.size():
+		var e: Array = lst[k]
+		var ek := int(e[0])
+		var kind := ek if ek == EQ_RAM or ek == EQ_TOWER or ek == EQ_POLES else EQ_LADDERS
+		var x := clampi(int(e[1]) * M, 0, field_w)
+		var y := clampi(int(e[2]) * M, 0, field_h)
+		pcs.append([(-x * s + y * c) / FM.TRIG_ONE, kind, k, 0])
+	for k in mts.size():
+		var m: Array = mts[k]
+		if int(m[0]) == a:
+			pcs.append([(-int(m[1]) * s + int(m[2]) * c) / FM.TRIG_ONE, EQ_MANTLET, (1 << 16) + k, int(m[4])])
+	pcs.sort_custom(func(p, q): return p[0] < q[0] or (p[0] == q[0] and p[2] < q[2]))
+	# Each piece's widest carry pattern (half width) and the deepest one.
+	var dmax := 0
+	var hws: Array[int] = []
+	var mid := 0
+	# (A mantlet's panel line: as set up, or as long as any of the attackers'
+	# foot would set it down again after carrying it, mantlet_len.)
+	var mln_all := 0
+	for u in sl:
+		var ud: Dictionary = units[u]
+		var cnt := maxi(int(ud["count"]), 1)
+		mln_all = maxi(mln_all, clampi(clampi(int(ud.get("files", 20)), 1, cnt) * t_fsp[int(ud["type"])], MANTLET_W, MANTLET_MAX))
+	for p in pcs:
+		var k: int = p[1]
+		var mln := maxi(int(p[3]), mln_all)
+		var hw := M / 2
+		for u in sl:
+			var ud: Dictionary = units[u]
+			var ty := int(ud["type"])
+			var cl := UT.cls(ty)
+			if cl == UT.CLS_CAV or cl == UT.CLS_ART or UT.stat(ty, "wagon") >= 0:
+				continue
+			if EQ_SCREEN[k] != 0 and t_mount[ty] != UT.MOUNT_FOOT:
+				continue
+			var cnt := maxi(int(ud["count"]), 1)
+			var f: int = EQ_CARRY_F[k]
+			if f == 0 and EQ_SCREEN[k] != 0:
+				f = maxi(mln / t_fsp[ty], 1)
+			f = clampi(f, 1, cnt)
+			hw = maxi(hw, (f - 1) * t_fsp[ty] / 2 + M / 2)
+			dmax = maxi(dmax, ((cnt + f - 1) / f - 1) * t_rsp[ty] + M / 2)
+		hws.append(hw)
+		mid += int(p[0])
+	mid /= maxi(pcs.size(), 1)
+	# The row: neighbours SIEGE_ROW_GAP apart beyond their half widths, centred on mid.
+	var lat: Array[int] = []
+	var at := 0
+	for i in pcs.size():
+		if i > 0:
+			at += hws[i - 1] + hws[i] + SIEGE_ROW_GAP
+		lat.append(at)
+	var off := mid - at / 2
+	var eq := PackedInt32Array()
+	eq.resize(lst.size() * 2)
+	var mt := mts.duplicate(true)
+	# (A piece whose spot is not open ground the army can reach - a tree, a
+	# rock, a ditch - goes straight back in 2 m steps, at most SIEGE_SNAP
+	# of them; the army slides that much further.)
+	var fu: Dictionary = units[sl[0]]
+	for u in sl:
+		var ud: Dictionary = units[u]
+		if (int(ud["x_m"]) * M * c + int(ud["y_m"]) * M * s) / FM.TRIG_ONE == front:
+			fu = ud
+			break
+	var rch := reach_at(int(fu["x_m"]) * M, int(fu["y_m"]) * M)
+	var back := 0
+	for i in pcs.size():
+		var p: Array = pcs[i]
+		var l := lat[i] + off
+		var x := 0
+		var y := 0
+		for st in SIEGE_SNAP + 1:
+			var fw := front - st * 2 * M
+			x = clampi((fw * c - l * s) / FM.TRIG_ONE, 10 * M, field_w - 10 * M)
+			y = clampi((fw * s + l * c) / FM.TRIG_ONE, 10 * M, field_h - 10 * M)
+			if (nav_at(x, y) & MapGen.NAV_GROUND) != 0 and (rch < 0 or reach_at(x, y) == rch):
+				back = maxi(back, st * 2 * M)
+				break
+			if st == SIEGE_SNAP:
+				x = clampi((front * c - l * s) / FM.TRIG_ONE, 10 * M, field_w - 10 * M)
+				y = clampi((front * s + l * c) / FM.TRIG_ONE, 10 * M, field_h - 10 * M)
+		var idx: int = p[2]
+		if idx >= (1 << 16):
+			var mm: Array = mt[idx - (1 << 16)]
+			mm[1] = x
+			mm[2] = y
+		else:
+			eq[idx * 2] = x
+			eq[idx * 2 + 1] = y
+	# The slide (whole metres): the deepest carry pattern and the gap, less
+	# where a unit's rear would leave the field (SIEGE_EDGE).
+	var want := (dmax + back + SIEGE_ARMY_GAP + M - 1) / M * M
+	var slide := want
+	for u in sl:
+		var ud: Dictionary = units[u]
+		var ty := int(ud["type"])
+		var cnt := maxi(int(ud["count"]), 1)
+		var fl := clampi(int(ud.get("files", 20)), 1, cnt)
+		var dep := ((cnt + fl - 1) / fl - 1) * t_rsp[ty]
+		if UT.cls(ty) == UT.CLS_ART:
+			dep = 8 * M  # (engines in a line, their crews behind)
+		var ux := int(ud["x_m"]) * M
+		var uy := int(ud["y_m"]) * M
+		if c > 0:
+			slide = mini(slide, (ux - SIEGE_EDGE) * FM.TRIG_ONE / c - dep)
+		elif c < 0:
+			slide = mini(slide, (field_w - SIEGE_EDGE - ux) * FM.TRIG_ONE / -c - dep)
+		if s > 0:
+			slide = mini(slide, (uy - SIEGE_EDGE) * FM.TRIG_ONE / s - dep)
+		elif s < 0:
+			slide = mini(slide, (field_h - SIEGE_EDGE - uy) * FM.TRIG_ONE / -s - dep)
+	slide = maxi(slide, 0) / M * M
+	var out := units.duplicate()
+	for u in sl:
+		var ud: Dictionary = (units[u] as Dictionary).duplicate()
+		ud["x_m"] = int(ud["x_m"]) - slide * c / FM.TRIG_ONE / M
+		ud["y_m"] = int(ud["y_m"]) - slide * s / FM.TRIG_ONE / M
+		out[u] = ud
+	return {"units": out, "eq": eq, "mt": mt, "slide": slide, "want": want}
+
+
+## A unit that puts its piece down in the deployment phase (ORDER_DROP;
+## the owner's hand-over instead of a swap, 2026-11-16) goes back to where
+## it stood at setup (u_st), facing as it did, so the piece it leaves is
+## free for another unit to take; it stays where it is if it started on a
+## wall, already stands there, or another unit stands there now.
+func _deploy_drop_back(u: int) -> void:
+	if u * 3 + 2 >= u_st.size() or u_st[u * 3] < 0 or u_wall[u] > 0:
+		return
+	var x := u_st[u * 3]
+	var y := u_st[u * 3 + 1]
+	var f := u_st[u * 3 + 2]
+	if (x == u_ax[u] and y == u_ay[u]) or not place_clear(self, u, x, y, f, u_files[u]):
+		return
+	u_ax[u] = x
+	u_ay[u] = y
+	u_face[u] = f
+	u_order[u] = O_NONE
+	u_pick[u] = -1
+
+
+## The besiegers' start, the zones: a piece of the attackers' row outside
+## their deployment zone (fort_storm moves the army after the zones were
+## drawn) widens their nearest rectangle to take it in.
+func _siege_zones(sst: Dictionary) -> void:
+	if sst.is_empty() or dep_on == 0:
+		return
+	var a := 1 - city_def
+	for q in n_eq:
+		if q_side[q] != a or q_state[q] != Q_GROUND:
+			continue
+		var dz := deploy_clamp(self, a, q_x[q], q_y[q])
+		if dz.z != 0 and dz.x == q_x[q] and dz.y == q_y[q]:
+			continue
+		var best := -1
+		var best_d := -1
+		for k in range(0, dep_z.size(), 6):
+			if dep_z[k] != a or dep_z[k + 1] != DZ_RECT:
+				continue
+			var dx := q_x[q] - clampi(q_x[q], dep_z[k + 2], dep_z[k + 4])
+			var dy := q_y[q] - clampi(q_y[q], dep_z[k + 3], dep_z[k + 5])
+			var dd := dx * dx + dy * dy
+			if best < 0 or dd < best_d:
+				best = k
+				best_d = dd
+		if best >= 0:
+			dep_z[best + 2] = mini(dep_z[best + 2], q_x[q])
+			dep_z[best + 3] = mini(dep_z[best + 3], q_y[q])
+			dep_z[best + 4] = maxi(dep_z[best + 4], q_x[q])
+			dep_z[best + 5] = maxi(dep_z[best + 5], q_y[q])
+
+
 ## Siege equipment at setup: scenario "equip" [[kind (EQ_*), x_m, y_m],
 ## ...], the attackers' (the side not defending the city), on the ground
-## where the scenario puts them (behind the attackers' line). Only on a
-## settlement map with walls; any piece makes the battle a siege-gear one
-## (sg_on).
-func _setup_equip(sc: Dictionary, units: Array) -> void:
+## where the scenario puts them (behind the attackers' line), or in the
+## besiegers' row (sst: _siege_start's). Only on a settlement map with
+## walls; any piece makes the battle a siege-gear one (sg_on).
+func _setup_equip(sc: Dictionary, units: Array, sst: Dictionary = {}) -> void:
 	var lst: Array = sc.get("equip", [])
 	if city_on == 0 or ws_x0.size() == 0:
 		lst = []
@@ -24534,7 +24779,7 @@ func _setup_equip(sc: Dictionary, units: Array) -> void:
 		if UT.stat(int(units[u]["type"]), "wagon") >= 0:
 			wag.append(u)
 	var fws := _field_works(sc, units)
-	var mts := _mantlets_at_setup(sc, units)
+	var mts: Array = sst["mt"] if sst.has("mt") else _mantlets_at_setup(sc, units)
 	n_eq = lst.size() + wag.size() + fws.size() + mts.size()
 	for arr in _equip_arrays():
 		arr.resize(n_eq)
@@ -24556,6 +24801,9 @@ func _setup_equip(sc: Dictionary, units: Array) -> void:
 		q_kind[q] = ek if ek == EQ_RAM or ek == EQ_TOWER or ek == EQ_POLES else EQ_LADDERS
 		q_x[q] = clampi(int(e[1]) * M, 0, field_w)
 		q_y[q] = clampi(int(e[2]) * M, 0, field_h)
+		if sst.has("eq"):
+			q_x[q] = (sst["eq"] as PackedInt32Array)[q * 2]
+			q_y[q] = (sst["eq"] as PackedInt32Array)[q * 2 + 1]
 		q_state[q] = Q_GROUND
 		q_hp[q] = EQ_HP[q_kind[q]]
 		q_side[q] = 1 - city_def

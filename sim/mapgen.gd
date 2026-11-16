@@ -6466,7 +6466,8 @@ static func _w_outline_tp(p: Dictionary, w_m: int, o: Dictionary) -> void:
 	o["x1"] = cx + int(g["x1"])
 	o["tp"] = 1
 	var coast := int(o["coast"]) != 0
-	if coast:
+	# (A port whose plan has no shore, Port of Spain: keeps west_outline's generated coast, as the ring path does.)
+	if coast and (g["shore"] as PackedInt32Array).size() >= 4:
 		o["cp"] = tp_coast(p, g, w_m, cx, cy)
 	var foot: PackedInt32Array = g["foot"]
 	var vx := PackedInt32Array()

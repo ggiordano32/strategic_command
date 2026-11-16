@@ -1358,6 +1358,7 @@ func _wall_climb_sc(att_ty: int, n_att: int, dfn_ty: int, n_dfn: int, city_seed 
 			ud["y_m"] = bmp.y / M
 			ud["wall"] = best + 1
 	sc["equip"] = [[BattleSim.EQ_LADDERS, ux, uy]]
+	sc["equip_row"] = 0  # (a set piece: its units and ladders where it puts them; BattleSim._siege_start)
 	return {"sc": sc, "wx": bmp.x, "wy": bmp.y, "sg": best}
 
 

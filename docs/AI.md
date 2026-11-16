@@ -1933,6 +1933,12 @@ AI's plan is unchanged and its carriers' own frontage gives the width; it
 does not take pieces up in the deployment phase (the siege AI starts with
 the battle).
 
+Since 2026-11-16 (docs/design/siege_and_towns.md "The army starts behind
+its siege equipment") every piece of the attackers' starts in one row on
+their old front line and the army stands slid back behind it; the plan is
+unchanged: from the battle's start the mantlets are carried forward from
+the row to their screen lines, the other pieces taken up from the row.
+
 Gaps: the defenders ignore mantlets (they neither carry their own nor
 shoot or burn the attackers'); the field battle AI (`battle_ai.gd`) does
 not use them (a side's mantlets stand where the setup put them, before its

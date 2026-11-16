@@ -1502,7 +1502,8 @@ func _check_light_art() -> void:
 ## Mantlets (any map): each side's count reaches the scenario and the sim
 ## stands them, whole, before that side's missile troops and engines where
 ## the scenario puts them (an AI side's deployment moves its units after);
-## a setup without them has no key.
+## a walled settlement's attackers' in the row of their siege pieces with
+## their whole army behind it (2026-11-16); a setup without them has no key.
 func _check_mantlets(field: Dictionary, town: Dictionary) -> void:
 	if CS.build(CS.default_setup(12))["scenario"].has("mantlets"):
 		_fail("mantlets: a setup without them puts the key in the scenario")
@@ -1523,6 +1524,20 @@ func _check_mantlets(field: Dictionary, town: Dictionary) -> void:
 			if sim.q_state[q] != BattleSim.Q_GROUND or sim.q_hp[q] != BattleSim.mantlet_hp(sim.q_len[q]):  # (a line at its unit's frontage)
 				continue
 			per[sim.q_side[q]] += 1
+			if sim.city_on != 0 and sim.ws_x0.size() > 0 and sim.q_side[q] != sim.city_def:
+				# (A walled settlement's attackers, 2026-11-16: their mantlets stand in the row of their siege pieces,
+				# every unit of theirs behind it; BattleSim._siege_start.)
+				var behind := true
+				for u in sim.n_units:
+					if sim.u_side[u] != sim.q_side[q] or sim.is_tower(u) or sim.u_state[u] != BattleSim.U_READY:
+						continue
+					var c0 := FM.cos_a(sim.u_face[u])
+					var s0 := FM.sin_a(sim.u_face[u])
+					if (sim.u_ax[u] - sim.q_x[q]) * c0 + (sim.u_ay[u] - sim.q_y[q]) * s0 >= 0:
+						behind = false
+				if behind:
+					near += 1
+				continue
 			for ud in sc["units"]:
 				var c := UT.cls(int(ud["type"]))
 				if int(ud["side"]) == sim.q_side[q] and (c == UT.CLS_MISSILE or c == UT.CLS_ART) \
