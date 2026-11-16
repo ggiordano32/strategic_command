@@ -2032,6 +2032,212 @@ def b_lm_alcazar(m):            # the Alcazar de Colon (Santo Domingo): the vice
     flag(m, (xe - 1.2, h2 + 1.3, 0.0), 4.2, 2.0, 1.2)
 
 
+def b_lm_gallows(m):            # the haven's gallows: a scaffold of planks, the tree with two nooses, a gibbet's iron cage on its own post
+    C.deck(m, -1.9, 1.9, -1.4, 1.4, 1.5, "wood", rep=2)
+    for sx in (-1.8, 1.8):
+        for sz in (-1.3, 1.3):
+            m.bar((sx, -0.3, sz), (sx, 1.5, sz), 0.18, "wood_dk", sides=4)
+        m.bar((sx, 0.3, -1.3), (sx, 1.4, 1.3), 0.08, "wood_dk", sides=4)
+    for k in range(5):
+        box(m, -2.3 - 0.32 * k, -1.98 - 0.32 * k, 1.5 - 0.3 * (k + 1), 1.5 - 0.3 * k - 0.22, -0.6, 0.6, "wood")
+    for sx in (-1.5, 1.5):
+        m.bar((sx, 1.5, 0.7), (sx, 5.7, 0.7), 0.2, "wood_dk", sides=4)
+        m.bar((sx, 4.6, 0.7), (sx * 0.45, 5.6, 0.7), 0.12, "wood_dk", sides=4)
+    m.bar((-1.9, 5.7, 0.7), (1.9, 5.7, 0.7), 0.2, "wood_dk", sides=4)
+    for sx in (-0.6, 0.6):
+        m.bar((sx, 5.6, 0.7), (sx, 4.35, 0.7), 0.045, "rope", sides=3)
+        lathe(m, (sx, 3.95, 0.7), [(0.16, 0.0), (0.2, 0.2), (0.16, 0.4)], 6, "rope", sz=0.25)
+    gx, gz = 2.2, -1.5
+    m.bar((gx, -0.3, gz), (gx, 5.0, gz), 0.2, "wood_dk", sides=4)
+    m.bar((gx, 4.8, gz), (gx - 1.3, 4.8, gz), 0.14, "wood_dk", sides=4)
+    m.bar((gx, 3.9, gz), (gx - 0.9, 4.75, gz), 0.1, "wood_dk", sides=4)
+    m.bar((gx - 1.2, 4.75, gz), (gx - 1.2, 4.2, gz), 0.03, "iron", sides=3)
+    for k in range(6):
+        a = 2 * math.pi * k / 6
+        m.bar((gx - 1.2 + 0.26 * math.cos(a), 4.2, gz + 0.26 * math.sin(a)), (gx - 1.2 + 0.26 * math.cos(a), 2.5, gz + 0.26 * math.sin(a)), 0.035, "iron", sides=3)
+    for yy in (4.2, 3.35, 2.5):
+        lathe(m, (gx - 1.2, yy - 0.03, gz), [(0.27, 0.0), (0.27, 0.06)], 6, "iron")
+
+
+def b_lm_tavern(m):             # a tavern of the Brethren's haven: a rough stone ground floor, a boarded upper storey jettied over the door
+    # under palm thatch, an outside stair, casks, a sign and the black flag
+    w, d, h1, h2 = 8.6, 6.2, 2.7, 5.3
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2 + 0.3, d / 2
+    ctr = (0, 2, 0)
+    for a, b in [((x0, z0), (x1, z0)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, z0)), ((x1, z0), (x1, z1))]:
+        wall(m, a, b, -SKIRT, h1, "stone_rough", ctr)
+    zj = z0 - 0.45
+    for a, b in [((x0, zj), (x1, zj)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, zj)), ((x1, zj), (x1, z1))]:
+        wall(m, a, b, h1, h2, "wood_grey", (0, 4, 0), size=(1.2, 2.6))
+    flat(m, x0, x1, zj, z0, h1, "wood_dk", False)
+    for k in range(7):
+        x = x0 + 0.2 + (w - 0.4) * k / 6
+        box(m, x - 0.1, x + 0.1, h1 - 0.22, h1, zj - 0.12, z0 + 0.1, "wood_dk")
+    for (x, z) in ((x0, zj), (x1, zj), (x1, z1), (x0, z1)):
+        m.bar((x, h1, z), (x, h2, z), 0.2, "wood_dk", sides=4)
+    thatch_hip(m, x0 - 0.2, x1 + 0.2, zj - 0.2, z1 + 0.2, h2, 2.7)
+    decal(m, (-0.8, 1.1, z0), 1.3, 2.2, FRONT, "door", 0.04)
+    decal(m, (2.2, 1.5, z0), 1.0, 1.0, FRONT, "window", 0.04)
+    decal(m, (-3.0, 1.5, z0), 1.0, 1.0, FRONT, "window", 0.04)
+    for x in (-2.8, 0.0, 2.8):
+        decal(m, (x, h1 + 1.4, zj), 0.9, 1.1, FRONT, "shutter", 0.04)
+    decal(m, (x0, h1 + 1.4, 0.6), 0.9, 1.1, LEFT, "shutter", 0.04)
+    # the stair up the right end to a door in the gable
+    for k in range(9):
+        zz = z1 - 0.3 - 0.42 * k
+        box(m, x1 + 0.05, x1 + 1.15, h1 - 0.3 * k - 0.12, h1 - 0.3 * k, zz - 0.42, zz, "wood")
+    box(m, x1 + 0.05, x1 + 1.15, h1 - 0.1, h1, z1 - 0.3, z1 + 0.6, "wood")
+    for zz in (z1 + 0.55, z1 - 4.0):
+        m.bar((x1 + 1.1, -0.2, zz), (x1 + 1.1, h1 + 0.9 if zz > z1 else 0.9, zz), 0.12, "wood_dk", sides=4)
+    m.bar((x1 + 1.1, h1 + 0.9, z1 + 0.55), (x1 + 1.1, 0.9, z1 - 4.0), 0.08, "wood_dk", sides=4)
+    decal(m, (x1, h1 + 1.05, z1 - 0.9), 0.9, 2.0, RIGHT, "door", 0.04)
+    # the sign, a lantern, casks and a bench, the staff with the black flag
+    m.bar((x0 + 0.5, 3.6, zj), (x0 + 0.5, 3.6, zj - 1.5), 0.08, "iron", sides=4)
+    box(m, x0 + 0.44, x0 + 0.56, 2.55, 3.5, zj - 1.45, zj - 0.5, "wood_dk")
+    box(m, x0 + 0.42, x0 + 0.58, 2.8, 3.25, zj - 1.2, zj - 0.75, "gold")
+    box(m, 0.9, 1.1, 2.25, 2.55, z0 - 0.5, z0 - 0.3, "gold")
+    m.bar((1.0, 2.55, z0 - 0.4), (1.0, 2.7, z0 - 0.1), 0.04, "iron", sides=3)
+    C.cask(m, (3.0, 0.0, z0 - 0.8), 0.45, 1.05)
+    C.cask(m, (3.9, 0.0, z0 - 0.7), 0.42, 1.0)
+    C.cask(m, (3.4, 0.0, z0 - 1.7), 0.38, 0.9, lying=True, yaw=0.5)
+    box(m, -3.9, -1.9, 0.4, 0.5, z0 - 0.9, z0 - 0.5, "wood")
+    for x in (-3.75, -2.05):
+        box(m, x - 0.06, x + 0.06, 0.0, 0.4, z0 - 0.86, z0 - 0.54, "wood_dk")
+    C.banner(m, (x0 + 1.0, h2 + 1.6, 0.6), 4.4, 2.2, 1.4, reg="dark", mask=NONE, pole="wood_dk", fin="iron", tails=0)
+    m.bar((x0 + 1.0, h2 + 0.6, 0.6), (x0 + 1.0, h2 + 6.0, 0.6), 0.1, "wood_dk", sides=4)
+
+
+def hull(m, L=14.0, B=4.6, D=2.7, ns=9, na=6, low="white", up="wood_dk", deck_reg="wood", low2=None):
+    """A ship's hull: the keel along x (the bow at +x), the deck at y 0 rising to its ends, the keel D below it."""
+    secs = []
+    for i in range(ns + 1):
+        t = i / ns
+        x = -L / 2 + L * t
+        wd = (B / 2) * math.sin(math.pi * (0.13 + 0.8 * t)) ** 0.6 * (1.0 if t < 0.8 else 1.0 - 2.6 * (t - 0.8))
+        dp = D * (0.6 + 0.4 * math.sin(math.pi * (0.1 + 0.8 * t)))
+        sheer = 0.7 * (2 * t - 1) ** 2
+        secs.append([Vector((x, sheer - dp * math.sin(math.pi * a / na) ** 0.8, wd * math.cos(math.pi * a / na))) for a in range(na + 1)])
+    ctr = Vector((0, -D * 0.4, 0))
+    for i in range(ns):
+        for a in range(na):
+            q = [secs[i][a], secs[i + 1][a], secs[i + 1][a + 1], secs[i][a + 1]]
+            rg = up if a in (0, na - 1) else (low if (low2 is None or i < ns // 2) else low2)
+            ids = [m.v(q[0], rg, 0.0, 0.0), m.v(q[1], rg, 1.0, 0.0), m.v(q[2], rg, 1.0, 1.0), m.v(q[3], rg, 0.0, 1.0)]
+            if (q[1] - q[0]).cross(q[2] - q[0]).dot((q[0] + q[2]) / 2 - ctr) < 0:
+                ids = ids[::-1]
+            m.quad(*ids)
+        q = [secs[i][0], secs[i + 1][0], secs[i + 1][na], secs[i][na]]
+        ids = [m.v(q[0], deck_reg, 0.0, 0.0), m.v(q[1], deck_reg, 1.0, 0.0), m.v(q[2], deck_reg, 1.0, 1.0), m.v(q[3], deck_reg, 0.0, 1.0)]
+        if (q[1] - q[0]).cross(q[2] - q[0]).y < 0:
+            ids = ids[::-1]
+        m.quad(*ids)
+    for ring, sg in ((secs[0], -1), (secs[-1], 1)):       # the transom and the stem
+        c = sum(ring, Vector((0, 0, 0))) / len(ring)
+        for a in range(na):
+            ids = [m.v(c, up, 0.5, 0.5), m.v(ring[a], up, 0.0, 0.0), m.v(ring[a + 1], up, 1.0, 0.0)]
+            if (ring[a] - c).cross(ring[a + 1] - c).x * sg < 0:
+                ids = ids[::-1]
+            m.tri(*ids)
+    m.bar((-L / 2, 0.7 - D * 0.72, 0.0), (L / 2 - 0.2, 0.7 - D * 0.62, 0.0), 0.22, "wood_dk", sides=4)
+    m.bar((-L / 2 + 0.2, 0.2 - D, 0.0), (L / 2 - 1.6, 0.2 - D, 0.0), 0.3, "wood_dk", sides=4)
+    m.bar((L / 2 - 0.3, 0.5 - D * 0.7, 0.0), (L / 2 + 0.5, 1.4, 0.0), 0.3, "wood_dk", sides=4)
+
+
+def b_lm_careened(m):           # a ship hove down on the beach to be cleaned: the hull heeled over by her lower masts, tackles to posts
+    # on the shore, the bottom half scraped and payed white, the pitch kettle on its fire, planks, casks and an anchor
+    sub = M()
+    hull(sub, 14.0, 4.6, 2.8, low2="wood_grey")
+    for mx, mh in ((-2.4, 6.6), (3.0, 7.4)):
+        sub.bar((mx, -0.5, 0.0), (mx, mh, 0.0), 0.46, "wood", sides=6, w1=0.32)
+        lathe(sub, (mx, mh - 0.9, 0.0), [(0.6, 0.0), (0.6, 0.14)], 6, "wood_dk")
+    box(sub, -0.9, 0.9, 0.15, 0.4, -0.7, 0.7, "wood_dk")                                     # the hatch
+    box(sub, -5.6, -3.6, 0.5, 1.5, -1.5, 1.5, "wood")                                       # the quarter deck's break
+    roll, up, zc = 0.92, 2.0, -0.6                                                          # (her bottom to the town, her masts down to the water)
+    put(m, sub, (0.0, up, zc), roll=roll)
+    for mx, mh in ((-2.4, 6.6), (3.0, 7.4)):
+        hd = Vector((mx, up + mh * math.cos(roll), zc + mh * math.sin(roll)))
+        px, pz = mx + (0.8 if mx > 0 else -0.8), 7.6
+        m.bar((px, -0.3, pz), (px, 0.9, pz), 0.24, "wood_dk", sides=5)
+        m.bar(hd, (px, 0.75, pz), 0.05, "rope", sides=3)
+        m.bar(hd + Vector((0.25, -0.3, -0.2)), (px + 0.2, 0.6, pz - 0.1), 0.05, "rope", sides=3)
+    # a staging of planks along the bottom, the pitch kettle on its fire, casks, planks on trestles, an anchor laid out
+    C.deck(m, -4.6, 3.6, -3.9, -3.2, 0.9, "wood", rep=3)
+    for x in (-4.3, -0.5, 3.3):
+        for zz in (-3.85, -3.25):
+            m.bar((x, -0.2, zz), (x, 0.9, zz), 0.1, "wood_dk", sides=4)
+    lathe(m, (5.6, 0.25, -4.6), [(0.0, 0.0), (0.42, 0.1), (0.55, 0.45), (0.5, 0.6)], 7, "iron")
+    for a in range(3):
+        an = 2 * math.pi * a / 3
+        m.bar((5.6 + 0.6 * math.cos(an), 0.0, -4.6 + 0.6 * math.sin(an)), (5.6 - 0.3 * math.cos(an), 0.22, -4.6 - 0.3 * math.sin(an)), 0.12, "wood_dk", sides=4)
+        m.bar((5.6 + 0.7 * math.cos(an), -0.1, -4.6 + 0.7 * math.sin(an)), (5.6, 1.5, -4.6), 0.06, "iron", sides=3)
+    C.cask(m, (4.4, 0.0, -5.6), 0.4, 0.95)
+    C.cask(m, (-5.4, 0.0, -5.2), 0.42, 1.0)
+    C.cask(m, (-6.2, 0.0, -4.4), 0.36, 0.9, lying=True, yaw=0.8)
+    for k in range(4):
+        box(m, -3.6, 0.6, 0.62 + 0.07 * k, 0.68 + 0.07 * k, -6.2 + 0.05 * k, -5.7 + 0.05 * k, "wood")
+    for x in (-3.2, 0.2):
+        box(m, x - 0.06, x + 0.06, 0.0, 0.62, -6.25, -5.6, "wood_dk")
+    m.bar((1.6, 0.12, -6.6), (3.6, 0.12, -5.4), 0.12, "iron", sides=4)
+    m.bar((1.5, 0.12, -6.0), (2.3, 0.12, -7.1), 0.1, "iron", sides=4)
+    m.bar((3.3, 0.12, -5.0), (3.9, 0.5, -5.7), 0.08, "wood_dk", sides=4)
+
+
+def pyramid(m, half, tiers, tier_h, step, reg="stone", batter=0.6, tops=None, cord=None):
+    """A stepped pyramid of square tiers; returns the top's height and half width."""
+    y = 0.0
+    for k in range(tiers):
+        hk = half - step * k
+        sq = [(hk, hk), (-hk, hk), (-hk, -hk), (hk, -hk)]
+        scarp(m, sq, tier_h, y0=y, batter=batter, reg=reg, foot=("stone_rough" if k == 0 else None), cordon=bool(cord), cord=cord or "white")
+        pave(m, [sq], y + tier_h, reg=(tops[min(k, len(tops) - 1)] if tops else "stone"))
+        y += tier_h
+    return y, half - step * (tiers - 1)
+
+
+def stair_z(m, sw, z_low, z_high, y_high, reg="stone", cheek="stone_rough", rail=0.5):
+    """A stair up a pyramid's front (toward -z): a steep flight sw each side of the middle between two cheeks."""
+    fill(m, [(sw, 0.0, z_low), (-sw, 0.0, z_low), (-sw, y_high, z_high), (sw, y_high, z_high)], reg, out=(0, -5, (z_low + z_high) / 2 + 3), udir=(1, 0, 0),
+         size=(2.0, 0.45))
+    for sx in (-1, 1):
+        xa, xb = sx * sw, sx * (sw + rail)
+        fill(m, [(xa, 0.3, z_low), (xb, 0.3, z_low), (xb, y_high + 0.3, z_high), (xa, y_high + 0.3, z_high)], cheek, out=(0, -5, z_high), udir=(1, 0, 0))
+        fill(m, [(xb, -SKIRT, z_low), (xb, -SKIRT, z_high), (xb, y_high + 0.3, z_high), (xb, 0.3, z_low)], cheek, out=(0, 2, z_high), udir=(0, 0, 1))
+        fill(m, [(xa, 0.0, z_low), (xa, y_high, z_high), (xa, y_high + 0.3, z_high), (xa, 0.3, z_low)], cheek, out=(sx * (sw + 3), 2, z_high), udir=(0, 0, 1))
+        fill(m, [(xa, -SKIRT, z_low), (xb, -SKIRT, z_low), (xb, 0.3, z_low), (xa, 0.3, z_low)], cheek, out=(0, 0, z_high), udir=(1, 0, 0))
+
+
+def b_cv_maya_pyramid(m):       # an old pyramid of the Maya, long abandoned: six steep tiers of grey stone gone to turf and scrub, the
+    # stair up its front, a stone temple with its roof comb on the top
+    y, th = pyramid(m, 8.4, 6, 2.2, 1.12, reg="stone_rough", batter=0.55, tops=["turf", "turf", "turf", "stone", "stone", "stone"])
+    stair_z(m, 1.5, -11.0, -th, y)
+    block(m, -2.2, 2.2, y, y + 2.6, -1.5, 1.7, "stone")
+    box(m, -2.45, 2.45, y + 2.6, y + 2.95, -1.75, 1.95, "stone_dk")
+    decal(m, (0.0, y + 1.05, -1.5), 1.1, 2.0, FRONT, "dark", 0.03)
+    block(m, -1.9, 1.9, y + 2.95, y + 5.3, 0.3, 1.0, "stone")
+    for x in (-1.1, 0.0, 1.1):
+        decal(m, (x, y + 4.2, 0.3), 0.4, 1.1, FRONT, "dark", 0.03)
+    for k, (x, yy, z, r) in enumerate(((-7.8, 2.6, -7.5, 1.1), (7.7, 2.6, 7.6, 1.3), (6.7, 4.8, -6.5, 1.0), (-6.7, 4.8, 6.5, 1.1), (-5.6, 7.0, -5.4, 0.9),
+                                       (4.5, 9.2, 4.4, 0.8), (9.6, 0.6, -8.6, 1.3), (-9.6, 0.5, 7.4, 1.5), (-7.9, 2.6, 1.5, 0.9), (7.8, 2.6, -2.5, 0.8))):
+        lump(m, (x, yy, z), r, r * 0.75, r, "canopy" if k % 2 else "canopy_dk", seed=400 + k, under=0.9)
+
+
+def b_cv_itza_temple(m):        # a temple of the Itza (Tayasal, free until 1697): four broad tiers in painted stucco, a wide stair, the
+    # god's house under palm thatch on the top, censers at its door, stelae and an altar before the stair
+    y, th = pyramid(m, 9.0, 4, 2.4, 1.7, reg="render", batter=0.7, cord="trim")
+    stair_z(m, 2.2, -12.2, -th, y, cheek="render", rail=0.7)
+    hx, hz = 2.9, 2.2
+    block(m, -hx, hx, y, y + 2.7, -hz + 0.6, hz + 0.6, "render", size=(3.0, 3.0))
+    box(m, -hx - 0.1, hx + 0.1, y + 1.9, y + 2.2, -hz + 0.5, hz + 0.7, "trim")
+    decal(m, (0.0, y + 1.1, -hz + 0.6), 1.3, 2.1, FRONT, "dark", 0.03)
+    thatch_hip(m, -hx - 0.3, hx + 0.3, -hz + 0.3, hz + 0.9, y + 2.7, 3.4, eave=0.7)
+    for sx in (-2.3, 2.3):
+        lathe(m, (sx, y, -hz - 0.4), [(0.3, 0.0), (0.2, 0.3), (0.38, 0.75), (0.3, 0.95)], 6, "clay")
+    for sx in (-4.6, 4.6):
+        block(m, sx - 0.5, sx + 0.5, -SKIRT, 2.4, -13.6, -13.25, "stone")
+    lathe(m, (0.0, -0.3, -14.2), [(1.0, 0.0), (1.0, 0.9), (0.85, 0.9)], 8, "stone", rep=2)
+    lathe(m, (0.0, 0.6, -14.2), [(0.85, 0.0), (0.0, 0.0)], 8, "stone_dk", rep=1)
+
+
 def _turned(fn):
     """The piece turned half round: a landmark's -z is the side the plan turns to the town, so a harbour fort built here with the
     water at -z shows the town its gate."""
@@ -2052,6 +2258,8 @@ PIECES_MORE = {
     "lm_fuerza": b_lm_fuerza, "lm_san_marcos": b_lm_san_marcos, "cv_fort": b_cv_fort, "lm_harbour_fort": _turned(b_lm_harbour_fort),
     "lm_fort_charles": _turned(b_lm_fort_charles), "lm_ulua": b_lm_ulua, "lm_morro": _turned(b_lm_morro), "lm_morro_sj": _turned(b_lm_morro_sj),
     "lm_san_felipe": _turned(b_lm_san_felipe), "lm_rock_fort": b_lm_rock_fort, "lm_alcazar": b_lm_alcazar,
+    "lm_gallows": b_lm_gallows, "lm_tavern": b_lm_tavern, "lm_careened": b_lm_careened, "cv_maya_pyramid": b_cv_maya_pyramid,
+    "cv_itza_temple": b_cv_itza_temple,
 }
 
 
