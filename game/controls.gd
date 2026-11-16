@@ -207,7 +207,7 @@ static var BINDINGS: Array = [
 	{"id": "controls", "s": "general", "label": "This page",
 		"touch": "Controls button", "mouse": "Controls button", "keys": [KEY_F1]},
 	{"id": "fullscreen", "s": "general", "label": "Full screen",
-		"touch": "Fullscreen (main menu); on iPhone: Share > Add to Home Screen", "mouse": "Fullscreen (main menu)", "keys": [KEY_F11]},
+		"touch": "The button beside this label, or Options (after switching apps a Full screen chip offers it back); on iPhone: Share > Add to Home Screen", "mouse": "Fullscreen (main menu)", "keys": [KEY_F11]},
 	{"id": "menu", "s": "general", "label": "Back to the menu",
 		"touch": "Menu button", "mouse": "Menu button", "keys": []},
 ]
@@ -398,7 +398,10 @@ func _fill() -> void:
 		for b in (SEA_BINDINGS if sea else BINDINGS):
 			if (not sea and str(b["s"]) != sec) or b.get("hidden", false):
 				continue
-			g.add_child(_cell(str(b["label"]), Color.WHITE))
+			if str(b["id"]) == "fullscreen" and (touch or OS.has_feature("web")):
+				g.add_child(_fullscreen_cell(str(b["label"])))
+			else:
+				g.add_child(_cell(str(b["label"]), Color.WHITE))
 			for c in cols:
 				var text := str(b[c])
 				if c == "mouse" and not (b["keys"] as Array).is_empty():
@@ -477,6 +480,21 @@ func _fill_roles() -> void:
 		v.add_child(nm)
 		v.add_child(UiKit.label(RoleBadge.plays(rk), 14, Color(0.9, 0.9, 0.85), true))
 		_grid_box.add_child(row)
+
+
+## The Full screen row's first cell: the label and a button that toggles fullscreen (the request is made on the release: a touch counts as the user's gesture at its end).
+func _fullscreen_cell(text: String) -> Control:
+	var v := UiKit.vbox(4)
+	v.add_child(_cell(text, Color.WHITE))
+	var on := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+	var btn := UiKit.button("Leave full screen" if on else "Full screen", Callable(), 120, 14)
+	btn.name = "controls_fullscreen"
+	btn.pressed.connect(func():
+		var now_on := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if now_on else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		btn.text = "Full screen" if now_on else "Leave full screen")
+	v.add_child(btn)
+	return v
 
 
 func _cell(text: String, col: Color) -> Label:
