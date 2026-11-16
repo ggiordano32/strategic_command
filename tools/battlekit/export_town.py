@@ -1,0 +1,1373 @@
+"""The towns' buildings, walls' dressing and accessories as painted models for the 3D battle view (2026-11-15, the Spanish pilot;
+docs/design/art_pipeline.md "Town models"). Runs inside Blender for its mathutils; loads export_camp.py as a module for the mesh
+class M and its helpers, with its own swatch atlas (town3d_albedo.png: 8 x 8 swatches of 128 px, painted as a miniature is: a base
+coat, a dark wash in the joints, a dry-brushed edge) and the kit's mask classes, so the culture's palette colours the roofs, the
+plaster and the accents as it does the old kit's pieces.
+
+The frame is the kit's 3D frame (game/kit3d.gd): x the piece's right, y up, the street front at -z, metres, the ground y 0, the
+footprint's middle at the origin. Per vertex: the atlas uv; UV2.x the mask class (1.0 none: times the culture's stone tint / 0.7
+roof / 0.4 plaster / 0.1 accent); UV2.y the baked occlusion.
+
+    ~/.local/bin/blender -b --factory-startup -P tools/battlekit/export_town.py -- [--out DIR] [--only a,b]
+    godot --headless --path . --script res://tools/battlekit/town3d_res.gd [-- --frames=DIR]
+"""
+import bpy
+import importlib.util
+import json
+import math
+import os
+import sys
+
+import numpy as np
+from mathutils import Vector
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+_sp = importlib.util.spec_from_file_location("bk_camp", os.path.join(HERE, "export_camp.py"))
+C = importlib.util.module_from_spec(_sp)
+_sp.loader.exec_module(C)
+M, lerp, clamp, quad, tri, lathe, slab, put = C.M, C.lerp, C.clamp, C.quad, C.tri, C.lathe, C.slab, C.put
+
+COLS, RWS, SW = 8, 8, 128
+ROOF, PLASTER, ACCENT, NONE = 0.7, 0.4, 0.1, 1.0
+# swatch -> its mask class (the palette's part); the grey swatches are painted about 0.85 so the palette colour comes through whole
+REGS = [
+    ("plaster", PLASTER), ("plaster_old", PLASTER), ("tile", ROOF), ("tile_ridge", ROOF), ("azotea", NONE), ("stone", NONE),
+    ("stone_rough", NONE), ("stone_dk", NONE),
+    ("brick", NONE), ("adobe", NONE), ("cobble", NONE), ("wood", NONE), ("wood_dk", NONE), ("wood_grey", NONE), ("door", NONE),
+    ("door_p", ACCENT),
+    ("window", NONE), ("grille", NONE), ("shutter", ACCENT), ("dark", NONE), ("iron", NONE), ("thatch", NONE), ("canvas", NONE),
+    ("awning", ACCENT),
+    ("white", NONE), ("earth", NONE), ("rope", NONE), ("cask", NONE), ("clay", NONE), ("vine", NONE), ("bloom", NONE), ("gold", NONE),
+    ("bronze", NONE), ("sack", NONE), ("water", NONE), ("floor", NONE), ("coral", NONE), ("render", NONE), ("arch", NONE), ("trim", ACCENT),
+]
+REG = {n: i for i, (n, _c) in enumerate(REGS)}
+CLASS = {n: c for n, c in REGS}
+# the size in metres one swatch covers where it is laid by the metre (fill): width, height
+SIZE = {"tile": (1.2, 1.5), "stone": (2.0, 1.6), "stone_rough": (2.0, 2.0), "stone_dk": (2.0, 1.6), "brick": (1.2, 1.0), "adobe": (1.6, 1.2),
+        "cobble": (2.0, 2.0), "wood": (2.4, 1.2), "wood_dk": (2.4, 1.2), "wood_grey": (2.4, 1.2), "thatch": (1.6, 1.6), "floor": (1.6, 1.6),
+        "coral": (2.4, 1.8), "render": (3.0, 3.0), "plaster": (3.0, 3.0), "plaster_old": (3.0, 3.0), "azotea": (3.0, 3.0), "earth": (3.0, 3.0),
+        "white": (2.0, 2.0), "canvas": (1.5, 1.5), "awning": (1.0, 1.0), "trim": (2.0, 2.0), "vine": (1.4, 1.4), "bloom": (1.2, 1.2)}
+# swatches with no pattern to keep in step: each cell takes a random window of the swatch, so a long wall shows no repeat
+LOOSE = {"plaster", "plaster_old", "azotea", "earth", "render", "white", "vine", "bloom", "trim"}
+
+# the camp's mesh class reads these module globals when it places a corner in the atlas
+C.COLS, C.RWS, C.REG = COLS, RWS, REG
+_v0 = M.v
+
+
+def _v(self, pos, reg, u, w, mask=None):
+    return _v0(self, pos, reg, u, w, CLASS[reg] if mask is None or mask == 1.0 else mask)
+
+
+M.v = _v
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# laying a swatch by the metre on any flat face
+def _clip(poly, a, b, c):
+    """A convex polygon of (s, t) cut to the half plane a * s + b * t <= c."""
+    out = []
+    n = len(poly)
+    for i in range(n):
+        p, q = poly[i], poly[(i + 1) % n]
+        dp, dq = a * p[0] + b * p[1] - c, a * q[0] + b * q[1] - c
+        if dp <= 1e-9:
+            out.append(p)
+        if (dp < -1e-9 and dq > 1e-9) or (dp > 1e-9 and dq < -1e-9):
+            t = dp / (dp - dq)
+            out.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
+    return out
+
+
+def fill(m, pts, reg, out=None, size=None, org=None, udir=None, mask=None):
+    """A flat convex face of 3D points covered with the swatch laid by the metre: `size` (w, h) metres a swatch, u along `udir`
+    (default the first edge), v across it in the face, from `org` (default the first point). The face is cut along the swatch's
+    grid so the pattern runs unbroken; a LOOSE swatch takes a random window a cell. `out` a point the face looks away from."""
+    P = [Vector(q) for q in pts]
+    P = [q for k, q in enumerate(P) if (q - P[k - 1]).length > 1e-6]
+    if len(P) < 3:
+        return
+    o = Vector(org) if org is not None else P[0]
+    nrm = None
+    for k in range(1, len(P) - 1):
+        nn = (P[k] - P[0]).cross(P[k + 1] - P[0])
+        if nn.length > 1e-9:
+            nrm = nn.normalized()
+            break
+    if nrm is None:
+        return
+    U = Vector(udir) if udir is not None else (P[1] - P[0])
+    U = (U - nrm * U.dot(nrm)).normalized()
+    Vv = nrm.cross(U).normalized()
+    if Vv.y < -1e-6:   # (v runs up a wall and up a roof's slope: a swatch's top is its v 1)
+        Vv = -Vv
+    cen = sum(P, Vector((0, 0, 0))) / len(P)
+    want = nrm if out is None or nrm.dot(cen - Vector(out)) >= 0 else -nrm   # the side the face shows
+    sw, sh = size or SIZE.get(reg, (2.0, 2.0))
+    st = [((q - o).dot(U), (q - o).dot(Vv)) for q in P]
+    s0, s1 = min(q[0] for q in st), max(q[0] for q in st)
+    t0, t1 = min(q[1] for q in st), max(q[1] for q in st)
+    loose = reg in LOOSE
+    rng = np.random.default_rng(C._seed([tuple(q) for q in P])) if loose else None
+    for i in range(int(math.floor(s0 / sw + 1e-6)), int(math.ceil(s1 / sw - 1e-6))):
+        for j in range(int(math.floor(t0 / sh + 1e-6)), int(math.ceil(t1 / sh - 1e-6))):
+            cell = _clip(_clip(_clip(_clip(st, -1, 0, -i * sw), 1, 0, (i + 1) * sw), 0, -1, -j * sh), 0, 1, (j + 1) * sh)
+            cell = [q for k, q in enumerate(cell) if abs(q[0] - cell[k - 1][0]) + abs(q[1] - cell[k - 1][1]) > 1e-6]
+            if len(cell) < 3:
+                continue
+            if loose:
+                k0, k1 = rng.uniform(0, 0.5), rng.uniform(0, 0.5)
+                uvf = lambda s, t: (k0 + 0.5 * (s / sw - i), k1 + 0.5 * (t / sh - j))
+            else:
+                uvf = lambda s, t: (s / sw - i, t / sh - j)
+            ids = [m.v(o + U * s + Vv * t, reg, *[clamp(c, 0.0, 1.0) for c in uvf(s, t)], mask) for s, t in cell]
+            nn = Vector((0, 0, 0))   # (the polygon's own normal, over all its corners: a sliver's first corner may be flat)
+            for k in range(1, len(ids) - 1):
+                nn += (m.p[ids[k]] - m.p[ids[0]]).cross(m.p[ids[k + 1]] - m.p[ids[0]])
+            if nn.dot(want) < 0:
+                ids = ids[::-1]
+            for k in range(1, len(ids) - 1):
+                m.tri(ids[0], ids[k], ids[k + 1])
+
+
+def wall(m, a, b, y0, y1, reg="plaster", out=(0, 3, 0), size=None, mask=None):
+    """An upright wall from the ground point a to b (x, z), y0 to y1, the swatch laid by the metre level along it."""
+    fill(m, [(a[0], y0, a[1]), (b[0], y0, b[1]), (b[0], y1, b[1]), (a[0], y1, a[1])], reg, out=out, size=size, mask=mask)
+
+
+def flat(m, x0, x1, z0, z1, y, reg, up=True, size=None):
+    """A level face (a floor, a roof deck), facing up or down."""
+    fill(m, [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)], reg, out=((x0 + x1) / 2, y - (1 if up else -1), (z0 + z1) / 2), size=size,
+         udir=(1, 0, 0))
+
+
+def block(m, x0, x1, y0, y1, z0, z1, reg, top=None, size=None, bottom=False):
+    """A box with the swatch laid by the metre on its faces; `top` its top's swatch."""
+    ctr = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    wall(m, (x0, z0), (x1, z0), y0, y1, reg, ctr, size)
+    wall(m, (x1, z1), (x0, z1), y0, y1, reg, ctr, size)
+    wall(m, (x0, z1), (x0, z0), y0, y1, reg, ctr, size)
+    wall(m, (x1, z0), (x1, z1), y0, y1, reg, ctr, size)
+    flat(m, x0, x1, z0, z1, y1, top or reg, True, size)
+    if bottom:
+        flat(m, x0, x1, z0, z1, y0, reg, False, size)
+
+
+def decal(m, ctr, w, h, face, reg, lift=0.04, mask=None):
+    """An upright swatch (a door, a window) w x h centred at ctr on a wall whose outward normal is `face` (x, z), set a little proud."""
+    n = Vector((face[0], 0.0, face[1])).normalized()
+    r = Vector((0, 1, 0)).cross(n).normalized()   # the viewer's right, looking at the wall from outside, is -r
+    c = Vector(ctr) + n * lift
+    p = [c + r * (w / 2) - Vector((0, h / 2, 0)), c - r * (w / 2) - Vector((0, h / 2, 0)), c - r * (w / 2) + Vector((0, h / 2, 0)),
+         c + r * (w / 2) + Vector((0, h / 2, 0))]
+    m.face(p, reg, mask, out=c - n)
+
+
+def box(m, x0, x1, y0, y1, z0, z1, reg, mask=None):
+    """A small box with the whole swatch on each face (a sill, a beam end, a step)."""
+    m.box(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), (x1 - x0, y1 - y0, z1 - z0), reg, CLASS[reg] if mask is None else mask)
+    # (the camp's box leaves the bottom open: add it, a beam end or a balcony's floor is seen from below)
+    m.face([(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)], reg, mask, out=((x0 + x1) / 2, y0 + 1.0, (z0 + z1) / 2))
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# roofs
+def roof_hip(m, x0, x1, z0, z1, y, rise, eave=0.45, reg="tile", ridge_reg="tile_ridge", along="x", fascia="wood_dk"):
+    """A hipped tile roof over the box x0..x1, z0..z1 at the wall top y: the eaves out `eave`, the ridge along x (or z), caps on the
+    ridge and the hips, a fascia under the eaves' edge."""
+    ex0, ex1, ez0, ez1 = x0 - eave, x1 + eave, z0 - eave, z1 + eave
+    ye = y - eave * 0.35
+    w, d = ex1 - ex0, ez1 - ez0
+    if along == "x":
+        half = d / 2
+        r0, r1 = (ex0 + min(half, w / 2), y + rise, (ez0 + ez1) / 2), (ex1 - min(half, w / 2), y + rise, (ez0 + ez1) / 2)
+    else:
+        half = w / 2
+        r0, r1 = ((ex0 + ex1) / 2, y + rise, ez0 + min(half, d / 2)), ((ex0 + ex1) / 2, y + rise, ez1 - min(half, d / 2))
+    c = [(ex0, ye, ez0), (ex1, ye, ez0), (ex1, ye, ez1), (ex0, ye, ez1)]
+    below = ((ex0 + ex1) / 2, y - 3.0, (ez0 + ez1) / 2)
+    if along == "x":
+        faces = [([c[0], c[1], r1, r0], (1, 0, 0)), ([c[2], c[3], r0, r1], (-1, 0, 0)), ([c[3], c[0], r0], (0, 0, -1)), ([c[1], c[2], r1], (0, 0, 1))]
+    else:
+        faces = [([c[0], c[1], r0], (1, 0, 0)), ([c[2], c[3], r1], (-1, 0, 0)), ([c[3], c[0], r0, r1], (0, 0, -1)), ([c[1], c[2], r1, r0], (0, 0, 1))]
+    for pts, ud in faces:
+        fill(m, pts, reg, out=below, udir=ud, org=pts[0])
+    m.bar(r0, r1, 0.3, ridge_reg, CLASS[ridge_reg], sides=5)
+    for k, cc in enumerate(c):
+        rr = r0 if (k in (0, 3) if along == "x" else k in (0, 1)) else r1
+        m.bar(cc, rr, 0.26, ridge_reg, CLASS[ridge_reg], sides=4, w1=0.24)
+    for k in range(4):   # the eaves' edge and their underside
+        a, b = c[k], c[(k + 1) % 4]
+        m.face([(a[0], a[1] - 0.14, a[2]), (b[0], b[1] - 0.14, b[2]), b, a], fascia, out=below)
+    fill(m, [(ex0, ye - 0.14, ez0), (ex1, ye - 0.14, ez0), (ex1, ye - 0.14, ez1), (ex0, ye - 0.14, ez1)], "wood_dk",
+         out=((ex0 + ex1) / 2, y + 5.0, (ez0 + ez1) / 2), udir=(1, 0, 0))
+
+
+def roof_gable(m, x0, x1, z0, z1, y, rise, eave=0.45, verge=0.3, reg="tile", ridge_reg="tile_ridge", along="x", gable="plaster", fascia="wood_dk"):
+    """A pitched tile roof, its ridge along x (the gables on the x ends) or along z, the gable walls filled in `gable`."""
+    below = ((x0 + x1) / 2, y - 3.0, (z0 + z1) / 2)
+    if along == "x":
+        zc = (z0 + z1) / 2
+        ye = y - eave * rise / max((z1 - z0) / 2, 0.01)
+        a0, a1 = x0 - verge, x1 + verge
+        fill(m, [(a0, ye, z0 - eave), (a1, ye, z0 - eave), (a1, y + rise, zc), (a0, y + rise, zc)], reg, out=below, udir=(1, 0, 0))
+        fill(m, [(a1, ye, z1 + eave), (a0, ye, z1 + eave), (a0, y + rise, zc), (a1, y + rise, zc)], reg, out=below, udir=(-1, 0, 0))
+        m.bar((a0, y + rise + 0.03, zc), (a1, y + rise + 0.03, zc), 0.3, ridge_reg, CLASS[ridge_reg], sides=5)
+        for xx, o in ((x0, x0 + 1.0), (x1, x1 - 1.0)):
+            fill(m, [(xx, y, z0), (xx, y, z1), (xx, y + rise, zc)], gable, out=(o, y, zc), udir=(0, 0, 1))
+        for zz, s in ((z0 - eave, -1), (z1 + eave, 1)):
+            m.face([(a0, ye - 0.14, zz), (a1, ye - 0.14, zz), (a1, ye, zz), (a0, ye, zz)], fascia, out=below)
+        for xx in (a0, a1):   # the verge boards
+            m.bar((xx, ye - 0.05, z0 - eave), (xx, y + rise - 0.03, zc), 0.14, fascia, sides=4)
+            m.bar((xx, ye - 0.05, z1 + eave), (xx, y + rise - 0.03, zc), 0.14, fascia, sides=4)
+    else:
+        xc = (x0 + x1) / 2
+        ye = y - eave * rise / max((x1 - x0) / 2, 0.01)
+        a0, a1 = z0 - verge, z1 + verge
+        fill(m, [(x0 - eave, ye, a1), (x0 - eave, ye, a0), (xc, y + rise, a0), (xc, y + rise, a1)], reg, out=below, udir=(0, 0, -1))
+        fill(m, [(x1 + eave, ye, a0), (x1 + eave, ye, a1), (xc, y + rise, a1), (xc, y + rise, a0)], reg, out=below, udir=(0, 0, 1))
+        m.bar((xc, y + rise + 0.03, a0), (xc, y + rise + 0.03, a1), 0.3, ridge_reg, CLASS[ridge_reg], sides=5)
+        for zz, o in ((z0, z0 + 1.0), (z1, z1 - 1.0)):
+            fill(m, [(x0, y, zz), (x1, y, zz), (xc, y + rise, zz)], gable, out=(xc, y, o), udir=(1, 0, 0))
+        for xx in (x0 - eave, x1 + eave):
+            m.face([(xx, ye - 0.14, a0), (xx, ye - 0.14, a1), (xx, ye, a1), (xx, ye, a0)], fascia, out=below)
+        for zz in (a0, a1):
+            m.bar((x0 - eave, ye - 0.05, zz), (xc, y + rise - 0.03, zz), 0.14, fascia, sides=4)
+            m.bar((x1 + eave, ye - 0.05, zz), (xc, y + rise - 0.03, zz), 0.14, fascia, sides=4)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# what stands on and against a wall
+FRONT, BACK, LEFT, RIGHT = (0, -1), (0, 1), (-1, 0), (1, 0)
+
+
+def _on(face, along, y, off=0.0, at=0.0):
+    """A point on a wall: `face` its outward normal (x, z), `at` the wall's distance from the middle, `along` the place along it."""
+    if face[0] == 0:
+        return (along, y, face[1] * (at + off))
+    return (face[0] * (at + off), y, along)
+
+
+def box_on(m, face, at, along, y0, y1, hw, depth, reg, off=0.0):
+    """A box against a wall: centred at `along`, reaching hw each way along the wall and `depth` out from it (from `off`)."""
+    if face[0] == 0:
+        za, zb = face[1] * (at + off), face[1] * (at + off + depth)
+        box(m, along - hw, along + hw, y0, y1, min(za, zb), max(za, zb), reg)
+    else:
+        xa, xb = face[0] * (at + off), face[0] * (at + off + depth)
+        box(m, min(xa, xb), max(xa, xb), y0, y1, along - hw, along + hw, reg)
+
+
+def window(m, face, at, along, y, w=0.9, h=1.3, kind="grille"):
+    """A window in a wall: "grille" the turned wooden bars of a Spanish reja standing proud of the wall on a limewashed sill,
+    "shutter" an opening between two open shutters in the accent colour, "plain" a framed opening, "dark" a bare hole."""
+    c = _on(face, along, y, 0.0, at)
+    if kind == "grille":
+        decal(m, c, w, h, face, "window", 0.03)
+        decal(m, c, w + 0.04, h + 0.04, face, "grille", 0.22)
+        n = Vector((face[0], 0, face[1]))
+        r = Vector((0, 1, 0)).cross(n)
+        for sgn in (-1, 1):
+            p0 = Vector(c) + r * (sgn * (w / 2 + 0.02)) + n * 0.02
+            p1 = p0 + n * 0.2
+            m.face([p0 - Vector((0, h / 2, 0)), p1 - Vector((0, h / 2, 0)), p1 + Vector((0, h / 2, 0)), p0 + Vector((0, h / 2, 0))], "grille",
+                   out=Vector(c))
+        box_on(m, face, at, along, y - h / 2 - 0.16, y - h / 2 - 0.02, w / 2 + 0.1, 0.3, "white")
+        box_on(m, face, at, along, y + h / 2 + 0.02, y + h / 2 + 0.14, w / 2 + 0.12, 0.34, "wood_dk")
+        return
+    decal(m, c, w, h, face, "dark" if kind == "dark" else "window", 0.03)
+    if kind == "shutter":
+        n = Vector((face[0], 0, face[1]))
+        r = Vector((0, 1, 0)).cross(n)
+        for sgn in (-1, 1):
+            sc = Vector(c) + r * (sgn * (w * 0.75 + 0.03))
+            decal(m, tuple(sc), w / 2, h, face, "shutter", 0.06)
+    if kind != "dark":
+        box_on(m, face, at, along, y - h / 2 - 0.12, y - h / 2, w / 2 + 0.1, 0.12, "white")
+
+
+def door(m, face, at, along, w=1.5, h=2.5, reg="door", surround="white", step=True, arch=False):
+    """A door in a wall with its surround standing proud (stone or limewash), a step before it."""
+    decal(m, _on(face, along, h / 2, 0.0, at), w, h, face, reg, 0.04)
+    if surround:
+        for sgn in (-1, 1):
+            box_on(m, face, at, along + sgn * (w / 2 + 0.14), 0.0, h + 0.05, 0.14, 0.1, surround)
+        box_on(m, face, at, along, h + 0.02, h + 0.3, w / 2 + 0.32, 0.14, surround)
+        if arch:
+            box_on(m, face, at, along, h + 0.3, h + 0.48, w / 2 + 0.16, 0.1, surround)
+    if step:
+        box_on(m, face, at, along, -0.3, 0.14, w / 2 + 0.3, 0.5, "stone")
+
+
+def balcony(m, face, at, a0, a1, y, depth=0.95, roofed=False, rail="wood_dk"):
+    """A wooden balcony along a wall from a0 to a1 at the floor height y: beam ends under it, a floor, a rail on turned balusters,
+    `roofed` posts and a little tile pent roof over it."""
+    mid, hw = (a0 + a1) / 2, (a1 - a0) / 2
+    box_on(m, face, at, mid, y - 0.1, y, hw, depth, "wood")
+    n = int((a1 - a0) / 0.9) + 1
+    for k in range(n):
+        box_on(m, face, at, a0 + 0.12 + (a1 - a0 - 0.24) * k / max(n - 1, 1), y - 0.3, y - 0.1, 0.07, depth * 0.9, "wood_dk")
+    P = lambda al, yy, off: Vector(_on(face, al, yy, off, at))
+    top = y + 0.95
+    m.bar(P(a0, top, depth), P(a1, top, depth), 0.09, rail, sides=4)
+    m.bar(P(a0, top, 0.0), P(a0, top, depth), 0.09, rail, sides=4)
+    m.bar(P(a1, top, 0.0), P(a1, top, depth), 0.09, rail, sides=4)
+    nb = int((a1 - a0) / 0.28)
+    for k in range(nb + 1):
+        al = a0 + (a1 - a0) * k / nb
+        m.bar(P(al, y, depth), P(al, top, depth), 0.05, rail, sides=3)
+    for al in (a0, a1):
+        for k in (1, 2):
+            m.bar(P(al, y, depth * k / 3), P(al, top, depth * k / 3), 0.05, rail, sides=3)
+    if roofed:
+        ry = y + 2.25
+        for al in (a0, a1, mid):
+            m.bar(P(al, top, depth), P(al, ry, depth), 0.09, rail, sides=4)
+        e0, e1 = P(a0 - 0.15, ry - 0.05, depth + 0.25), P(a1 + 0.15, ry - 0.05, depth + 0.25)
+        w0, w1 = P(a0 - 0.15, ry + 0.45, 0.0), P(a1 + 0.15, ry + 0.45, 0.0)
+        ud = (e1 - e0).normalized()
+        fill(m, [e0, e1, w1, w0], "tile", out=P(mid, y, depth / 2), udir=tuple(ud))
+        m.face([e0 - Vector((0, 0.1, 0)), e1 - Vector((0, 0.1, 0)), e1, e0], "wood_dk", out=P(mid, y, 0.0))
+        fill(m, [e0 - Vector((0, 0.1, 0)), e1 - Vector((0, 0.1, 0)), w1 - Vector((0, 0.1, 0)), w0 - Vector((0, 0.1, 0))], "wood_dk",
+             out=P(mid, ry + 3.0, depth / 2), udir=tuple(ud))
+
+
+def vine(m, face, at, a0, a1, y0, y1, seed=1, bloom=True):
+    """A climber on a wall (bougainvillea): ragged patches of leaf, some in flower, a little proud of the wall."""
+    rng = np.random.default_rng(seed)
+    n = Vector((face[0], 0, face[1]))
+    r = Vector((0, 1, 0)).cross(n)
+    k = int((a1 - a0) * (y1 - y0) / 0.9) + 3
+    for i in range(k):
+        t = rng.uniform(0, 1)
+        al = lerp(a0, a1, rng.uniform(0, 1))
+        yy = lerp(y0, y1, t ** 0.7)
+        s = rng.uniform(0.45, 0.9) * (1.0 - 0.3 * t)
+        c = Vector(_on(face, al, yy, 0.05 + 0.05 * rng.uniform(), at))
+        ang = rng.uniform(0, math.pi)
+        reg = "bloom" if bloom and rng.uniform() < 0.4 and t > 0.25 else "vine"
+        pts = [c + (r * math.cos(ang + q * math.pi / 2.5) + Vector((0, 1, 0)) * math.sin(ang + q * math.pi / 2.5)) * s * (0.75 + 0.25 * ((q * 7 + i) % 3) / 2)
+               for q in range(5)]
+        ids = [m.v(q, reg, 0.5 + 0.45 * math.cos(j * 1.2566), 0.5 + 0.45 * math.sin(j * 1.2566)) for j, q in enumerate(pts)]
+        if (m.p[ids[1]] - m.p[ids[0]]).cross(m.p[ids[2]] - m.p[ids[0]]).dot(n) < 0:
+            ids = ids[::-1]
+        for j in range(1, 4):
+            m.tri(ids[0], ids[j], ids[j + 1])
+    m.chain([_on(face, (a0 + a1) / 2 + 0.2, 0.0, 0.05, at), _on(face, (a0 + a1) / 2 - 0.1, (y0 + y1) * 0.35, 0.06, at),
+             _on(face, (a0 + a1) / 2 + 0.15, y0 + 0.2, 0.06, at)], 0.09, "wood_dk", sides=3, w1=0.04)
+
+
+def pot(m, at, r=0.26, h=0.55, plant=True):
+    """A clay jar by a door, something green in it."""
+    lathe(m, at, [(r * 0.6, 0.0), (r, h * 0.45), (r * 0.8, h * 0.85), (r * 0.9, h)], 7, "clay")
+    if plant:
+        lathe(m, (at[0], at[1] + h, at[2]), [(r * 0.8, 0.0), (r * 1.5, 0.3), (r * 0.9, 0.62), (0.0, 0.8)], 6, "vine")
+    else:
+        lathe(m, (at[0], at[1] + h, at[2]), [(r * 0.9, 0.0), (0.0, -0.04)], 7, "dark")
+
+
+def spout(m, face, at, along, y, ln=0.55):
+    """A clay water spout through a parapet (a flat roof's drain)."""
+    a = Vector(_on(face, along, y, -0.05, at))
+    b = Vector(_on(face, along, y - 0.08, ln, at))
+    m.bar(a, b, 0.13, "clay", sides=4, w1=0.1)
+
+
+SKIRT = 1.2   # the foot goes this far on down into the board (a house on a slope never floats)
+
+
+def shell(m, x0, x1, z0, z1, h, reg="plaster", dado="trim", dado_h=0.85, cornice="white", y0=0.0):
+    """A house's four walls from the ground to h: plaster laid by the metre, a painted dado, a limewashed cornice under the eaves."""
+    ctr = ((x0 + x1) / 2, h / 2, (z0 + z1) / 2)
+    cs = [((x0, z0), (x1, z0)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, z0)), ((x1, z0), (x1, z1))]
+    for a, b in cs:
+        wall(m, a, b, y0 - (SKIRT if y0 == 0.0 else 0.0), h, reg, ctr)
+    e = 0.035
+    if dado and y0 == 0.0:
+        for a, b in [((x0 - e, z0 - e), (x1 + e, z0 - e)), ((x1 + e, z1 + e), (x0 - e, z1 + e)), ((x0 - e, z1 + e), (x0 - e, z0 - e)),
+                     ((x1 + e, z0 - e), (x1 + e, z1 + e))]:
+            wall(m, a, b, -SKIRT, dado_h, dado, ctr)
+        flat(m, x0 - e, x1 + e, z0 - e, z1 + e, dado_h, dado, True)
+    if cornice:
+        c = 0.09
+        for a, b in [((x0 - c, z0 - c), (x1 + c, z0 - c)), ((x1 + c, z1 + c), (x0 - c, z1 + c)), ((x0 - c, z1 + c), (x0 - c, z0 - c)),
+                     ((x1 + c, z0 - c), (x1 + c, z1 + c))]:
+            wall(m, a, b, h - 0.34, h - 0.07, cornice, ctr)
+        fill(m, [(x0 - c, h - 0.34, z0 - c), (x1 + c, h - 0.34, z0 - c), (x1 + c, h - 0.34, z1 + c), (x0 - c, h - 0.34, z1 + c)], cornice,
+             out=(ctr[0], h + 2.0, ctr[2]), udir=(1, 0, 0))
+
+
+def parapet(m, x0, x1, z0, z1, y, h=0.7, t=0.3, reg="plaster", cap="white", deck="azotea", finials=True):
+    """A flat roof (azotea): its deck, a parapet round it capped in limewash, little finials on the corners."""
+    flat(m, x0, x1, z0, z1, y, deck, True)
+    ctr = ((x0 + x1) / 2, y, (z0 + z1) / 2)
+    for a, b in [((x0, z0), (x1, z0)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, z0)), ((x1, z0), (x1, z1))]:
+        wall(m, a, b, y - 0.05, y + h, reg, ctr)
+    xi0, xi1, zi0, zi1 = x0 + t, x1 - t, z0 + t, z1 - t
+    for a, b in [((xi0, zi0), (xi1, zi0)), ((xi1, zi1), (xi0, zi1)), ((xi0, zi1), (xi0, zi0)), ((xi1, zi0), (xi1, zi1))]:
+        mx, mz = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        wall(m, a, b, y, y + h, reg, (mx + (mx - ctr[0]) * 5.0, y, mz + (mz - ctr[2]) * 5.0))   # (the inner face looks in)
+    c = 0.05
+    for (ax0, ax1, az0, az1) in ((x0 - c, x1 + c, z0 - c, z0 + t + c), (x0 - c, x1 + c, z1 - t - c, z1 + c), (x0 - c, x0 + t + c, z0 + t, z1 - t),
+                                 (x1 - t - c, x1 + c, z0 + t, z1 - t)):
+        box(m, ax0, ax1, y + h, y + h + 0.1, az0, az1, cap)
+    if finials:
+        for fx, fz in ((x0 + t / 2, z0 + t / 2), (x1 - t / 2, z0 + t / 2), (x1 - t / 2, z1 - t / 2), (x0 + t / 2, z1 - t / 2)):
+            lathe(m, (fx, y + h + 0.1, fz), [(0.2, 0.0), (0.2, 0.18), (0.1, 0.3), (0.16, 0.44), (0.0, 0.62)], 5, cap)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# the Spanish town (new_spain, tierra_firme): limewashed masonry, barrel tile, wooden balconies and window cages, flat azoteas
+def casa(m, w, d, storeys=1, roof="hip", seed=0, balc=False, along="x", rise=None, wall_h=None):
+    """A town house: w wide on the street (x), d deep. The door and the windows of the front in a row, a reja or shutters at each;
+    two storeys take a balcony over the door; a climber or jars by the door as the seed has it."""
+    rng = np.random.default_rng(seed)
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    h = wall_h or (3.5 if storeys == 1 else 6.3)
+    shell(m, x0, x1, z0, z1, h)
+    hw, hd = w / 2, d / 2
+    bays = max(2, int(w / 2.3))
+    xs = [x0 + w * (k + 0.5) / bays for k in range(bays)]
+    dk = int(rng.integers(0, bays)) if bays > 2 else int(rng.integers(0, 2))
+    kind = "grille" if rng.uniform() < 0.6 else "shutter"
+    for k, x in enumerate(xs):
+        if k == dk:
+            door(m, FRONT, hd, x, 1.5, 2.55, "door" if rng.uniform() < 0.6 else "door_p", arch=storeys > 1)
+        else:
+            window(m, FRONT, hd, x, 1.75, 0.95, 1.45, kind)
+        if storeys > 1:
+            if balc and k == dk:
+                decal(m, _on(FRONT, x, 3.55 + 1.1, 0.0, hd), 1.2, 2.2, FRONT, "door_p", 0.04)
+            else:
+                window(m, FRONT, hd, x, 4.65, 0.9, 1.3, "shutter")
+    if storeys > 1 and balc:
+        b0, b1 = max(x0 + 0.3, xs[dk] - 1.7), min(x1 - 0.3, xs[dk] + 1.7)
+        balcony(m, FRONT, hd, b0, b1, 3.5, roofed=rng.uniform() < 0.5)
+    for face, half, ln in ((LEFT, hw, d), (RIGHT, hw, d), (BACK, hd, w)):
+        n = max(1, int(ln / 3.2))
+        for k in range(n):
+            al = -ln / 2 + ln * (k + 0.5) / n
+            if rng.uniform() < 0.75:
+                window(m, face, half, al, 1.8, 0.8, 1.2, "shutter" if rng.uniform() < 0.5 else "grille")
+            if storeys > 1 and rng.uniform() < 0.8:
+                window(m, face, half, al, 4.65, 0.8, 1.2, "shutter")
+    if rng.uniform() < 0.5:
+        door(m, BACK, hd, rng.uniform(-w / 4, w / 4), 1.1, 2.2, "door", surround=None, step=False)
+    if roof == "hip":
+        roof_hip(m, x0, x1, z0, z1, h, rise or min(w, d) * 0.3, along=along)
+    elif roof == "gable":
+        roof_gable(m, x0, x1, z0, z1, h, rise or (d if along == "x" else w) * 0.3, along=along)
+    else:
+        parapet(m, x0, x1, z0, z1, h)
+        for face, half, ln in ((LEFT, hw, d), (RIGHT, hw, d)):
+            spout(m, face, half, rng.uniform(-ln / 3, ln / 3), h - 0.05)
+    side = LEFT if rng.uniform() < 0.5 else RIGHT
+    if rng.uniform() < 0.55:
+        vine(m, side, hw, -d / 2 + 0.3, -d / 2 + 0.3 + min(d - 0.6, 3.2), 0.3, h - 0.5, seed=seed + 5)
+    if rng.uniform() < 0.7:
+        pot(m, (xs[dk] + (1.25 if dk < bays - 1 else -1.25), 0.0, -hd - 0.38))
+    if rng.uniform() < 0.4:
+        pot(m, (xs[dk] - (1.2 if dk > 0 else -1.6), 0.0, -hd - 0.36), 0.2, 0.45)
+
+
+def b_house_hip_s(m):
+    casa(m, 7.0, 7.0, 1, "hip", seed=3, rise=2.5, wall_h=3.9)
+
+
+def b_house_hip_m(m):
+    casa(m, 9.0, 9.0, 2, "hip", seed=7, balc=True, rise=2.4)
+
+
+def b_house_gable_s(m):
+    casa(m, 8.0, 6.2, 1, "gable", seed=11, rise=2.3, wall_h=3.8)
+
+
+def b_house_gable_m(m):
+    casa(m, 10.0, 7.2, 2, "gable", seed=14, balc=True, rise=2.2)
+
+
+def b_house_flat_s(m):
+    casa(m, 7.6, 6.4, 1, "flat", seed=21, wall_h=3.2)
+
+
+def b_house_flat_m(m):
+    casa(m, 10.6, 7.8, 1, "flat", seed=25, wall_h=3.5)
+
+
+
+def b_house_gable_l(m):
+    casa(m, 13.0, 8.0, 2, "gable", seed=31, balc=True, rise=2.2)
+
+
+def spandrel(m, P, arc, e0, e1, spring, top, reg, look):
+    """The wall round an arch's head: between the arc's points (along, y), the lines e0 and e1 either side, the spring line and
+    `top`; P(along, y) the wall's point; fans from the two upper corners, facing away from `look`."""
+    half = len(arc) // 2
+    cx = (e0 + e1) / 2
+    for corner, pts in (((e0, top), [(e0, spring)] + arc[:half + 1] + [(cx, top)]), ((e1, top), [(cx, top)] + arc[half:] + [(e1, spring)])):
+        for k in range(len(pts) - 1):
+            tri3 = [corner, pts[k], pts[k + 1]]
+            if abs((tri3[1][0] - tri3[0][0]) * (tri3[2][1] - tri3[0][1]) - (tri3[2][0] - tri3[0][0]) * (tri3[1][1] - tri3[0][1])) < 1e-7:
+                continue
+            ids = [m.v(P(al, yy), reg, 0.1 + 0.5 * (al - e0) / max(e1 - e0, 1e-6), 0.1 + 0.5 * (yy - spring) / max(top - spring, 1e-6)) for al, yy in tri3]
+            nn = (m.p[ids[1]] - m.p[ids[0]]).cross(m.p[ids[2]] - m.p[ids[0]])
+            cen = (m.p[ids[0]] + m.p[ids[1]] + m.p[ids[2]]) / 3
+            if nn.dot(cen - Vector(look)) < 0:
+                ids = ids[::-1]
+            m.tri(*ids)
+
+
+def arcade(m, face, at, a0, a1, y0, spring, top, n, reg="plaster", t=0.45, pier=0.55, inner="plaster", floor="floor"):
+    """An arcade (portales) along a wall line: n round arches on piers from a0 to a1, the screen t thick standing at `at`, its
+    face from the spring line up to `top` cut round the arches; the walk behind it floored. The wall behind is the caller's."""
+    bay = (a1 - a0) / n
+    r = (bay - pier) / 2
+    P = lambda al, yy, off: Vector(_on(face, al, yy, off, at))
+    outp = P((a0 + a1) / 2, (y0 + top) / 2, -5.0)
+    seg = 6
+    for k in range(n + 1):   # the piers
+        al = a0 + bay * k
+        hw = pier / 2 if 0 < k < n else pier / 2
+        lo, hi = max(a0, al - hw), min(a1, al + hw)
+        if face[0] == 0:
+            za, zb = face[1] * (at - t), face[1] * at
+            block(m, lo, hi, y0 - (SKIRT if y0 == 0.0 else 0), spring, min(za, zb), max(za, zb), reg, size=(3.0, 3.0))
+            box(m, lo - 0.05, hi + 0.05, spring - 0.14, spring, min(za, zb) - 0.05, max(za, zb) + 0.05, "white")
+        else:
+            xa, xb = face[0] * (at - t), face[0] * at
+            block(m, min(xa, xb), max(xa, xb), y0 - (SKIRT if y0 == 0.0 else 0), spring, lo, hi, reg, size=(3.0, 3.0))
+            box(m, min(xa, xb) - 0.05, max(xa, xb) + 0.05, spring - 0.14, spring, lo - 0.05, hi + 0.05, "white")
+    for k in range(n):       # the arches: the face above each, its soffit, the back
+        c = a0 + bay * (k + 0.5)
+        arc = [(c - r * math.cos(math.pi * q / seg), spring + r * math.sin(math.pi * q / seg)) for q in range(seg + 1)]
+        e0, e1 = a0 + bay * k, a0 + bay * (k + 1)
+        for off, look in ((0.0, outp), (-t, P(c, spring, 5.0))):
+            spandrel(m, lambda al, yy, off=off: P(al, yy, off), arc, e0, e1, spring, top, reg, look)
+        for q in range(seg):
+            (u0, v0), (u1, v1) = arc[q], arc[q + 1]
+            m.face([P(u0, v0, 0.0), P(u1, v1, 0.0), P(u1, v1, -t), P(u0, v0, -t)], "white", out=P(c, spring + r + 3.0, -t / 2))
+    # the top of the screen and the walk's floor
+    if face[0] == 0:
+        za, zb = face[1] * (at - t), face[1] * at
+        flat(m, a0, a1, min(za, zb), max(za, zb), top, reg, True)
+    else:
+        xa, xb = face[0] * (at - t), face[0] * at
+        flat(m, min(xa, xb), max(xa, xb), a0, a1, top, reg, True)
+
+
+def flag(m, at, h=4.0, w=1.6, hg=1.0, reg="trim"):
+    """A staff and a flag in the accent colour (flying toward -x)."""
+    C.banner(m, at, h, w, hg, reg=reg, mask=ACCENT, pole="wood_dk", fin="gold", tails=0)
+
+
+def b_governor(m):              # the governor's house: an arcade on the plaza, a gallery over it, a flat roof behind a parapet, the arms over the door
+    w, d, h = 19.0, 13.0, 7.0
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2 + 2.6, d / 2
+    shell(m, x0, x1, z0, z1, h)
+    # the arcade stands 2.6 m before the front wall; its roof is the gallery's floor
+    fz = -z0
+    arcade(m, FRONT, d / 2, x0, x1, 0.0, 2.5, 3.55, 7)
+    flat(m, x0, x1, -d / 2, z0, 0.12, "floor", True)
+    flat(m, x0, x1, -d / 2, z0, 3.55, "floor", True)
+    flat(m, x0, x1, -d / 2 + 0.45, z0, 3.42, "wood_dk", False)
+    for k in range(8):
+        x = x0 + 0.3 + (w - 0.6) * k / 7
+        box(m, x - 0.09, x + 0.09, 3.24, 3.42, -d / 2 + 0.45, z0, "wood_dk")
+    for sgn in (-1, 1):   # the arcade's ends
+        wall(m, (sgn * w / 2, -d / 2), (sgn * w / 2, z0), -SKIRT, 3.55, "plaster", (0, 2, -d / 2 + 1.3))
+    # the gallery: posts, a rail, a tile pent roof against the wall
+    P = lambda x, y, off: Vector((x, y, -d / 2 + off))
+    for k in range(8):
+        x = x0 + 0.2 + (w - 0.4) * k / 7
+        m.bar(P(x, 3.55, 0.2), P(x, 6.0, 0.2), 0.16, "wood_dk", sides=4)
+    m.bar(P(x0 + 0.2, 4.5, 0.2), P(x1 - 0.2, 4.5, 0.2), 0.1, "wood_dk", sides=4)
+    nb = int(w / 0.35)
+    for k in range(nb + 1):
+        x = x0 + 0.2 + (w - 0.4) * k / nb
+        m.bar(P(x, 3.55, 0.2), P(x, 4.5, 0.2), 0.05, "wood_dk", sides=3)
+    e0, e1 = P(x0 - 0.2, 5.95, -0.25), P(x1 + 0.2, 5.95, -0.25)
+    w0, w1 = Vector((x0 - 0.2, 6.75, z0)), Vector((x1 + 0.2, 6.75, z0))
+    fill(m, [e0, e1, w1, w0], "tile", out=(0, 3, -d / 2 + 1.3), udir=(1, 0, 0))
+    m.face([e0 - Vector((0, 0.12, 0)), e1 - Vector((0, 0.12, 0)), e1, e0], "wood_dk", out=(0, 5, 0))
+    fill(m, [e0 - Vector((0, 0.1, 0)), e1 - Vector((0, 0.1, 0)), w1 - Vector((0, 0.1, 0)), w0 - Vector((0, 0.1, 0))], "wood_dk", out=(0, 12, -d / 2 + 1.3),
+         udir=(1, 0, 0))
+    # the front wall behind: the great door, windows, doors onto the gallery
+    xs = [x0 + w * (k + 0.5) / 7 for k in range(7)]
+    for k, x in enumerate(xs):
+        if k == 3:
+            door(m, FRONT, -z0, x, 2.0, 3.0, "door", surround="stone", arch=True)
+        else:
+            window(m, FRONT, -z0, x, 1.8, 1.0, 1.5, "grille")
+        decal(m, (x, 4.7, z0), 1.15, 2.2, FRONT, "door_p", 0.04)
+    # the arms over the middle arch, the flag on the roof
+    box(m, -0.55, 0.55, 3.75, 4.95, -d / 2 - 0.08, -d / 2 + 0.02, "stone")
+    lathe(m, (0.0, 4.35, -d / 2 - 0.1), [(0.0, -0.3), (0.3, -0.1), (0.3, 0.2), (0.0, 0.3)], 6, "gold", sx=1.0, sz=0.2)
+    parapet(m, x0, x1, z0, z1, h, h=0.8)
+    for face, half, ln in ((LEFT, w / 2, d), (RIGHT, w / 2, d), (BACK, z1, w)):
+        n = max(2, int(ln / 3.4))
+        for k in range(n):
+            al = (-ln / 2 if face != BACK else -w / 2) + ln * (k + 0.5) / n
+            if face != BACK:
+                al = z0 + (z1 - z0) * (k + 0.5) / n
+            window(m, face, half, al, 1.9, 0.9, 1.4, "grille")
+            window(m, face, half, al, 4.9, 0.9, 1.4, "shutter")
+        if face != BACK:
+            spout(m, face, half, 0.0, h - 0.05)
+    # a mirador on the roof (the look-out) and the staff
+    block(m, x1 - 4.2, x1 - 0.8, h, h + 2.6, z1 - 4.0, z1 - 0.8, "plaster")
+    roof_hip(m, x1 - 4.2, x1 - 0.8, z1 - 4.0, z1 - 0.8, h + 2.6, 1.1, eave=0.35)
+    for fz_ in (z1 - 4.0,):
+        window(m, FRONT, -fz_, x1 - 2.5, h + 1.4, 0.9, 1.2, "shutter")
+    window(m, LEFT, -(x1 - 4.2), z1 - 2.4, h + 1.4, 0.9, 1.2, "shutter")
+    flag(m, (-w / 2 + 1.2, h + 0.8, z0 + 1.0), 4.2, 2.0, 1.2)
+    vine(m, LEFT, w / 2, z0 + 0.5, z0 + 4.5, 0.3, 5.5, seed=77)
+
+
+def buttress(m, face, at, along, h, w=0.9, depth=1.1, reg="plaster"):
+    """A buttress against a wall: a pier whose face slopes back to the wall at its head, a tile cap on the slope."""
+    P = lambda al, yy, off: Vector(_on(face, al, yy, off, at))
+    a0, a1 = along - w / 2, along + w / 2
+    hs = h * 0.72
+    look = P(along, h / 2, -3.0)
+    m.face([P(a0, -SKIRT, depth), P(a1, -SKIRT, depth), P(a1, hs, depth), P(a0, hs, depth)], reg, uvs=C._win(np.random.default_rng(int(along * 13) % 99)), out=look)
+    for al in (a0, a1):
+        ids = [m.v(P(al, -SKIRT, 0.0), reg, 0.1, 0.1), m.v(P(al, -SKIRT, depth), reg, 0.4, 0.1), m.v(P(al, hs, depth), reg, 0.4, 0.5), m.v(P(al, h, 0.0), reg, 0.1, 0.6)]
+        cen = (P(al, 0, 0) + P(al, hs, depth)) / 2
+        nn = (m.p[ids[1]] - m.p[ids[0]]).cross(m.p[ids[2]] - m.p[ids[0]])
+        if nn.dot(cen - P(along, h / 2, depth / 2)) < 0:
+            ids = ids[::-1]
+        m.quad(*ids)
+    fill(m, [P(a0 - 0.06, hs, depth + 0.06), P(a1 + 0.06, hs, depth + 0.06), P(a1 + 0.06, h + 0.05, 0.0), P(a0 - 0.06, h + 0.05, 0.0)], "tile", out=look,
+         udir=tuple((P(a1, 0, 0) - P(a0, 0, 0)).normalized()), size=(1.2, 1.5))
+
+
+def dome(m, ctr, r, reg="plaster", n=10, lantern=True, cross=True, drum=0.0):
+    """A little masonry dome (a media naranja): a low drum, the cap, a lantern and a cross."""
+    cx, cy, cz = ctr
+    prof = [(r, 0.0), (r, drum)] + [(r * math.cos(a), drum + r * 0.92 * math.sin(a)) for a in [math.pi / 2 * q / 5 for q in range(1, 6)]]
+    lathe(m, ctr, prof, n, reg)
+    top = cy + drum + r * 0.92
+    if lantern:
+        lathe(m, (cx, top - 0.05, cz), [(r * 0.2, 0.0), (r * 0.2, r * 0.3), (r * 0.26, r * 0.32), (0.0, r * 0.5)], 6, "white")
+        top += r * 0.5
+    if cross:
+        m.bar((cx, top - 0.05, cz), (cx, top + 1.3, cz), 0.1, "iron", sides=4)
+        m.bar((cx - 0.4, top + 0.85, cz), (cx + 0.4, top + 0.85, cz), 0.1, "iron", sides=4)
+
+
+def b_church(m):                # the parish church: a long nave under tile, buttresses, a bell tower with a small dome, a curved gable over the west door
+    L, W, h = 25.0, 9.0, 8.0
+    x0, x1, z0, z1 = -L / 2 + 1.5, L / 2 - 1.5, -W / 2, W / 2
+    shell(m, x0, x1, z0, z1, h, dado=None)
+    roof_gable(m, x0, x1, z0, z1, h, 3.0, eave=0.4, verge=0.0, along="x")
+    for k in range(4):
+        x = x0 + 3.2 + (x1 - x0 - 6.4) * k / 3
+        for face in (FRONT, BACK):
+            buttress(m, face, W / 2, x, h - 0.6)
+    for k in range(3):
+        x = x0 + 3.2 + (x1 - x0 - 6.4) * (k + 0.5) / 3
+        for face in (FRONT, BACK):
+            decal(m, _on(face, x, 5.6, 0.0, W / 2), 0.9, 2.0, face, "arch", 0.04)
+    door(m, FRONT, W / 2, x0 + 3.2 + (x1 - x0 - 6.4) * 0.5, 1.8, 2.9, "door", surround="stone", arch=True)
+    # the west front (at -x): a wall risen into a curved gable with the bells' openings, the great door, a round window
+    fx = x0 - 0.5
+    block(m, fx, x0 + 0.1, -SKIRT, h + 1.0, z0 - 0.4, z1 + 0.4, "plaster")
+    prof = [(-W / 2 - 0.4, h + 1.0), (-W / 2 + 0.6, h + 1.3), (-W / 2 + 1.3, h + 2.6), (-1.4, h + 3.0), (-1.0, h + 4.4), (0.0, h + 4.9), (1.0, h + 4.4), (1.4, h + 3.0),
+            (W / 2 - 1.3, h + 2.6), (W / 2 - 0.6, h + 1.3), (W / 2 + 0.4, h + 1.0)]
+    for k in range(len(prof) - 1):
+        (za, ya), (zb, yb) = prof[k], prof[k + 1]
+        for xx, look in ((fx, (fx + 3.0, h, 0)), (x0 + 0.1, (fx - 3.0, h, 0))):
+            m.face([(xx, h + 1.0, za), (xx, h + 1.0, zb), (xx, yb, zb), (xx, ya, za)], "plaster", uvs=C._win(np.random.default_rng(k)), out=look)
+        m.face([(fx - 0.05, ya, za), (fx - 0.05, yb, zb), (x0 + 0.15, yb, zb), (x0 + 0.15, ya, za)], "white", out=(fx, h, 0))
+    decal(m, (fx, 1.7, 0.0), 2.4, 3.4, LEFT, "door", 0.05)
+    for sgn in (-1, 1):
+        box(m, fx - 0.3, fx, -0.2, 4.2, sgn * 1.55 - 0.22, sgn * 1.55 + 0.22, "stone")
+    box(m, fx - 0.34, fx, 3.5, 4.1, -2.0, 2.0, "stone")
+    lathe(m, (fx - 0.06, 5.9, 0.0), [(0.0, 0.0), (0.75, 0.0), (0.75, 0.05), (0.0, 0.06)], 10, "dark", sx=0.05, sz=1.0) if False else None
+    decal(m, (fx, 5.9, 0.0), 1.3, 1.3, LEFT, "dark", 0.05)
+    for zz in (-0.0,):
+        decal(m, (fx, h + 3.4, zz), 0.9, 1.4, LEFT, "dark", 0.05)
+        lathe(m, (fx - 0.12, h + 3.0, zz), [(0.0, 0.62), (0.2, 0.55), (0.3, 0.2), (0.38, 0.0), (0.0, 0.0)], 6, "bronze")
+    m.bar((fx - 0.02, h + 4.85, 0.0), (fx - 0.02, h + 6.3, 0.0), 0.1, "iron", sides=4)
+    m.bar((fx - 0.02, h + 5.8, -0.42), (fx - 0.02, h + 5.8, 0.42), 0.1, "iron", sides=4)
+    box(m, fx - 1.6, fx, -0.3, 0.16, -2.4, 2.4, "stone")
+    box(m, fx - 2.2, fx - 1.6, -0.3, 0.08, -2.9, 2.9, "stone")
+    # the bell tower on the street side of the west front
+    tw, th = 4.6, 14.0
+    tx0, tx1, tz0, tz1 = fx - 0.3, fx - 0.3 + tw, z0 - 0.4 - tw + 0.6, z0 - 0.4 + 0.6
+    block(m, tx0, tx1, -SKIRT, th, tz0, tz1, "plaster")
+    for yb_ in (th - 3.4, th - 0.25):
+        for a, b in [((tx0 - 0.1, tz0 - 0.1), (tx1 + 0.1, tz0 - 0.1)), ((tx1 + 0.1, tz1 + 0.1), (tx0 - 0.1, tz1 + 0.1)), ((tx0 - 0.1, tz1 + 0.1), (tx0 - 0.1, tz0 - 0.1)),
+                     ((tx1 + 0.1, tz0 - 0.1), (tx1 + 0.1, tz1 + 0.1))]:
+            wall(m, a, b, yb_, yb_ + 0.28, "white", ((tx0 + tx1) / 2, th, (tz0 + tz1) / 2))
+    tcx, tcz = (tx0 + tx1) / 2, (tz0 + tz1) / 2
+    for face, half, al in ((FRONT, -tz0, tcx), (BACK, tz1, tcx), (LEFT, -tx0, tcz), (RIGHT, tx1, tcz)):
+        decal(m, _on(face, al, th - 1.7, 0.0, half), 1.3, 2.3, face, "arch", 0.05)
+        decal(m, _on(face, al, 5.0, 0.0, half), 0.5, 1.1, face, "dark", 0.04)
+    for (bx, bz) in ((tx0 - 0.1, tcz), (tcx, tz0 - 0.1)):
+        lathe(m, (bx, th - 2.2, bz), [(0.0, 0.7), (0.22, 0.62), (0.34, 0.22), (0.44, 0.0), (0.0, 0.0)], 6, "bronze")
+    dome(m, (tcx, th + 0.03, tcz), tw / 2 - 0.5, "tile", drum=0.5, lantern=True, cross=True)
+    for fx_, fz_ in ((tx0 + 0.3, tz0 + 0.3), (tx1 - 0.3, tz0 + 0.3), (tx1 - 0.3, tz1 - 0.3), (tx0 + 0.3, tz1 - 0.3)):
+        lathe(m, (fx_, th, fz_), [(0.26, 0.0), (0.26, 0.3), (0.12, 0.5), (0.2, 0.7), (0.0, 1.0)], 5, "white")
+    # the apse at the east end, lower, and the sacristy behind
+    ah = h - 1.6
+    apse = [(x1, z0 + 1.0), (x1 + 1.8, z0 + 2.0), (x1 + 2.5, 0.0), (x1 + 1.8, z1 - 2.0), (x1, z1 - 1.0)]
+    for k in range(len(apse) - 1):
+        wall(m, apse[k], apse[k + 1], -SKIRT, ah, "plaster", (x1 - 2.0, 3, 0))
+        fill(m, [(apse[k][0], ah, apse[k][1]), (apse[k + 1][0], ah, apse[k + 1][1]), (x1, ah + 1.8, 0.0)], "tile", out=(x1, 0, 0),
+             udir=(apse[k + 1][0] - apse[k][0], 0, apse[k + 1][1] - apse[k][1]))
+    block(m, x1 - 6.0, x1 - 1.0, -SKIRT, 3.6, z1, z1 + 3.2, "plaster")
+    fill(m, [(x1 - 6.3, 3.5, z1 + 3.5), (x1 - 0.7, 3.5, z1 + 3.5), (x1 - 0.7, 4.9, z1), (x1 - 6.3, 4.9, z1)], "tile", out=(x1 - 3.5, 0, z1 + 1.5), udir=(1, 0, 0))
+    window(m, BACK, z1 + 3.2, x1 - 3.5, 1.9, 0.8, 1.2, "grille")
+    vine(m, BACK, W / 2, x0 + 1.0, x0 + 5.0, 0.3, 5.0, seed=91)
+
+
+def b_tavern(m):                # the tavern: two storeys, a long balcony, the sign on its bracket, casks and a bench at the door
+    w, d, h = 11.4, 8.6, 6.2
+    casa(m, w, d, 2, "gable", seed=42, balc=False, rise=2.5)
+    balcony(m, FRONT, d / 2, -w / 2 + 0.4, w / 2 - 0.4, 3.45, roofed=True)
+    m.bar((w / 2 - 0.3, 3.0, -d / 2), (w / 2 - 0.3, 3.0, -d / 2 - 1.5), 0.08, "iron", sides=4)
+    box(m, w / 2 - 0.36, w / 2 - 0.24, 2.0, 2.9, -d / 2 - 1.45, -d / 2 - 0.45, "trim")
+    C.cask(m, (-w / 2 + 0.9, 0.0, -d / 2 - 0.75), 0.42, 1.0)
+    C.cask(m, (-w / 2 + 1.9, 0.0, -d / 2 - 0.7), 0.42, 1.0)
+    C.cask(m, (-w / 2 + 1.4, 0.0, -d / 2 - 1.6), 0.36, 0.9, lying=True, yaw=0.3)
+    box(m, 1.6, 3.6, 0.38, 0.48, -d / 2 - 0.85, -d / 2 - 0.45, "wood")
+    for x in (1.75, 3.45):
+        box(m, x - 0.06, x + 0.06, 0.0, 0.38, -d / 2 - 0.82, -d / 2 - 0.48, "wood_dk")
+
+
+def awning(m, face, at, a0, a1, y, depth=1.6, drop=0.55, reg="awning", posts=True):
+    """A cloth awning out from a wall on two posts."""
+    P = lambda al, yy, off: Vector(_on(face, al, yy, off, at))
+    ud = tuple((P(a1, 0, 0) - P(a0, 0, 0)).normalized())
+    fill(m, [P(a0, y - drop, depth), P(a1, y - drop, depth), P(a1, y, 0.02), P(a0, y, 0.02)], reg, out=P((a0 + a1) / 2, 0, depth / 2), udir=ud, size=(1.0, 1.0))
+    fill(m, [P(a0, y - drop - 0.01, depth), P(a1, y - drop - 0.01, depth), P(a1, y - 0.01, 0.02), P(a0, y - 0.01, 0.02)], reg,
+         out=P((a0 + a1) / 2, y + 4, depth / 2), udir=ud, size=(1.0, 1.0))
+    fill(m, [P(a0, y - drop - 0.3, depth), P(a1, y - drop - 0.3, depth), P(a1, y - drop, depth), P(a0, y - drop, depth)], reg, out=P((a0 + a1) / 2, y, 0), udir=ud,
+         size=(1.0, 1.0))
+    if posts:
+        for al in (a0 + 0.08, a1 - 0.08):
+            m.bar(P(al, 0.0, depth - 0.05), P(al, y - drop, depth - 0.05), 0.09, "wood_dk", sides=4)
+
+
+def goods(m, at, seed=0, n=4, spread=1.0):
+    """Baskets, jars and sacks set out for sale."""
+    rng = np.random.default_rng(seed)
+    for k in range(n):
+        x, z = at[0] + rng.uniform(-spread, spread), at[2] + rng.uniform(-0.3, 0.3)
+        kind = int(rng.integers(0, 3))
+        if kind == 0:
+            lathe(m, (x, at[1], z), [(0.2, 0.0), (0.3, 0.28)], 7, "rope")
+            lathe(m, (x, at[1] + 0.28, z), [(0.3, 0.0), (0.18, 0.12), (0.0, 0.16)], 7, ("gold", "clay", "vine", "bloom")[int(rng.integers(0, 4))])
+        elif kind == 1:
+            pot(m, (x, at[1], z), 0.2, 0.42, plant=False)
+        else:
+            lathe(m, (x, at[1], z), [(0.26, 0.0), (0.3, 0.2), (0.2, 0.42), (0.0, 0.5)], 6, "sack", sx=1.0, sz=0.75)
+
+
+def b_shop(m):                  # a shop: a flat-roofed room open to the street under a striped awning, the goods on a board before it
+    w, d, h = 7.4, 7.0, 3.8
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    shell(m, x0, x1, z0, z1, h)
+    parapet(m, x0, x1, z0, z1, h, h=0.6)
+    decal(m, (-0.9, 1.45, z0), 3.4, 2.5, FRONT, "dark", 0.04)
+    for sgn in (-1, 1):
+        box(m, -0.9 + sgn * 1.82 - 0.1, -0.9 + sgn * 1.82 + 0.1, 0.0, 2.8, z0 - 0.1, z0, "wood_dk")
+    box(m, -2.85, 1.05, 2.72, 2.95, z0 - 0.12, z0, "wood_dk")
+    box(m, -2.7, 0.9, 0.85, 0.95, z0 - 0.75, z0 - 0.05, "wood")
+    goods(m, (-0.9, 0.95, z0 - 0.4), seed=5, n=5, spread=1.5)
+    door(m, FRONT, d / 2, 2.4, 1.2, 2.4, "door_p", step=True)
+    awning(m, FRONT, d / 2, -3.0, 1.2, 3.25, depth=1.8)
+    window(m, LEFT, w / 2, 0.5, 1.8, 0.8, 1.2, "grille")
+    window(m, RIGHT, w / 2, -0.5, 1.8, 0.8, 1.2, "shutter")
+    spout(m, RIGHT, w / 2, 1.5, h - 0.05)
+    goods(m, (2.4 + 1.1, 0.0, z0 - 0.5), seed=9, n=2, spread=0.3)
+
+
+def b_store(m):                 # a storehouse (bodega): a broad door for a cart, a loft door under a hoist beam, a hipped tile roof
+    w, d, h = 10.0, 8.4, 4.6
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    shell(m, x0, x1, z0, z1, h)
+    roof_hip(m, x0, x1, z0, z1, h, 2.2)
+    door(m, FRONT, d / 2, -1.2, 2.6, 2.9, "door", surround="stone", arch=True)
+    window(m, FRONT, d / 2, 2.9, 1.9, 0.9, 1.3, "grille")
+    decal(m, (-1.2, 3.95, z0), 1.1, 1.0, FRONT, "door_p", 0.04)
+    m.bar((-1.2, 4.55, z0 + 0.1), (-1.2, 4.55, z0 - 1.3), 0.14, "wood_dk", sides=4)
+    m.bar((-1.2, 4.5, z0 - 1.15), (-1.2, 3.2, z0 - 1.15), 0.035, "rope", sides=3)
+    lathe(m, (-1.2, 2.75, z0 - 1.15), [(0.0, 0.0), (0.26, 0.1), (0.3, 0.35), (0.0, 0.48)], 6, "sack")
+    for face, half, ln in ((LEFT, w / 2, d), (RIGHT, w / 2, d)):
+        window(m, face, half, 0.0, 2.2, 0.8, 1.0, "grille")
+    C.cask(m, (3.2, 0.0, z0 - 0.7), 0.4, 0.95)
+    C.cask(m, (4.1, 0.0, z0 - 0.65), 0.4, 0.95)
+    goods(m, (1.4, 0.0, z0 - 0.6), seed=14, n=3, spread=0.5)
+
+
+def b_warehouse(m):             # the king's warehouse: a long range, three cart doors under round heads, buttresses, a tile roof
+    w, d, h = 17.6, 11.0, 5.0
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    shell(m, x0, x1, z0, z1, h)
+    roof_gable(m, x0, x1, z0, z1, h, 2.7, along="x")
+    for k in range(3):
+        x = x0 + w * (k + 0.5) / 3
+        door(m, FRONT, d / 2, x, 2.8, 3.1, "door", surround="stone", arch=True)
+        decal(m, (x, 4.15, z0), 1.5, 0.7, FRONT, "grille", 0.04)
+    for k in range(4):
+        x = x0 + 0.5 + (w - 1.0) * k / 3
+        buttress(m, FRONT, d / 2, x, h - 0.4, w=0.8, depth=0.9)
+        buttress(m, BACK, d / 2, x, h - 0.4, w=0.8, depth=0.9)
+    for sgn, face in ((-1, LEFT), (1, RIGHT)):
+        decal(m, _on(face, 0.0, h + 1.2, 0.0, w / 2), 0.9, 0.9, face, "dark", 0.04)
+        window(m, face, w / 2, -2.5, 2.2, 0.8, 1.0, "grille")
+        window(m, face, w / 2, 2.5, 2.2, 0.8, 1.0, "grille")
+    C.cask(m, (x0 + 1.6, 0.0, z0 - 0.8), 0.45, 1.05)
+    C.cask(m, (x0 + 2.6, 0.0, z0 - 0.75), 0.45, 1.05)
+    C.cask(m, (x0 + 2.1, 0.0, z0 - 1.7), 0.4, 1.0, lying=True, yaw=0.2)
+    box(m, x1 - 3.0, x1 - 1.9, 0.0, 0.9, z0 - 1.4, z0 - 0.5, "wood")
+    box(m, x1 - 2.8, x1 - 2.0, 0.9, 1.6, z0 - 1.3, z0 - 0.6, "wood_grey")
+
+
+def b_chandler(m):              # the ship chandler: a house with an open shed on posts beside it, cordage, casks, an anchor against the wall
+    w, d, h = 6.4, 8.0, 3.9
+    ox = -2.3
+    sub = M()
+    casa(sub, w, d, 1, "hip", seed=52, rise=2.2, wall_h=h)
+    put(m, sub, (ox, 0.0, 0.0))
+    sx0, sx1, sz0, sz1 = ox + w / 2, ox + w / 2 + 4.4, -d / 2 + 0.6, d / 2 - 1.4
+    for x in (sx1 - 0.15,):
+        for z in (sz0, (sz0 + sz1) / 2, sz1):
+            m.bar((x, 0.0, z), (x, 2.7, z), 0.16, "wood_dk", sides=4)
+    fill(m, [(sx1 + 0.3, 2.65, sz0 - 0.3), (sx1 + 0.3, 2.65, sz1 + 0.3), (sx0, 3.55, sz1 + 0.3), (sx0, 3.55, sz0 - 0.3)], "tile", out=(sx0 + 2, 0, 0), udir=(0, 0, 1))
+    fill(m, [(sx1 + 0.3, 2.55, sz0 - 0.3), (sx1 + 0.3, 2.55, sz1 + 0.3), (sx0, 3.45, sz1 + 0.3), (sx0, 3.45, sz0 - 0.3)], "wood_dk", out=(sx0 + 2, 9, 0), udir=(0, 0, 1))
+    m.bar((sx1 - 0.15, 2.6, sz0), (sx1 - 0.15, 2.6, sz1), 0.14, "wood_dk", sides=4)
+    for k in range(3):   # coils of cable, casks of tar and pitch
+        lathe(m, (sx0 + 0.9 + 1.1 * k, 0.0, sz0 + 0.9), [(0.5, 0.0), (0.55, 0.12), (0.5, 0.26), (0.24, 0.26), (0.24, 0.0)], 9, "rope")
+    C.cask(m, (sx0 + 0.8, 0.0, sz1 - 0.6), 0.4, 0.95)
+    C.cask(m, (sx0 + 1.75, 0.0, sz1 - 0.65), 0.4, 0.95)
+    C.cask(m, (sx0 + 2.9, 0.0, sz1 - 0.9), 0.36, 0.9, lying=True, yaw=1.2)
+    # an anchor leaned on the front wall
+    ax, az = ox + 1.6, -d / 2 - 0.25
+    m.bar((ax, 0.1, az - 0.5), (ax, 2.3, az + 0.1), 0.1, "iron", sides=4)
+    m.bar((ax - 0.75, 2.05, az + 0.05), (ax + 0.75, 2.05, az + 0.05), 0.12, "wood_dk", sides=4)
+    m.chain([(ax - 0.75, 0.75, az - 0.3), (ax - 0.5, 0.2, az - 0.45), (ax, 0.08, az - 0.5), (ax + 0.5, 0.2, az - 0.45), (ax + 0.75, 0.75, az - 0.3)], 0.1, "iron", sides=4)
+
+
+def thatch_hip(m, x0, x1, z0, z1, y, rise, eave=0.6):
+    """A palm-thatch roof, shaggy at the eaves."""
+    roof_hip(m, x0, x1, z0, z1, y, rise, eave=eave, reg="thatch", ridge_reg="thatch", fascia="thatch")
+
+
+def b_shack(m):                 # a bohio: board and wattle walls, a steep palm-thatch roof, a hammock post, a fish rack
+    w, d, h = 5.6, 5.0, 2.3
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    ctr = (0, 1, 0)
+    for a, b in [((x0, z0), (x1, z0)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, z0)), ((x1, z0), (x1, z1))]:
+        wall(m, a, b, -SKIRT, h, "wood_grey", ctr, size=(1.2, 2.4))
+    for (x, z) in ((x0, z0), (x1, z0), (x1, z1), (x0, z1)):
+        m.bar((x, -0.2, z), (x, h + 0.1, z), 0.18, "wood_dk", sides=5)
+    decal(m, (-0.6, 1.0, z0), 1.0, 2.0, FRONT, "dark", 0.04)
+    decal(m, (1.5, 1.4, z0), 0.7, 0.7, FRONT, "dark", 0.04)
+    thatch_hip(m, x0, x1, z0, z1, h, 2.1)
+    m.bar((x1 + 1.4, 0.0, z0 - 0.3), (x1 + 1.4, 1.7, z0 - 0.3), 0.12, "wood_dk", sides=4)
+    m.bar((x1 + 1.4, 0.0, z0 + 1.5), (x1 + 1.4, 1.7, z0 + 1.5), 0.12, "wood_dk", sides=4)
+    m.bar((x1 + 1.4, 1.65, z0 - 0.4), (x1 + 1.4, 1.65, z0 + 1.6), 0.07, "wood", sides=4)
+    for k in range(5):
+        tri(m, [(x1 + 1.4, 1.62, z0 - 0.2 + 0.4 * k), (x1 + 1.4, 1.62, z0 - 0.05 + 0.4 * k), (x1 + 1.4, 1.15, z0 - 0.12 + 0.4 * k)], "sack", both=True)
+    pot(m, (-1.9, 0.0, z0 - 0.4), 0.24, 0.5, plant=False)
+
+
+def b_leanto(m):                # an open shed: four posts, a thatch pent roof, firewood and a trough under it
+    x0, x1, z0, z1 = -1.7, 1.7, -2.6, 2.6
+    for (x, z, hh) in ((x0, z0, 2.5), (x1, z0, 1.9), (x1, z1, 1.9), (x0, z1, 2.5), (x0, 0, 2.5), (x1, 0, 1.9)):
+        m.bar((x, -0.3, z), (x, hh, z), 0.14, "wood_dk", sides=4)
+    fill(m, [(x1 + 0.4, 1.8, z0 - 0.4), (x1 + 0.4, 1.8, z1 + 0.4), (x0 - 0.3, 2.6, z1 + 0.4), (x0 - 0.3, 2.6, z0 - 0.4)], "thatch", out=(0, 0, 0), udir=(0, 0, 1))
+    fill(m, [(x1 + 0.4, 1.7, z0 - 0.4), (x1 + 0.4, 1.7, z1 + 0.4), (x0 - 0.3, 2.5, z1 + 0.4), (x0 - 0.3, 2.5, z0 - 0.4)], "thatch", out=(0, 9, 0), udir=(0, 0, 1))
+    rng = np.random.default_rng(3)
+    for k in range(9):
+        zz = z0 + 0.5 + (k % 5) * 0.32
+        yy = 0.12 + 0.22 * (k // 5)
+        m.bar((x0 + 0.3, yy, zz + rng.uniform(-0.03, 0.03)), (x0 + 1.5, yy, zz), 0.2, "wood", sides=5)
+    box(m, -0.9, 0.9, 0.0, 0.45, 1.2, 1.9, "wood_grey")
+
+
+def b_magazine(m):              # the powder magazine: thick stone under a vault, buttresses, an iron-bound door, no window
+    w, d, h = 5.6, 5.4, 2.6
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    ctr = (0, 1, 0)
+    for a, b in [((x0, z0), (x1, z0)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, z0)), ((x1, z0), (x1, z1))]:
+        wall(m, a, b, -SKIRT, h, "coral", ctr)
+    n = 6
+    ring = lambda x: [(x, h + 1.55 * math.sin(math.pi * q / n), -math.cos(math.pi * q / n) * d / 2) for q in range(n + 1)]
+    ra, rb = ring(x0 - 0.1), ring(x1 + 0.1)
+    for q in range(n):
+        m.face([ra[q], rb[q], rb[q + 1], ra[q + 1]], "render", uvs=C._win(np.random.default_rng(q)), out=(0, 0, 0))
+    for x, o in ((x0, x0 + 1), (x1, x1 - 1)):
+        r_ = ring(x)
+        for q in range(n):
+            ids = [m.v((x, h, 0.0), "coral", 0.5, 0.0), m.v(r_[q], "coral", q / n, 0.6), m.v(r_[q + 1], "coral", (q + 1) / n, 0.6)]
+            if (m.p[ids[1]] - m.p[ids[0]]).cross(m.p[ids[2]] - m.p[ids[0]]).dot(Vector((x - o, 0, 0))) < 0:
+                ids = ids[::-1]
+            m.tri(*ids)
+    for sgn in (-1, 1):
+        for z in (z0 + 0.9, z1 - 0.9):
+            buttress(m, LEFT if sgn < 0 else RIGHT, w / 2, z, h, w=0.8, depth=0.8, reg="coral")
+    decal(m, (0.0, 1.05, z0), 1.2, 2.1, FRONT, "door", 0.05)
+    for sgn in (-1, 1):
+        box(m, sgn * 0.75 - 0.14, sgn * 0.75 + 0.14, 0.0, 2.3, z0 - 0.12, z0, "stone_dk")
+    box(m, -0.95, 0.95, 2.25, 2.55, z0 - 0.14, z0, "stone_dk")
+
+
+def b_lowwall(m):               # a yard wall, 8.2 m: limewashed rubble under a tile coping
+    x0, x1, t, h = -4.1, 4.1, 0.28, 1.15
+    ctr = (0, 0.5, 0)
+    for a, b in [((x0, -t), (x1, -t)), ((x1, t), (x0, t)), ((x0, t), (x0, -t)), ((x1, -t), (x1, t))]:
+        wall(m, a, b, -SKIRT, h, "plaster_old", ctr)
+    fill(m, [(x0 - 0.03, h - 0.03, -t - 0.1), (x1 + 0.03, h - 0.03, -t - 0.1), (x1 + 0.03, h + 0.16, 0.0), (x0 - 0.03, h + 0.16, 0.0)], "tile", out=(0, 0, 0), udir=(1, 0, 0),
+         size=(1.2, 0.5))
+    fill(m, [(x1 + 0.03, h - 0.03, t + 0.1), (x0 - 0.03, h - 0.03, t + 0.1), (x0 - 0.03, h + 0.16, 0.0), (x1 + 0.03, h + 0.16, 0.0)], "tile", out=(0, 0, 0), udir=(-1, 0, 0),
+         size=(1.2, 0.5))
+
+
+def b_stakes(m):                # a stake palisade, 12 m: sharpened logs set close, a rail lashed behind them, earth thrown against the foot
+    rng = np.random.default_rng(6)
+    n = 30
+    for k in range(n):
+        x = -6.0 + 12.0 * (k + 0.5) / n
+        hh = 2.75 + rng.uniform(-0.15, 0.25)
+        zz = rng.uniform(-0.04, 0.04)
+        m.bar((x, -SKIRT, zz), (x + rng.uniform(-0.03, 0.03), hh, zz), 0.36, "wood_dk" if k % 4 == 1 else "wood", sides=5, w1=0.32)
+        m.bar((x, hh, zz), (x, hh + 0.45, zz), 0.32, "wood_grey", sides=5, w1=0.03)
+    m.bar((-6.0, 1.9, 0.26), (6.0, 1.9, 0.26), 0.16, "wood_dk", sides=4)
+    for x in (-4.5, -1.5, 1.5, 4.5):
+        m.bar((x - 0.12, 1.9, 0.3), (x + 0.12, 1.9, 0.3), 0.26, "rope", sides=5)
+    fill(m, [(-6.0, 0.0, 1.2), (6.0, 0.0, 1.2), (6.0, 0.7, 0.2), (-6.0, 0.7, 0.2)], "earth", out=(0, -2, 0), udir=(1, 0, 0))
+
+
+def b_stall(m):                 # a market stall: four posts, a striped awning, a board of fruit and jars
+    x0, x1, z0, z1 = -2.4, 2.4, -1.9, 1.9
+    for (x, z, hh) in ((x0, z0, 2.2), (x1, z0, 2.2), (x1, z1, 2.8), (x0, z1, 2.8)):
+        m.bar((x, -0.3, z), (x, hh, z), 0.1, "wood_dk", sides=4)
+    for dy, look in ((0.0, (0, 0, 0)), (-0.02, (0, 9, 0))):
+        fill(m, [(x0 - 0.3, 2.15 + dy, z0 - 0.4), (x1 + 0.3, 2.15 + dy, z0 - 0.4), (x1 + 0.3, 2.9 + dy, z1 + 0.2), (x0 - 0.3, 2.9 + dy, z1 + 0.2)], "awning", out=look,
+             udir=(1, 0, 0), size=(1.0, 1.0))
+    fill(m, [(x0 - 0.3, 1.9, z0 - 0.4), (x1 + 0.3, 1.9, z0 - 0.4), (x1 + 0.3, 2.15, z0 - 0.4), (x0 - 0.3, 2.15, z0 - 0.4)], "awning", out=(0, 2, 0), udir=(1, 0, 0),
+         size=(1.0, 1.0))
+    box(m, x0 + 0.2, x1 - 0.2, 0.8, 0.9, z0 + 0.2, z0 + 1.5, "wood")
+    for x in (x0 + 0.4, x1 - 0.4):
+        box(m, x - 0.06, x + 0.06, 0.0, 0.8, z0 + 0.3, z0 + 1.4, "wood_dk")
+    goods(m, (0.0, 0.9, z0 + 0.85), seed=33, n=7, spread=1.8)
+    goods(m, (1.2, 0.0, z1 - 0.6), seed=35, n=3, spread=0.8)
+
+
+def b_well(m):                  # the well: a stone kerb, two posts and a windlass under a little tile roof, the bucket on the kerb
+    lathe(m, (0, -0.3, 0), [(1.05, 0.0), (1.05, 1.2), (0.78, 1.2), (0.78, 0.9)], 10, "coral", rep=3)
+    lathe(m, (0, 0.55, 0), [(0.78, 0.0), (0.0, 0.0)], 10, "water")
+    for sgn in (-1, 1):
+        m.bar((sgn * 1.0, 0.0, 0.0), (sgn * 1.0, 3.0, 0.0), 0.16, "wood_dk", sides=4)
+    m.bar((-1.15, 2.3, 0.0), (1.3, 2.3, 0.0), 0.2, "wood", sides=6)
+    m.chain([(1.3, 2.3, 0.0), (1.5, 2.3, 0.0), (1.5, 2.0, 0.0), (1.7, 2.0, 0.0)], 0.06, "iron", sides=3)
+    m.bar((0.1, 2.25, 0.0), (0.1, 1.3, 0.0), 0.035, "rope", sides=3)
+    roof_gable(m, -1.25, 1.25, -0.75, 0.75, 3.0, 0.6, eave=0.2, verge=0.15, along="x", gable="wood")
+    lathe(m, (0.55, 0.9, -0.5), [(0.16, 0.0), (0.2, 0.32)], 7, "wood")
+
+
+def b_cart(m):                  # a two-wheeled ox cart, its pole down: a plank bed, stake sides, a load of sacks
+    C.wheel(m, (0.0, 0.75, 0.0), 0.75, 0.11) if False else None
+    for sgn in (-1, 1):
+        sub = M()
+        C.wheel(sub, (0.0, 0.0, 0.0), 0.78, 0.11)
+        put(m, sub, (sgn * 0.95, 0.78, 0.6), yaw=math.pi / 2)
+    m.bar((-0.95, 0.78, 0.6), (0.95, 0.78, 0.6), 0.12, "wood_dk", sides=5)
+    box(m, -0.8, 0.8, 0.9, 1.0, -0.7, 2.0, "wood")
+    for sgn in (-1, 1):
+        for z in (-0.6, 0.2, 1.0, 1.9):
+            m.bar((sgn * 0.78, 1.0, z), (sgn * 0.82, 1.6, z), 0.06, "wood_dk", sides=4)
+        m.bar((sgn * 0.82, 1.6, -0.65), (sgn * 0.82, 1.6, 1.95), 0.06, "wood_dk", sides=4)
+    m.bar((0.0, 0.95, -0.7), (0.0, 0.25, -4.4), 0.11, "wood", sides=4)
+    m.bar((-0.75, 0.3, -4.2), (0.75, 0.3, -4.2), 0.1, "wood_dk", sides=4)
+    for k in range(4):
+        lathe(m, ((k % 2) * 0.7 - 0.35, 1.0 + 0.0, 0.1 + (k // 2) * 0.9), [(0.34, 0.0), (0.38, 0.22), (0.26, 0.45), (0.0, 0.52)], 6, "sack", sx=1.0, sz=1.15)
+
+
+def b_barrels(m):               # casks waiting on the quay
+    C.cask(m, (-1.1, 0.0, -0.9), 0.42, 1.0)
+    C.cask(m, (-0.2, 0.0, -0.95), 0.42, 1.0)
+    C.cask(m, (-0.7, 0.0, -0.15), 0.42, 1.0)
+    C.cask(m, (0.95, 0.0, -0.6), 0.4, 0.95, lying=True, yaw=0.5)
+    lathe(m, (-0.2, 1.0, -0.95), [(0.3, 0.0), (0.34, 0.06), (0.3, 0.14), (0.14, 0.14), (0.14, 0.0)], 8, "rope")
+
+
+def b_crates(m):                # crates and bales stacked
+    box(m, -1.05, 0.05, 0.0, 0.95, -1.1, -0.1, "wood")
+    box(m, 0.1, 1.05, 0.0, 0.8, -1.0, -0.15, "wood_grey")
+    box(m, -0.85, 0.0, 0.95, 1.75, -0.95, -0.2, "wood_grey")
+    box(m, -0.9, 0.3, 0.0, 0.6, 0.0, 0.85, "wood")
+    lathe(m, (0.6, 0.8, -0.55), [(0.36, 0.0), (0.4, 0.2), (0.28, 0.42), (0.0, 0.5)], 6, "sack")
+    lathe(m, (0.7, 0.0, 0.5), [(0.36, 0.0), (0.4, 0.22), (0.28, 0.46), (0.0, 0.54)], 6, "sack", sx=1.0, sz=1.2)
+
+
+def b_pier(m):                  # a jetty, 12.4 m: planks on piles, mooring posts, a coil of cable, a ladder down the side
+    x0, x1, z0, z1 = -6.2, 6.2, -2.0, 2.0
+    box(m, x0, x1, 0.62, 0.78, z0, z1, "wood_grey")
+    flat(m, x0, x1, z0, z1, 0.785, "wood_grey", True, size=(1.2, 2.4))
+    for k in range(6):
+        x = x0 + 0.5 + (x1 - x0 - 1.0) * k / 5
+        for z in (z0 + 0.15, z1 - 0.15):
+            m.bar((x, -SKIRT, z), (x, 0.62 if k % 2 else 1.5, z), 0.3, "wood_dk", sides=6)
+        box(m, x - 0.1, x + 0.1, 0.42, 0.62, z0, z1, "wood_dk")
+    for z in (z0 + 0.15, z1 - 0.15):
+        box(m, x0, x1, 0.3, 0.44, z - 0.08, z + 0.08, "wood_dk")
+    lathe(m, (x1 - 1.4, 0.79, 0.4), [(0.55, 0.0), (0.6, 0.12), (0.55, 0.24), (0.26, 0.24), (0.26, 0.0)], 9, "rope")
+    C.cask(m, (x0 + 1.2, 0.79, -1.0), 0.4, 0.95)
+    box(m, x0 + 2.0, x0 + 3.0, 0.79, 1.5, 0.3, 1.2, "wood")
+
+
+
+def b_fort_garita(m):           # a sentry box (garita) for a fort's salients: a round turret corbelled out from the parapet under a little dome.
+    # Its origin is on the wall's outer face (the field at -z) at the walk's height; the turret's middle stands 0.75 m outside the face.
+    cz = -0.75
+    lathe(m, (0.0, -1.9, cz), [(0.12, 0.0), (0.3, 0.35), (0.62, 0.9), (0.98, 1.5), (1.06, 1.62), (1.06, 1.9)], 10, "render", rep=3)
+    lathe(m, (0.0, 0.0, cz), [(1.06, 0.0), (0.96, 0.08), (0.96, 2.25)], 10, "render", rep=3)
+    lathe(m, (0.0, 2.25, cz), [(0.96, 0.0), (1.1, 0.06), (1.1, 0.2), (0.98, 0.26)], 10, "white", rep=3)
+    lathe(m, (0.0, 2.51, cz), [(0.98, 0.0), (0.9, 0.3), (0.68, 0.58), (0.36, 0.78), (0.0, 0.86)], 10, "render", rep=3)
+    lathe(m, (0.0, 3.33, cz), [(0.1, 0.0), (0.1, 0.12), (0.2, 0.26), (0.0, 0.46)], 6, "white")
+    for a in (-math.pi / 2, -math.pi / 2 - 1.05, -math.pi / 2 + 1.05):   # the slits toward the field and along the faces
+        n = (math.cos(a), math.sin(a))
+        c = (0.97 * n[0], 1.35, cz + 0.97 * n[1])
+        decal(m, c, 0.2, 0.85, n, "dark", 0.01)
+    decal(m, (0.0, 1.0, cz + 0.97), 0.75, 1.9, BACK, "dark", 0.01)             # the way in from the walk
+
+
+def b_fort_gate(m):             # a fort's gate frontispiece: paired pilasters, a round arch 8 m wide, an entablature, the royal arms in an attic between
+    # scrolls. It stands on the wall's outer face (z 0, the field at -z), 0.4 m proud, round the sim's opening (half width 4 m) for a walk 6 m up.
+    hw, spring, top = 4.0, 2.0, 6.25
+    look = (0, 3, 3.0)
+    P = lambda al, yy: Vector((al, yy, -0.4))
+    arc = [(-hw * math.cos(math.pi * q / 10), spring + hw * math.sin(math.pi * q / 10)) for q in range(11)]
+    spandrel(m, P, arc, -hw, hw, spring, top, "stone", look)
+    for q in range(10):          # the arch's soffit back to the wall, and the jambs' reveals
+        (u0, v0), (u1, v1) = arc[q], arc[q + 1]
+        m.face([(u0, v0, -0.4), (u1, v1, -0.4), (u1, v1, 0.0), (u0, v0, 0.0)], "stone_dk", out=(0, 9, -0.2))
+    for sgn in (-1, 1):
+        m.face([(sgn * hw, -SKIRT, -0.4), (sgn * hw, spring, -0.4), (sgn * hw, spring, 0.0), (sgn * hw, -SKIRT, 0.0)], "stone_dk", out=(sgn * 9, 1, -0.2))
+        block(m, min(sgn * hw, sgn * 6.1), max(sgn * hw, sgn * 6.1), -SKIRT, top, -0.4, 0.0, "stone")
+        for px in (4.55, 5.55):  # the pilasters on their plinths
+            x = sgn * px
+            box(m, x - 0.42, x + 0.42, -0.3, 1.0, -0.75, -0.4, "stone_dk")
+            block(m, x - 0.3, x + 0.3, 1.0, top - 0.5, -0.66, -0.4, "white", size=(2.0, 2.0))
+            box(m, x - 0.4, x + 0.4, top - 0.5, top - 0.2, -0.74, -0.4, "stone")
+    box(m, -6.35, 6.35, top - 0.2, top + 0.2, -0.82, 0.0, "stone")       # the entablature
+    box(m, -6.2, 6.2, top + 0.2, top + 0.75, -0.6, 0.0, "white")
+    box(m, -6.45, 6.45, top + 0.75, top + 1.0, -0.9, 0.0, "stone")
+    # the attic: a panel with the arms, scrolls down to the cornice, balls on the ends
+    ay = top + 1.0
+    block(m, -2.3, 2.3, ay, ay + 2.6, -0.5, 0.0, "stone")
+    box(m, -2.5, 2.5, ay + 2.6, ay + 2.85, -0.62, 0.0, "white")
+    for k in range(6):
+        t0, t1 = k / 6, (k + 1) / 6
+        ya, yb = ay + 2.6 * (1 - t0) ** 1.6, ay + 2.6 * (1 - t1) ** 1.6
+        for sgn in (-1, 1):
+            xa, xb = sgn * (2.3 + 3.3 * t0), sgn * (2.3 + 3.3 * t1)
+            m.face([(xa, ay, -0.42), (xb, ay, -0.42), (xb, yb, -0.42), (xa, ya, -0.42)], "white", out=look)
+            m.face([(xa, ya, -0.42), (xb, yb, -0.42), (xb, yb, 0.0), (xa, ya, 0.0)], "stone", out=(sgn * 2.3, ay, -0.2))
+    for x in (-6.0, 6.0, 0.0):
+        yb_ = ay if x else ay + 2.85
+        lathe(m, (x, yb_, -0.35), [(0.22, 0.0), (0.22, 0.25), (0.12, 0.4), (0.34, 0.75), (0.2, 1.05), (0.0, 1.15)], 7, "white")
+    # the arms: a shield under a crown, gilded
+    sh = [(-0.8, ay + 2.1), (0.8, ay + 2.1), (0.8, ay + 1.1), (0.0, ay + 0.35), (-0.8, ay + 1.1)]
+    ids = [m.v((x, y, -0.56), "gold", 0.5 + x * 0.5, (y - ay) / 2.4) for x, y in sh]
+    for k in range(1, 4):
+        m.tri(ids[0], ids[k + 1], ids[k])
+    box(m, -0.62, 0.62, ay + 2.12, ay + 2.42, -0.6, -0.5, "gold")
+    for x in (-0.5, 0.0, 0.5):
+        lathe(m, (x, ay + 2.42, -0.55), [(0.1, 0.0), (0.0, 0.2)], 4, "gold")
+    box(m, -0.5, 0.5, ay + 1.15, ay + 1.9, -0.6, -0.56, "trim")
+    # the keystone and the imposts
+    box(m, -0.4, 0.4, spring + hw - 0.25, top - 0.05, -0.56, -0.4, "white")
+    for sgn in (-1, 1):
+        box(m, sgn * hw - 0.5, sgn * hw + 0.5, spring - 0.2, spring + 0.08, -0.56, -0.4, "white")
+
+
+def b_fort_flag(m):             # the colours on a tall staff, for a bastion or the gate's roof
+    box(m, -0.3, 0.3, 0.0, 0.5, -0.3, 0.3, "stone")
+    C.banner(m, (0.0, 0.5, 0.0), 8.5, 3.4, 2.1, reg="trim", mask=ACCENT, pole="wood_dk", fin="gold", tails=0)
+    m.bar((0.0, 0.5, 0.0), (0.0, 9.0, 0.0), 0.14, "wood_dk", sides=5)
+
+
+PIECES_MORE = {
+    "house_gable_l": b_house_gable_l, "governor": b_governor, "church": b_church, "tavern": b_tavern, "shop": b_shop, "store": b_store,
+    "warehouse": b_warehouse, "chandler": b_chandler, "shack": b_shack, "leanto": b_leanto, "magazine": b_magazine, "lowwall": b_lowwall,
+    "stakes": b_stakes, "stall": b_stall, "well": b_well, "cart": b_cart, "barrels": b_barrels, "crates": b_crates, "pier": b_pier,
+    "fort_garita": b_fort_garita, "fort_gate": b_fort_gate, "fort_flag": b_fort_flag,
+}
+
+
+PIECES = {
+    "house_hip_s": b_house_hip_s, "house_hip_m": b_house_hip_m, "house_gable_s": b_house_gable_s, "house_gable_m": b_house_gable_m,
+    "house_flat_s": b_house_flat_s, "house_flat_m": b_house_flat_m,
+}
+PIECES.update(PIECES_MORE)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+def paint_atlas(path):
+    """The swatches, painted as a miniature is: a base coat, a dark wash in the joints, a dry-brushed highlight on the edges. In a
+    swatch's array the row 0 is its top (v = 1)."""
+    S = SW
+    rng = np.random.default_rng(11)
+    img = np.zeros((S * RWS, S * COLS, 4), np.float32)
+    img[..., 3] = 1.0
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / float(S)
+
+    def noise(scale, seed):
+        """Smooth value noise, 0..1: a coarse random grid drawn up to the swatch."""
+        r = np.random.default_rng(seed)
+        g = r.uniform(0, 1, (scale + 2, scale + 2)).astype(np.float32)
+        fx, fy = xx * scale, yy * scale
+        ix, iy = np.floor(fx).astype(int), np.floor(fy).astype(int)
+        tx, ty = fx - ix, fy - iy
+        tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
+        return (g[iy, ix] * (1 - tx) + g[iy, ix + 1] * tx) * (1 - ty) + (g[iy + 1, ix] * (1 - tx) + g[iy + 1, ix + 1] * tx) * ty
+
+    def grain(amp, seed):
+        return np.random.default_rng(seed).normal(0, amp, (S, S, 1)).astype(np.float32)
+
+    def coat(col, blot=0.08, fine=0.02, seed=1, scale=5):
+        a = np.empty((S, S, 3), np.float32)
+        a[:] = col
+        a *= (1.0 - blot + 2 * blot * noise(scale, seed))[..., None]
+        a *= (1.0 - blot * 0.5 + blot * noise(scale * 3, seed + 1))[..., None]
+        return a + grain(fine, seed + 2)
+
+    def courses(col, rows, per_row, mortar, seed, jit=0.07, wash=0.55, round_=0.0, stagger=True):
+        """Blocks in courses: each its own tone, the joints washed dark, the upper left edges dry-brushed."""
+        r = np.random.default_rng(seed)
+        a = np.empty((S, S, 3), np.float32)
+        a[:] = mortar
+        hrow = S / rows
+        for j in range(rows):
+            y0, y1 = int(round(j * hrow)), int(round((j + 1) * hrow))
+            off = (0.5 if (j % 2 and stagger) else 0.0) + (r.uniform(-0.1, 0.1) if round_ else 0.0)
+            wb = S / per_row
+            for i in range(-1, per_row + 1):
+                x0, x1 = int(round((i + off) * wb)), int(round((i + 1 + off) * wb))
+                xa, xb = max(x0 + 1, 0), min(x1 - 1, S)
+                if xb <= xa:
+                    continue
+                tone = np.array(col, np.float32) * (1.0 + r.uniform(-jit, jit)) + r.uniform(-jit, jit, 3) * 0.25
+                a[y0 + 1:y1 - 1, xa:xb] = tone
+                a[y0 + 1:y0 + 2, xa:xb] = tone * 1.12            # the lit top edge
+                a[y1 - 2:y1 - 1, xa:xb] = tone * (1.0 - 0.22)     # the shade under it
+                if xa == x0 + 1:
+                    a[y0 + 1:y1 - 1, xa:xa + 1] = tone * 1.07
+        a *= (0.94 + 0.12 * noise(6, seed + 9))[..., None]
+        return a + grain(0.018, seed + 3)
+
+    def planks(col, n, vert=False, seed=1, jit=0.07, seam=0.5):
+        r = np.random.default_rng(seed)
+        t = (xx if vert else yy)
+        k = np.floor(t * n).astype(int)
+        f = t * n - k
+        tones = (1.0 + r.uniform(-jit, jit, n + 1)).astype(np.float32)
+        a = np.empty((S, S, 3), np.float32)
+        a[:] = col
+        a *= tones[k][..., None]
+        streak = noise(3, seed + 4) if False else None
+        g = np.random.default_rng(seed + 5).normal(0, 1, (S, 1) if not vert else (1, S)).astype(np.float32)
+        gr = (np.repeat(g, S, axis=1) if not vert else np.repeat(g, S, axis=0)) * 0.0
+        a *= (1.0 + gr)[..., None]
+        # the grain: fine streaks along the plank
+        st = np.random.default_rng(seed + 6).normal(0, 0.035, (S, S)).astype(np.float32)
+        st = (st + np.roll(st, 1, 1 if not vert else 0) + np.roll(st, 2, 1 if not vert else 0) + np.roll(st, 3, 1 if not vert else 0)) / 2.0
+        a *= (1.0 + st)[..., None]
+        a[f < 0.07] *= seam
+        a[(f >= 0.07) & (f < 0.14)] *= 1.1
+        return a
+
+    def put(reg, arr):
+        c, r = REG[reg] % COLS, REG[reg] // COLS
+        img[r * S:(r + 1) * S, c * S:(c + 1) * S, :3] = np.clip(arr, 0, 1)
+
+    G = (0.85, 0.85, 0.85)   # the palette's parts are painted in this grey
+    # --- the palette's parts
+    pl = coat(G, blot=0.018, fine=0.012, seed=3, scale=7)
+    put("plaster", pl)
+    po = coat(G, blot=0.06, fine=0.015, seed=5, scale=5)
+    patch = noise(3, 41) * 0.45 + noise(11, 42) * 0.3 + noise(23, 43) * 0.25 + 0.25 * np.clip((yy - 0.6) / 0.4, 0, 1)   # more low down
+    po[patch > 0.72] = courses((0.62, 0.53, 0.44), 9, 6, (0.45, 0.38, 0.31), seed=6, jit=0.12, round_=1.0)[patch > 0.72]   # the render fallen from the rubble
+    po[(patch > 0.69) & (patch <= 0.72)] *= 0.84
+    put("plaster_old", po)
+    # barrel tile: four pans across, three courses up (the swatch 1.2 m x 1.5 m), each tile a little off its neighbours' tone
+    tl = np.empty((S, S, 3), np.float32)
+    r_ = np.random.default_rng(8)
+    cols_, rows_ = 4, 3
+    cx = (xx * cols_) % 1.0
+    cyl = np.sin(cx * math.pi)                                                            # a cover tile's back: bright on its crown
+    tone = 0.62 + 0.38 * cyl
+    ky = np.floor(yy * rows_).astype(int)
+    fy = yy * rows_ - ky
+    tones = (1.0 + r_.uniform(-0.1, 0.1, (rows_, cols_))).astype(np.float32)
+    tl[:] = G
+    tl *= (tone * tones[ky, np.floor(xx * cols_).astype(int)])[..., None]
+    tl *= (1.0 - 0.38 * np.clip((fy - 0.86) / 0.14, 0, 1))[..., None]                        # the shade under the course above's lip
+    tl *= (1.0 + 0.12 * np.clip((0.1 - fy) / 0.1, 0, 1))[..., None]                         # the lip itself
+    tl *= (0.93 + 0.14 * noise(7, 12))[..., None]
+    put("tile", tl + grain(0.015, 13))
+    tr = np.empty((S, S, 3), np.float32)
+    tr[:] = G
+    kk = (yy * 4) % 1.0
+    tr *= (0.72 + 0.28 * np.sin(xx * math.pi))[..., None] * (1.0 - 0.35 * (kk > 0.88))[..., None] * (1.0 + 0.1 * (kk < 0.1))[..., None]
+    put("tile_ridge", tr + grain(0.015, 14))
+    put("shutter", (lambda a: a)(planks(G, 9, seed=15, jit=0.03, seam=0.55) * (1.0 - 0.25 * ((xx < 0.08) | (xx > 0.92) | (yy < 0.05) | (yy > 0.95)))[..., None]))
+    aw = coat(G, blot=0.03, seed=17)
+    aw[((xx * 5) % 1.0) < 0.5] *= 0.62
+    aw *= (0.9 + 0.1 * np.cos(yy * math.pi * 6))[..., None]
+    put("awning", aw)
+    put("trim", coat((0.78, 0.78, 0.78), blot=0.02, fine=0.014, seed=19, scale=8))
+    dp = planks(G, 6, vert=True, seed=23, jit=0.04, seam=0.6)
+    # --- doors: two leaves of upright planks, iron straps and studs, a dark frame
+    def door_of(a, strap, stud):
+        a = a.copy()
+        a[:, int(S * 0.49):int(S * 0.51)] *= 0.35
+        for fyv in (0.16, 0.5, 0.84):
+            y0 = int(S * fyv)
+            a[y0 - 2:y0 + 2] = strap
+            for fxv in np.linspace(0.08, 0.92, 9):
+                a[y0 - 1:y0 + 1, int(S * fxv) - 1:int(S * fxv) + 1] = stud
+        a[:, :3] *= 0.5
+        a[:, -3:] *= 0.5
+        a[:3] *= 0.5
+        return a
+    put("door_p", door_of(dp, (0.2, 0.2, 0.2), (0.5, 0.5, 0.5)))
+    put("door", door_of(planks((0.36, 0.24, 0.14), 6, vert=True, seed=24, jit=0.08, seam=0.5), (0.1, 0.1, 0.11), (0.3, 0.3, 0.32)))
+    # --- windows
+    wn = np.empty((S, S, 3), np.float32)
+    wn[:] = (0.07, 0.065, 0.075)
+    wn += (0.05 * (1 - yy))[..., None] * np.array((0.6, 0.7, 1.0), np.float32)           # a little sky in the dark
+    fr = (xx < 0.1) | (xx > 0.9) | (yy < 0.08) | (yy > 0.92)
+    wn[fr] = planks((0.36, 0.25, 0.15), 3, seed=27)[fr]
+    wn[(np.abs(xx - 0.5) < 0.035) & ~fr] = (0.30, 0.21, 0.13)
+    wn[(np.abs(yy - 0.42) < 0.03) & ~fr] = (0.30, 0.21, 0.13)
+    put("window", wn)
+    gr = np.empty((S, S, 3), np.float32)
+    gr[:] = (0.09, 0.08, 0.085)
+    bars = ((xx * 7) % 1.0)
+    turned = 0.5 + 0.5 * np.cos(yy * math.pi * 10)                                         # a turned spindle swells and narrows
+    gr[np.abs(bars - 0.5) < (0.16 + 0.1 * turned)] = (0.40, 0.28, 0.16)
+    gr[np.abs(bars - 0.5) < 0.07] = (0.52, 0.37, 0.22)
+    rail = (yy < 0.09) | (yy > 0.91) | (np.abs(yy - 0.5) < 0.035)
+    gr[rail] = (0.33, 0.23, 0.13)
+    gr[(yy < 0.03)] = (0.46, 0.33, 0.2)
+    put("grille", gr + grain(0.01, 29))
+    put("dark", coat((0.075, 0.07, 0.075), blot=0.1, fine=0.004, seed=31))
+    # --- stone, brick, earth
+    put("stone", courses((0.80, 0.74, 0.60), 4, 3, (0.52, 0.47, 0.38), seed=33))
+    put("stone_dk", courses((0.52, 0.49, 0.44), 4, 3, (0.30, 0.28, 0.25), seed=35))
+    put("stone_rough", courses((0.68, 0.62, 0.50), 7, 5, (0.44, 0.39, 0.31), seed=37, jit=0.13, round_=1.0))
+    put("coral", courses((0.84, 0.79, 0.66), 5, 4, (0.60, 0.55, 0.45), seed=39, jit=0.09, round_=1.0) * (0.9 + 0.2 * noise(14, 40))[..., None])
+    rd = coat((0.87, 0.82, 0.69), blot=0.07, fine=0.014, seed=43, scale=4)
+    st_ = noise(3, 44) * 0.55 + noise(8, 45) * 0.45
+    rd[st_ > 0.68] = courses((0.74, 0.68, 0.56), 6, 4, (0.50, 0.45, 0.36), seed=46, jit=0.1, round_=1.0)[st_ > 0.68]
+    rd *= (1.0 - 0.16 * np.clip((noise(2, 47) - 0.55) / 0.3, 0, 1) * (0.4 + 0.6 * yy))[..., None]   # weather streaks, darker low down
+    put("render", rd)
+    put("brick", courses((0.68, 0.37, 0.27), 8, 4, (0.80, 0.74, 0.64), seed=49, jit=0.09))
+    put("adobe", courses((0.70, 0.56, 0.40), 5, 3, (0.56, 0.44, 0.31), seed=51, jit=0.05))
+    put("cobble", courses((0.58, 0.55, 0.50), 8, 8, (0.34, 0.31, 0.27), seed=53, jit=0.14, round_=1.0))
+    put("floor", courses((0.72, 0.45, 0.31), 5, 5, (0.50, 0.36, 0.27), seed=55, jit=0.07, stagger=False))
+    put("azotea", coat((0.72, 0.63, 0.50), blot=0.03, fine=0.022, seed=57, scale=9))
+    put("earth", coat((0.56, 0.46, 0.33), blot=0.04, fine=0.025, seed=59, scale=9))
+    put("white", coat((0.93, 0.92, 0.87), blot=0.015, fine=0.01, seed=61, scale=7))
+    # --- wood, iron, cloth
+    put("wood", planks((0.55, 0.38, 0.23), 5, seed=63))
+    put("wood_dk", planks((0.31, 0.21, 0.13), 4, seed=65))
+    put("wood_grey", planks((0.52, 0.49, 0.44), 5, seed=67, jit=0.1))
+    put("iron", coat((0.16, 0.16, 0.18), blot=0.1, fine=0.01, seed=69) * (0.85 + 0.35 * (1 - yy))[..., None])
+    th = planks((0.68, 0.59, 0.36), 22, vert=True, seed=71, jit=0.16, seam=0.62)
+    th *= (0.78 + 0.3 * ((yy * 4) % 1.0))[..., None]
+    put("thatch", th)
+    cv = coat((0.89, 0.85, 0.73), blot=0.04, fine=0.012, seed=73)
+    cv *= (0.93 + 0.07 * np.cos(xx * math.pi * 8))[..., None]
+    put("canvas", cv)
+    put("rope", coat((0.66, 0.56, 0.38), blot=0.05, seed=75) * (0.85 + 0.2 * np.sin((xx + yy) * 60.0))[..., None])
+    ck = planks((0.52, 0.36, 0.20), 9, vert=True, seed=77, jit=0.08, seam=0.6)
+    for hh in (0.10, 0.30, 0.70, 0.90):
+        ck[int(hh * S) - 3:int(hh * S) + 3] = (0.13, 0.12, 0.12)
+    put("cask", ck)
+    put("clay", coat((0.72, 0.42, 0.26), blot=0.06, seed=79) * (0.85 + 0.25 * (1 - yy))[..., None])
+    put("sack", coat((0.72, 0.64, 0.46), blot=0.06, fine=0.03, seed=81))
+    put("gold", coat((0.93, 0.72, 0.22), blot=0.05, seed=83))
+    put("bronze", coat((0.52, 0.40, 0.20), blot=0.08, seed=85) * (0.8 + 0.4 * (1 - yy))[..., None])
+    put("water", coat((0.18, 0.34, 0.40), blot=0.1, seed=87))
+    # --- growing things: leaves as dabs, light on dark
+    lf = np.empty((S, S, 3), np.float32)
+    lf[:] = (0.13, 0.24, 0.10)
+    n1, n2 = noise(18, 89), noise(26, 90)
+    lf[n1 > 0.45] = (0.22, 0.40, 0.16)
+    lf[(n1 > 0.62) & (n2 > 0.4)] = (0.36, 0.55, 0.22)
+    put("vine", lf + grain(0.02, 91))
+    bl = lf.copy()
+    bl[n2 > 0.5] = (0.72, 0.16, 0.44)
+    bl[(n2 > 0.66)] = (0.90, 0.34, 0.60)
+    put("bloom", bl + grain(0.02, 93))
+    # --- an arched opening in a stone surround (a portal, an arcade's bay)
+    ar = courses((0.82, 0.77, 0.64), 6, 3, (0.56, 0.51, 0.42), seed=95)
+    inside = (np.abs(xx - 0.5) < 0.36) & ((yy > 0.42) | (((xx - 0.5) / 0.36) ** 2 + ((0.42 - yy) / 0.34) ** 2 < 1.0))
+    ar[inside] = (0.08, 0.07, 0.08)
+    put("arch", ar)
+    im = bpy.data.images.new("town3d", S * COLS, S * RWS, alpha=True)
+    im.colorspace_settings.name = "Non-Color"
+    im.pixels[:] = img[::-1].ravel()
+    im.filepath_raw = path
+    im.file_format = "PNG"
+    im.save()
+
+
+def export(key, out):
+    m = M()
+    PIECES[key](m)
+    nrm, ao = m.finish()
+    V, Nn, UV, Cc, A = [], [], [], [], []
+    lo, hi = Vector((1e9, 1e9, 1e9)), Vector((-1e9, -1e9, -1e9))
+    for i, p in enumerate(m.p):
+        V += [round(p.x, 3), round(p.y, 3), round(p.z, 3)]
+        Nn += [round(nrm[i].x, 3), round(nrm[i].y, 3), round(nrm[i].z, 3)]
+        UV += [round(m.uv[i][0], 4), round(m.uv[i][1], 4)]
+        Cc.append(m.mk[i])
+        ground = 0.74 + 0.26 * clamp(p.y / 0.6, 0, 1)   # the foot of a thing sits in its own shade
+        A.append(round((0.5 + 0.5 * ao[i]) * ground, 3))
+        for a in range(3):
+            lo[a], hi[a] = min(lo[a], p[a]), max(hi[a], p[a])
+    I = []
+    for a, b, c in m.f:
+        I += [a, c, b]   # (Godot winds front faces clockwise)
+    info = {"name": key, "box": [round(q, 3) for q in (lo.x, lo.y, lo.z, hi.x, hi.y, hi.z)], "tris": len(I) // 3, "verts": len(V) // 3,
+            "v": V, "n": Nn, "uv": UV, "c": Cc, "ao": A, "i": I}
+    with open(os.path.join(out, key + ".json"), "w") as f:
+        json.dump(info, f, separators=(",", ":"))
+    return info
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    out = os.path.join(HERE, "_frames_town")
+    only = list(PIECES)
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--out":
+            out = os.path.abspath(argv[i + 1])
+            i += 1
+        elif argv[i] == "--only":
+            only = argv[i + 1].split(",")
+            i += 1
+        i += 1
+    os.makedirs(out, exist_ok=True)
+    paint_atlas(os.path.join(out, "town3d_albedo.png"))
+    tot = 0
+    for k in only:
+        info = export(k, out)
+        tot += info["tris"]
+        print("TOWN3D %s tris=%d verts=%d box=%s" % (k, info["tris"], info["verts"], info["box"]))
+    print("TOWN3D total tris=%d" % tot)
+
+
+if __name__ == "__main__":
+    main()

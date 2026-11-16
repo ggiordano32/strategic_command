@@ -1739,4 +1739,5 @@ def main():
     print("CAMP3D total tris=%d" % tot)
 
 
-main()
+if __name__ == "__main__":   # (export_town.py loads this file as a module for its mesh class and helpers)
+    main()

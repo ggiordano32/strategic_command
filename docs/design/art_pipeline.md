@@ -1244,6 +1244,32 @@ no hash moves). `game/view3d.gd` owns it as `siege` (built after the kits; `refr
 - Tests and shots: `tests/siege3d_test.gd` (counts per model in every state, the fallback, the cost), `tests/siege3d_shot.gd` (the real 3D view before a wall,
   `--stage=planted|ground|carried|real`, `--burn`), `tests/siege_models_shot.gd` (the reference assembly).
 
+#### Town models: the Spanish pilot (models only, 2026-11-15)
+
+The owner, after the siege models: "you need to take a crack at the walls, buildings, and accessories in the cities, towns, and forts, while keeping
+the time period and themes in mind" ("Gates and towers as well"). A survey of the 3D view (`~/.cache/sc_town/inventory.md`, 53 shots) found the kit's
+69 meshes baked at 7 px a metre (blurred), one house set for every European West town, and the West's forts drawn as medieval crenellated walls. The
+pilot is the Spanish town and fort; the other Caribbean themes and the Rome pack follow in the same way once the look is agreed.
+
+- `tools/battlekit/export_town.py` (in Blender, loading `export_camp.py` as a module for its mesh class and helpers) builds the pieces and paints
+  `town3d_albedo.png`: 8 x 8 swatches of 128 px (40 used), painted as a miniature is, in the kit's mask classes (UV2.x: 1.0 none, 0.7 roof, 0.4 plaster,
+  0.1 accent; the palette's parts in grey), so a culture's palette colours a piece as it does the old kit's. UV2.y is a baked vertex occlusion.
+  `fill` lays a swatch by the metre on any flat face (the face is cut along the swatch's grid, so barrel tile, courses and planks run unbroken at a
+  true scale; a patternless swatch takes a random window a cell). `town3d_res.gd` packs `assets/battlekit_ob/town3d.res` (a surface a piece, the
+  metadata "models": piece -> [surface, triangles, box]); the atlas is imported as lossy WebP with mipmaps (116 KB; the resource 455 KB).
+- The frame is the kit's (`game/kit3d.gd`): x the piece's right, y up, the street front at -z, the footprint's middle at the origin, the foot 1.2 m
+  into the board. The piece names are the kit's, so a piece replaces its old mesh by name.
+- The Spanish set (28 pieces, 26,978 triangles): `house_hip_s` / `_m`, `house_gable_s` / `_m` / `_l`, `house_flat_s` / `_m` (limewashed walls on a
+  painted dado, barrel tile or a flat azotea behind a parapet at the deck heights the sim's men stand at (3.2, 3.5 m), window cages (rejas), shutters,
+  balconies, a climber, jars), `governor` (an arcade on the plaza, a gallery, an azotea at 7.0 m, a look-out, the arms, a flag in the accent),
+  `church` (a nave under tile, buttresses, a bell tower with a small dome, a curved gable at the west door, an apse), `tavern`, `shop` (deck 3.8 m,
+  an awning, goods), `store`, `warehouse`, `chandler`, `shack` (a palm-thatch bohio), `leanto`, `magazine` (a vault), `lowwall`, `stakes`, `stall`,
+  `well`, `cart`, `barrels`, `crates`, `pier`; for a fort `fort_garita` (a sentry box corbelled from the parapet), `fort_gate` (a frontispiece round
+  the sim's 8 m opening: pilasters, a round arch, an attic with the arms), `fort_flag`.
+- `game/town3d.gdshader` is the kit's mesh shader with the baked occlusion (one sampler). `tests/town_models_shot.gd` is the models' viewer
+  (`--keys=`, `--cul=4,6,7` for the palettes). Renders: `~/.cache/sc_town3d/`.
+- Not done: nothing draws them yet (the wiring into `game/view3d.gd` and the fort's rows is the next step); no variants of a piece; the other themes.
+
 ### Pass 4, painted figures (as built, 2026-10-30)
 
 Art half (`tools/`, the two sheet sets, one loader in `game/kit_ob.gd`); `sim/` and `campaign/` untouched, the generated tables did not change.
