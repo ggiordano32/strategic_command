@@ -83,6 +83,18 @@ static func box(piece: String) -> AABB:
 	return AABB(Vector3(float(b[0]), float(b[1]), float(b[2])), Vector3(float(b[3]) - float(b[0]), float(b[4]) - float(b[1]), float(b[5]) - float(b[2])))
 
 
+## The piece and its variants in the resource (`name`, `name.b`, `name.c`, ...): pick one by a stable hash of the lot.
+static func variants(piece: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	if not has(piece):
+		return out
+	out.append(piece)
+	for sfx in [".b", ".c", ".d", ".e"]:
+		if _info.has(piece + sfx):
+			out.append(piece + sfx)
+	return out
+
+
 static func tris(piece: String) -> int:
 	return int((_info[piece] as Array)[1]) if has(piece) else 0
 

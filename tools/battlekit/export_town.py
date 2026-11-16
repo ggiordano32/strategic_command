@@ -1106,6 +1106,25 @@ PIECES = {
     "house_flat_s": b_house_flat_s, "house_flat_m": b_house_flat_m,
 }
 PIECES.update(PIECES_MORE)
+# Variants of a house (the view picks among `name`, `name.b`, `name.c` by a stable hash of the lot, so a street is not one house
+# repeated): the same kind and deck height, another seed (the door's bay, cages or shutters, a balcony, a climber, the jars) and a
+# little off the size.
+VARIANTS = {
+    "house_hip_s.b": lambda m: casa(m, 6.6, 7.2, 1, "hip", seed=103, rise=2.3, wall_h=3.7),
+    "house_hip_s.c": lambda m: casa(m, 7.2, 6.8, 1, "hip", seed=104, rise=2.6, wall_h=4.0, along="z"),
+    "house_hip_m.b": lambda m: casa(m, 9.0, 8.6, 2, "hip", seed=107, balc=False, rise=2.3),
+    "house_hip_m.c": lambda m: casa(m, 8.6, 9.0, 2, "hip", seed=108, balc=True, rise=2.5, along="z"),
+    "house_gable_s.b": lambda m: casa(m, 8.2, 6.0, 1, "gable", seed=111, rise=2.1, wall_h=3.6),
+    "house_gable_s.c": lambda m: casa(m, 7.6, 6.4, 1, "gable", seed=112, rise=2.4, wall_h=4.0),
+    "house_gable_m.b": lambda m: casa(m, 10.0, 7.0, 2, "gable", seed=114, balc=False, rise=2.3),
+    "house_gable_m.c": lambda m: casa(m, 9.6, 7.4, 2, "gable", seed=115, balc=True, rise=2.1),
+    "house_gable_l.b": lambda m: casa(m, 13.0, 7.8, 2, "gable", seed=131, balc=False, rise=2.3),
+    "house_flat_s.b": lambda m: casa(m, 7.6, 6.4, 1, "flat", seed=121, wall_h=3.2),
+    "house_flat_s.c": lambda m: casa(m, 7.2, 6.6, 1, "flat", seed=122, wall_h=3.2),
+    "house_flat_m.b": lambda m: casa(m, 10.6, 7.8, 1, "flat", seed=125, wall_h=3.5),
+    "house_flat_m.c": lambda m: casa(m, 10.2, 8.0, 1, "flat", seed=126, wall_h=3.5),
+}
+PIECES.update(VARIANTS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
