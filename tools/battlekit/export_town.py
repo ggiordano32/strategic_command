@@ -1259,13 +1259,120 @@ def b_cv_mansion(m):            # a great house on the plaza: two storeys, a sto
     lathe(m, (0.0, 3.0, -d / 2 - 0.13), [(0.0, -0.22), (0.2, -0.08), (0.2, 0.14), (0.0, 0.22)], 6, "gold", sx=1.0, sz=0.2)
 
 
+
+def rampart(m, poly, h, batter=0.9, reg="render", foot="coral", top="stone", cordon=True, closed=True, skip=()):
+    """A rampart on the ground polygon `poly` ((x, z) corners, counter-clockwise seen from above with the field outside): faces
+    leaning out `batter` at the foot up to 55 % of the height, a pale cordon at the top, the platform paved. `skip` the edges
+    (by index) left open (a neighbour stands there)."""
+    n = len(poly)
+    cx, cz = sum(q[0] for q in poly) / n, sum(q[1] for q in poly) / n
+    ctr = (cx, h / 2, cz)
+
+    def out(q, d):
+        dx, dz = q[0] - cx, q[1] - cz
+        ln = math.hypot(dx, dz) or 1.0
+        return (q[0] + dx / ln * d, q[1] + dz / ln * d)
+    hb = h * 0.55
+    for k in range(n if closed else n - 1):
+        if k in skip:
+            continue
+        a, b = poly[k], poly[(k + 1) % n]
+        fa, fb = out(a, batter), out(b, batter)
+        ud = (b[0] - a[0], 0.0, b[1] - a[1])
+        fill(m, [(fa[0], -SKIRT, fa[1]), (fb[0], -SKIRT, fb[1]), (fb[0], 0.9, fb[1]), (fa[0], 0.9, fa[1])], foot, out=ctr, udir=ud)
+        ta, tb = out(a, batter * (1 - 0.9 / hb) if hb > 0.9 else 0.0), out(b, batter * (1 - 0.9 / hb) if hb > 0.9 else 0.0)
+        fill(m, [(fa[0], 0.9, fa[1]), (fb[0], 0.9, fb[1]), (b[0], hb, b[1]), (a[0], hb, a[1])], reg, out=ctr, udir=ud)
+        fill(m, [(a[0], hb, a[1]), (b[0], hb, b[1]), (b[0], h, b[1]), (a[0], h, a[1])], reg, out=ctr, udir=ud)
+        if cordon:
+            ca, cb = out(a, 0.2), out(b, 0.2)
+            for (y0, y1, d0, d1) in ((h - 0.2, h - 0.03, 0.0, 0.2), (h - 0.03, h + 0.14, 0.2, 0.2), (h + 0.14, h + 0.2, 0.2, 0.0)):
+                p0, p1, p2, p3 = out(a, d0), out(b, d0), out(b, d1), out(a, d1)
+                m.face([(p0[0], y0, p0[1]), (p1[0], y0, p1[1]), (p2[0], y1, p2[1]), (p3[0], y1, p3[1])], "white", out=ctr)
+    fill(m, [(q[0], h, q[1]) for q in poly], top, out=(cx, h - 3.0, cz), udir=(1, 0, 0))
+
+
+def parapet_run(m, a, b, y, hgt=1.2, thick=1.3, gaps=1, reg="render", inset=None, gap_w=1.3):
+    """A thick parapet along the edge a to b (x, z) of a platform at height y, standing `inset` in from the edge, cut by `gaps`
+    cannon embrasures; its top splays down outward."""
+    A, B = Vector((a[0], y, a[1])), Vector((b[0], y, b[1]))
+    d = (B - A)
+    ln = d.length
+    d.normalize()
+    pieces = []
+    if gaps <= 0:
+        pieces = [(0.0, ln)]
+    else:
+        step = ln / gaps
+        prev = 0.0
+        for g in range(gaps):
+            c = step * (g + 0.5)
+            pieces.append((prev, c - gap_w / 2))
+            prev = c + gap_w / 2
+        pieces.append((prev, ln))
+    for (s0, s1) in pieces:
+        if s1 - s0 < 0.2:
+            continue
+        p0 = A + d * s0 + Vector((0, hgt / 2, 0))
+        p1 = A + d * s1 + Vector((0, hgt / 2, 0))
+        slab(m, p0, p1, (0, 1, 0), hgt, thick, reg)
+        slab(m, p0 + Vector((0, hgt / 2 + 0.05, 0)), p1 + Vector((0, hgt / 2 + 0.05, 0)), (0, 1, 0), 0.1, thick + 0.12, "white")
+
+
+def b_lm_bast_wall(m):          # the harbour's sea wall, one 8.4 m length (the pieces stand end to end along the shore, the sea at -z):
+    # a battered face on the water, a cordon, a thick parapet with an embrasure, the walk behind it, a plain wall to the town
+    L, h = 8.5, 4.4
+    x0, x1, zs, zl = -L / 2, L / 2, -2.5, 3.1
+    ctr = (0, h / 2, 0.3)
+    hb = h * 0.55
+    # the sea face: a foot of coral stone, the render leaning in above it, upright to the cordon
+    fill(m, [(x0, -SKIRT, zs - 0.8), (x1, -SKIRT, zs - 0.8), (x1, 0.9, zs - 0.5), (x0, 0.9, zs - 0.5)], "coral", out=ctr, udir=(1, 0, 0))
+    fill(m, [(x0, 0.9, zs - 0.5), (x1, 0.9, zs - 0.5), (x1, hb, zs), (x0, hb, zs)], "render", out=ctr, udir=(1, 0, 0))
+    fill(m, [(x0, hb, zs), (x1, hb, zs), (x1, h, zs), (x0, h, zs)], "render", out=ctr, udir=(1, 0, 0))
+    for (y0, y1, d0, d1) in ((h - 0.2, h - 0.03, 0.0, 0.2), (h - 0.03, h + 0.14, 0.2, 0.2), (h + 0.14, h + 0.2, 0.2, 0.0)):
+        m.face([(x0, y0, zs - d0), (x1, y0, zs - d0), (x1, y1, zs - d1), (x0, y1, zs - d1)], "white", out=ctr)
+    wall(m, (x1, zl), (x0, zl), -SKIRT, h, "render", ctr)
+    for xx, look in ((x0, (x0 + 2, h / 2, 0)), (x1, (x1 - 2, h / 2, 0))):   # the ends (a neighbour stands a step off)
+        fill(m, [(xx, -SKIRT, zs - 0.8), (xx, -SKIRT, zl), (xx, h, zl), (xx, h, zs), (xx, hb, zs)], "render", out=look, udir=(0, 0, 1))
+    flat(m, x0, x1, zs, zl, h, "stone", True)
+    parapet_run(m, (x0, zs + 0.7), (x1, zs + 0.7), h, gaps=1)
+    box(m, x0, x1, h, h + 0.5, zl - 0.35, zl, "render")
+    box(m, x0 - 0.02, x1 + 0.02, h + 0.5, h + 0.6, zl - 0.4, zl + 0.05, "white")
+
+
+def b_lm_baluarte(m):           # a baluarte of the sea wall: a pointed bastion standing into the harbour, embrasures on its two faces, a garita at
+    # its salient, a ramp up from the town, the colours on a staff
+    h = 5.6
+    poly = [(-6.6, 4.6), (-6.6, -0.6), (0.0, -5.0), (6.6, -0.6), (6.6, 4.6)]   # (counter-clockwise from above is +x to -z here: the faces look out)
+    rampart(m, poly[::-1], h, batter=0.9)
+    for a, b, g in ((poly[1], poly[2], 2), (poly[2], poly[3], 2), (poly[0], poly[1], 1), (poly[3], poly[4], 1)):
+        ax, az = a[0] * 0.9, a[1] * 0.9 + 0.1
+        bx, bz = b[0] * 0.9, b[1] * 0.9 + 0.1
+        parapet_run(m, (ax, az), (bx, bz), h, gaps=g, thick=1.1)
+    sub = M()
+    b_fort_garita(sub)
+    put(m, sub, (0.0, h, -5.0 + 0.15))
+    # the ramp from the town, and a low wall round the gorge
+    fill(m, [(-2.0, 0.0, 9.6), (2.0, 0.0, 9.6), (2.0, h, 4.6), (-2.0, h, 4.6)], "stone", out=(0, -3, 7), udir=(1, 0, 0))
+    for sx in (-2.0, 2.0):
+        ids = [m.v((sx, -SKIRT, 9.6), "render", 0.1, 0.1), m.v((sx, -SKIRT, 4.6), "render", 0.6, 0.1), m.v((sx, h, 4.6), "render", 0.6, 0.6), m.v((sx, 0.0, 9.6), "render", 0.1, 0.3)]
+        nn = (m.p[ids[1]] - m.p[ids[0]]).cross(m.p[ids[2]] - m.p[ids[0]])
+        if nn.dot(Vector((sx, 0, 0))) < 0:
+            ids = ids[::-1]
+        m.quad(*ids)
+    for (a, b) in (((-6.6, 4.25), (-2.2, 4.25)), ((2.2, 4.25), (6.6, 4.25))):
+        box(m, a[0], b[0], h, h + 0.55, a[1] - 0.35, a[1], "render")
+    sub = M()
+    b_fort_flag(sub)
+    put(m, sub, (4.6, h, 2.6))
+
+
 PIECES_MORE = {
     "house_gable_l": b_house_gable_l, "governor": b_governor, "church": b_church, "tavern": b_tavern, "shop": b_shop, "store": b_store,
     "warehouse": b_warehouse, "chandler": b_chandler, "shack": b_shack, "leanto": b_leanto, "magazine": b_magazine, "lowwall": b_lowwall,
     "stakes": b_stakes, "stall": b_stall, "well": b_well, "cart": b_cart, "barrels": b_barrels, "crates": b_crates, "pier": b_pier,
     "fort_garita": b_fort_garita, "fort_gate": b_fort_gate, "fort_flag": b_fort_flag,
     "cv_chapel": b_cv_chapel, "cv_church": b_cv_church, "cv_cathedral": b_cv_cathedral, "cv_twin_cathedral": b_cv_twin_cathedral,
-    "cv_mansion": b_cv_mansion,
+    "cv_mansion": b_cv_mansion, "lm_bast_wall": b_lm_bast_wall, "lm_baluarte": b_lm_baluarte,
 }
 
 
@@ -1694,8 +1801,9 @@ def paint_atlas(path):
     put("stone_rough", courses((0.68, 0.62, 0.50), 7, 5, (0.44, 0.39, 0.31), seed=37, jit=0.13, round_=1.0))
     put("coral", courses((0.84, 0.79, 0.66), 5, 4, (0.60, 0.55, 0.45), seed=39, jit=0.09, round_=1.0) * (0.9 + 0.2 * noise(14, 40))[..., None])
     rd = coat((0.87, 0.82, 0.69), blot=0.07, fine=0.014, seed=43, scale=4)
-    st_ = noise(3, 44) * 0.55 + noise(8, 45) * 0.45
-    rd[st_ > 0.68] = courses((0.74, 0.68, 0.56), 6, 4, (0.50, 0.45, 0.36), seed=46, jit=0.1, round_=1.0)[st_ > 0.68]
+    # (no bared stone in it: laid in random windows, a patch of courses cut by a window's edge read as marks on the wall; a wall's
+    # foot takes the coral swatch itself)
+    rd *= (0.95 + 0.1 * noise(11, 44))[..., None]
     rd *= (1.0 - 0.16 * np.clip((noise(2, 47) - 0.55) / 0.3, 0, 1) * (0.4 + 0.6 * yy))[..., None]   # weather streaks, darker low down
     put("render", rd)
     put("brick", courses((0.68, 0.37, 0.27), 8, 4, (0.80, 0.74, 0.64), seed=49, jit=0.09))
