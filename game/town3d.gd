@@ -10,8 +10,16 @@ extends RefCounted
 const PATH := "res://assets/battlekit_ob/town3d.res"
 const TEX_PATH := "res://assets/battlekit_ob/town3d_albedo.png"
 const SHADER := preload("res://game/town3d.gdshader")
+const CData := preload("res://campaign/cdata.gd")
+const CState := preload("res://campaign/cstate.gd")
+
+## The nation that built a town sets the model set it draws (2026-11-16): the key prefix by the starting owner's faction key
+## (the campaign pack's data); any other faction, and a battle that names no region, draw the Spanish set (no prefix).
+const NATION_PREFIX := {"england": "en_", "france": "fr_", "dutch": "nl_", "brethren": "pi_"}
 
 static var force_off := false   # (a test's switch)
+static var force_nation_off := false   # (a test's switch: every town draws the Spanish set)
+static var _pfx_cache := {}     # "pack:seed" -> prefix
 static var _done := false
 static var _ok := false
 static var src: ArrayMesh
@@ -23,6 +31,7 @@ static var _cache := {}         # piece -> its own one-surface ArrayMesh
 ## Forgets the decision so the next `ok` looks again (a test's switch flipped, the web's pack mounted later).
 static func reset() -> void:
 	_done = false
+	_pfx_cache.clear()
 
 
 static func ok() -> bool:
@@ -42,6 +51,53 @@ static func _off() -> bool:
 				if kv == "town3d=0":
 					return true
 	return false
+
+
+## `--no-nation3d` / `?nation3d=0` (a testing aid: every town draws the Spanish set).
+static func nation_off() -> bool:
+	if force_nation_off or "--no-nation3d" in OS.get_cmdline_user_args():
+		return true
+	if OS.has_feature("web"):
+		var q = JavaScriptBridge.eval("window.location.search", true)
+		if q is String:
+			for kv in (q as String).trim_prefix("?").split("&"):
+				if kv == "nation3d=0":
+					return true
+	return false
+
+
+## The key prefix of the set a town draws: "en_", "fr_", "nl_", "pi_" or "" (the Spanish set). The battle carries no region, but its
+## city record carries the settlement's battle-map seed, which a campaign fixes for good (CState.default_city_seed(r)): the region is
+## the one of the loaded pack with that seed, and the set follows the faction whose start list holds it (the town's builder, not
+## its holder today). No match (a custom scenario, a lesson, the Rome pack) is "". Reads rules data, writes none.
+static func nation_prefix(city: Dictionary) -> String:
+	if nation_off() or not ok() or not city.has("seed"):
+		return ""
+	var sd := int(city["seed"])
+	var ck := "%s:%d" % [CData.pack, sd]
+	if _pfx_cache.has(ck):
+		return str(_pfx_cache[ck])
+	var out := ""
+	var found := ""
+	var n := 0
+	for r in CData.REGIONS.size():
+		if CState.default_city_seed(r) == sd:
+			found = str(CData.REGIONS[r]["key"])
+			n += 1
+	if n == 1:
+		for f in CData.FACTIONS.size():
+			if found in (CData.FACTIONS[f]["regions"] as Array):
+				out = str(NATION_PREFIX.get(str(CData.FACTIONS[f]["key"]), ""))
+				break
+	_pfx_cache[ck] = out
+	return out
+
+
+## The model key to draw for piece `name` in the set `prefix`: the prefixed key when the pack has it, else the plain one.
+static func key_for(prefix: String, name: String) -> String:
+	if prefix != "" and has(prefix + name):
+		return prefix + name
+	return name
 
 
 static func _load() -> bool:

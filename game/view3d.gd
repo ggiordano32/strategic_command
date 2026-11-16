@@ -594,7 +594,7 @@ func _build_meshes(k, kmat: ShaderMaterial) -> void:
 			lms.append(lm)
 	if inst.is_empty() and lms.is_empty():
 		return
-	var km := {"kit": k, "mat": mat, "mmis": {}, "rev": -1, "inst": inst, "lm": lms, "tmat": null, "town": false}
+	var km := {"kit": k, "mat": mat, "mmis": {}, "rev": -1, "inst": inst, "lm": lms, "tmat": null, "town": false, "pfx": ""}
 	mesh_mats.append(mat)
 	if Town3D.ok() and not (k.lay.is_empty()) and int(k.lay.get("west", 0)) != 0:
 		# (a West town's pieces with a model of the new set: game/town3d.gd; the Rome pack's and the native towns' keep the kit's)
@@ -604,6 +604,7 @@ func _build_meshes(k, kmat: ShaderMaterial) -> void:
 		tm.set_shader_parameter("kit_tex", Town3D.tex)
 		km["tmat"] = tm
 		km["town"] = true
+		km["pfx"] = Town3D.nation_prefix(k.lay)   # (the nation that built the town: its model set, game/town3d.gd)
 		mesh_mats.append(tm)
 	kit_meshes.append(km)
 
@@ -621,7 +622,7 @@ func _fill_meshes(km: Dictionary) -> void:
 		var nm: String = KitAtlas.NAMES[k.i_piece[i]]
 		var e: Vector2 = k.i_e[i]
 		if km["town"] and Town3D.has(nm):
-			_town_row(rows, k, i, nm, e)
+			_town_row(rows, k, i, nm, e, str(km["pfx"]))
 			continue
 		if nm in DOOR_PIECES and _street_flip(k, i):
 			e = -e
@@ -637,7 +638,7 @@ func _fill_meshes(km: Dictionary) -> void:
 		var ln := str(lm[1])
 		var le := Vector2(cos(yaw), sin(yaw))
 		if km["town"] and Town3D.has(ln):
-			_town_lm_row(rows, ln, lm[3], le, sc, float(k.culture))
+			_town_lm_row(rows, ln, lm[3], le, sc, float(k.culture), str(km["pfx"]))
 			continue
 		_mesh_row(rows, ln, lm[3], le, sc, sc, sc, float(k.culture))
 	var mmis: Dictionary = km["mmis"]
@@ -695,22 +696,23 @@ static func town_palette(nm: String, base: int, is_bld: bool, pos: Vector2) -> i
 
 
 ## The model of building `nm` at a lot: one of Town3D.variants(nm) by a stable hash of the lot's place (another hash than the palette's).
-static func town_variant(nm: String, is_bld: bool, pos: Vector2) -> String:
+static func town_variant(nm: String, is_bld: bool, pos: Vector2, pfx := "") -> String:
+	var key := Town3D.key_for(pfx, nm)   # (the nation's piece when it has one: its variants, not the Spanish piece's)
 	if not is_bld:
-		return nm
-	var vs := Town3D.variants(nm)
+		return key
+	var vs := Town3D.variants(key)
 	if vs.size() < 2:
-		return nm
+		return key
 	var h := absi((int(roundf(pos.x * 10.0)) * 668265263 + 374761393) ^ (int(roundf(pos.y * 10.0)) * 2246822519 + 3266489917)) / 7
 	return vs[h % vs.size()]
 
 
 ## One instance of a new model: the old mesh's footprint (its bounds times the old scale) on the old place, the new model fitted
 ## into it uniformly in x and z (0.85 .. 1.2), height 1.0 (the decks are the sim's), turned as the old mesh was.
-func _town_row(rows: Dictionary, k, i: int, nm: String, e: Vector2) -> void:
+func _town_row(rows: Dictionary, k, i: int, nm: String, e: Vector2, pfx := "") -> void:
 	var old := Kit3D.mesh(nm).get_aabb() if Kit3D.has(nm) else AABB()
 	var is_bld := int(k.i_bld[i]) >= 0
-	var vn := town_variant(nm, is_bld, k.i_pos[i])
+	var vn := town_variant(nm, is_bld, k.i_pos[i], pfx)
 	var nb := Town3D.box(vn)
 	var sx: float = k.i_sx[i]
 	var sy: float = k.i_sy[i]
@@ -738,9 +740,10 @@ func _town_row(rows: Dictionary, k, i: int, nm: String, e: Vector2) -> void:
 ## A civic or landmark piece with a new model (the plaza's church, the great house): fitted into the footprint the old mesh covered
 ## (its bounds times its scale), one scale for all three axes (0.85 .. 1.35: it stands no men, so its height may follow), its
 ## middle on the old footprint's middle, turned as the old mesh was.
-func _town_lm_row(rows: Dictionary, nm: String, o: Vector2, e: Vector2, sc: float, cul: float) -> void:
+func _town_lm_row(rows: Dictionary, nm: String, o: Vector2, e: Vector2, sc: float, cul: float, pfx := "") -> void:
 	var old := Kit3D.mesh(nm).get_aabb() if Kit3D.has(nm) else AABB()
-	var nb := Town3D.box(nm)
+	var key := Town3D.key_for(pfx, nm)
+	var nb := Town3D.box(key)
 	var f := Vector2(-e.y, e.x)
 	var s := sc
 	if old.size.x > 0.1 and old.size.z > 0.1 and nb.size.x > 0.1 and nb.size.z > 0.1:
@@ -748,8 +751,8 @@ func _town_lm_row(rows: Dictionary, nm: String, o: Vector2, e: Vector2, sc: floa
 	var oc := old.position + old.size * 0.5
 	var c := nb.position + nb.size * 0.5
 	var at := o + e * (oc.x * sc - c.x * s) + f * (oc.z * sc - c.z * s)
-	town_fit_log.append([nm, s, false])
-	_mesh_row(rows, TOWN_KEY + nm, at, e, s, s, s, cul)
+	town_fit_log.append([key, s, false])
+	_mesh_row(rows, TOWN_KEY + key, at, e, s, s, s, cul)
 
 
 ## One instance: the piece's origin `o` (m, the map), its right `e` (a unit vector on the map, y down), scales along its right,

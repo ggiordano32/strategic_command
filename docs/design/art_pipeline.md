@@ -1331,6 +1331,14 @@ The 3D view's plants are the town resource's `pl_*` models in place of the camer
 - Counts: Cartagena trees 69, cover 493, yards 8, maize 1,860, build 14 to 43 ms; the wooded map trees 2,504, cover 1,274, undergrowth 688, build 55 ms.
 - Not done / open: no device look; the olive's leaf is a pale grey-green; reeds in a river's shallows stand in the water as the cards did; a Rome town has no yard plants or maize; the crown discs are still drawn until the ground pass reads `crown_discs`.
 
+#### Town models by the nation that built the town (as built, 2026-11-16)
+
+A West town draws the model set of the nation that BUILT it, not of its holder today (view only: `game/town3d.gd` `nation_prefix`, `key_for`, `nation_off`; `game/view3d.gd` `_town_row`, `_town_lm_row`, `town_variant`; `tests/town3d_test.gd`; nothing under `sim/`, `campaign/` or `game/net/`, no hash moved).
+- Prefixes: the region's STARTING owner in the campaign pack's data (`CData.FACTIONS[f]["regions"]`): `england` -> `en_`, `france` -> `fr_`, `dutch` -> `nl_`, `brethren` -> `pi_`; `new_spain`, `tierra_firme` and every other faction, no prefix (the Spanish set). West pack: English `port_royal`, `sevilla_jamaica`, `belize`; French `leogane`, `new_orleans`; Dutch `port_of_spain`, `cumana`; pirate `port_de_paix`, `trujillo`.
+- How the view knows the region: the battle carries none, but the city record (`sim.map_info.city`, `k.lay`) carries the settlement's battle-map seed, which a campaign fixes for good (`CState.default_city_seed(r)`); `Town3D.nation_prefix(city)` finds the one region of the loaded pack with that seed. No match (a custom scenario, a lesson, the Rome pack, an ambiguous seed) is no prefix. The shot and the test therefore keep the campaign's own city seed (`town3d_shot.gd --seed` gives the old hashed one).
+- `Town3D.key_for(prefix, name)` is the prefixed key when the pack has it, else the plain one: a nation with no models yet (French, Dutch, pirate today) looks as the Spanish set, and props (`well`, `cart`, `barrels`, `stall`, `pier`, `lowwall`, `stakes`, `shack`, `leanto`, `magazine`) stay shared. The variant of a house is chosen among the variants of the key drawn (`en_house_hip_s`, `.b`, `.c`) by the same lot hash. The fit rule, palette, deck fit (`DECK_DM`) and card hiding are those of the Spanish pieces; the kit's piece names do not change, so `plants3d.gd` is untouched.
+- Switch: `--no-nation3d` / `?nation3d=0` / `Town3D.force_nation_off` (then `Town3D.reset()`) give every town the Spanish set.
+
 ### Pass 4, painted figures (as built, 2026-10-30)
 
 Art half (`tools/`, the two sheet sets, one loader in `game/kit_ob.gd`); `sim/` and `campaign/` untouched, the generated tables did not change.

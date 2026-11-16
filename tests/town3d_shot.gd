@@ -52,7 +52,8 @@ func _scn() -> Dictionary:
 		cseed = (cseed * 31 + int(ch)) % 100000
 	var rd: Dictionary = CData.REGIONS[r]
 	var terr := {"kind": int(rd["terrain"]), "seed": cseed * 7 + 3, "forest": int(rd["forest"]) / 2, "ground": int(rd["ground"])}
-	city["seed"] = cseed
+	if A.has("seed"):
+		city["seed"] = cseed   # (the campaign's own city seed names the region for the nation rule; --seed gives the old hashed one)
 	var att: Array = []
 	var dfn: Array = []
 	if pack == "west":

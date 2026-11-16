@@ -6,6 +6,7 @@ extends SceneTree
 ##  - Town3D.force_off (then reset) brings the old meshes back
 ##  - the palette and the variant of an instance are stable over two rebuilds and three yaws; y scale is 1.0 on every instance
 ##  - variants are used (more than one house_hip_s variant appears when a town has 6 or more)
+##  - the nation that built a town sets its set: Port Royal draws en_ keys (switch off: Spanish), Spanish towns none, French none yet
 ##  - a West town's plan pieces drawn as a mesh or model (Cartagena's cathedral, bastions, San Felipe) leave no card standing:
 ##    each landmark row's card code in the kit's 3D rows is 0 (main before 2026-11-16 left them all, view3d._hide_cards)
 
@@ -87,7 +88,7 @@ func _count() -> Dictionary:
 
 
 ## A campaign town's battle (tests/town3d_shot.gd's: the West pack, level 2, walls 2): its town plan places the landmark pieces.
-func _town_scn(key: String) -> Dictionary:
+func _town_scn(key: String, real_seed := false) -> Dictionary:
 	CData.use_pack("west")
 	var st := CState.new_campaign("t3d", 5, [], {}, [], "west")
 	var r := CData.region_index(key)
@@ -102,7 +103,8 @@ func _town_scn(key: String) -> Dictionary:
 	var city: Dictionary = load("res://campaign/cbattle.gd").city_dict(st, r)
 	var rd: Dictionary = CData.REGIONS[r]
 	var terr := {"kind": int(rd["terrain"]), "seed": 7, "forest": int(rd["forest"]) / 2, "ground": int(rd["ground"])}
-	city["seed"] = 1
+	if not real_seed:
+		city["seed"] = 1   # (a real seed names the region: the nation rule, game/town3d.gd nation_prefix)
 	var att: Array = []
 	for e in Scenarios.WEST_ATT:
 		att.append([UT.index_of(str(e[0])), int(e[1]) / 4])
@@ -129,6 +131,78 @@ func _lm_cards() -> Array:
 					if int(it[0]) == 1 and int(it[1]) == int(lm[0]) and s * 12 + 8 < buf.size() and buf[s * 12 + 8] != 0.0:
 						bad += 1
 	return [n, bad, names.keys()]
+
+
+## The model keys drawn (TOWN_KEY stripped) -> instances, and the piece names placed with a model.
+func _drawn() -> Dictionary:
+	var out := {}
+	for km in battle.view3d.kit_meshes:
+		for key in km["mmis"]:
+			var n: int = (km["mmis"][key] as MultiMeshInstance3D).multimesh.instance_count
+			if n > 0 and str(key).begins_with(View3D.TOWN_KEY):
+				var k2 := str(key).substr(View3D.TOWN_KEY.length())
+				out[k2] = int(out.get(k2, 0)) + n
+	return out
+
+
+func _has_prefixed(pfx: String) -> bool:
+	for p in Town3D.pieces():
+		if str(p).begins_with(pfx):
+			return true
+	return false
+
+
+## A campaign town (real seed) of `key`: its nation prefix by the view's rule, the drawn keys, and the placed pieces' count.
+func _nation_town(key: String, label: String, want_pfx: String) -> Dictionary:
+	await _open("", _town_scn(key, true))
+	var city: Dictionary = (battle.sim.map_info as Dictionary).get("city", {})
+	var pfx := Town3D.nation_prefix(city)
+	_check(pfx == want_pfx, "%s: nation prefix '%s' (want '%s')" % [label, pfx, want_pfx])
+	var d := _drawn()
+	var bad_key := 0
+	var plain_with_set := []
+	for k2 in d:
+		if not Town3D.has(str(k2)):
+			bad_key += 1
+		var b2 := str(k2).get_slice(".", 0)
+		if pfx != "" and not b2.begins_with(pfx) and Town3D.has(pfx + b2):
+			plain_with_set.append(k2)
+	_check(bad_key == 0 and d.size() > 5, "%s: every drawn key exists in the pack (%d keys)" % [label, d.size()])
+	return {"pfx": pfx, "drawn": d, "plain": plain_with_set}
+
+
+## Fit scales of the last fill stay inside the clamps (houses 0.85 .. 1.2, civic pieces 0.85 .. 1.35).
+func _fit_in_clamps(label: String) -> void:
+	var worst_lo := 9.0
+	var worst_hi := 0.0
+	for e in battle.view3d.town_fit_log:
+		worst_lo = minf(worst_lo, float(e[1]))
+		worst_hi = maxf(worst_hi, float(e[1]))
+	_check(worst_lo >= View3D.TOWN_FIT_LO - 0.0001 and worst_hi <= 1.35 + 0.0001 and battle.view3d.town_fit_log.size() > 20,
+		"%s: fit scales stay inside the clamps (%.2f .. %.2f, %d rows)" % [label, worst_lo, worst_hi, battle.view3d.town_fit_log.size()])
+	var house_ok := true
+	for e in battle.view3d.town_fit_log:
+		var b3 := str(e[0]).get_slice(".", 0)
+		if b3.begins_with("en_house") or b3.begins_with("house"):
+			if float(e[1]) < View3D.TOWN_FIT_LO - 0.0001 or float(e[1]) > View3D.TOWN_FIT_HI + 0.0001:
+				house_ok = false
+	_check(house_ok, "%s: every house's fit is inside 0.85 .. 1.2" % label)
+
+
+## A flat house's deck fit is the sim's (held_dm = DECK_DM of the piece) as for the Spanish set.
+func _decks_ok(label: String) -> void:
+	var BK := load("res://game/battlekit.gd")
+	var n := 0
+	var good := true
+	for km in battle.view3d.kit_meshes:
+		var k = km["kit"]
+		for i in km["inst"]:
+			var nm: String = KitAtlas.NAMES[k.i_piece[i]]
+			if km["town"] and k.i_bld[i] >= 0 and not k.fallen(i) and BK.DECK_DM.has(nm):
+				n += 1
+				if int(BK.held_dm.get(k.i_bld[i], -1)) != int(BK.DECK_DM[nm]):
+					good = false
+	_check(n > 5 and good, "%s: %d held-roof pieces carry the sim's deck height" % [label, n])
 
 
 ## "mesh@x,z:culture" of every new instance (a set's lines, sorted), and the worst y scale.
@@ -281,6 +355,63 @@ func _run() -> void:
 	print("cartagena landmark rows drawn as meshes: ", lc[0], " cards left standing: ", lc[1], " ", lc[2])
 	_check(int(lc[0]) > 0 and "cv_cathedral" in lc[2] and int(lc[1]) == 0,
 		"cartagena: no card stands where a landmark is drawn as a mesh or model (%d rows, %d cards left)" % [lc[0], lc[1]])
+	CData.use_pack(pk)
+	# The nation that built a town sets its model set (game/town3d.gd nation_prefix, key_for)
+	var pr := await _nation_town("port_royal", "port_royal", "en_")
+	var d_en: Dictionary = pr["drawn"]
+	var n_en_house := 0
+	for k2 in d_en:
+		if str(k2).begins_with("en_house"):
+			n_en_house += int(d_en[k2])
+	_check(n_en_house > 20 and "en_cv_cathedral" in d_en, "port_royal: houses (%d) and the civic piece draw en_ keys" % n_en_house)
+	_check((pr["plain"] as Array).is_empty(), "port_royal: no plain key where an en_ model exists (%s)" % str(pr["plain"]))
+	_fit_in_clamps("port_royal")
+	_decks_ok("port_royal")
+	var en_total := 0
+	for k2 in d_en:
+		en_total += int(d_en[k2])
+	print("port_royal drawn: ", d_en)
+	Town3D.force_nation_off = true
+	Town3D.reset()
+	var po := await _nation_town("port_royal", "port_royal --no-nation3d", "")
+	var n_en2 := 0
+	var tot2 := 0
+	for k2 in po["drawn"]:
+		tot2 += int(po["drawn"][k2])
+		if str(k2).begins_with("en_"):
+			n_en2 += int(po["drawn"][k2])
+	_check(n_en2 == 0 and tot2 == en_total, "port_royal with the switch off: the Spanish keys (%d instances, same count as with the set: %d)" % [tot2, en_total])
+	_decks_ok("port_royal switch off")
+	Town3D.force_nation_off = false
+	Town3D.reset()
+	var cz := await _nation_town("cartagena", "cartagena", "")
+	var any_pfx := 0
+	for k2 in cz["drawn"]:
+		for px in ["en_", "fr_", "nl_", "pi_"]:
+			if str(k2).begins_with(px):
+				any_pfx += 1
+	_check(any_pfx == 0, "cartagena: a Spanish town draws no en_, fr_, nl_ or pi_ key")
+	await _nation_town("havana", "havana", "")
+	for rk in [["leogane", "fr_"], ["cumana", "nl_"], ["port_de_paix", "pi_"], ["sevilla_jamaica", "en_"]]:
+		var nt := await _nation_town(rk[0], rk[0], rk[1])
+		if not _has_prefixed(rk[1]):
+			var np := 0
+			for k2 in nt["drawn"]:
+				if str(k2).begins_with(rk[1]):
+					np += 1
+			_check(np == 0, "%s: no %s models yet, so the Spanish set draws" % [rk[0], rk[1]])
+		else:
+			var np2 := 0
+			var plain_house := 0
+			for k3 in nt["drawn"]:
+				if str(k3).begins_with(rk[1]):
+					np2 += 1
+				elif str(k3).begins_with("house_"):
+					plain_house += 1
+			_check(np2 > 0 and plain_house == 0, "%s: the %s set draws (%d keys, %d plain house keys)" % [rk[0], rk[1], np2, plain_house])
+	# (a lesson's town names no region: no prefix)
+	await _open("west_town")
+	_check(Town3D.nation_prefix((battle.sim.map_info as Dictionary).get("city", {})) == "", "west_town: a town with no region has no prefix")
 	CData.use_pack(pk)
 	# Rome and native towns
 	for sc in ["siege_city", "tutorial_native"]:
