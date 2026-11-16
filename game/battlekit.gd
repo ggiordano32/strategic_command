@@ -1110,11 +1110,14 @@ func _ob_sort() -> void:
 	_ob_order.clear()
 	_ob_slot.resize(i_piece.size())
 	_ob_slot.fill(-1)
-	_ob_wslot.resize(_ob_nwall)
+	# (every row has its slot: the walls' first _ob_nwall rows and the landmarks' after them, so the 3D view can hide a
+	# landmark's card where it draws the piece's mesh or model: view3d._hide_cards)
+	_ob_wslot.resize(_ob_wkey.size())
+	_ob_wslot.fill(-1)
 	for it in items:
 		if int(it[1]) == 0:
 			_ob_slot[int(it[2])] = _ob_order.size()
-		elif int(it[2]) < _ob_nwall:
+		else:
 			_ob_wslot[int(it[2])] = _ob_order.size()
 		_ob_order.append([int(it[1]), int(it[2])])
 
@@ -2272,8 +2275,8 @@ func ob_buffer_3d(cam_yaw_deg: float) -> PackedFloat32Array:
 	for lm in _ob_lm:
 		var w: int = lm[0]
 		var sl2 := _ob_wslot[w] if w < _ob_wslot.size() else -1
-		if sl2 < 0:
-			continue
+		if sl2 < 0 or w >= _ob_nwall:
+			continue   # (a landmark's card keeps the sprite _ob_landmarks gave it, as it always has)
 		var q2 := KitOb.index_yaw(str(lm[1]), float(lm[2]) - cam_yaw_deg)
 		if q2 >= 0:
 			buf[sl2 * 12 + 8] = float(KitOb.BASE + q2)

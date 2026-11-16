@@ -6,6 +6,8 @@ extends SceneTree
 ##  - Town3D.force_off (then reset) brings the old meshes back
 ##  - the palette and the variant of an instance are stable over two rebuilds and three yaws; y scale is 1.0 on every instance
 ##  - variants are used (more than one house_hip_s variant appears when a town has 6 or more)
+##  - a West town's plan pieces drawn as a mesh or model (Cartagena's cathedral, bastions, San Felipe) leave no card standing:
+##    each landmark row's card code in the kit's 3D rows is 0 (main before 2026-11-16 left them all, view3d._hide_cards)
 
 const Battle := preload("res://game/battle.gd")
 const BoardView := preload("res://game/board_view.gd")
@@ -15,6 +17,11 @@ const Kit3D := preload("res://game/kit3d.gd")
 const KitAtlas := preload("res://game/battlekit_atlas.gd")
 const Town3D := preload("res://game/town3d.gd")
 const View3D := preload("res://game/view3d.gd")
+const CData := preload("res://campaign/cdata.gd")
+const CState := preload("res://campaign/cstate.gd")
+const MapGen := preload("res://sim/mapgen.gd")
+const Scenarios := preload("res://sim/scenarios.gd")
+const UT := preload("res://sim/unit_types.gd")
 
 var ok := true
 var battle: Battle
@@ -38,12 +45,14 @@ func _f(n: int) -> void:
 		await process_frame
 
 
-func _open(sc: String) -> void:
+func _open(sc: String, custom := {}) -> void:
 	if battle != null:
 		battle.queue_free()
 		await _f(2)
 	battle = Battle.new()
 	battle.scenario_id = sc
+	if not custom.is_empty():
+		battle.custom_scenario = custom
 	battle.seed_value = 7
 	battle.dive = false
 	root.add_child(battle)
@@ -75,6 +84,51 @@ func _count() -> Dictionary:
 			else:
 				got_old[str(key)] = int(got_old.get(str(key), 0)) + n
 	return {"want": want, "new": got_new, "old": got_old}
+
+
+## A campaign town's battle (tests/town3d_shot.gd's: the West pack, level 2, walls 2): its town plan places the landmark pieces.
+func _town_scn(key: String) -> Dictionary:
+	CData.use_pack("west")
+	var st := CState.new_campaign("t3d", 5, [], {}, [], "west")
+	var r := CData.region_index(key)
+	st["regions"][r]["level"] = 2
+	var got := false
+	for sl in st["regions"][r]["slots"]:
+		if int(sl[0]) == CData.WALLS:
+			sl[1] = 2
+			got = true
+	if not got:
+		st["regions"][r]["slots"].append([CData.WALLS, 2])
+	var city: Dictionary = load("res://campaign/cbattle.gd").city_dict(st, r)
+	var rd: Dictionary = CData.REGIONS[r]
+	var terr := {"kind": int(rd["terrain"]), "seed": 7, "forest": int(rd["forest"]) / 2, "ground": int(rd["ground"])}
+	city["seed"] = 1
+	var att: Array = []
+	for e in Scenarios.WEST_ATT:
+		att.append([UT.index_of(str(e[0])), int(e[1]) / 4])
+	return Scenarios.settlement(city, terr, att, att.duplicate(true), 1, [0, 1], {})["scenario"]
+
+
+## [landmark rows drawn as a mesh or model, of them those whose card still stands (a nonzero code in the kit's 3D rows), names]
+func _lm_cards() -> Array:
+	var n := 0
+	var bad := 0
+	var names := {}
+	for e in battle.view3d.kits:
+		var k = e[0]
+		var buf: PackedFloat32Array = (e[1] as MultiMeshInstance3D).multimesh.buffer
+		for km in battle.view3d.kit_meshes:
+			if km["kit"] != k:
+				continue
+			for lm in km["lm"]:
+				n += 1
+				names[str(lm[1])] = true
+				# (the row's place in the sorted rows found from _ob_order itself, not from the slot table under test)
+				for s in k._ob_order.size():
+					var it: Array = k._ob_order[s]
+					if int(it[0]) == 1 and int(it[1]) == int(lm[0]) and s * 12 + 8 < buf.size() and buf[s * 12 + 8] != 0.0:
+						bad += 1
+	return [n, bad, names.keys()]
 
 
 ## "mesh@x,z:culture" of every new instance (a set's lines, sorted), and the worst y scale.
@@ -213,6 +267,14 @@ func _run() -> void:
 	_check(any_new == 0 and int(c["old"].get("tavern", 0)) > 0, "west_town with force_off: the old meshes are back (old %s)" % str(c["old"]))
 	Town3D.force_off = false
 	Town3D.reset()
+	# A West town's landmark pieces drawn as models leave no card (Cartagena: the cathedral, San Felipe, the bastions)
+	var pk := CData.pack
+	await _open("", _town_scn("cartagena"))
+	var lc := _lm_cards()
+	print("cartagena landmark rows drawn as meshes: ", lc[0], " cards left standing: ", lc[1], " ", lc[2])
+	_check(int(lc[0]) > 0 and "cv_cathedral" in lc[2] and int(lc[1]) == 0,
+		"cartagena: no card stands where a landmark is drawn as a mesh or model (%d rows, %d cards left)" % [lc[0], lc[1]])
+	CData.use_pack(pk)
 	# Rome and native towns
 	for sc in ["siege_city", "tutorial_native"]:
 		await _open(sc)
