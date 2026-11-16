@@ -2819,6 +2819,278 @@ FR = {
 }
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# the Dutch town (dutch: Curacao, Sint Eustatius, as New Amsterdam): narrow brick houses with their stepped gables to the street,
+# stone bands and copings, red pantiles, a hoist beam over the loft door, a stoop, painted doors and shutters. Keys "nl_" + the name.
+def step_gable(m, a0, a1, y, rise, plane, axis="x", reg="brick", steps=5, t=0.32, side=-1):
+    """A stepped gable standing above y on a wall: along x at z = plane (`axis` "x") or along z at x = plane; `side` the way it
+    faces (-1 toward the negative axis). Each step capped in stone, a finial on the top one."""
+    sw = (a1 - a0) / (2 * steps - 1)
+    sh = (rise + 0.55) / steps
+    pa, pb = (plane - 0.03, plane + t - 0.03) if side < 0 else (plane - t + 0.03, plane + 0.03)
+    for k in range(steps):
+        lo, hi = a0 + k * sw, a1 - k * sw
+        ya, yb = y + k * sh, y + (k + 1) * sh
+        if axis == "x":
+            block(m, lo, hi, ya, yb, pa, pb, reg, top="white")
+        else:
+            block(m, pa, pb, ya, yb, lo, hi, reg, top="white")
+        for (ca, cb) in (((lo, lo + sw), (hi - sw, hi)) if k < steps - 1 else ((lo, hi),)):
+            if axis == "x":
+                box(m, ca - 0.05, cb + 0.05, yb, yb + 0.09, pa - 0.05, pb + 0.05, "white")
+            else:
+                box(m, pa - 0.05, pb + 0.05, yb, yb + 0.09, ca - 0.05, cb + 0.05, "white")
+    mid = (a0 + a1) / 2
+    top = y + steps * sh + 0.09
+    c = (mid, top, (pa + pb) / 2) if axis == "x" else ((pa + pb) / 2, top, mid)
+    lathe(m, c, [(0.16, 0.0), (0.16, 0.2), (0.08, 0.32), (0.14, 0.5), (0.0, 0.72)], 5, "white")
+    return top
+
+
+def dutch(m, w, d, storeys=1, roof="gable", seed=0, wall_h=None, along="z", plaster=None, hoist=True):
+    """A Dutch town house: brick (or limewashed), stone bands, tall casements, a painted door on a stoop; a steep pantile roof
+    between stepped gables, to the street (`along` "z") or at the ends (`along` "x")."""
+    rng = np.random.default_rng(seed)
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    h = wall_h or (3.4 if storeys == 1 else 6.2)
+    h1 = h if storeys == 1 else h / 2
+    pl = (rng.uniform() < 0.3) if plaster is None else plaster
+    reg = "plaster" if pl else "brick"
+    walls4(m, x0, x1, z0, z1, -SKIRT, h, reg)
+    walls4(m, x0 - 0.03, x1 + 0.03, z0 - 0.03, z1 + 0.03, -SKIRT, 0.45, "stone")
+    if storeys > 1:
+        box(m, x0 - 0.05, x1 + 0.05, h1 - 0.1, h1 + 0.06, z0 - 0.06, z0 + 0.02, "white")
+    hw, hd = w / 2, d / 2
+    bays = max(2, int(w / 2.4))
+    xs = [x0 + w * (k + 0.5) / bays for k in range(bays)]
+    dk = int(rng.integers(0, bays))
+    for k, x in enumerate(xs):
+        if k == dk:
+            decal(m, (x, 1.55, z0), 1.15, 2.2, FRONT, "door_p", 0.04)
+            decal(m, (x, 2.9, z0), 1.15, 0.45, FRONT, "casement", 0.04)
+            for sgn in (-1, 1):
+                box(m, x + sgn * 0.7 - 0.1, x + sgn * 0.7 + 0.1, 0.4, 3.2, z0 - 0.1, z0, "white")
+            box(m, x - 0.85, x + 0.85, 3.15, 3.32, z0 - 0.14, z0, "white")
+            for q in range(2):
+                box(m, x - 0.9 - 0.25 * q, x + 0.9 + 0.25 * q, -0.3, 0.42 - 0.2 * q, z0 - 0.45 - 0.3 * q, z0 - 0.1 - 0.3 * q, "stone")
+        else:
+            casement(m, FRONT, hd, x, 1.95, 1.0, 1.7)
+            box_on(m, FRONT, hd, x, 2.8, 2.95, 0.6, 0.06, "white")
+        if storeys > 1:
+            casement(m, FRONT, hd, x, h1 + 1.5, 0.95, 1.5)
+    for face, half, ln in ((LEFT, hw, d), (RIGHT, hw, d), (BACK, hd, w)):
+        n = max(1, int(ln / 3.6))
+        for k in range(n):
+            al = -ln / 2 + ln * (k + 0.5) / n
+            if rng.uniform() < 0.6:
+                window(m, face, half, al, 1.9, 0.8, 1.3, "shutter")
+            if storeys > 1 and rng.uniform() < 0.7:
+                casement(m, face, half, al, h1 + 1.5, 0.8, 1.2)
+    if roof == "flat":
+        parapet(m, x0, x1, z0, z1, h, h=0.7, reg=reg, cap="white", deck="stone", finials=False)
+        chimney(m, x1 - 0.7, z1 - 0.7, h, h + 1.8)
+        return
+    if along == "z":
+        rise = w * 0.56
+        roof_gable(m, x0 + 0.05, x1 - 0.05, z0 + 0.25, z1 - 0.25, h, rise, eave=0.3, verge=0.0, reg="tile", ridge_reg="tile_ridge", along="z", gable=reg)
+        top = step_gable(m, x0, x1, h, rise, z0, "x", reg, steps=5 if w < 9.5 else 6, side=-1)
+        step_gable(m, x0, x1, h, rise, z1, "x", reg, steps=5 if w < 9.5 else 6, side=1)
+        decal(m, (0.0, h + rise * 0.3, z0), 0.9, 1.3, FRONT, "door" if hoist else "casement", 0.04)
+        if hoist:
+            m.bar((0.0, h + rise * 0.82, z0 + 0.2), (0.0, h + rise * 0.82, z0 - 1.2), 0.14, "wood_dk", sides=4)
+            m.bar((0.0, h + rise * 0.8, z0 - 1.1), (0.0, h * 0.55, z0 - 1.1), 0.03, "rope", sides=3)
+        chimney(m, x1 - 0.5, 0.5, h - 0.4, h + rise * 0.3 + 1.6)
+    else:
+        rise = d * 0.56
+        roof_gable(m, x0 + 0.25, x1 - 0.25, z0 + 0.05, z1 - 0.05, h, rise, eave=0.3, verge=0.0, reg="tile", ridge_reg="tile_ridge", along="x", gable=reg)
+        step_gable(m, z0, z1, h, rise, x0, "z", reg, steps=5, side=-1)
+        step_gable(m, z0, z1, h, rise, x1, "z", reg, steps=5, side=1)
+        if w > 9.5:
+            for x in (xs[0], xs[-1]):
+                dormer(m, x, h + rise * 0.16, z0 + d / 2 * 0.2, FRONT, wall=reg if pl else "plaster", roof="tile")
+        chimney(m, (x0 + x1) / 2 + w * 0.22, 0.4, h + rise * 0.4, h + rise + 1.0)
+
+
+def b_nl_tavern(m):             # a Dutch tavern: two storeys of brick between stepped ends, a sign, a bench and casks on the stoop
+    w, d = 11.4, 8.4
+    dutch(m, w, d, 2, "gable", seed=542, along="x", plaster=False)
+    m.bar((w / 2 - 0.6, 3.9, -d / 2), (w / 2 - 0.6, 3.9, -d / 2 - 1.5), 0.08, "iron", sides=4)
+    box(m, w / 2 - 0.66, w / 2 - 0.54, 2.8, 3.8, -d / 2 - 1.45, -d / 2 - 0.45, "trim")
+    C.cask(m, (-w / 2 + 0.9, 0.0, -d / 2 - 0.75), 0.42, 1.0)
+    C.cask(m, (-w / 2 + 1.9, 0.0, -d / 2 - 0.7), 0.42, 1.0)
+    box(m, 2.0, 4.0, 0.38, 0.48, -d / 2 - 0.85, -d / 2 - 0.45, "wood")
+    for x in (2.15, 3.85):
+        box(m, x - 0.06, x + 0.06, 0.0, 0.38, -d / 2 - 0.82, -d / 2 - 0.48, "wood_dk")
+
+
+def b_nl_shop(m):               # a Dutch shop: brick under a flat roof (its deck the Spanish shop's), a wide window under a striped awning
+    w, d, h = 7.4, 7.0, 3.8
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    walls4(m, x0, x1, z0, z1, -SKIRT, h, "brick")
+    walls4(m, x0 - 0.03, x1 + 0.03, z0 - 0.03, z1 + 0.03, -SKIRT, 0.45, "stone")
+    parapet(m, x0, x1, z0, z1, h, h=0.6, reg="brick", cap="white", deck="stone", finials=False)
+    decal(m, (-0.9, 1.65, z0), 3.3, 1.7, FRONT, "casement", 0.04)
+    box(m, -2.7, 0.9, 0.7, 0.8, z0 - 0.3, z0, "white")
+    awning(m, FRONT, d / 2, -3.0, 1.2, 3.1, depth=1.6)
+    decal(m, (2.4, 1.5, z0), 1.15, 2.2, FRONT, "door_p", 0.04)
+    box(m, 1.6, 3.2, -0.3, 0.3, z0 - 0.5, z0, "stone")
+    casement(m, LEFT, w / 2, 0.5, 1.8, 0.8, 1.2)
+    casement(m, RIGHT, w / 2, -0.5, 1.8, 0.8, 1.2)
+    goods(m, (3.4, 0.3, z0 - 0.3), seed=19, n=2, spread=0.3)
+    chimney(m, x0 + 0.7, z1 - 0.7, h, h + 1.8)
+
+
+def pakhuis(m, w, d, h, doors):
+    """A Dutch warehouse: brick between stepped end gables, round-headed cart doors banded in stone, loft doors under hoists."""
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    walls4(m, x0, x1, z0, z1, -SKIRT, h, "brick")
+    walls4(m, x0 - 0.03, x1 + 0.03, z0 - 0.03, z1 + 0.03, -SKIRT, 0.45, "stone")
+    for x in doors:
+        decal(m, (x, 1.6, z0), 2.6, 3.2, FRONT, "arch", 0.03)
+        decal(m, (x, 1.45, z0), 2.1, 2.8, FRONT, "door", 0.05)
+    rise = d * 0.52
+    roof_gable(m, x0 + 0.25, x1 - 0.25, z0 + 0.05, z1 - 0.05, h, rise, eave=0.3, verge=0.0, reg="tile", ridge_reg="tile_ridge", along="x", gable="brick")
+    step_gable(m, z0, z1, h, rise, x0, "z", "brick", steps=6, side=-1)
+    step_gable(m, z0, z1, h, rise, x1, "z", "brick", steps=6, side=1)
+    for x in doors:
+        dormer(m, x, h + rise * 0.12, z0 + d / 2 * 0.14, FRONT, w=1.4, h=1.6, depth=2.6, wall="brick", roof="tile", win="door")
+        m.bar((x, h + rise * 0.12 + 1.9, z0 + d / 2 * 0.14 + 0.3), (x, h + rise * 0.12 + 1.9, z0 - 1.0), 0.12, "wood_dk", sides=4)
+    for al in (-d / 4, d / 4):
+        casement(m, LEFT, w / 2, al, 2.0, 0.8, 1.1)
+        casement(m, RIGHT, w / 2, al, 2.0, 0.8, 1.1)
+
+
+def b_nl_store(m):
+    pakhuis(m, 10.4, 8.6, 4.0, [0.0])
+    C.cask(m, (3.6, 0.0, -4.9), 0.42, 1.0)
+    C.cask(m, (4.4, 0.0, -4.8), 0.4, 0.95)
+
+
+def b_nl_warehouse(m):
+    pakhuis(m, 17.6, 12.2, 4.6, [-5.4, 0.0, 5.4])
+
+
+def b_nl_chandler(m):
+    pakhuis(m, 8.4, 8.0, 3.8, [-0.8])
+    x0 = 4.2
+    for z in (-3.4, 3.4):
+        m.bar((x0 + 2.6, -0.2, z), (x0 + 2.6, 2.4, z), 0.18, "wood_dk", sides=4)
+    fill(m, [(x0 + 0.3, 3.2, -3.9), (x0 + 3.0, 2.4, -3.9), (x0 + 3.0, 2.4, 3.9), (x0 + 0.3, 3.2, 3.9)], "tile", out=(x0 + 2, 0, 0), udir=(0, 0, 1))
+    for k in range(4):
+        m.bar((x0 + 0.7 + 0.2 * k, 0.2 + 0.16 * k, -3.2), (x0 + 0.7 + 0.2 * k, 0.2 + 0.16 * k, 3.0), 0.16, "wood", sides=5)
+    lathe(m, (x0 + 1.9, 0.0, -2.0), [(0.5, 0.0), (0.5, 0.5), (0.3, 0.5)], 8, "rope", rep=2)
+    m.bar((-3.2, 0.1, -4.6), (-1.8, 1.5, -4.2), 0.1, "iron", sides=4)
+    m.bar((-3.5, 0.15, -4.3), (-2.8, 0.15, -5.0), 0.09, "iron", sides=4)
+
+
+def b_nl_governor(m):           # the Company's house: brick banded in stone, a stepped frontispiece over the door risen above the roof,
+    # a flat roof behind a parapet (its deck the Spanish governor's), an eight-sided turret with a leaded cap, the flag
+    w, d, h = 19.0, 12.6, 7.0
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    walls4(m, x0, x1, z0, z1, -SKIRT, h, "brick")
+    walls4(m, x0 - 0.03, x1 + 0.03, z0 - 0.03, z1 + 0.03, -SKIRT, 0.5, "stone")
+    for yy in (3.4, h - 0.25):
+        box(m, x0 - 0.06, x1 + 0.06, yy, yy + 0.2, z0 - 0.07, z0 + 0.02, "white")
+    xs = [x0 + w * (k + 0.5) / 7 for k in range(7)]
+    for k, x in enumerate(xs):
+        if k == 3:
+            block(m, x - 2.3, x + 2.3, -SKIRT, h, z0 - 0.4, z0, "brick")
+            step_gable(m, x - 2.3, x + 2.3, h, 2.6, z0 - 0.37, "x", "brick", steps=4, t=0.4, side=-1)
+            decal(m, (x, 1.6, z0 - 0.4), 1.9, 3.2, FRONT, "arch", 0.03)
+            decal(m, (x, 1.4, z0 - 0.4), 1.4, 2.7, FRONT, "door_p", 0.05)
+            casement(m, FRONT, d / 2 + 0.4, x, 5.2, 1.1, 1.7)
+            box(m, x - 0.45, x + 0.45, h + 0.9, h + 1.8, z0 - 0.46, z0 - 0.4, "gold")
+            for q in range(3):
+                box(m, x - 1.7 - 0.3 * q, x + 1.7 + 0.3 * q, -0.3, 0.42 - 0.14 * q, z0 - 0.9 - 0.3 * q, z0 - 0.6 - 0.3 * q, "stone")
+        else:
+            casement(m, FRONT, d / 2, x, 1.95, 1.0, 1.7)
+            casement(m, FRONT, d / 2, x, 5.2, 1.0, 1.6)
+    for face, half, ln in ((LEFT, w / 2, d), (RIGHT, w / 2, d), (BACK, d / 2, w)):
+        n = max(2, int(ln / 3.2))
+        for k in range(n):
+            al = -ln / 2 + ln * (k + 0.5) / n
+            casement(m, face, half, al, 1.95, 0.9, 1.5)
+            casement(m, face, half, al, 5.2, 0.9, 1.5)
+    parapet(m, x0, x1, z0, z1, h, h=0.8, reg="brick", cap="white", deck="stone", finials=True)
+    lathe(m, (0.0, h, 1.0), [(1.3, 0.0), (1.3, 2.4)], 8, "white", rep=4)
+    lathe(m, (0.0, h + 2.4, 1.0), [(1.5, 0.0), (1.5, 0.15), (1.25, 0.5), (1.0, 0.8), (0.45, 1.1), (0.4, 1.5), (0.0, 2.3)], 8, "slate", rep=3)
+    for a in range(8):
+        n_ = (math.cos(a * math.pi / 4 + math.pi / 8), math.sin(a * math.pi / 4 + math.pi / 8))
+        decal(m, (n_[0] * 1.2, h + 1.3, 1.0 + n_[1] * 1.2), 0.55, 1.4, n_, "casement", 0.02)
+    lathe(m, (0.0, h + 4.7, 1.0), [(0.1, 0.0), (0.18, 0.2), (0.0, 0.5)], 5, "gold")
+    chimney(m, x0 + 1.4, z1 - 1.4, h, h + 2.4, w=1.1)
+    chimney(m, x1 - 1.4, z1 - 1.4, h, h + 2.4, w=1.1)
+    flag(m, (x0 + 1.2, h + 0.8, z0 + 1.2), 4.4, 2.2, 1.3)
+
+
+def kerk(m, W, L, h, turret=3.4):
+    """A Dutch Reformed church, its stepped front on the plaza at -z: a brick hall with tall round-headed windows, a steep
+    pantile roof, an eight-sided turret with a leaded cap on the ridge."""
+    hw = W / 2
+    z0, z1 = -L / 2, L / 2
+    walls4(m, -hw, hw, z0, z1, -SKIRT, h, "brick")
+    walls4(m, -hw - 0.03, hw + 0.03, z0 - 0.03, z1 + 0.03, -SKIRT, 0.5, "stone")
+    rise = W * 0.56
+    roof_gable(m, -hw + 0.05, hw - 0.05, z0 + 0.25, z1 - 0.25, h, rise, eave=0.3, verge=0.0, reg="tile", ridge_reg="tile_ridge", along="z", gable="brick")
+    step_gable(m, -hw, hw, h, rise, z0, "x", "brick", steps=6, t=0.4, side=-1)
+    step_gable(m, -hw, hw, h, rise, z1, "x", "brick", steps=6, t=0.4, side=1)
+    decal(m, (0.0, 1.6, z0), 1.9, 3.2, FRONT, "arch", 0.03)
+    decal(m, (0.0, 1.4, z0), 1.4, 2.7, FRONT, "door", 0.05)
+    decal(m, (0.0, h + rise * 0.25, z0), 1.0, 1.9, FRONT, "arch", 0.03)
+    for sx in (-1, 1):
+        if hw > 3.6:
+            decal(m, (sx * hw * 0.58, h * 0.6, z0), 0.9, h * 0.5, FRONT, "arch", 0.03)
+    nb = max(2, int(L / 3.6))
+    for k in range(nb):
+        al = z0 + L * (k + 0.5) / nb
+        for face in (LEFT, RIGHT):
+            decal(m, _on(face, al, h * 0.56, 0.0, hw), 1.0, h * 0.62, face, "arch", 0.03)
+    fz = z0 + L * 0.3
+    fy = h + rise - 0.8
+    lathe(m, (0.0, fy, fz), [(0.95, 0.0), (0.95, 2.1)], 8, "white", rep=4)
+    lathe(m, (0.0, fy + 2.1, fz), [(1.15, 0.0), (1.15, 0.12), (0.95, 0.45), (0.7, 0.75), (0.3, 1.0), (0.26, 1.4), (0.0, turret)], 8, "slate", rep=3)
+    for a in range(4):
+        n_ = (math.cos(a * math.pi / 2 + math.pi / 8), math.sin(a * math.pi / 2 + math.pi / 8))
+        decal(m, (n_[0] * 0.9, fy + 1.2, fz + n_[1] * 0.9), 0.5, 1.2, n_, "dark", 0.02)
+    m.bar((0.0, fy + 2.1 + turret - 0.2, fz), (0.0, fy + 2.1 + turret + 0.8, fz), 0.05, "iron", sides=3)
+    box(m, -0.3, 0.2, fy + 2.1 + turret + 0.55, fy + 2.1 + turret + 0.8, fz - 0.03, fz + 0.03, "gold")
+
+
+def b_nl_church(m):
+    sub = M()
+    kerk(sub, 9.0, 25.0, 5.6)
+    put(m, sub, (0, 0, 0), yaw=-math.pi / 2)
+
+
+NL = {
+    "nl_house_hip_s": lambda m: dutch(m, 7.0, 7.4, 1, "gable", seed=503, wall_h=3.6),
+    "nl_house_hip_m": lambda m: dutch(m, 8.6, 9.0, 2, "gable", seed=507),
+    "nl_house_gable_s": lambda m: dutch(m, 8.0, 6.2, 1, "gable", seed=511, along="x", wall_h=3.5, hoist=False),
+    "nl_house_gable_m": lambda m: dutch(m, 10.0, 7.2, 2, "gable", seed=514, along="x", hoist=False),
+    "nl_house_gable_l": lambda m: dutch(m, 13.0, 8.0, 2, "gable", seed=531, along="x", hoist=False),
+    "nl_house_flat_s": lambda m: dutch(m, 7.6, 6.4, 1, "flat", seed=521, wall_h=3.2),
+    "nl_house_flat_m": lambda m: dutch(m, 10.6, 7.8, 1, "flat", seed=525, wall_h=3.5),
+    "nl_house_hip_s.b": lambda m: dutch(m, 7.0, 7.4, 1, "gable", seed=603, wall_h=3.6),
+    "nl_house_hip_s.c": lambda m: dutch(m, 7.0, 7.4, 1, "gable", seed=604, wall_h=3.6, plaster=True),
+    "nl_house_hip_m.b": lambda m: dutch(m, 8.6, 9.0, 2, "gable", seed=607),
+    "nl_house_hip_m.c": lambda m: dutch(m, 8.6, 9.0, 2, "gable", seed=608, plaster=True),
+    "nl_house_gable_s.b": lambda m: dutch(m, 8.0, 6.2, 1, "gable", seed=611, along="x", wall_h=3.5, hoist=False),
+    "nl_house_gable_s.c": lambda m: dutch(m, 8.0, 6.2, 1, "gable", seed=612, along="x", wall_h=3.5, hoist=False, plaster=True),
+    "nl_house_gable_m.b": lambda m: dutch(m, 10.0, 7.2, 2, "gable", seed=614, along="x", hoist=False),
+    "nl_house_gable_m.c": lambda m: dutch(m, 10.0, 7.2, 2, "gable", seed=615, along="x", hoist=False, plaster=True),
+    "nl_house_gable_l.b": lambda m: dutch(m, 13.0, 8.0, 2, "gable", seed=631, along="x", hoist=False),
+    "nl_house_flat_s.b": lambda m: dutch(m, 7.6, 6.4, 1, "flat", seed=621, wall_h=3.2),
+    "nl_house_flat_m.b": lambda m: dutch(m, 10.6, 7.8, 1, "flat", seed=625, wall_h=3.5),
+    "nl_tavern": b_nl_tavern, "nl_shop": b_nl_shop, "nl_store": b_nl_store, "nl_warehouse": b_nl_warehouse, "nl_chandler": b_nl_chandler,
+    "nl_governor": b_nl_governor, "nl_church": b_nl_church,
+    "nl_cv_chapel": lambda m: kerk(m, 7.0, 11.6, 4.2, turret=2.6),
+    "nl_cv_church": lambda m: kerk(m, 8.6, 18.2, 5.2, turret=3.4),
+    "nl_cv_cathedral": lambda m: kerk(m, 11.4, 19.0, 6.2, turret=3.8),
+    "nl_cv_twin_cathedral": lambda m: kerk(m, 13.4, 23.2, 6.8, turret=4.2),
+    "nl_cv_mansion": lambda m: dutch(m, 9.0, 6.6, 2, "gable", seed=551, along="x", plaster=False, hoist=False),
+}
+
+
 def _turned(fn):
     """The piece turned half round: a landmark's -z is the side the plan turns to the town, so a harbour fort built here with the
     water at -z shows the town its gate."""
@@ -2870,6 +3142,7 @@ VARIANTS = {
 PIECES.update(VARIANTS)
 PIECES.update(EN)
 PIECES.update(FR)
+PIECES.update(NL)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
