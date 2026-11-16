@@ -3411,6 +3411,148 @@ NATIVE = {
 }
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# dressing (2026-11-16): what stands on a Spanish plaza, in a back yard and on a fort's parade. Origin at the foot, the street at -z.
+def b_pz_cross(m):              # the plaza's cross (cruz atrial): three eight-sided steps, a shaft, the arms with their balls
+    for k, (r, hh) in enumerate(((1.7, 0.3), (1.25, 0.3), (0.8, 0.35))):
+        lathe(m, (0, 0.3 * k - (0.3 if k == 0 else 0.0), 0), [(r, 0.0), (r, hh + (0.3 if k == 0 else 0.0))], 8, "stone", rep=4)
+        pave(m, [[(r * math.cos(2 * math.pi * q / 8), r * math.sin(2 * math.pi * q / 8)) for q in range(8)]], 0.3 * k + hh)
+    block(m, -0.32, 0.32, 0.9, 1.5, -0.32, 0.32, "stone")
+    box(m, -0.4, 0.4, 1.5, 1.62, -0.4, 0.4, "white")
+    block(m, -0.16, 0.16, 1.62, 4.3, -0.16, 0.16, "stone", size=(2.0, 2.0))
+    block(m, -0.85, 0.85, 3.3, 3.62, -0.16, 0.16, "stone", size=(2.0, 2.0))
+    for c in ((-0.85, 3.46, 0.0), (0.85, 3.46, 0.0), (0.0, 4.3, 0.0)):
+        lathe(m, (c[0], c[1] - 0.14, c[2]), [(0.0, 0.0), (0.16, 0.08), (0.16, 0.2), (0.0, 0.3)], 6, "white")
+
+
+def b_pz_fountain(m):           # the plaza's fountain (pila): an eight-sided basin on a step, a baluster and a bowl, water
+    lathe(m, (0, -0.3, 0), [(2.5, 0.0), (2.5, 0.5)], 8, "stone", rep=4)
+    pave(m, [[(2.5 * math.cos(2 * math.pi * q / 8), 2.5 * math.sin(2 * math.pi * q / 8)) for q in range(8)]], 0.2)
+    lathe(m, (0, 0.2, 0), [(1.9, 0.0), (1.95, 0.7), (1.75, 0.7), (1.7, 0.25)], 8, "stone", rep=4)
+    lathe(m, (0, 0.2, 0), [(1.95, 0.7), (2.02, 0.7), (2.02, 0.82), (1.72, 0.82), (1.72, 0.7)], 8, "white", rep=4)
+    pave(m, [[(1.72 * math.cos(2 * math.pi * q / 8), 1.72 * math.sin(2 * math.pi * q / 8)) for q in range(8)]], 0.78, reg="water")
+    lathe(m, (0, 0.6, 0), [(0.32, 0.0), (0.22, 0.4), (0.3, 0.8), (0.16, 1.2), (0.22, 1.5)], 8, "stone", rep=2)
+    lathe(m, (0, 2.1, 0), [(0.22, 0.0), (0.8, 0.22), (0.86, 0.3), (0.7, 0.3), (0.0, 0.1)], 8, "white", rep=2)
+    lathe(m, (0, 2.3, 0), [(0.12, 0.0), (0.1, 0.4), (0.0, 0.55)], 6, "stone")
+
+
+def b_pz_rollo(m):              # the rollo (the column of the king's justice): steps, a shaft, a capital with four iron hooks, a ball
+    for k, r in enumerate((1.3, 0.9)):
+        lathe(m, (0, 0.3 * k - (0.3 if k == 0 else 0.0), 0), [(r, 0.0), (r, 0.3 + (0.3 if k == 0 else 0.0))], 8, "stone", rep=4)
+        pave(m, [[(r * math.cos(2 * math.pi * q / 8), r * math.sin(2 * math.pi * q / 8)) for q in range(8)]], 0.3 * (k + 1))
+    lathe(m, (0, 0.6, 0), [(0.42, 0.0), (0.42, 0.35), (0.3, 0.45), (0.27, 3.6), (0.4, 3.75), (0.45, 3.95), (0.3, 4.0)], 8, "stone", rep=2)
+    for a in range(4):
+        d = (math.cos(a * math.pi / 2), math.sin(a * math.pi / 2))
+        m.bar((d[0] * 0.3, 4.4, d[1] * 0.3), (d[0] * 0.8, 4.5, d[1] * 0.8), 0.06, "iron", sides=3)
+        m.bar((d[0] * 0.8, 4.5, d[1] * 0.8), (d[0] * 0.8, 4.3, d[1] * 0.8), 0.05, "iron", sides=3)
+    lathe(m, (0, 4.6, 0), [(0.2, 0.0), (0.32, 0.25), (0.2, 0.5), (0.0, 0.6)], 6, "white")
+
+
+def b_pz_bench(m):              # a stone bench
+    box(m, -1.1, 1.1, 0.42, 0.56, -0.28, 0.28, "white")
+    for x in (-0.85, 0.85):
+        box(m, x - 0.12, x + 0.12, -0.2, 0.42, -0.24, 0.24, "stone")
+
+
+def b_yd_oven(m):               # a bread oven: a limewashed dome on a rubble plinth, its mouth, the peel, a stack of firewood
+    block(m, -0.95, 0.95, -0.3, 0.75, -0.95, 0.95, "stone_rough")
+    lathe(m, (0, 0.75, 0), [(0.9, 0.0), (0.84, 0.35), (0.6, 0.72), (0.25, 0.92), (0.0, 0.96)], 9, "plaster_old", rep=3)
+    decal(m, (0.0, 1.05, -0.86), 0.5, 0.5, FRONT, "dark", 0.04)
+    m.bar((0.9, 0.05, -1.3), (0.5, 1.4, -0.95), 0.05, "wood", sides=3)
+    for k in range(4):
+        for j in range(3 - k // 2):
+            m.bar((-2.0, 0.1 + 0.2 * k, -0.5 + 0.22 * j + 0.1 * (k % 2)), (-1.2, 0.1 + 0.2 * k, -0.5 + 0.22 * j + 0.1 * (k % 2)), 0.2, "wood_dk", sides=5)
+
+
+def b_yd_beds(m):               # a kitchen garden: three raised beds of greens between paths, a cane fence on two sides, a hoe
+    for k in range(3):
+        z = -1.5 + 1.5 * k
+        box(m, -2.0, 2.0, -0.1, 0.16, z - 0.5, z + 0.5, "earth")
+        for q in range(7):
+            x = -1.7 + 0.57 * q
+            lump(m, (x, 0.3, z + (0.12 if q % 2 else -0.12)), 0.26, 0.22, 0.26, "canopy" if (q + k) % 3 else "canopy_dk", seed=950 + k * 9 + q, lat=2, lon=5,
+                 under=1.0)
+    for k in range(9):
+        x = -2.3 + 0.575 * k
+        m.bar((x, -0.2, 2.5), (x, 1.0, 2.5), 0.06, "wood", sides=3)
+        m.bar((2.4, -0.2, -2.1 + 0.575 * k), (2.4, 1.0, -2.1 + 0.575 * k), 0.06, "wood", sides=3)
+    for yy in (0.35, 0.8):
+        m.bar((-2.3, yy, 2.5), (2.4, yy, 2.5), 0.045, "wood_dk", sides=3)
+        m.bar((2.4, yy, -2.1), (2.4, yy, 2.5), 0.045, "wood_dk", sides=3)
+    m.bar((-2.4, 0.0, -1.8), (-2.2, 1.5, -2.3), 0.05, "wood", sides=3)
+
+
+def b_yd_coop(m):               # a hen house and a sty: a little boarded shed under thatch, a run fenced with stakes, a trough
+    walls4(m, -1.0, 1.0, 0.2, 1.8, -0.3, 1.2, "wood_grey", (1.2, 1.2))
+    fill(m, [(-1.2, 1.15, -0.05), (1.2, 1.15, -0.05), (1.2, 1.7, 2.0), (-1.2, 1.7, 2.0)], "thatch", out=(0, 0, 1), udir=(1, 0, 0))
+    decal(m, (0.0, 0.45, 0.2), 0.5, 0.7, FRONT, "dark", 0.03)
+    for k in range(8):
+        x = -1.6 + 0.46 * k
+        m.bar((x, -0.2, -1.9), (x, 0.8, -1.9), 0.07, "wood_dk", sides=3)
+    for k in range(5):
+        z = -1.9 + 0.5 * k
+        for x in (-1.6, 1.62):
+            m.bar((x, -0.2, z), (x, 0.8, z), 0.07, "wood_dk", sides=3)
+    for a, b in (((-1.6, -1.9), (1.62, -1.9)), ((-1.6, -1.9), (-1.6, 0.2)), ((1.62, -1.9), (1.62, 0.2))):
+        m.bar((a[0], 0.55, a[1]), (b[0], 0.55, b[1]), 0.045, "wood", sides=3)
+    box(m, -0.5, 0.5, 0.0, 0.2, -1.3, -1.0, "wood_dk")
+
+
+def b_yd_line(m):               # a washing line: two forked posts, the line, the linen
+    for x in (-2.2, 2.2):
+        m.bar((x, -0.2, 0.0), (x, 1.9, 0.0), 0.1, "wood_dk", sides=4)
+    m.bar((-2.2, 1.85, 0.0), (2.2, 1.85, 0.0), 0.025, "rope", sides=3)
+    for k, (x, wd, hh, rg) in enumerate(((-1.5, 0.8, 1.0, "white"), (-0.4, 0.6, 0.7, "canvas"), (0.5, 0.9, 1.1, "white"), (1.5, 0.5, 0.6, "trim"))):
+        quad(m, [(x - wd / 2, 1.85 - hh, 0.02 * (k % 2)), (x + wd / 2, 1.85 - hh, -0.02), (x + wd / 2, 1.85, 0.0), (x - wd / 2, 1.85, 0.0)], rg, CLASS[rg], both=True)
+    lathe(m, (0.3, 0.0, -0.9), [(0.34, 0.0), (0.42, 0.3), (0.38, 0.32), (0.3, 0.05)], 7, "wood")
+
+
+def b_yd_trough(m):             # a watering trough of stone and a hitching rail
+    box(m, -1.2, 1.2, -0.2, 0.55, -0.4, 0.4, "stone")
+    fill(m, [(-1.05, 0.5, -0.28), (1.05, 0.5, -0.28), (1.05, 0.5, 0.28), (-1.05, 0.5, 0.28)], "water", out=(0, -1, 0), udir=(1, 0, 0), size=(2.0, 2.0))
+    box(m, -1.05, 1.05, 0.5, 0.56, -0.4, -0.28, "stone")
+    box(m, -1.05, 1.05, 0.5, 0.56, 0.28, 0.4, "stone")
+    for x in (-1.4, 1.4):
+        m.bar((x, -0.2, -1.4), (x, 1.1, -1.4), 0.12, "wood_dk", sides=4)
+    m.bar((-1.6, 1.0, -1.4), (1.6, 1.0, -1.4), 0.1, "wood", sides=4)
+
+
+def b_yd_fence(m):              # a cane fence, 4.2 m: split canes close set on two rails, a stake at each end
+    for k in range(15):
+        x = -2.0 + 4.0 * k / 14
+        m.bar((x, -0.15, 0.0), (x, 1.15 + 0.08 * ((k * 7) % 3), 0.0), 0.07, "wood", sides=3)
+    for yy in (0.35, 0.9):
+        m.bar((-2.1, yy, 0.03), (2.1, yy, 0.03), 0.05, "wood_dk", sides=3)
+    for x in (-2.1, 2.1):
+        m.bar((x, -0.3, 0.0), (x, 1.3, 0.0), 0.11, "wood_dk", sides=4)
+
+
+def b_ft_gun(m):                # a gun on its carriage for a rampart or a parade (the muzzle to -z), the rammer and a bucket by it
+    gun(m, (0, 0, 0), 0.0)
+    m.bar((0.75, 0.05, -0.9), (0.75, 0.12, 1.1), 0.05, "wood", sides=3)
+    lathe(m, (0.75, 0.08, -1.0), [(0.07, 0.0), (0.07, 0.2)], 5, "sack")
+    lathe(m, (-0.75, 0.0, 0.5), [(0.16, 0.0), (0.2, 0.3)], 6, "wood_dk")
+
+
+def b_ft_shot(m):               # the ready shot and powder: a pyramid of balls in its frame, two powder casks under a tarred cloth
+    box(m, -0.5, 0.5, 0.0, 0.08, -0.5, 0.5, "wood_dk")
+    for lvl in range(3):
+        n = 3 - lvl
+        for i in range(n):
+            for j in range(n):
+                cx, cz = (i - (n - 1) / 2) * 0.3, (j - (n - 1) / 2) * 0.3
+                lathe(m, (cx, 0.08 + 0.24 * lvl, cz), [(0.0, 0.0), (0.13, 0.07), (0.15, 0.15), (0.13, 0.23), (0.0, 0.3)], 5, "iron")
+    C.cask(m, (1.2, 0.0, 0.1), 0.34, 0.8)
+    C.cask(m, (1.2, 0.0, -0.7), 0.34, 0.8)
+    C.tiled(m, [(0.8, 0.86, -1.1), (1.6, 0.86, -1.1), (1.6, 0.86, 0.5), (0.8, 0.86, 0.5)], "dark", 1, 1, both=True)
+    C.tiled(m, [(0.8, 0.86, -1.1), (1.6, 0.86, -1.1), (1.7, 0.4, -1.2), (0.7, 0.4, -1.2)], "dark", 1, 1, both=True)
+
+
+DRESS = {"pz_cross": b_pz_cross, "pz_fountain": b_pz_fountain, "pz_rollo": b_pz_rollo, "pz_bench": b_pz_bench, "yd_oven": b_yd_oven,
+         "yd_beds": b_yd_beds, "yd_coop": b_yd_coop, "yd_line": b_yd_line, "yd_trough": b_yd_trough, "yd_fence": b_yd_fence,
+         "ft_gun": b_ft_gun, "ft_shot": b_ft_shot}
+
+
 def _turned(fn):
     """The piece turned half round: a landmark's -z is the side the plan turns to the town, so a harbour fort built here with the
     water at -z shows the town its gate."""
@@ -3465,6 +3607,7 @@ PIECES.update(FR)
 PIECES.update(NL)
 PIECES.update(PI)
 PIECES.update(NATIVE)
+PIECES.update(DRESS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
