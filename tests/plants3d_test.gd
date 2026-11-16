@@ -4,7 +4,11 @@ extends SceneTree
 ##  - a West wooded map: the models' instances are the tree layer's trees (same count), no card MultiMesh is visible, the species
 ##    are palms, broadleaves and bushes only, none a pine or a Rome tree; a Rome map has no palm
 ##  - scale: uniform in x and z, 0.55 .. 1.6, the height within +- 10 % of it
-##  - a tree keeps its model, yaw and scale over two builds; more than 1,100 trees: every tree is its far form (.lo2)
+##  - a tree keeps its model, yaw and scale over two builds; more than 700 trees (LIGHT_OVER): three tiers by the zoom (far .lo2 over
+##    the map, mid .lo and near full forms in chunks), each holding every tree once at the same places, one visible at a time with a
+##    hysteresis band, the triangles on screen under 250,000 a pass at the worst place of each tier (measured, printed); Cartagena
+##    (few trees) has no tiers; Graphics Low (session_low, apply_quality) frees the plants and shows the cards (run again with
+##    -- --quality=low --low: the launch quality is forced; apply_quality frees the plants node whole, untested here)
 ##  - Plants3D.force_off, and Town3D.force_off (then reset), bring the cards back with the same count; crown_discs is 0 with models
 ##    and 1 with cards on the ground's material
 ##  - cover, undergrowth, yard plants and maize stay within their caps and off roads, streets, plazas, water and buildings
@@ -19,6 +23,8 @@ const CData := preload("res://campaign/cdata.gd")
 const CState := preload("res://campaign/cstate.gd")
 const MapGen := preload("res://sim/mapgen.gd")
 const UT := preload("res://sim/unit_types.gd")
+const Quality := preload("res://game/quality.gd")
+const TRIS_CAP := 250000
 
 var ok := true
 var battle: Battle
@@ -98,16 +104,68 @@ func _open(sc: Dictionary) -> void:
 	await _f(6)
 
 
-## Every plant MultiMesh's instances: [key, transform, custom data].
-func _instances() -> Array:
+## Every plant MultiMesh's instances: [key, transform, custom data]. A tiered map reads one tier (0 far, 1 mid, 2 near); the key is the
+## model's full key (the MultiMesh's meta), whatever the tier draws.
+func _instances(tier := 0) -> Array:
 	var out: Array = []
-	for c in battle.view3d.plants.get_children():
-		if not (c is MultiMeshInstance3D):
-			continue
+	var pl = battle.view3d.plants
+	var roots: Array = [pl]
+	if pl.tiered:
+		roots = [pl._tier_nodes[tier]]
+		for c in pl.get_children():
+			if c is MultiMeshInstance3D:
+				roots.append(c)
+	for r in roots:
+		var mmis: Array = [r] if r is MultiMeshInstance3D else r.get_children()
+		for c in mmis:
+			if not (c is MultiMeshInstance3D):
+				continue
+			var mm: MultiMesh = (c as MultiMeshInstance3D).multimesh
+			var key: String = str(c.get_meta("key"))
+			for j in mm.instance_count:
+				out.append([key, mm.get_instance_transform(j), mm.get_instance_custom_data(j)])
+	return out
+
+
+## The instances of the tiered keys only in one tier, sorted by place: [key, transform, custom data].
+func _tier_list(tier: int) -> Array:
+	var out: Array = []
+	for c in battle.view3d.plants._tier_nodes[tier].get_children():
 		var mm: MultiMesh = (c as MultiMeshInstance3D).multimesh
 		for j in mm.instance_count:
-			out.append([str(c.name).trim_prefix("plants3d_"), mm.get_instance_transform(j), mm.get_instance_custom_data(j)])
+			out.append([str(c.get_meta("key")), mm.get_instance_transform(j), mm.get_instance_custom_data(j)])
+	out.sort_custom(func(a, b):
+		var oa: Vector3 = (a[1] as Transform3D).origin
+		var ob: Vector3 = (b[1] as Transform3D).origin
+		if oa.x != ob.x:
+			return oa.x < ob.x
+		return oa.z < ob.z)
 	return out
+
+
+## The worst triangles on screen in one tier: the camera's ground rectangle (cam_size tall by `aspect` wide, over the oblique view's
+## slope at `elev` degrees) slid over the map on a 20 m grid.
+func _worst_tris(pl, cam: float, elev: float, aspect: float, force := -1) -> Array:
+	pl.tier = -1
+	pl.set_zoom(cam)
+	if force >= 0:
+		pl.tier = force   # (the sweep: that tier's forms at this cam size, whatever its thresholds)
+	var fm: Vector2 = battle.view3d.field_m
+	var w := cam * aspect
+	var d := cam / sin(deg_to_rad(elev))
+	var worst := 0
+	var at := Vector2.ZERO
+	var cx := 0.0
+	while cx <= fm.x:
+		var cz := 0.0
+		while cz <= fm.y:
+			var n: int = pl.visible_tris(Rect2(cx - w * 0.5, cz - d * 0.5, w, d))
+			if n > worst:
+				worst = n
+				at = Vector2(cx, cz)
+			cz += 20.0
+		cx += 20.0
+	return [worst, at, pl.tier]
 
 
 func _cell_bits(x: float, y: float) -> int:
@@ -121,6 +179,15 @@ func _cell_bits(x: float, y: float) -> int:
 
 func _run() -> void:
 	await _f(3)
+	if "--low" in OS.get_cmdline_user_args():
+		# Graphics Low (run with -- --quality=low: the launch quality is forced): the cards, no plants node, on a map of many trees
+		await _open(_field("west", 40, 5))
+		var vl = battle.view3d
+		_check(Quality.is_low() and not Plants3D.enabled(), "Graphics Low: the plants are off")
+		_check(vl.plants == null and vl.tree_mmi.visible and vl.tree_mmi.multimesh.instance_count > Plants3D.LIGHT_OVER, "Graphics Low: the cards show (%d), no plants node" % vl.tree_mmi.multimesh.instance_count)
+		print("RESULT: ", "PASS" if ok else "FAIL")
+		quit(0 if ok else 1)
+		return
 	_check(Town3D.ok() and Plants3D.enabled(), "the models load and the plants are on")
 	# ---- the species table
 	var west_ok := true
@@ -148,17 +215,13 @@ func _run() -> void:
 	var other: int = v.plants.n_cover + v.plants.n_under + v.plants.n_yard + v.plants.n_maize
 	_check(v.plants.total() - other == n3, "west field: the models' instances less the cover, undergrowth, yard and maize are the trees (%d)" % (v.plants.total() - other))
 	_check(v.tree_mmi != null and not v.tree_mmi.visible and v.tree_mmi.multimesh.instance_count == n3, "west field: the card MultiMesh is hidden (%d cards)" % v.tree_mmi.multimesh.instance_count)
-	var all_lo := true
 	var species_ok := true
 	var info0: Array = v.plants.tree_info.duplicate(true)
 	for t in info0:
-		var k := str(t[0])
-		if not k.ends_with(".lo2"):
-			all_lo = false
-		var b := k.trim_suffix(".lo2")
+		var b := str(t[0])
 		if not (b.begins_with("pl_palm_") or b.begins_with("pl_broad_") or b.begins_with("pl_bush_")):
 			species_ok = false
-	_check(all_lo and v.plants.low_forms and v.plants.far_forms, "west field: over 1,100 trees every tree is a far form (.lo2)")
+	_check(v.plants.tiered and v.plants.low_forms and v.plants.far_forms, "west field: over %d trees the plants draw in tiers by the zoom" % Plants3D.LIGHT_OVER)
 	_check(species_ok, "west field: trees are palms, broadleaves and bushes")
 	var scale_ok := true
 	var yaws := {}
@@ -202,6 +265,88 @@ func _run() -> void:
 			bad_c += 1
 	_check(bad_c == 0, "west field: cover off road, plaza and water (%d bad)" % bad_c)
 	print("west field plants: ", pl.counts, " tris ", pl.tris, " build ms ", pl.build_ms)
+	# ---- the tiers
+	_check(pl._tier_nodes.size() == 3 and pl.tris_near > pl.tris_mid and pl.tris_mid > pl.tris,
+		"west field tiers: a pass %d far, %d mid, %d near triangles over the whole map" % [pl.tris, pl.tris_mid, pl.tris_near])
+	var tier_total := 0
+	for k in pl.counts:
+		if pl._tier_key(k):
+			tier_total += int(pl.counts[k])
+	var lists: Array = [_tier_list(0), _tier_list(1), _tier_list(2)]
+	_check(tier_total >= n3 and lists[0].size() == tier_total and lists[1].size() == tier_total and lists[2].size() == tier_total,
+		"west field tiers: each tier holds every tree and bush once (%d, %d, %d of %d)" % [lists[0].size(), lists[1].size(), lists[2].size(), tier_total])
+	var same_places: bool = lists[0].size() == lists[2].size() and lists[1].size() == lists[2].size()
+	if same_places:
+		for i in lists[0].size():
+			var a: Array = lists[0][i]
+			var b3: Array = lists[1][i]
+			var c3: Array = lists[2][i]
+			if a[0] != c3[0] or a[0] != b3[0] or not (a[1] as Transform3D).is_equal_approx(c3[1]) or not (b3[1] as Transform3D).is_equal_approx(c3[1]) \
+					or not (a[2] as Color).is_equal_approx(c3[2]) or not (b3[2] as Color).is_equal_approx(c3[2]):
+				same_places = false
+				break
+	_check(same_places, "west field tiers: the same place, yaw, scale and custom data in the three tiers")
+	var mid_chunks: int = pl._tier_nodes[1].get_child_count()
+	var near_chunks: int = pl._tier_nodes[2].get_child_count()
+	var far_ok := true
+	for c in pl._tier_nodes[0].get_children():
+		if (c as MultiMeshInstance3D).multimesh.mesh != Town3D.mesh(str(c.get_meta("key")) + ".lo2"):
+			far_ok = false
+	for c in pl._tier_nodes[1].get_children():
+		if (c as MultiMeshInstance3D).multimesh.mesh != Town3D.mesh(str(c.get_meta("key")) + ".lo"):
+			far_ok = false
+	for c in pl._tier_nodes[2].get_children():
+		if (c as MultiMeshInstance3D).multimesh.mesh != Town3D.mesh(str(c.get_meta("key"))):
+			far_ok = false
+	_check(far_ok and mid_chunks > 20 and near_chunks == mid_chunks, "west field tiers: far .lo2, mid .lo and near full meshes, %d chunks a tier" % mid_chunks)
+	# one tier at a time, by the zoom, with a hysteresis band
+	var vis_ok := true
+	var want := {30.0: 2, 56.0: 1, 60.0: 1, 150.0: 0, 400.0: 0}
+	for z in want:
+		pl.tier = -1
+		pl.set_zoom(z)
+		var shown := 0
+		for i in 3:
+			if pl._tier_nodes[i].visible:
+				shown += 1
+				if i != int(want[z]):
+					vis_ok = false
+		if shown != 1:
+			vis_ok = false
+	_check(vis_ok, "west field tiers: exactly one tier shows at cam sizes 30 (near), 56 and 60 (mid), 150 and 400 (far)")
+	var hyst_ok := true
+	var th1 := Plants3D.T1
+	var th2 := Plants3D.T2
+	var hy := Plants3D.HYST
+	var steps := [[(th1 + th2) * 0.5, 1], [th2 * (1.0 + hy) - 0.3, 1], [th2 * (1.0 + hy) + 0.3, 0], [th2 * (1.0 - hy) + 0.3, 0], [th2 * (1.0 - hy) - 0.3, 1],
+		[th1 * (1.0 + hy) - 0.3, 1], [th1 * (1.0 - hy) + 0.3, 1], [th1 * (1.0 - hy) - 0.3, 2], [th1, 2], [th1 * (1.0 + hy) - 0.3, 2], [th1 * (1.0 + hy) + 0.3, 1],
+		[400.0, 0], [20.0, 2]]
+	pl.tier = -1
+	for st in steps:
+		pl.set_zoom(float(st[0]))
+		if pl.tier != int(st[1]) or not pl._tier_nodes[pl.tier].visible:
+			hyst_ok = false
+			print("  hysteresis: cam ", st[0], " gave tier ", pl.tier, " (want ", st[1], ")")
+	_check(hyst_ok, "west field tiers: the hysteresis band holds (no switch within %d %% of T1 %d and T2 %d)" % [int(Plants3D.HYST * 100.0), int(Plants3D.T1), int(Plants3D.T2)])
+	# the triangles on screen at the worst place of each tier's largest zoom (the oblique view at 25 degrees, the lowest tilt, a 20:9 screen)
+	if "--sweep" in OS.get_cmdline_user_args():
+		for el in [25.0, 40.0]:
+			for asp in [2.2, 1.78]:
+				for cs in [50.0, 60.0, 70.0, 80.0, 90.0, 100.0, 110.0, 120.0, 130.0, 140.0, 160.0, 180.0, 220.0]:
+					var a1: Array = _worst_tris(pl, cs, el, asp, 2)
+					var a2: Array = _worst_tris(pl, cs, el, asp, 1)
+					print("SWEEP elev %d aspect %.2f cam %d: near %d mid %d" % [int(el), asp, int(cs), a1[0], a2[0]])
+		quit(0)
+		return
+	var wn: Array = _worst_tris(pl, Plants3D.T1, 25.0, 2.2)
+	var wm: Array = _worst_tris(pl, Plants3D.T2, 25.0, 2.2)
+	var wf: Array = _worst_tris(pl, 760.0, 25.0, 2.2)
+	print("on screen a pass (plants, 25 degree tilt, 20:9): near at cam %d: %d at %s (tier %d); mid at cam %d: %d at %s (tier %d); far at 760: %d (tier %d)" % [
+		int(Plants3D.T1), wn[0], str(wn[1]), wn[2], int(Plants3D.T2), wm[0], str(wm[1]), wm[2], wf[0], wf[2]])
+	_check(wn[2] == 2 and wm[2] == 1 and wf[2] == 0 and wn[0] <= TRIS_CAP and wm[0] <= TRIS_CAP and wf[0] <= TRIS_CAP,
+		"west field tiers: the plants' triangles on screen stay under %d at the worst place of each tier (%d near, %d mid, %d far)" % [TRIS_CAP, wn[0], wm[0], wf[0]])
+	pl.tier = -1
+	pl.set_zoom(40.0)
 	# stable over two builds
 	var pl2 := Plants3D.new()
 	v.add_child(pl2)
@@ -248,6 +393,15 @@ func _run() -> void:
 	pl = v.plants
 	var nt: int = battle.trees.data3d.size() / 16
 	_check(pl != null and pl.n_trees == nt and not pl.low_forms, "cartagena: %d trees as full forms" % nt)
+	var flat: bool = pl.tier == -1 and pl._tier_nodes.is_empty() and pl._chunks.is_empty()
+	for c in pl.get_children():
+		if not (c is MultiMeshInstance3D):
+			flat = false
+	var flat_keys := true
+	for e in _instances():
+		if str(e[0]).ends_with(".lo") or str(e[0]).ends_with(".lo2"):
+			flat_keys = false
+	_check(flat and flat_keys, "cartagena: no tiers, one MultiMesh a key over the map, full forms")
 	_check(pl.n_yard > 0 and pl.n_yard <= Plants3D.YARD_CAP, "cartagena: yard plants %d (cap %d)" % [pl.n_yard, Plants3D.YARD_CAP])
 	_check(pl.n_maize > 0 and pl.n_maize <= Plants3D.MAIZE_CAP, "cartagena: maize %d (cap %d)" % [pl.n_maize, Plants3D.MAIZE_CAP])
 	var lay: Dictionary = battle.sim.map_info["city"]

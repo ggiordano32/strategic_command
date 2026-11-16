@@ -264,7 +264,8 @@ func _run() -> void:
 	var v3 = b.view3d
 	var pv = b.view3d.plants
 	if pv != null:
-		print("PLANTS build_ms=", snappedf(pv.build_ms, 0.1), " trees=", pv.n_trees, " cover=", pv.n_cover, " under=", pv.n_under, " yard=", pv.n_yard, " maize=", pv.n_maize, " tris_pass=", pv.tris, " low_forms=", pv.low_forms, " counts=", pv.counts)
+		print("PLANTS hash=", _inst_hash(pv))
+		print("PLANTS build_ms=", snappedf(pv.build_ms, 0.1), " trees=", pv.n_trees, " cover=", pv.n_cover, " under=", pv.n_under, " yard=", pv.n_yard, " maize=", pv.n_maize, " tris_pass=", pv.tris, " tris_mid=", pv.get("tris_mid"), " tris_near=", pv.get("tris_near"), " tier=", pv.get("tier"), " low_forms=", pv.low_forms, " counts=", pv.counts)
 	else:
 		print("PLANTS none (cards)")
 	print("COST tris=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " frame_ms=", snappedf(ft, 0.01), " mesh_instances=", v3.mesh_instances if v3 != null else -1)
@@ -285,3 +286,14 @@ func _run() -> void:
 			await _f(int(A["again"]))
 			root.get_texture().get_image().save_png(str(A["out"]).replace(".png", "_b.png"))
 	quit(0)
+
+
+## An order-free hash of every plant MultiMesh (name and instance buffer) under the plants node, tiers or not (the byte-for-byte check).
+func _inst_hash(n: Node) -> int:
+	var h := 0
+	for c in n.get_children():
+		if c is MultiMeshInstance3D:
+			h ^= (str(c.name).hash() * 31 + hash((c as MultiMeshInstance3D).multimesh.buffer)) & 0x7FFFFFFF
+		else:
+			h ^= _inst_hash(c)
+	return h

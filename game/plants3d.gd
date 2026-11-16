@@ -27,7 +27,14 @@ const SCALE_LO := 0.55
 const SCALE_HI := 1.6
 const HEIGHT_VAR := 0.10          # +- of the height
 const LIGHT_OVER := 700           # more trees than this: every tree is its light form (.lo, about 230 triangles)
-const FAR_OVER := 1100            # more than this: its far form (.lo2, about 60: a wood of 2,500 was 679k triangles a pass in light forms)
+## More trees than LIGHT_OVER: the trees, bushes and cover bushes draw in three tiers by the zoom (cam_size, m of ground across the screen's
+## height; the camera is orthogonal, so distance means nothing): FAR the .lo2 forms (about 60 triangles) over the whole map, MID the .lo
+## forms (about 230) and NEAR the full forms in square ground chunks of CHUNK_M (each its own MultiMesh with a tight box, so what is off
+## screen is culled). One tier shows at a time (a parent's `visible`), with HYST either side of a threshold.
+const T1 := 44.0                  # cam_size at or below: NEAR (full forms)
+const T2 := 62.0                  # cam_size above: FAR; between: MID
+const HYST := 0.08
+const CHUNK_M := 32.0
 const COVER_CAP := 1900           # (the tree layer's EXTRA_CAP bounds the buffer itself)
 const UNDER_CAP := 700
 const UNDER_M2 := 50.0            # one fern or tuft a so many square metres of wood
@@ -55,11 +62,15 @@ static var force_off := false     # (a test's switch)
 var view
 var mat: ShaderMaterial
 var tropic := false
+var tiered := false               # more than LIGHT_OVER trees: three tiers by the zoom (low_forms and far_forms say the same)
 var low_forms := false
 var far_forms := false
+var tier := -1                    # the tier showing: 0 far, 1 mid, 2 near (-1 when not tiered)
 var build_ms := 0.0
 var counts := {}                  # model key -> instances
-var tris := 0                     # triangles one pass draws
+var tris := 0                     # triangles one pass draws (tiered: with the FAR tier showing)
+var tris_mid := 0                 # the same with the MID tier showing
+var tris_near := 0                # the same with the NEAR tier showing, every chunk counted
 var n_trees := 0
 var n_cover := 0
 var n_under := 0
@@ -72,6 +83,9 @@ var yard_pts: Array = []
 var maize_pts: Array = []
 var _rows := {}                   # key -> PackedFloat32Array (16 floats an instance)
 var _mmis := {}
+var _tier_nodes: Array = []       # tier -> Node3D parent (0 far, 1 mid, 2 near)
+var _chunks: Array = []           # per chunk MultiMesh: [tier, x0, z0, x1, z1, instances, triangles]
+var _small_tris := 0              # the triangles of the untiered MultiMeshes (always drawn)
 var _sim
 var _pal := 0
 var _ppm := 10.0
@@ -140,8 +154,9 @@ func setup(p_view) -> bool:
 	var n_t := 0
 	if tl != null:
 		n_t = tl.data3d.size() / 16
-	low_forms = n_t > LIGHT_OVER
-	far_forms = n_t > FAR_OVER
+	tiered = n_t > LIGHT_OVER
+	low_forms = tiered
+	far_forms = tiered
 	_make_material()
 	if tl != null:
 		_trees(tl)
@@ -151,6 +166,8 @@ func setup(p_view) -> bool:
 		_undergrowth()
 		_maize()
 	_flush()
+	if tiered:
+		set_zoom(float(view.cam_size))
 	build_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	return true
 
@@ -191,11 +208,8 @@ static func _hp(x: float, y: float, c: int) -> float:
 	return hf(int(roundf(x * 8.0)), int(roundf(y * 8.0)), c)
 
 
-func _key(base: String, lo_ok: bool) -> String:
-	if far_forms and lo_ok and Town3D.has(base + ".lo2"):
-		return base + ".lo2"
-	if low_forms and lo_ok and Town3D.has(base + ".lo"):
-		return base + ".lo"
+## The row key of a plant: its full model (a tiered map takes the lighter forms per tier in _flush, from the same instances).
+func _key(base: String, _lo_ok: bool) -> String:
 	return base
 
 
@@ -495,33 +509,190 @@ func _maize() -> void:
 		n_maize += 1
 
 
-## The rows into MultiMeshes (one per key; an existing one is rewritten).
+## Whether a row key draws in tiers: a tiered map's tree or bush with both light forms.
+func _tier_key(key: String) -> bool:
+	return tiered and Town3D.has(key + ".lo") and Town3D.has(key + ".lo2")
+
+
+## The rows into MultiMeshes (one per key; an existing one is rewritten; a tiered map's trees and bushes into the tiers' chunks).
 func _flush() -> void:
 	var fm: Vector2 = view.field_m
 	var aabb := AABB(Vector3(-40.0, view.ground_lo - 10.0, -40.0), Vector3(fm.x + 80.0, view.ground_hi - view.ground_lo + 40.0, fm.y + 80.0))
 	counts.clear()
 	tris = 0
+	tris_mid = 0
+	tris_near = 0
+	_small_tris = 0
+	_chunks.clear()
+	if tiered and _tier_nodes.is_empty():
+		for t in 3:
+			var nd := Node3D.new()
+			nd.name = ["plants_far", "plants_mid", "plants_near"][t]
+			nd.visible = false
+			add_child(nd)
+			_tier_nodes.append(nd)
+	for t in _tier_nodes:
+		for c in (t as Node3D).get_children():
+			(t as Node3D).remove_child(c)
+			c.free()
 	for key in _rows:
 		var buf: PackedFloat32Array = _rows[key]
+		var n := buf.size() / 16
+		counts[key] = n
+		if _tier_key(key):
+			_flush_tiers(key, buf)
+			continue
 		var mi: MultiMeshInstance3D = _mmis.get(key)
 		if mi == null:
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_custom_data = true
-			mm.mesh = Town3D.mesh(key)
-			mm.custom_aabb = aabb
-			mi = MultiMeshInstance3D.new()
-			mi.multimesh = mm
-			mi.material_override = mat
-			var small: bool = key.begins_with("pl_tuft") or key == "pl_fern" or key == "pl_reed" or key == "pl_maize" or key == "pl_agave"
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if small else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			mi.name = "plants3d_" + key
+			mi = _new_mmi(key, key, aabb)
 			add_child(mi)
 			_mmis[key] = mi
-		mi.multimesh.instance_count = buf.size() / 16
+		mi.multimesh.instance_count = n
 		mi.multimesh.buffer = buf
-		counts[key] = buf.size() / 16
-		tris += (buf.size() / 16) * Town3D.tris(key)
+		var tt := n * Town3D.tris(key)
+		tris += tt
+		tris_mid += tt
+		tris_near += tt
+		_small_tris += tt
+
+
+func _new_mmi(key: String, mesh_key: String, aabb: AABB) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = Town3D.mesh(mesh_key)
+	mm.custom_aabb = aabb
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat
+	var small: bool = key.begins_with("pl_tuft") or key == "pl_fern" or key == "pl_reed" or key == "pl_maize" or key == "pl_agave"
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if small else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mi.name = "plants3d_" + key
+	mi.set_meta("key", key)
+	return mi
+
+
+## One tree or bush key into the three tiers: the far forms as one MultiMesh over the map, the mid and full forms in ground chunks. The
+## instances are sorted once by chunk (the same data in every tier).
+func _flush_tiers(key: String, buf: PackedFloat32Array) -> void:
+	var fm: Vector2 = view.field_m
+	var n := buf.size() / 16
+	var ncx := maxi(int(ceilf(fm.x / CHUNK_M)) + 1, 1)
+	var ncz := maxi(int(ceilf(fm.y / CHUNK_M)) + 1, 1)
+	var cid := PackedInt32Array()
+	cid.resize(n)
+	var cnt := PackedInt32Array()
+	cnt.resize(ncx * ncz + 1)
+	for i in n:
+		var cx := clampi(int(buf[i * 16 + 3] / CHUNK_M), 0, ncx - 1)
+		var cz := clampi(int(buf[i * 16 + 11] / CHUNK_M), 0, ncz - 1)
+		var c := cz * ncx + cx
+		cid[i] = c
+		cnt[c + 1] += 1
+	for c in ncx * ncz:
+		cnt[c + 1] += cnt[c]
+	var fill := cnt.duplicate()
+	var sorted := PackedFloat32Array()
+	sorted.resize(n * 16)
+	for i in n:
+		var d := fill[cid[i]]
+		fill[cid[i]] = d + 1
+		var o := i * 16
+		var q := d * 16
+		for k in 16:
+			sorted[q + k] = buf[o + k]
+	var full_aabb := AABB(Vector3(-40.0, view.ground_lo - 10.0, -40.0), Vector3(fm.x + 80.0, view.ground_hi - view.ground_lo + 40.0, fm.y + 80.0))
+	var forms := [key + ".lo2", key + ".lo", key]
+	var shadow_pad := 1.5
+	for t in 3:
+		var mk: String = forms[t]
+		var tt: int = n * Town3D.tris(mk)
+		if t == 0:
+			tris += tt
+		elif t == 1:
+			tris_mid += tt
+		else:
+			tris_near += tt
+		if t == 0:
+			# (the sorted copy is the whole map's one MultiMesh: the same places as the chunks)
+			var mi0 := _new_mmi(key, mk, full_aabb)
+			mi0.multimesh.instance_count = n
+			mi0.multimesh.buffer = sorted
+			(_tier_nodes[0] as Node3D).add_child(mi0)
+			_chunks.append([0, -40.0, -40.0, fm.x + 40.0, fm.y + 40.0, n, tt])
+			continue
+		var b := Town3D.box(key)
+		var half := maxf(b.size.x, b.size.z) * 0.5
+		var ylo: float = view.ground_lo - 2.0
+		for c in ncx * ncz:
+			var a := cnt[c]
+			var e := cnt[c + 1]
+			if e == a:
+				continue
+			var x0 := 1e9
+			var z0 := 1e9
+			var x1 := -1e9
+			var z1 := -1e9
+			var smax := 0.0
+			var symax := 0.0
+			for i in range(a, e):
+				var x := sorted[i * 16 + 3]
+				var z := sorted[i * 16 + 11]
+				smax = maxf(smax, Vector2(sorted[i * 16], sorted[i * 16 + 2]).length_squared())
+				symax = maxf(symax, sorted[i * 16 + 5])
+				x0 = minf(x0, x)
+				x1 = maxf(x1, x)
+				z0 = minf(z0, z)
+				z1 = maxf(z1, z)
+			var pad := half * sqrt(smax) + shadow_pad   # (the largest crown of the chunk, and the sway)
+			var yhi: float = view.ground_hi + maxf(b.size.y * symax, 2.0) + shadow_pad
+			x0 -= pad
+			z0 -= pad
+			x1 += pad
+			z1 += pad
+			var mi := _new_mmi(key, mk, AABB(Vector3(x0, ylo, z0), Vector3(x1 - x0, yhi - ylo, z1 - z0)))
+			mi.multimesh.instance_count = e - a
+			mi.multimesh.buffer = sorted.slice(a * 16, e * 16)
+			mi.name = "plants3d_%s_%d" % [key, c]
+			(_tier_nodes[t] as Node3D).add_child(mi)
+			_chunks.append([t, x0, z0, x1, z1, e - a, (e - a) * Town3D.tris(mk)])
+
+
+## The camera's zoom (view3d.sync_camera: cam_size, m of ground across the screen's height): shows the tier it falls in. Does nothing
+## when the tier does not change, or when the map is not tiered.
+func set_zoom(cam_size: float) -> void:
+	if not tiered or _tier_nodes.size() < 3:
+		return
+	var t := tier
+	if t < 0:
+		t = 0 if cam_size > T2 else (1 if cam_size > T1 else 2)
+	else:
+		if t == 0 and cam_size < T2 * (1.0 - HYST):
+			t = 1
+		elif t == 2 and cam_size > T1 * (1.0 + HYST):
+			t = 1
+		if t == 1:
+			if cam_size > T2 * (1.0 + HYST):
+				t = 0
+			elif cam_size < T1 * (1.0 - HYST):
+				t = 2
+	if t == tier:
+		return
+	tier = t
+	for i in 3:
+		(_tier_nodes[i] as Node3D).visible = (i == t)
+
+
+## The triangles one pass draws of the showing tier in the ground rectangle `r` (m), plus the untiered MultiMeshes (always drawn whole):
+## a chunk counts when its box meets the rectangle (a debug read: the test and the shot script).
+func visible_tris(r: Rect2) -> int:
+	if not tiered:
+		return tris
+	var n := _small_tris
+	for c in _chunks:
+		if int(c[0]) == tier and r.intersects(Rect2(float(c[1]), float(c[2]), float(c[3]) - float(c[1]), float(c[4]) - float(c[2]))):
+			n += int(c[6])
+	return n
 
 
 func total() -> int:

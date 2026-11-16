@@ -959,6 +959,8 @@ func sync_camera() -> void:
 	var dist := span + (ground_hi - ground_lo) + 60.0
 	cam.transform = Transform3D(b, t3 + b.z * dist)
 	cam.size = cam_size
+	if plants != null:
+		plants.set_zoom(cam_size)   # (the plants' tier follows the zoom; a no-op while it holds)
 	# Near and far hug the ground the camera sees (the screen's half height along the ground's slope in the view, the relief and
 	# the tallest pieces either way, the table under the slab): an orthographic camera's directional shadow covers its whole
 	# near-far range (Godot ignores directional_shadow_max_distance there), so a loose far spread the shadow map over empty air.
