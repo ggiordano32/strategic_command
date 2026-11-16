@@ -775,7 +775,7 @@ func _check_meshes(sc: String) -> void:
 	for km in v3.kit_meshes:
 		for nm in km["mmis"]:
 			var m: MultiMeshInstance3D = km["mmis"][nm]
-			if m.multimesh.instance_count > 0 and (str(nm).trim_prefix("town:").begins_with("house") or str(nm).trim_prefix("town:") in ["tavern", "shop", "store", "warehouse"]):
+			if m.multimesh.instance_count > 0 and (str(nm).trim_prefix("town:").contains("house") or str(nm).trim_prefix("town:") in ["tavern", "shop", "store", "warehouse"]):
 				mi = m
 				break
 		if mi != null:

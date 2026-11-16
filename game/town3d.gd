@@ -16,8 +16,15 @@ const CState := preload("res://campaign/cstate.gd")
 ## The nation that built a town sets the model set it draws (2026-11-16): the key prefix by the starting owner's faction key
 ## (the campaign pack's data); any other faction, and a battle that names no region, draw the Spanish set (no prefix).
 const NATION_PREFIX := {"england": "en_", "france": "fr_", "dutch": "nl_", "brethren": "pi_"}
+## The West's native towns (the oppidum kit) by the starting owner too: the Itza and the Miskito (2026-11-16).
+const NATIVE_PREFIX := {"itza": "it_", "miskito": "mi_"}
+## The Rome pack's towns by the builder culture of the building (the kit's i_cul: LATIN 0, GREEK 1, PUNIC 2, CELTIC 3).
+const CULTURE_PREFIX := ["ro_", "gr_", "pu_", "ce_"]
+## Landmark and civic pieces whose plain key is drawn in any town of the culture rule (they have no Spanish twin).
+const LANDMARKS := ["lm_acropolis", "lm_byrsa", "lm_cothon", "lm_euryalus", "lm_greek_temple", "cv_itza_temple", "cv_maya_pyramid"]
 
 static var force_off := false   # (a test's switch)
+static var force_culture_off := false   # (a test's switch: Rome-pack and native towns draw the old meshes)
 static var force_nation_off := false   # (a test's switch: every town draws the Spanish set)
 static var _pfx_cache := {}     # "pack:seed" -> prefix
 static var _done := false
@@ -66,15 +73,49 @@ static func nation_off() -> bool:
 	return false
 
 
+## `--no-culture3d` / `?culture3d=0` (a testing aid: the Rome pack's and the native towns draw the old kit's meshes).
+static func culture_off() -> bool:
+	if force_culture_off or "--no-culture3d" in OS.get_cmdline_user_args():
+		return true
+	if OS.has_feature("web"):
+		var q = JavaScriptBridge.eval("window.location.search", true)
+		if q is String:
+			for kv in (q as String).trim_prefix("?").split("&"):
+				if kv == "culture3d=0":
+					return true
+	return false
+
+
+## The key prefix of the culture rule's set for a building of culture `cul` in a town with layout `lay` (not a West European town):
+## the Rome pack by the building's culture, a West native town by its starting owner (nation_prefix), else "" (the old meshes).
+static func cult_prefix(lay: Dictionary, cul: int) -> String:
+	if culture_off() or not ok() or lay.is_empty() or int(lay.get("west", 0)) != 0:
+		return ""
+	if CData.pack == "rome":
+		var c := cul & 7
+		return str(CULTURE_PREFIX[c]) if c < CULTURE_PREFIX.size() else ""
+	return nation_prefix(lay, true)
+
+
+## The model key of piece `name` under the culture rule: the prefixed key when the pack has it, a landmark's plain key, else ""
+## (draw the old mesh: never the Spanish piece).
+static func key_for_culture(prefix: String, name: String) -> String:
+	if prefix != "" and has(prefix + name):
+		return prefix + name
+	if name in LANDMARKS and has(name):
+		return name
+	return ""
+
+
 ## The key prefix of the set a town draws: "en_", "fr_", "nl_", "pi_" or "" (the Spanish set). The battle carries no region, but its
 ## city record carries the settlement's battle-map seed, which a campaign fixes for good (CState.default_city_seed(r)): the region is
 ## the one of the loaded pack with that seed, and the set follows the faction whose start list holds it (the town's builder, not
 ## its holder today). No match (a custom scenario, a lesson, the Rome pack) is "". Reads rules data, writes none.
-static func nation_prefix(city: Dictionary) -> String:
-	if nation_off() or not ok() or not city.has("seed"):
+static func nation_prefix(city: Dictionary, natives := false) -> String:
+	if (nation_off() and not natives) or not ok() or not city.has("seed"):
 		return ""
 	var sd := int(city["seed"])
-	var ck := "%s:%d" % [CData.pack, sd]
+	var ck := "%s:%d:%d" % [CData.pack, sd, 1 if natives else 0]
 	if _pfx_cache.has(ck):
 		return str(_pfx_cache[ck])
 	var out := ""
@@ -87,7 +128,7 @@ static func nation_prefix(city: Dictionary) -> String:
 	if n == 1:
 		for f in CData.FACTIONS.size():
 			if found in (CData.FACTIONS[f]["regions"] as Array):
-				out = str(NATION_PREFIX.get(str(CData.FACTIONS[f]["key"]), ""))
+				out = str((NATIVE_PREFIX if natives else NATION_PREFIX).get(str(CData.FACTIONS[f]["key"]), ""))
 				break
 	_pfx_cache[ck] = out
 	return out

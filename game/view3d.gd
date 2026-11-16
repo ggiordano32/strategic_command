@@ -61,10 +61,12 @@ const Camp3D := preload("res://game/camp3d.gd")
 const Siege3D := preload("res://game/siege3d.gd")
 const Fort3D := preload("res://game/fort3d.gd")
 const Plants3D := preload("res://game/plants3d.gd")
+const Dress3D := preload("res://game/dress3d.gd")
 const Weather3D := preload("res://game/weather3d.gd")
 const Weather := preload("res://game/weather.gd")
 const KIT_MESH_SHADER := preload("res://game/kit_mesh3d.gdshader")
 const KitAtlas := preload("res://game/battlekit_atlas.gd")
+const KitAtlas2 := preload("res://game/battlekit_atlas2.gd")
 const MapGen := preload("res://sim/mapgen.gd")
 ## Rome's houses (the kit's own frame has no street side): their door turned to the open side (_street_flip).
 const DOOR_PIECES := ["house_gable_s", "house_gable_m", "house_gable_l", "house_hip_s", "house_hip_m", "longhouse",
@@ -133,6 +135,7 @@ var wx: Node3D                   # the weather: rain / snow volume, the lamp and
 var gear_mi: MeshInstance3D
 var fort: Node3D                 # a West fort's garitas, gate and flag as models (game/fort3d.gd), or null
 var plants: Node3D               # the plants as models (game/plants3d.gd), or null (then the cards draw)
+var dress: Node3D                # the West towns' and forts' dressing (game/dress3d.gd), or null
 var siege: Node3D                # the siege equipment as models (game/siege3d.gd), or null (then gear_mi draws the boxes)
 var ship_mi: MeshInstance3D
 var _gear_tick := -1
@@ -192,6 +195,7 @@ func setup(p_battle: Node, p_sim, p_ppm: float) -> void:
 		wx.setup(self, battle.wx_spec)
 	_build_kits()
 	_build_plant_yards()
+	dress = Dress3D.make(self)
 	_build_camp()
 	_build_ground_canvas()
 	if "--v3d-no-men" in OS.get_cmdline_user_args():
@@ -590,11 +594,11 @@ func _build_meshes(k, kmat: ShaderMaterial) -> void:
 		if i < k._ob_slot.size() and k._ob_slot[i] >= 0 and Kit3D.has(nm):
 			inst.append(i)
 	for lm in k._ob_lm:
-		if (lm as Array).size() >= 6 and Kit3D.has(str(lm[1])):
+		if (lm as Array).size() >= 6 and (Kit3D.has(str(lm[1])) or Town3D.key_for_culture(Town3D.cult_prefix(k.lay, k.culture), str(lm[1])) != ""):
 			lms.append(lm)
 	if inst.is_empty() and lms.is_empty():
 		return
-	var km := {"kit": k, "mat": mat, "mmis": {}, "rev": -1, "inst": inst, "lm": lms, "tmat": null, "town": false, "pfx": ""}
+	var km := {"kit": k, "mat": mat, "mmis": {}, "rev": -1, "inst": inst, "lm": lms, "tmat": null, "town": false, "pfx": "", "cult": false}
 	mesh_mats.append(mat)
 	if Town3D.ok() and not (k.lay.is_empty()) and int(k.lay.get("west", 0)) != 0:
 		# (a West town's pieces with a model of the new set: game/town3d.gd; the Rome pack's and the native towns' keep the kit's)
@@ -606,6 +610,15 @@ func _build_meshes(k, kmat: ShaderMaterial) -> void:
 		km["town"] = true
 		km["pfx"] = Town3D.nation_prefix(k.lay)   # (the nation that built the town: its model set, game/town3d.gd)
 		mesh_mats.append(tm)
+	elif Town3D.ok() and not Town3D.culture_off() and not (k.lay.is_empty()):
+		# (the Rome pack's towns and the West's native ones: the pieces the pack has a set for, game/town3d.gd cult_prefix)
+		var cm := ShaderMaterial.new()
+		cm.shader = Town3D.SHADER
+		copy_params(kmat, cm)
+		cm.set_shader_parameter("kit_tex", Town3D.tex)
+		km["tmat"] = cm
+		km["cult"] = true
+		mesh_mats.append(cm)
 	kit_meshes.append(km)
 
 
@@ -622,8 +635,17 @@ func _fill_meshes(km: Dictionary) -> void:
 		var nm: String = KitAtlas.NAMES[k.i_piece[i]]
 		var e: Vector2 = k.i_e[i]
 		if km["town"] and Town3D.has(nm):
+			if nm == "well" and Dress3D.well_replaced(k, i, sim):
+				continue   # (the dressing draws the plaza's piece there)
 			_town_row(rows, k, i, nm, e, str(km["pfx"]))
 			continue
+		if km["cult"]:
+			var ck := Town3D.key_for_culture(Town3D.cult_prefix(k.lay, int(k.i_cul[i])), nm)
+			if ck != "":
+				if nm in DOOR_PIECES and _street_flip(k, i):
+					e = -e
+				_town_row(rows, k, i, nm, e, "", ck)
+				continue
 		if nm in DOOR_PIECES and _street_flip(k, i):
 			e = -e
 		var c := Kit3D.centre(nm)
@@ -640,6 +662,11 @@ func _fill_meshes(km: Dictionary) -> void:
 		if km["town"] and Town3D.has(ln):
 			_town_lm_row(rows, ln, lm[3], le, sc, float(k.culture), str(km["pfx"]))
 			continue
+		if km["cult"]:
+			var lk := Town3D.key_for_culture(Town3D.cult_prefix(k.lay, k.culture), ln)
+			if lk != "":
+				_town_lm_row(rows, ln, lm[3], le, sc, float(k.culture), "", lk)
+				continue
 		_mesh_row(rows, ln, lm[3], le, sc, sc, sc, float(k.culture))
 	var mmis: Dictionary = km["mmis"]
 	for nm in rows:
@@ -696,8 +723,8 @@ static func town_palette(nm: String, base: int, is_bld: bool, pos: Vector2) -> i
 
 
 ## The model of building `nm` at a lot: one of Town3D.variants(nm) by a stable hash of the lot's place (another hash than the palette's).
-static func town_variant(nm: String, is_bld: bool, pos: Vector2, pfx := "") -> String:
-	var key := Town3D.key_for(pfx, nm)   # (the nation's piece when it has one: its variants, not the Spanish piece's)
+static func town_variant(nm: String, is_bld: bool, pos: Vector2, pfx := "", base := "") -> String:
+	var key := base if base != "" else Town3D.key_for(pfx, nm)   # (the nation's piece when it has one: its variants, not the Spanish piece's)
 	if not is_bld:
 		return key
 	var vs := Town3D.variants(key)
@@ -709,10 +736,10 @@ static func town_variant(nm: String, is_bld: bool, pos: Vector2, pfx := "") -> S
 
 ## One instance of a new model: the old mesh's footprint (its bounds times the old scale) on the old place, the new model fitted
 ## into it uniformly in x and z (0.85 .. 1.2), height 1.0 (the decks are the sim's), turned as the old mesh was.
-func _town_row(rows: Dictionary, k, i: int, nm: String, e: Vector2, pfx := "") -> void:
+func _town_row(rows: Dictionary, k, i: int, nm: String, e: Vector2, pfx := "", base := "") -> void:
 	var old := Kit3D.mesh(nm).get_aabb() if Kit3D.has(nm) else AABB()
 	var is_bld := int(k.i_bld[i]) >= 0
-	var vn := town_variant(nm, is_bld, k.i_pos[i], pfx)
+	var vn := town_variant(nm, is_bld, k.i_pos[i], pfx, base)
 	var nb := Town3D.box(vn)
 	var sx: float = k.i_sx[i]
 	var sy: float = k.i_sy[i]
@@ -740,9 +767,13 @@ func _town_row(rows: Dictionary, k, i: int, nm: String, e: Vector2, pfx := "") -
 ## A civic or landmark piece with a new model (the plaza's church, the great house): fitted into the footprint the old mesh covered
 ## (its bounds times its scale), one scale for all three axes (0.85 .. 1.35: it stands no men, so its height may follow), its
 ## middle on the old footprint's middle, turned as the old mesh was.
-func _town_lm_row(rows: Dictionary, nm: String, o: Vector2, e: Vector2, sc: float, cul: float, pfx := "") -> void:
+func _town_lm_row(rows: Dictionary, nm: String, o: Vector2, e: Vector2, sc: float, cul: float, pfx := "", base := "") -> void:
 	var old := Kit3D.mesh(nm).get_aabb() if Kit3D.has(nm) else AABB()
-	var key := Town3D.key_for(pfx, nm)
+	if old.size.x <= 0.1 and KitAtlas2.NAMES.has(nm):
+		# (a landmark with no old mesh: the card's footprint, piece frame, the front at -z)
+		var ft: Array = KitAtlas2.FOOT[KitAtlas2.NAMES.find(nm)]
+		old = AABB(Vector3(float(ft[0]), 0.0, float(ft[1])), Vector3(float(ft[2]) - float(ft[0]), float(ft[4]), float(ft[3]) - float(ft[1])))
+	var key := base if base != "" else Town3D.key_for(pfx, nm)
 	var nb := Town3D.box(key)
 	var f := Vector2(-e.y, e.x)
 	var s := sc
@@ -1263,6 +1294,12 @@ func path_name() -> String:
 func apply_quality() -> void:
 	if not Quality.is_low():
 		return
+	if dress != null:
+		dress.queue_free()
+		mesh_mats.erase(dress.mat)
+		dress = null
+		for km in kit_meshes:
+			km["rev"] = -1   # (the plaza's well comes back at the next refresh)
 	if plants != null:
 		# (the models off, the cards back, the ground's crown discs under them)
 		mesh_mats.erase(plants.mat)

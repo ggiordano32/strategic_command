@@ -4179,6 +4179,15 @@ PIECES.update(RO)
 PIECES.update(GR)
 PIECES["lm_greek_temple"] = b_lm_greek_temple
 PIECES.update(PU)
+# the kit calls any long lot a "longhouse": in a city it is a row of shops (Roman), a stoa (Greek), a tall tenement (Punic)
+PIECES.update({
+    "ro_longhouse": lambda m: domus(m, 15.8, 6.4, 1, "gable", seed=1041, shops=True, wall_h=3.8),
+    "ro_longhouse.b": lambda m: domus(m, 15.8, 6.4, 2, "hip", seed=1042, shops=True),
+    "gr_longhouse": lambda m: domus(m, 15.8, 4.8, 1, "gable", seed=1241, porch=True, dado=None, wall_h=3.6),
+    "gr_longhouse.b": lambda m: domus(m, 15.8, 6.4, 1, "hip", seed=1242, shops=True, dado=None, wall_h=3.6),
+    "pu_longhouse": lambda m: punic(m, 15.6, 6.4, 3, seed=1441),
+    "pu_longhouse.b": lambda m: punic(m, 15.6, 6.4, 2, seed=1442),
+})
 PIECES.update(CE)
 PIECES.update({"lm_acropolis": b_lm_acropolis, "lm_byrsa": b_lm_byrsa, "lm_cothon": b_lm_cothon, "lm_euryalus": b_lm_euryalus})
 
