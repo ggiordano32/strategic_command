@@ -3091,6 +3091,223 @@ NL = {
 }
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# the Brethren's haven (brethren: Tortuga, the lairs): nothing built to last. Weathered boards on a few stones, palm thatch, sailcloth
+# stretched on spars for a porch, casks and plunder at the door; the few stone houses are somebody else's, taken. Keys "pi_" + name.
+def sail_porch(m, a0, a1, z, y=2.5, depth=2.0, seed=0):
+    """A porch of old sailcloth on two spars before a front wall at z (the street at -z)."""
+    rng = np.random.default_rng(seed)
+    sag = 0.25
+    ya, yb = y + 0.5, y
+    pts = [(a0, ya, z), (a1, ya, z), (a1 + rng.uniform(-0.2, 0.2), yb, z - depth), (a0 + rng.uniform(-0.2, 0.2), yb, z - depth)]
+    mid0, mid1 = ((a0 + a1) / 2, ya - sag * 0.4, z - depth * 0.33), ((a0 + a1) / 2, yb - sag, z - depth * 0.8)
+    C.tiled(m, [pts[0], pts[1], (pts[1][0], (ya + yb) / 2 - sag * 0.5, z - depth / 2), (pts[0][0], (ya + yb) / 2 - sag * 0.5, z - depth / 2)], "canvas", 2, 1, both=True)
+    C.tiled(m, [(pts[0][0], (ya + yb) / 2 - sag * 0.5, z - depth / 2), (pts[1][0], (ya + yb) / 2 - sag * 0.5, z - depth / 2), pts[2], pts[3]], "canvas", 2, 1, both=True)
+    for q in (pts[2], pts[3]):
+        m.bar((q[0], -0.2, q[2]), (q[0], q[1] + 0.3, q[2]), 0.1, "wood_dk", sides=4)
+
+
+def haven(m, w, d, storeys=1, roof="thatch", seed=0, wall_h=None, porch=None, stone=None):
+    """A house of the haven: boards (or a taken stone house gone shabby), plank shutters, palm thatch or a plank deck with a rope
+    rail, a sailcloth porch, casks and a hammock post."""
+    rng = np.random.default_rng(seed)
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    h = wall_h or (2.9 if storeys == 1 else 5.4)
+    h1 = h if storeys == 1 else h / 2
+    st = (rng.uniform() < 0.25) if stone is None else stone
+    low = "plaster_old" if st else "wood_grey"
+    if storeys == 1:
+        walls4(m, x0, x1, z0, z1, -SKIRT, h, low, None if st else (1.2, 2.4))
+    else:
+        walls4(m, x0, x1, z0, z1, -SKIRT, h1, "stone_rough" if not st else "plaster_old")
+        walls4(m, x0, x1, z0, z1, h1, h, "wood_grey", (1.2, 2.4))
+        box(m, x0 - 0.08, x1 + 0.08, h1 - 0.12, h1 + 0.08, z0 - 0.1, z0 + 0.04, "wood_dk")
+    for (x, z) in ((x0, z0), (x1, z0), (x1, z1), (x0, z1)):
+        m.bar((x, -0.2, z), (x, h + 0.05, z), 0.2, "wood_dk", sides=4)
+    hw, hd = w / 2, d / 2
+    bays = max(2, int(w / 2.6))
+    xs = [x0 + w * (k + 0.5) / bays for k in range(bays)]
+    dk = int(rng.integers(0, bays))
+    for k, x in enumerate(xs):
+        if k == dk:
+            decal(m, (x, 1.05, z0), 1.1, 2.1, FRONT, "door", 0.04)
+        else:
+            decal(m, (x, 1.55, z0), 0.8, 0.8, FRONT, "dark", 0.04)
+            box(m, x + 0.42, x + 0.5, 1.1, 2.0, z0 - 0.5, z0 - 0.02, "wood_dk")       # a plank shutter stood open
+        if storeys > 1:
+            decal(m, (x, h1 + 1.2, z0), 0.8, 0.8, FRONT, "dark", 0.04)
+            box(m, x - 0.5, x - 0.42, h1 + 0.75, h1 + 1.65, z0 - 0.45, z0 - 0.02, "wood_dk")
+    for face, half, ln in ((LEFT, hw, d), (RIGHT, hw, d)):
+        if rng.uniform() < 0.7:
+            decal(m, _on(face, rng.uniform(-ln / 4, ln / 4), 1.55, 0.0, half), 0.7, 0.7, face, "dark", 0.04)
+    if roof == "flat":
+        flat(m, x0 - 0.1, x1 + 0.1, z0 - 0.1, z1 + 0.1, h, "wood_grey", True, size=(2.4, 1.2))
+        flat(m, x0 - 0.1, x1 + 0.1, z0 - 0.1, z1 + 0.1, h - 0.12, "wood_dk", False)
+        for a, b in [((x0, z0), (x1, z0)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, z0)), ((x1, z0), (x1, z1))]:
+            wall(m, (a[0] * 1.012, a[1] * 1.015), (b[0] * 1.012, b[1] * 1.015), h - 0.12, h, "wood_dk", (0, h, 0))
+            n = max(2, int(math.hypot(b[0] - a[0], b[1] - a[1]) / 2.4))
+            for q in range(n + 1):
+                px, pz = lerp(a[0], b[0], q / n), lerp(a[1], b[1], q / n)
+                m.bar((px, h, pz), (px, h + 0.85, pz), 0.08, "wood_dk", sides=4)
+            m.bar((a[0], h + 0.8, a[1]), (b[0], h + 0.8, b[1]), 0.04, "rope", sides=3)
+        for sx in (-0.3, 0.3):                                 # the ladder up the side
+            m.bar((x1 + 0.9, -0.2, z1 - 1.0 + sx), (x1 + 0.15, h + 0.5, z1 - 1.0 + sx), 0.08, "wood_dk", sides=4)
+        for q in range(6):
+            t = (q + 0.5) / 6
+            m.bar((lerp(x1 + 0.9, x1 + 0.15, t), lerp(-0.2, h + 0.5, t), z1 - 1.3), (lerp(x1 + 0.9, x1 + 0.15, t), lerp(-0.2, h + 0.5, t), z1 - 0.7), 0.06, "wood", sides=3)
+    else:
+        thatch_hip(m, x0 - 0.15, x1 + 0.15, z0 - 0.15, z1 + 0.15, h, min(w, d) * (0.42 if storeys == 1 else 0.36), eave=0.7)
+    if porch if porch is not None else rng.uniform() < 0.6:
+        a0 = max(x0 + 0.2, xs[dk] - 2.0)
+        sail_porch(m, a0, min(x1 - 0.2, a0 + 4.0), z0, y=min(2.5, h - 0.5), depth=1.9, seed=seed + 3)
+    cx = xs[dk] + (1.5 if dk < bays - 1 else -1.5)
+    C.cask(m, (cx, 0.0, z0 - 0.8), 0.4, 0.95)
+    if rng.uniform() < 0.6:
+        C.cask(m, (cx + 0.7, 0.0, z0 - 1.3), 0.35, 0.85, lying=True, yaw=rng.uniform(0, 3))
+    if rng.uniform() < 0.5:                                    # a hammock between the corner post and a stake
+        m.bar((x1 + 1.9, -0.2, z0 + 0.6), (x1 + 1.9, 1.6, z0 + 0.6), 0.1, "wood_dk", sides=4)
+        C.tiled(m, [(x1, 1.4, z0 + 0.3), (x1 + 1.9, 1.5, z0 + 0.3), (x1 + 1.9, 1.5, z0 + 0.9), (x1, 1.4, z0 + 0.9)], "sack", 2, 1, both=True)
+
+
+def b_pi_shop(m):               # the haven's market: a boarded booth under a plank deck (the shop's deck), plunder on a board under sailcloth
+    w, d, h = 7.4, 7.0, 3.8
+    haven(m, w, d, 1, "flat", seed=742, wall_h=h, porch=False, stone=False)
+    z0 = -d / 2
+    box(m, -3.0, 0.8, 0.85, 0.95, z0 - 0.8, z0 - 0.05, "wood")
+    goods(m, (-1.1, 0.95, z0 - 0.4), seed=25, n=6, spread=1.6)
+    sail_porch(m, -3.3, 1.1, z0, y=2.7, depth=1.9, seed=744)
+    goods(m, (2.6, 0.0, z0 - 0.7), seed=27, n=3, spread=0.5)
+
+
+def pi_shed(m, w, d, h, doors, seed=0):
+    """A boarded store of the haven: gaping cart doors, a patched thatch roof, spars and a boat's ribs against the wall."""
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    walls4(m, x0, x1, z0, z1, -SKIRT, h, "wood_grey", (1.2, 2.4))
+    for (x, z) in ((x0, z0), (x1, z0), (x1, z1), (x0, z1), (0.0, z0), (0.0, z1)):
+        m.bar((x, -0.2, z), (x, h + 0.05, z), 0.22, "wood_dk", sides=4)
+    for x in doors:
+        decal(m, (x, 1.4, z0), 2.4, 2.8, FRONT, "dark", 0.04)
+        box(m, x + 1.2, x + 1.3, 0.0, 2.8, z0 - 1.1, z0 - 0.02, "wood")           # a leaf stood open
+        box_on(m, FRONT, d / 2, x, 2.82, 3.04, 1.4, 0.12, "wood_dk")
+    thatch_hip(m, x0 - 0.2, x1 + 0.2, z0 - 0.2, z1 + 0.2, h, d * 0.36, eave=0.8)
+    C.tiled(m, [(x0 + w * 0.2, h + d * 0.1, z0 + d * 0.14 - 0.75), (x0 + w * 0.45, h + d * 0.1, z0 + d * 0.14 - 0.75), (x0 + w * 0.45, h + d * 0.22, z0 + d * 0.30 - 0.75),
+                (x0 + w * 0.2, h + d * 0.22, z0 + d * 0.30 - 0.75)], "canvas", 2, 1, both=True)   # a sail lashed over a hole
+    for k in range(3):
+        m.bar((x1 + 0.3 + 0.15 * k, 0.1, z0 + 0.4), (x1 + 0.2, h - 0.3, z1 - 0.6 - 0.5 * k), 0.14, "wood", sides=5)
+    C.cask(m, (x0 + 0.8, 0.0, z0 - 0.8), 0.42, 1.0)
+    C.cask(m, (x0 + 1.7, 0.0, z0 - 0.7), 0.4, 0.95)
+
+
+def b_pi_governor(m):           # the admiral of the coast's house: a planter's stone house taken and gone shabby, its terrace the
+    # governor's deck with a broken parapet, a gallery of spars and sailcloth, a gun at the door, the black flag
+    w, d, h = 18.6, 12.6, 7.0
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    walls4(m, x0, x1, z0, z1, -SKIRT, h, "plaster_old")
+    walls4(m, x0 - 0.03, x1 + 0.03, z0 - 0.03, z1 + 0.03, -SKIRT, 0.8, "stone_rough")
+    flat(m, x0, x1, z0, z1, h, "azotea")
+    ctr = (0, h, 0)
+    for a, b, hh in [((x0, z0), (-2.0, z0), 0.8), ((3.5, z0), (x1, z0), 0.5), ((x1, z1), (x0, z1), 0.8), ((x0, z1), (x0, z0), 0.8), ((x1, z0), (x1, z1), 0.6)]:
+        parapet_run(m, (a[0] * 0.985, a[1] * 0.975), (b[0] * 0.985, b[1] * 0.975), h, hgt=hh, thick=0.32, gaps=0, reg="plaster_old", cap="white")
+    xs = [x0 + w * (k + 0.5) / 7 for k in range(7)]
+    for k, x in enumerate(xs):
+        if k == 3:
+            decal(m, (x, 1.5, z0), 1.8, 3.0, FRONT, "arch", 0.03)
+            decal(m, (x, 1.3, z0), 1.3, 2.5, FRONT, "door", 0.05)
+        else:
+            decal(m, (x, 1.9, z0), 0.9, 1.4, FRONT, "dark", 0.04)
+            if k % 2:
+                box(m, x + 0.47, x + 0.55, 1.2, 2.6, z0 - 0.5, z0 - 0.02, "wood_dk")
+        decal(m, (x, 5.0, z0), 0.9, 1.5, FRONT, "dark" if k % 3 else "shutter", 0.04)
+    for face, half, ln in ((LEFT, w / 2, d), (RIGHT, w / 2, d), (BACK, d / 2, w)):
+        n = max(2, int(ln / 3.4))
+        for k in range(n):
+            al = -ln / 2 + ln * (k + 0.5) / n
+            decal(m, _on(face, al, 1.9, 0.0, half), 0.8, 1.3, face, "dark", 0.04)
+            decal(m, _on(face, al, 5.0, 0.0, half), 0.8, 1.3, face, "dark", 0.04)
+    # the gallery: spars for posts, a plank floor at the upper windows, sailcloth over it
+    P = lambda x, y, off: Vector((x, y, z0 - off))
+    for k in range(6):
+        x = x0 + 0.6 + (w - 1.2) * k / 5
+        m.bar(P(x, -0.2, 1.9), P(x, 6.3, 1.9), 0.16, "wood", sides=5)
+    C.deck(m, x0 + 0.4, x1 - 0.4, z0 - 2.0, z0, 3.5, "wood", rep=4)
+    m.bar(P(x0 + 0.6, 4.4, 1.9), P(x1 - 0.6, 4.4, 1.9), 0.05, "rope", sides=3)
+    C.tiled(m, [P(x0 + 0.3, 6.6, 0.0), P(x1 - 0.3, 6.6, 0.0), P(x1 - 0.3, 6.2, 2.1), P(x0 + 0.3, 6.2, 2.1)], "canvas", 5, 1, both=True)
+    gun(m, (-3.4, 0.0, z0 - 3.4), yaw=0.25, reg="bronze")
+    C.cask(m, (4.6, 0.0, z0 - 2.9), 0.42, 1.0)
+    C.cask(m, (5.5, 0.0, z0 - 2.8), 0.4, 0.95)
+    C.banner(m, (x1 - 1.4, h + 0.2, z1 - 1.4), 6.4, 3.0, 1.9, reg="dark", mask=NONE, pole="wood_dk", fin="iron", tails=0)
+    m.bar((x1 - 1.4, h, z1 - 1.4), (x1 - 1.4, h + 6.6, z1 - 1.4), 0.12, "wood_dk", sides=4)
+
+
+def pi_hall(m, W, L, h):
+    """What stands where a town would have its church: a mission chapel taken for the Brethren's council hall and store: bare stone
+    under new thatch, the door boarded wide, the bell on a frame for the alarm, a mast for the black flag."""
+    hw = W / 2
+    z0, z1 = -L / 2, L / 2
+    walls4(m, -hw, hw, z0, z1, -SKIRT, h, "plaster_old")
+    walls4(m, -hw - 0.03, hw + 0.03, z0 - 0.03, z1 + 0.03, -SKIRT, 0.9, "stone_rough")
+    rise = W * 0.5
+    roof_gable(m, -hw, hw, z0, z1, h, rise, eave=0.6, verge=0.3, reg="thatch", ridge_reg="thatch", along="z", gable="plaster_old", fascia="thatch")
+    decal(m, (0.0, 1.6, z0), 2.4, 3.2, FRONT, "arch", 0.03)
+    decal(m, (0.0, 1.4, z0), 1.9, 2.7, FRONT, "dark", 0.05)
+    box(m, 1.0, 1.1, 0.0, 2.7, z0 - 1.0, z0 - 0.02, "wood")
+    decal(m, (0.0, h + rise * 0.3, z0), 0.9, 0.9, FRONT, "dark", 0.03)
+    nb = max(2, int(L / 4.0))
+    for k in range(nb):
+        al = z0 + L * (k + 0.5) / nb
+        for face in (LEFT, RIGHT):
+            decal(m, _on(face, al, h * 0.6, 0.0, hw), 0.7, h * 0.36, face, "arch", 0.03)
+    # the alarm bell on its frame, casks, the mast
+    bx = -hw - 1.6
+    for sz in (-0.6, 0.6):
+        m.bar((bx, -0.2, z0 - 1.0 + sz), (bx, 2.6, z0 - 1.0 + sz), 0.14, "wood_dk", sides=4)
+    m.bar((bx, 2.6, z0 - 1.7), (bx, 2.6, z0 - 0.3), 0.14, "wood_dk", sides=4)
+    lathe(m, (bx, 1.8, z0 - 1.0), [(0.34, 0.0), (0.3, 0.15), (0.2, 0.5), (0.1, 0.62), (0.0, 0.66)], 7, "bronze")
+    C.cask(m, (hw + 0.8, 0.0, z0 + 0.6), 0.42, 1.0)
+    C.cask(m, (hw + 0.9, 0.0, z0 + 1.6), 0.4, 0.95)
+    mx, mz = hw - 0.6, z0 - 1.4
+    m.bar((mx, -0.3, mz), (mx, h + rise + 3.2, mz), 0.22, "wood", sides=5, w1=0.12)
+    C.banner(m, (mx, h + rise - 0.2, mz), 3.4, 2.6, 1.6, reg="dark", mask=NONE, pole="wood", fin="iron", tails=0)
+
+
+def b_pi_church(m):
+    sub = M()
+    pi_hall(sub, 9.0, 24.0, 4.8)
+    put(m, sub, (0, 0, 0), yaw=-math.pi / 2)
+
+
+PI = {
+    "pi_house_hip_s": lambda m: haven(m, 7.0, 7.0, 1, "thatch", seed=703),
+    "pi_house_hip_m": lambda m: haven(m, 9.0, 9.0, 2, "thatch", seed=707),
+    "pi_house_gable_s": lambda m: haven(m, 8.0, 6.2, 1, "thatch", seed=711),
+    "pi_house_gable_m": lambda m: haven(m, 10.0, 7.2, 2, "thatch", seed=714),
+    "pi_house_gable_l": lambda m: haven(m, 13.0, 8.0, 2, "thatch", seed=731),
+    "pi_house_flat_s": lambda m: haven(m, 7.6, 6.4, 1, "flat", seed=721, wall_h=3.2),
+    "pi_house_flat_m": lambda m: haven(m, 10.6, 7.8, 1, "flat", seed=725, wall_h=3.5),
+    "pi_house_hip_s.b": lambda m: haven(m, 7.0, 7.0, 1, "thatch", seed=803),
+    "pi_house_hip_s.c": lambda m: haven(m, 7.0, 7.0, 1, "thatch", seed=804, stone=True),
+    "pi_house_hip_m.b": lambda m: haven(m, 9.0, 9.0, 2, "thatch", seed=807),
+    "pi_house_hip_m.c": lambda m: haven(m, 9.0, 9.0, 1, "thatch", seed=808, wall_h=3.4),
+    "pi_house_gable_s.b": lambda m: haven(m, 8.0, 6.2, 1, "thatch", seed=811),
+    "pi_house_gable_s.c": lambda m: haven(m, 8.0, 6.2, 1, "thatch", seed=812, stone=True),
+    "pi_house_gable_m.b": lambda m: haven(m, 10.0, 7.2, 2, "thatch", seed=814),
+    "pi_house_gable_m.c": lambda m: haven(m, 10.0, 7.2, 1, "thatch", seed=815, wall_h=3.3),
+    "pi_house_gable_l.b": lambda m: haven(m, 13.0, 8.0, 1, "thatch", seed=831, wall_h=3.4),
+    "pi_house_flat_s.b": lambda m: haven(m, 7.6, 6.4, 1, "flat", seed=821, wall_h=3.2, stone=True),
+    "pi_house_flat_m.b": lambda m: haven(m, 10.6, 7.8, 1, "flat", seed=825, wall_h=3.5),
+    "pi_tavern": b_lm_tavern, "pi_shop": b_pi_shop,
+    "pi_store": lambda m: pi_shed(m, 10.4, 8.6, 3.6, [0.0], seed=1),
+    "pi_warehouse": lambda m: pi_shed(m, 17.6, 12.2, 4.2, [-4.6, 4.6], seed=2),
+    "pi_chandler": lambda m: pi_shed(m, 8.4, 8.0, 3.4, [-0.8], seed=3),
+    "pi_governor": b_pi_governor, "pi_church": b_pi_church,
+    "pi_cv_chapel": lambda m: pi_hall(m, 7.0, 11.6, 3.8),
+    "pi_cv_church": lambda m: pi_hall(m, 8.6, 18.0, 4.6),
+    "pi_cv_cathedral": lambda m: pi_hall(m, 11.0, 19.0, 5.2),
+    "pi_cv_twin_cathedral": lambda m: pi_hall(m, 13.0, 23.0, 5.6),
+    "pi_cv_mansion": lambda m: haven(m, 9.0, 6.6, 2, "thatch", seed=751, stone=True),
+}
+
+
 def _turned(fn):
     """The piece turned half round: a landmark's -z is the side the plan turns to the town, so a harbour fort built here with the
     water at -z shows the town its gate."""
@@ -3143,6 +3360,7 @@ PIECES.update(VARIANTS)
 PIECES.update(EN)
 PIECES.update(FR)
 PIECES.update(NL)
+PIECES.update(PI)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
