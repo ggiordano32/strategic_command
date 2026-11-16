@@ -231,8 +231,9 @@ func _run() -> void:
 	for t in 300:
 		battle.sim.step()
 	battle.view3d.refresh_kit(true)
-	_check(battle.sim.n_eq > 0 and battle.view3d.gear_mi.mesh != null and battle.view3d.gear_mi.mesh.get_surface_count() > 0,
-		"west_fort_storm: the siege gear is built as solids (%d pieces)" % battle.sim.n_eq)
+	var sv = battle.view3d.siege
+	_check(battle.sim.n_eq > 0 and ((sv != null and sv.total() > 0) or (sv == null and battle.view3d.gear_mi.mesh != null and battle.view3d.gear_mi.mesh.get_surface_count() > 0)),
+		"west_fort_storm: the siege gear is built as %s (%d pieces)" % ["models" if sv != null else "solids", battle.sim.n_eq])
 	# --- 6 the probe
 	if DisplayServer.get_name() != "headless":
 		await _open("battle_2000")

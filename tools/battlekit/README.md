@@ -188,3 +188,10 @@ albedo atlas is 8 x 4 swatches of 64 px (was 4 x 4). Commands with a frames dire
     godot --headless --path . --import
 
 `tests/camp_models_shot.gd` draws a contact sheet of the pieces (`--theme=rome`, `--keys=a,b`); `tests/v3d_shot.gd --fort[=faction key]` shoots a fortified battle in the 3D view (`--men=K` scales the armies, `--burn=N` wrecks sections, `--weather=rain`, `--camp-scale=`, `--camp-off=` try the two layout constants, `--no-camp3d` leaves the camp out for a bench).
+
+## The siege equipment's pieces in the 3D view (2026-11-15)
+
+The pieces of `export_camp.py` "siege equipment" (`siege_*` keys of `camp3d.res`'s "models") are drawn by `game/siege3d.gd`, one MultiMesh a model, assembled by the
+rules written as code in `tests/siege_models_shot.gd` (mantlet lengths, planted ladders and poles stretched along x, the tower's storeys stretched in y); the wiring,
+the planted tower's bridge and the fallback (`--no-siege3d`) are in docs/design/art_pipeline.md "Siege equipment as models (as built, 2026-11-15)". A new or changed piece
+needs its key in `Siege3D.KEYS` (the view falls back to the boxes if a key is missing).

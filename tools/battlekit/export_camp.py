@@ -1049,6 +1049,478 @@ def b_cart(m):                  # a two-wheeled baggage cart, shafts down
     cask(m, (0.5, 0.91, 0.1), 0.28, 0.65)
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# siege equipment (2026-11-15; docs/design/art_pipeline.md "Siege equipment as models"): the pieces a unit carries, pushes or plants.
+# The same frame as the camp's pieces: x to the piece's front (toward the enemy or the wall), y up, z to the right, metres, the
+# ground y 0, the middle at the origin. Pieces whose size is the sim's (a mantlet's line, a ladder's reach, the tower's height) are
+# modules the view repeats, stacks or stretches a little (game/siege3d.gd; each builder says how).
+def slab(m, a, b, wdir, w, t, reg="wood", mask=N_):
+    """A plank from a to b: `w` wide along wdir, `t` thick, the swatch's grain along its length."""
+    a, b, wd = Vector(a), Vector(b), Vector(wdir).normalized()
+    ax = (b - a).normalized()
+    td = ax.cross(wd).normalized()
+    hw, ht = wd * (w / 2), td * (t / 2)
+    ca = [a - hw - ht, a + hw - ht, a + hw + ht, a - hw + ht]
+    cb = [q + (b - a) for q in ca]
+    ctr = (a + b) / 2
+    g = [(0, 0), (0, 1), (1, 1), (1, 0)]
+    for k in range(4):
+        j = (k + 1) % 4
+        m.face([ca[k], ca[j], cb[j], cb[k]], reg, mask, uvs=g, out=ctr)
+    m.face(ca, reg, mask, out=ctr)
+    m.face(cb, reg, mask, out=ctr)
+
+
+def drum(m, ctr, r, w, reg="wood_dk", sides=12):
+    """A solid plank wheel standing in the x-y plane (the axle along z), an iron hub."""
+    x, y, z = ctr
+    m.bar((x, y, z - w / 2), (x, y, z + w / 2), 2 * r, reg, sides=sides)
+    m.bar((x, y, z - w * 0.8), (x, y, z + w * 0.8), r * 0.5, "iron", sides=6)
+
+
+def put(m, sub, at=(0, 0, 0), yaw=0.0, pitch=0.0, roll=0.0):
+    """Another mesh's corners into m: rolled about x, pitched about z (the front lifts), yawed about y, then moved."""
+    from mathutils import Matrix
+    mat = Matrix.Translation(Vector(at)) @ Matrix.Rotation(yaw, 4, "Y") @ Matrix.Rotation(pitch, 4, "Z") @ Matrix.Rotation(roll, 4, "X")
+    o = len(m.p)
+    for q in sub.p:
+        m.p.append(mat @ q)
+    m.uv += sub.uv
+    m.mk += sub.mk
+    for a, b, c in sub.f:
+        m.f.append((a + o, b + o, c + o))
+
+
+def panel(m, p0, p1, y0, y1, reg="wood", out=(0, 0, 0), rep=1, back=None, mask=N_, rows=1):
+    """An upright wall from the ground point p0 to p1 (x, z), y0 to y1, the swatch `rep` times along it, facing away from `out`;
+    `back` the swatch of its other face (None: one face only)."""
+    if rows > 1:
+        for r in range(rows):
+            panel(m, p0, p1, lerp(y0, y1, r / rows), lerp(y0, y1, (r + 1) / rows), reg, out, rep, back, mask)
+        return
+    for k in range(rep):
+        a = (lerp(p0[0], p1[0], k / rep), lerp(p0[1], p1[1], k / rep))
+        b = (lerp(p0[0], p1[0], (k + 1) / rep), lerp(p0[1], p1[1], (k + 1) / rep))
+        pts = [(a[0], y0, a[1]), (b[0], y0, b[1]), (b[0], y1, b[1]), (a[0], y1, a[1])]
+        m.face(pts, reg, mask, uvs=_win(np.random.default_rng(_seed(pts))) if reg == "hide" else None, out=out)
+        if back is not None:
+            cen = Vector(((a[0] + b[0]) / 2, (y0 + y1) / 2, (a[1] + b[1]) / 2))
+            n = (Vector(pts[1]) - Vector(pts[0])).cross(Vector(pts[2]) - Vector(pts[0])).normalized()
+            if n.dot(cen - Vector(out)) < 0:
+                n = -n
+            m.face([Vector(q) - n * 0.03 for q in pts], back, out=cen + n)
+
+
+def _win(rng, size=0.42):
+    """A random window of a swatch (four uvs, turned or flipped at random): a mottled swatch laid many times shows no repeat."""
+    u0, v0 = rng.uniform(0, 1 - size), rng.uniform(0, 1 - size)
+    uv = [(u0, v0), (u0 + size, v0), (u0 + size, v0 + size), (u0, v0 + size)]
+    k = int(rng.integers(0, 4))
+    uv = uv[k:] + uv[:k]
+    return uv[::-1] if rng.uniform() < 0.5 else uv
+
+
+def _seed(pts):
+    return int(abs(sum(q[0] * 7.13 + q[1] * 13.7 + q[2] * 17.9 for q in pts)) * 1000) % (2 ** 31)
+
+
+def tiled(m, pts, reg, nu=2, nv=2, both=False, mask=N_):
+    """A quad (wound as given) cut nu x nv, each tile a random window of the swatch: a big hide keeps small blotches and no repeat."""
+    p = [Vector(q) for q in pts]
+    rng = np.random.default_rng(_seed(p))
+
+    def at(u, v):
+        return p[0].lerp(p[1], u).lerp(p[3].lerp(p[2], u), v)
+    for i in range(nu):
+        for j in range(nv):
+            q = [at(i / nu, j / nv), at((i + 1) / nu, j / nv), at((i + 1) / nu, (j + 1) / nv), at(i / nu, (j + 1) / nv)]
+            quad(m, q, reg, mask, both=both, uvs=_win(rng))
+
+
+def deck(m, x0, x1, z0, z1, y, reg="wood", rep=2, under="wood_dk"):
+    """A plank floor, its boards along x; `under` its lower face."""
+    for k in range(rep):
+        xa, xb = lerp(x0, x1, k / rep), lerp(x0, x1, (k + 1) / rep)
+        pts = [(xa, y, z0), (xb, y, z0), (xb, y, z1), (xa, y, z1)]
+        m.face(pts, reg, out=((xa + xb) / 2, y - 1.0, (z0 + z1) / 2))
+        if under is not None:
+            m.face([(q[0], y - 0.07, q[2]) for q in pts], under, out=((xa + xb) / 2, y + 1.0, (z0 + z1) / 2))
+
+
+def ladder(m, L, w=0.9, y=0.06, hooks=True, step=0.4):
+    """A scaling ladder lying along x, its top at +x, the rails w apart; the iron hooks at the top turn toward -y (the wall's side:
+    planted, the view lays the ladder's -y face on the wall)."""
+    for s in (1, -1):
+        m.bar((-L / 2, y, s * w / 2), (L / 2, y, s * w / 2), 0.095, "wood", sides=5, w1=0.08)
+        if hooks:
+            m.chain([(L / 2 - 0.04, y, s * w / 2), (L / 2 + 0.14, y + 0.1, s * w / 2), (L / 2 + 0.3, y + 0.03, s * w / 2),
+                     (L / 2 + 0.33, y - 0.05, s * w / 2)], 0.05, "iron", sides=3)
+    n = int((L - 0.5) / step) + 1
+    for k in range(n):
+        x = -L / 2 + 0.3 + k * step
+        m.bar((x, y, -w / 2), (x, y, w / 2), 0.055, "pale", sides=3)
+
+
+def pole(m, L, y=0.1):
+    """A notched scaling pole lying along x, its top at +x: a trimmed trunk, cleats lashed across it for the feet, a fork at the top."""
+    m.bar((-L / 2, y, 0), (L / 2, y, 0), 0.21, "bark", sides=6, w1=0.13)
+    n = int((L - 0.9) / 0.42) + 1
+    for k in range(n):
+        x = -L / 2 + 0.55 + k * 0.42
+        m.bar((x, y + 0.03, -0.25), (x, y + 0.03, 0.25), 0.06, "pale", sides=3)
+    for s in (1, -1):
+        m.bar((L / 2 - 0.12, y, 0), (L / 2 + 0.3, y, s * 0.2), 0.09, "bark", sides=4, w1=0.045)
+    for x in (-L / 2 + 0.2, 0.0, L / 2 - 0.4):
+        m.bar((x - 0.05, y, 0), (x + 0.05, y, 0), 0.24, "rope", sides=6)
+
+
+def rubble(m, rng, n, hx, hz, regs=("char", "wood_dk", "char"), lo=0.6, hi=2.2, w=0.16, lift=0.5):
+    """Broken, burnt timbers thrown in a heap within +-hx, +-hz: n lying and leaning lengths."""
+    for k in range(n):
+        x, z = rng.uniform(-hx, hx), rng.uniform(-hz, hz)
+        a = rng.uniform(0, 2 * math.pi)
+        L = rng.uniform(lo, hi)
+        t = rng.uniform(0.0, lift)
+        p0 = (x - math.cos(a) * L / 2, 0.06, z - math.sin(a) * L / 2)
+        p1 = (x + math.cos(a) * L / 2, 0.06 + t, z + math.sin(a) * L / 2)
+        if k % 3 == 0:
+            slab(m, p0, p1, (-math.sin(a), 0, math.cos(a)), w * 2.2, w * 0.45, regs[k % len(regs)])
+        else:
+            m.bar(p0, p1, w, regs[k % len(regs)], sides=4, w1=w * 0.8)
+
+
+def _mantlet(m, seed, dressed):
+    """One 2 m length of a mantlet's plank screen (the view sets as many end to end along z as the sim's panel line is long,
+    stretching them a little to fit): planks leaning back on two ledgers, a prop and a ground skid behind."""
+    rng = np.random.default_rng(seed)
+    n, W, lean = 5, 2.0, 0.2
+    for k in range(n):
+        z = -W / 2 + W * (k + 0.5) / n
+        h = 1.9 + rng.uniform(-0.11, 0.06)
+        slab(m, (0.0, 0.03, z), (-lean * h / 1.9, h, z), (0, 0, 1), W / n * 0.94, 0.075, ("wood", "wood", "wood_dk", "wood", "wood")[(k + seed) % 5])
+    for y in (0.5, 1.42):
+        m.box((-lean * y / 1.9 - 0.09, y, 0), (0.11, 0.12, W), "wood_dk")
+    m.bar((-lean * 1.5 / 1.9 - 0.12, 1.5, 0.0), (-1.3, 0.06, 0.0), 0.1, "wood_dk", sides=4)
+    m.box((-0.62, 0.06, 0.0), (1.5, 0.11, 0.13), "wood_dk")
+    m.bar((-0.2, 0.75, 0.0), (-0.85, 0.1, 0.0), 0.07, "wood", sides=4)
+    if dressed:
+        # a wet hide nailed over the top, and what the garrison has already sent
+        x1 = -lean * 1.93 / 1.9 + 0.05
+        x0 = -lean * 1.05 / 1.9 + 0.05
+        tiled(m, [(x0, 1.05, -0.78), (x0, 1.05, 0.2), (x1, 1.93, 0.2), (x1, 1.93, -0.78)], "hide", 3, 3, both=True)
+        for (y, z, dz, dy) in ((1.3, 0.62, 0.1, 0.16), (0.82, -0.3, -0.07, 0.22), (1.55, -0.55, 0.05, 0.1)):
+            xf = -lean * y / 1.9 + 0.05
+            m.bar((xf - 0.06, y, z), (xf + 0.5, y + dy, z + dz), 0.028, "pale", sides=3)
+            tri(m, [(xf + 0.36, y + dy * 0.75, z + dz * 0.8), (xf + 0.52, y + dy + 0.07, z + dz), (xf + 0.52, y + dy - 0.05, z + dz)], "white", both=True)
+
+
+def b_siege_mantlet(m):
+    _mantlet(m, 3, False)
+
+
+def b_siege_mantlet_b(m):       # the second length: a hide over the top, arrows standing in it (the view mixes the two)
+    _mantlet(m, 8, True)
+
+
+def b_siege_mantlet_wreck(m):   # 2 m of a mantlet stove in: planks down, one stump standing
+    rng = np.random.default_rng(12)
+    slab(m, (0.0, 0.03, -0.6), (-0.1, 0.7, -0.62), (0, 0, 1), 0.38, 0.075, "wood")
+    slab(m, (0.0, 0.03, 0.55), (-0.05, 0.42, 0.5), (0, 0, 1), 0.38, 0.075, "wood_dk")
+    rubble(m, rng, 7, 0.7, 0.9, regs=("wood", "wood_dk", "wood", "char"), lo=0.7, hi=1.7, w=0.13, lift=0.25)
+    m.box((-0.5, 0.06, 0.1), (1.3, 0.11, 0.13), "wood_dk")
+
+
+def b_siege_ladder(m):          # one scaling ladder, 6 m: planted, the view leans it on the wall and stretches it to the walk
+    ladder(m, 6.0)
+
+
+def b_siege_ladder_long(m):     # ... and 9 m, for the higher walls (the view takes the nearer length)
+    ladder(m, 9.0)
+
+
+def b_siege_ladders(m):         # the set of five as it lies and as it is carried: two piles lashed with rope
+    rng = np.random.default_rng(31)
+    for z, lay in ((-0.47, 0), (-0.47, 1), (-0.47, 2), (0.47, 0), (0.47, 1)):
+        sub = M()
+        ladder(sub, 6.0)
+        put(m, sub, (rng.uniform(-0.12, 0.12), 0.115 * lay, z + rng.uniform(-0.04, 0.04)), yaw=rng.uniform(-0.02, 0.02))
+    for x in (-1.9, 1.7):
+        for z, top in ((-0.47, 0.43), (0.47, 0.31)):
+            m.chain([(x, 0.02, z - 0.52), (x, top, z - 0.52), (x, top, z + 0.52), (x, 0.02, z + 0.52)], 0.05, "rope", sides=3)
+
+
+def b_siege_ladders_wreck(m):
+    rng = np.random.default_rng(5)
+    for (x, z, yaw, L) in ((-1.2, -0.3, 0.3, 2.6), (1.3, 0.35, -0.5, 2.2), (0.2, 0.1, 1.2, 1.6)):
+        sub = M()
+        ladder(sub, L, hooks=False)
+        put(m, sub, (x, 0.0, z), yaw=yaw, roll=rng.uniform(-0.15, 0.15))
+    rubble(m, rng, 6, 2.4, 0.8, lo=0.5, hi=1.4, w=0.09, lift=0.15)
+
+
+def b_siege_pole(m):            # one notched scaling pole, 7.2 m (planted: leaned and stretched as the ladders)
+    pole(m, 7.2)
+
+
+def b_siege_pole_long(m):
+    pole(m, 10.0)
+
+
+def b_siege_poles(m):           # the set of two, lying or on the shoulders
+    for z, yaw in ((-0.32, 0.015), (0.32, -0.02)):
+        sub = M()
+        pole(sub, 7.2)
+        put(m, sub, (0.0, 0.0, z), yaw=yaw)
+    for x in (-2.2, 2.0):
+        m.chain([(x, 0.03, -0.62), (x, 0.26, -0.5), (x, 0.26, 0.5), (x, 0.03, 0.62)], 0.05, "rope", sides=3)
+
+
+def b_siege_poles_wreck(m):
+    rng = np.random.default_rng(9)
+    for (x, z, yaw, L) in ((-1.5, -0.25, 0.25, 3.0), (1.6, 0.3, -0.4, 2.4)):
+        sub = M()
+        pole(sub, L)
+        put(m, sub, (x, 0.0, z), yaw=yaw)
+    rubble(m, rng, 5, 2.6, 0.7, regs=("bark", "char", "bark"), lo=0.5, hi=1.3, w=0.1, lift=0.12)
+
+
+def b_siege_ram(m):             # the covered ram: a wheeled frame, a pitched roof of wet hides, the beam slung under the ridge
+    for s in (1, -1):
+        m.box((0, 0.66, s * 1.25), (6.5, 0.22, 0.22), "wood_dk")
+        m.box((0, 1.6, s * 1.32), (6.6, 0.14, 0.16), "wood_dk")
+        for x in (-2.9, 0.0, 2.9):
+            m.box((x, 1.15, s * 1.25), (0.18, 0.86, 0.18), "wood")
+        for x in (-2.1, 2.1):
+            drum(m, (x, 0.47, s * 1.55), 0.47, 0.22)
+        # the side boards: two planks, the men's legs and the beam showing between and under them
+        slab(m, (-3.1, 1.32, s * 1.36), (3.1, 1.32, s * 1.36), (0, 1, 0), 0.34, 0.06, "wood")
+        slab(m, (-3.1, 0.93, s * 1.36), (3.1, 0.93, s * 1.36), (0, 1, 0), 0.3, 0.06, "wood")
+    for x in (-2.1, 2.1):
+        m.bar((x, 0.47, -1.5), (x, 0.47, 1.5), 0.14, "wood", sides=5)
+    for x in (-3.14, 0.0, 3.14):
+        m.box((x, 0.66, 0), (0.2, 0.2, 2.5), "wood_dk")
+    # the roof: hides in overlapping lengths on rafters, open at the gables
+    ridge, eave, ez = 2.8, 1.52, 1.56
+    xs = [-3.35, -1.65, 0.0, 1.65, 3.35]
+    for s in (1, -1):
+        for k in range(4):
+            lift = 0.02 * (k % 2)
+            pts = [(xs[k] - 0.04, eave + lift, s * ez), (xs[k + 1] + 0.04, eave + lift, s * ez), (xs[k + 1] + 0.04, ridge + lift, s * 0.02),
+                   (xs[k] - 0.04, ridge + lift, s * 0.02)]
+            tiled(m, pts if s > 0 else pts[::-1], "hide", 3, 3, both=True)
+        for x in xs:
+            m.bar((x, eave + 0.03, s * (ez + 0.03)), (x, ridge + 0.05, 0.0), 0.085, "wood_dk", sides=4)
+    m.bar((-3.5, ridge + 0.06, 0), (3.5, ridge + 0.06, 0), 0.17, "wood", sides=5)
+    # the beam: a trunk hooped with iron, the ram's head at the front
+    m.bar((-3.0, 1.0, 0), (4.25, 1.0, 0), 0.44, "wood_dk", sides=8, w1=0.4)
+    for x in (-2.4, -0.6, 1.2, 2.8, 3.9):
+        m.bar((x, 1.0, 0), (x + 0.1, 1.0, 0), 0.5, "iron", sides=8)
+    m.bar((4.2, 1.0, 0), (4.6, 1.0, 0), 0.52, "iron", sides=8, w1=0.5)
+    m.bar((4.6, 1.0, 0), (4.9, 0.98, 0), 0.5, "iron", sides=8, w1=0.2)
+    for x in (-1.7, 1.7):
+        for s in (1, -1):
+            m.bar((x, ridge, 0), (x + s * 0.06, 1.2, s * 0.16), 0.045, "rope", sides=3)
+
+
+def b_siege_ram_wreck(m):
+    rng = np.random.default_rng(17)
+    m.box((0.2, 0.2, 1.1), (6.2, 0.22, 0.22), "char")
+    m.bar((-3.0, 0.2, -1.5), (3.1, 0.2, -0.9), 0.22, "char", sides=4)
+    m.bar((-2.6, 0.28, 0.5), (4.0, 0.28, -0.4), 0.44, "wood_dk", sides=8, w1=0.4)       # the beam, down
+    m.bar((3.95, 0.28, -0.39), (4.45, 0.27, -0.46), 0.52, "iron", sides=8, w1=0.3)
+    tiled(m, [(-3.2, 0.12, 0.2), (0.6, 0.12, 0.3), (0.5, 0.75, 1.5), (-3.1, 0.6, 1.45)], "hide", 8, 4, both=True)      # a roof slope fallen in
+    tiled(m, [(0.9, 0.1, -1.6), (3.2, 0.1, -1.5), (3.0, 0.5, -0.3), (1.0, 0.42, -0.35)], "hide", 5, 3, both=True)
+    lathe(m, (-1.9, 0.02, -1.75), [(0.0, 0.22), (0.47, 0.22), (0.47, 0.0)], 12, "wood_dk")                     # a wheel on its side
+    drum(m, (2.2, 0.42, 1.6), 0.47, 0.22)
+    rubble(m, rng, 9, 2.8, 1.3, lo=0.8, hi=2.4, w=0.13, lift=0.8)
+
+
+def _breast(m, p0, p1, y, out, n=3):
+    """A plank breastwork with gaps for the archers along a deck's edge."""
+    panel(m, p0, p1, y, y + 0.5, "wood", out=out, rep=3, back="wood_dk")
+    for k in range(n):
+        t0, t1 = (k + 0.14) / n, (k + 0.86) / n
+        a = (lerp(p0[0], p1[0], t0), lerp(p0[1], p1[1], t0))
+        b = (lerp(p0[0], p1[0], t1), lerp(p0[1], p1[1], t1))
+        panel(m, a, b, y + 0.5, y + 1.0, "pale", out=out, rep=1, back="wood")
+
+
+TOWER_H = 3.0   # the siege tower's half side (BattleSim.EQ_DEPTH2 of the tower, metres)
+
+
+def b_siege_tower_base(m):      # the tower's wheeled frame, 0 to 1.3 m: the storeys stand on it
+    H = TOWER_H
+    for s in (1, -1):
+        m.box((0, 1.14, s * (H - 0.17)), (2 * H, 0.32, 0.34), "wood_dk")
+        m.box((s * (H - 0.17), 1.14, 0), (0.34, 0.32, 2 * H - 0.68), "wood_dk")
+        for x in (-1.75, 1.75):
+            drum(m, (x, 0.72, s * (H - 0.6)), 0.72, 0.36)
+        panel(m, (-0.4, s * (H + 0.02)), (H, s * (H + 0.02)), 0.5, 1.0, "wood", out=(0, 0.8, 0), rep=2, back="wood_dk")
+    for x in (-1.75, 1.75):
+        m.bar((x, 0.72, -H + 0.3), (x, 0.72, H - 0.3), 0.2, "wood", sides=5)
+    m.box((0, 1.14, 0), (2 * H - 0.6, 0.26, 0.3), "wood_dk")
+    panel(m, (H + 0.03, -H), (H + 0.03, H), 0.28, 1.3, "hide", out=(0, 0.8, 0), rep=10, back="leather", rows=2)   # the apron before the wheels
+
+
+def b_siege_tower_storey(m):    # one storey, 2 m: the view stacks them from the base to the walk's height (stretched a little to fit)
+    H, T = TOWER_H, 2.0
+    for sx in (1, -1):
+        for sz in (1, -1):
+            m.box((sx * (H - 0.15), T / 2, sz * (H - 0.15)), (0.3, T, 0.3), "wood_dk")
+    for s in (1, -1):
+        m.box((0, T - 0.13, s * (H - 0.15)), (2 * H - 0.6, 0.26, 0.26), "wood_dk")
+        m.box((s * (H - 0.15), T - 0.13, 0), (0.26, 0.26, 2 * H - 0.6), "wood_dk")
+    deck(m, -H + 0.3, H - 0.3, -H + 0.3, H - 0.3, T - 0.02)
+    # the front: planks under wet hides
+    panel(m, (H - 0.03, -H + 0.3), (H - 0.03, H - 0.3), 0.0, T - 0.26, "wood", out=(0, 1, 0), rep=3, back="wood_dk")
+    tiled(m, [(H + 0.03, 0.12, 2.62), (H + 0.03, 0.12, 0.1), (H + 0.03, 1.72, 0.14), (H + 0.03, 1.66, 2.6)], "hide", 4, 3)
+    tiled(m, [(H + 0.045, 0.3, -0.25), (H + 0.045, 0.3, -2.6), (H + 0.045, 1.76, -2.55), (H + 0.045, 1.7, -0.2)], "hide", 4, 3)
+    # the sides: planks, a loophole, a cross brace outside
+    for s in (1, -1):
+        panel(m, (-H + 0.3, s * (H - 0.03)), (H - 0.3, s * (H - 0.03)), 0.0, T - 0.26, "wood", out=(0, 1, 0), rep=3, back="wood_dk")
+        m.face([(-0.14, 0.85, s * (H + 0.0)), (0.14, 0.85, s * (H + 0.0)), (0.14, 1.5, s * (H + 0.0)), (-0.14, 1.5, s * (H + 0.0))], "dark", out=(0, 1, 0))
+        m.bar((-H + 0.32, 0.1, s * (H + 0.07)), (H - 0.32, T - 0.36, s * (H + 0.07)), 0.13, "wood_dk", sides=4)
+        m.bar((-H + 0.32, T - 0.36, s * (H + 0.07)), (H - 0.32, 0.1, s * (H + 0.07)), 0.13, "wood_dk", sides=4)
+    # the rear is open: the ladder to the next floor
+    sub = M()
+    ladder(sub, 2.3, w=0.7, y=0.0, hooks=False, step=0.33)
+    put(m, sub, (-H + 0.6, T / 2 - 0.06, -1.5), pitch=math.radians(72))
+
+
+def b_siege_tower_top(m):       # the bridge deck at the walk's height (the piece's y 0) and the fighting top over it, 2.6 m up
+    H, T = TOWER_H, 2.6
+    deck(m, -H + 0.05, H - 0.05, -H + 0.05, H - 0.05, 0.03)
+    for sx in (1, -1):
+        for sz in (1, -1):
+            m.box((sx * (H - 0.15), T / 2, sz * (H - 0.15)), (0.3, T, 0.3), "wood_dk")
+    # the front: jambs either side of the drawbridge's opening, a lintel
+    for s in (1, -1):
+        a, b = (H - 0.03, s * 2.12), (H - 0.03, s * (H - 0.3))
+        panel(m, a, b, 0.0, T - 0.26, "hide", out=(0, 1, 0), rep=1, back="wood_dk", rows=4)
+        m.box((0, T - 0.13, s * (H - 0.15)), (2 * H - 0.6, 0.26, 0.26), "wood_dk")
+        # the sides: a plank breast, a hide curtain over the forward half
+        panel(m, (-H + 0.3, s * (H - 0.03)), (H - 0.3, s * (H - 0.03)), 0.0, 1.15, "wood", out=(0, 1, 0), rep=3, back="wood_dk")
+        panel(m, (0.1, s * (H - 0.03)), (H - 0.3, s * (H - 0.03)), 1.15, T - 0.26, "leather", out=(0, 1, 0), rep=1, back="hide")
+    m.box((H - 0.15, T - 0.13, 0), (0.28, 0.26, 2 * H - 0.6), "wood_dk")
+    m.box((-H + 0.15, T - 0.13, 0), (0.26, 0.26, 2 * H - 0.6), "wood_dk")
+    m.bar((-H + 0.15, 1.0, -H + 0.3), (-H + 0.15, 1.0, H - 0.3), 0.1, "wood", sides=4)
+    # the fighting top: a floor, a breastwork with gaps on three sides, a rail behind
+    deck(m, -H, H, -H, H, T + 0.03)
+    _breast(m, (H - 0.02, -H), (H - 0.02, H), T + 0.03, (0, T + 0.5, 0))
+    for s in (1, -1):
+        _breast(m, (-H, s * (H - 0.02)), (H, s * (H - 0.02)), T + 0.03, (0, T + 0.5, 0))
+    for z in (-H + 0.1, 0.0, H - 0.1):
+        m.bar((-H + 0.08, T, z), (-H + 0.08, T + 0.95, z), 0.09, "wood_dk", sides=4)
+    m.bar((-H + 0.08, T + 0.92, -H + 0.1), (-H + 0.08, T + 0.92, H - 0.1), 0.08, "wood", sides=4)
+    sub = M()
+    ladder(sub, 2.9, w=0.7, y=0.0, hooks=False, step=0.33)
+    put(m, sub, (-H + 0.75, T / 2 + 0.05, 1.6), pitch=math.radians(70))
+    banner(m, (-H + 0.25, T + 0.03, -H + 0.25), 2.5, 1.4, 0.6, tails=1)                 # the side's colours over it
+
+
+def b_siege_tower_bridge(m):    # the drawbridge: its hinge along z at the origin, lying toward +x (the view turns it up, or down on the walk)
+    W, L, n = 4.2, 3.5, 6
+    for k in range(n):
+        z = -W / 2 + W * (k + 0.5) / n
+        slab(m, (0, 0, z), (L, 0, z), (0, 0, 1), W / n * 0.95, 0.09, "wood")
+    for x in (0.25, L / 2, L - 0.3):
+        m.box((x, -0.085, 0), (0.16, 0.08, W), "wood_dk")
+    m.box((L - 0.04, 0.0, 0), (0.1, 0.14, W), "iron")
+    for z in (-1.5, 1.5):
+        m.bar((L - 0.04, 0.0, z), (L + 0.1, -0.34, z), 0.1, "iron", sides=4, w1=0.02)
+
+
+def b_siege_tower_wreck(m):
+    rng = np.random.default_rng(41)
+    H = TOWER_H
+    for (x, z, h, lx, lz) in ((H - 0.2, H - 0.2, 2.3, -0.3, 0.1), (-H + 0.2, H - 0.25, 1.3, 0.2, -0.3), (-H + 0.25, -H + 0.2, 2.9, 0.5, 0.4), (H - 0.3, -H + 0.3, 0.8, 0.0, 0.2)):
+        m.bar((x, 0.0, z), (x + lx, h, z + lz), 0.3, "char", sides=4, w1=0.22)
+    for s in (1, -1):
+        m.box((0, 0.2, s * (H - 0.2)), (2 * H, 0.3, 0.32), "char")
+    quad(m, [(-2.4, 0.5, -2.2), (1.8, 0.35, -2.5), (2.2, 1.3, 0.6), (-2.0, 0.9, 0.9)], "wood_dk", both=True)      # a floor, fallen in
+    tiled(m, [(0.4, 0.15, 0.2), (2.9, 0.15, 0.4), (2.8, 0.9, 2.7), (0.6, 0.6, 2.6)], "hide", 6, 6, both=True)
+    lathe(m, (-1.2, 0.02, 2.2), [(0.0, 0.36), (0.72, 0.36), (0.72, 0.0)], 12, "wood_dk")
+    drum(m, (1.75, 0.6, -H + 0.5), 0.72, 0.36)
+    rubble(m, rng, 14, 2.6, 2.6, lo=1.2, hi=3.6, w=0.2, lift=1.4)
+
+
+def b_siege_wagon(m):           # the ammunition wagon: a four-wheeled tilt wagon, casks and sheaves under the canvas, a pole for the team
+    m.box((0, 0.98, 0), (4.4, 0.14, 2.0), "wood")
+    for s in (1, -1):
+        slab(m, (-2.2, 1.27, s * 1.0), (2.2, 1.27, s * 1.0), (0, 1, 0), 0.46, 0.06, "wood")
+        wheel(m, (-1.35, 0.64, s * 1.18), 0.64, 0.1)
+        wheel(m, (1.35, 0.5, s * 1.18), 0.5, 0.09)
+    slab(m, (2.2, 1.27, -1.0), (2.2, 1.27, 1.0), (0, 1, 0), 0.46, 0.06, "wood_dk")
+    for x, y in ((-1.35, 0.64), (1.35, 0.5)):
+        m.bar((x, y, -1.2), (x, y, 1.2), 0.12, "wood_dk", sides=5)
+        m.box((x, (y + 0.92) / 2 + 0.03, 0), (0.2, 0.92 - y, 1.5), "wood_dk")
+    # the tilt: canvas over five hoops, open at the tail
+    hoops = []
+    for k in range(5):
+        x = -2.05 + 4.0 * k / 4
+        ring = [(x, 1.05 + 1.12 * math.sin(t), 1.02 * math.cos(t)) for t in [math.pi * q / 8 for q in range(9)]]
+        hoops.append(ring)
+        m.chain(ring, 0.055, "wood_dk", sides=3)
+    for k in range(4):
+        m.strip(hoops[k], hoops[k + 1], "canvas" if k % 2 == 0 else "sail")
+        m.strip(hoops[k], hoops[k + 1], "sail", flip=True)
+    cask(m, (-1.5, 1.05, 0.35), 0.3, 0.7)
+    cask(m, (-1.55, 1.05, -0.38), 0.3, 0.7)
+    m.box((-0.6, 1.3, 0.0), (0.9, 0.5, 1.3), "wood_dk")
+    # the pole, the swingletree, the driver's board
+    m.bar((2.2, 0.85, 0), (5.1, 1.0, 0), 0.1, "wood", sides=4)
+    m.bar((2.75, 0.9, -0.95), (2.75, 0.9, 0.95), 0.08, "wood_dk", sides=4)
+    m.box((2.05, 1.58, 0), (0.4, 0.07, 1.7), "pale")
+
+
+def b_siege_wagon_wreck(m):
+    rng = np.random.default_rng(23)
+    sub = M()
+    sub.box((0, 0.0, 0), (4.4, 0.14, 2.0), "char")
+    for s in (1, -1):
+        slab(sub, (-2.2, 0.29, s * 1.0), (2.2, 0.29, s * 1.0), (0, 1, 0), 0.46, 0.06, "wood_dk")
+    for k in range(3):
+        x = -1.8 + 1.7 * k
+        sub.chain([(x, 0.07 + 1.12 * math.sin(t), 1.02 * math.cos(t)) for t in [math.pi * q / 6 for q in range(7 - 2 * (k % 2))]], 0.055, "char", sides=3)
+    put(m, sub, (0.0, 0.62, 0.0), roll=0.3, pitch=-0.06)
+    wheel(m, (-1.35, 0.64, -1.2), 0.64, 0.1)
+    lathe(m, (1.6, 0.02, 1.9), [(0.0, 0.1), (0.5, 0.1), (0.5, 0.0)], 10, "wood_dk")
+    cask(m, (0.9, 0.0, -1.7), 0.3, 0.7, lying=True, yaw=0.6)
+    cask(m, (-0.4, 0.0, 1.7), 0.3, 0.7)
+    quad(m, [(-1.9, 0.5, 0.3), (0.2, 0.75, 0.2), (0.4, 0.1, 1.5), (-1.8, 0.08, 1.4)], "sail", both=True)
+    rubble(m, rng, 6, 2.2, 1.3, lo=0.6, hi=1.6, w=0.1, lift=0.3)
+
+
+def b_siege_horse(m):           # a draught horse in its collar, standing at the wagon's pole (a carved toy of a horse, as the pieces are)
+    m.bar((-0.72, 1.22, 0), (0.0, 1.2, 0), 0.6, "clay", sides=8, w1=0.66)
+    m.bar((0.0, 1.2, 0), (0.62, 1.28, 0), 0.66, "clay", sides=8, w1=0.56)
+    m.bar((0.48, 1.3, 0), (0.92, 1.76, 0), 0.5, "clay", sides=7, w1=0.3)
+    m.bar((0.84, 1.8, 0), (1.36, 1.56, 0), 0.32, "clay", sides=6, w1=0.18)
+    for s in (1, -1):
+        m.bar((0.9, 1.9, s * 0.09), (0.86, 2.05, s * 0.11), 0.07, "clay", sides=3, w1=0.02)
+        m.chain([(0.48, 1.05, s * 0.2), (0.5, 0.52, s * 0.2), (0.46, 0.0, s * 0.2)], 0.19, "clay", sides=5, w1=0.11)
+        m.chain([(-0.62, 1.1, s * 0.2), (-0.72, 0.55, s * 0.2), (-0.66, 0.0, s * 0.2)], 0.21, "clay", sides=5, w1=0.11)
+        m.bar((0.46, 0.0, s * 0.2), (0.48, 0.1, s * 0.2), 0.15, "dark", sides=5)
+        m.bar((-0.66, 0.0, s * 0.2), (-0.65, 0.1, s * 0.2), 0.15, "dark", sides=5)
+        m.bar((0.55, 1.25, s * 0.33), (-1.0, 0.95, s * 0.42), 0.035, "black", sides=3)                 # the traces
+    slab(m, (0.46, 1.56, 0), (0.9, 1.98, 0), (0, 0, 1), 0.07, 0.2, "dark")                             # the mane
+    m.chain([(-0.74, 1.4, 0), (-0.95, 1.2, 0), (-1.0, 0.6, 0)], 0.13, "dark", sides=4, w1=0.05)       # the tail
+    m.bar((0.5, 1.3, 0), (0.62, 1.42, 0), 0.74, "black", sides=8, w1=0.6)                               # the collar
+    m.bar((0.56, 1.36, 0), (0.6, 1.4, 0), 0.8, "gold", sides=8)
+
+
+SIEGE = {
+    "siege_mantlet": b_siege_mantlet, "siege_mantlet_b": b_siege_mantlet_b, "siege_mantlet_wreck": b_siege_mantlet_wreck,
+    "siege_ladder": b_siege_ladder, "siege_ladder_long": b_siege_ladder_long, "siege_ladders": b_siege_ladders,
+    "siege_ladders_wreck": b_siege_ladders_wreck,
+    "siege_pole": b_siege_pole, "siege_pole_long": b_siege_pole_long, "siege_poles": b_siege_poles, "siege_poles_wreck": b_siege_poles_wreck,
+    "siege_ram": b_siege_ram, "siege_ram_wreck": b_siege_ram_wreck,
+    "siege_tower_base": b_siege_tower_base, "siege_tower_storey": b_siege_tower_storey, "siege_tower_top": b_siege_tower_top,
+    "siege_tower_bridge": b_siege_tower_bridge, "siege_tower_wreck": b_siege_tower_wreck,
+    "siege_wagon": b_siege_wagon, "siege_wagon_wreck": b_siege_wagon_wreck, "siege_horse": b_siege_horse,
+}
+
+
 PIECES = {
     "work_rome": b_work_rome, "work_wattle": b_work_wattle, "work_euro": b_work_euro, "work_pirate": b_work_pirate,
     "work_native": b_work_native, "work_burnt": b_work_burnt,
@@ -1065,6 +1537,7 @@ PIECES = {
     "kegs": b_kegs, "gun": b_gun, "arms_pirate": b_arms_pirate, "boat": b_boat, "rack_native": b_rack_native, "canoe": b_canoe,
     "drying_rack": b_drying_rack, "supplies": b_supplies, "cart": b_cart,
 }
+PIECES.update(SIEGE)
 # theme -> role -> pieces (the view's table: game/camp3d.gd reads it from the mesh's metadata)
 THEMES = {
     "rome": {"work": "work_rome", "gate": "gate_rome", "tent": ["tent_papilio"], "big": "tent_praetorium", "std": "std_rome",

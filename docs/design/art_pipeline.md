@@ -1219,6 +1219,31 @@ painted figures (the wagon sprite and the draft horses of the top view are not u
 its ground point; a tower's drawbridge face is behind its box seen from the south. `tests/oblique_siege_shot.gd` places the pieces by hand
 before a wall (planted, on the ground, carried and wrecked) and saves three 1280x720 shots.
 
+#### Siege equipment as models (as built, 2026-11-15)
+
+The owner, from his phone, about the 3D battle view: "the siege pieces need a model, they look like a brown rectangle right now. Same with all siege
+attack equipment". The models (`tools/battlekit/export_camp.py` "siege equipment", packed into `assets/battlekit_ob/camp3d.res` beside the camp's
+pieces: the same swatch atlas and `game/camp3d.gdshader`) are drawn by `game/siege3d.gd` (view only; nothing under `sim/`, `campaign/`, `game/net/`;
+no hash moves). `game/view3d.gd` owns it as `siege` (built after the kits; `refresh_kit` calls `siege.update`), and when it draws, `gear_mi` (the boxes of
+`siege_gear_ob.gd` `build_mesh`) stays empty. Positions follow the box code line by line.
+- **Pieces.** Mantlet: lengths of 2 m end to end along the sim's panel line (`q_len`, else `EQ_SCREEN_W`), stretched in z to fit, about one in three the
+  dressed `siege_mantlet_b` (a stable hash of the piece and the index), each on its own ground height; wreck lengths when wrecked; carried 0.8 m ahead of
+  its bearers, 0.25 m up. Ladder and pole sets: lying, on the shoulders (1.5 m back, the set's underside 1.45 m up), planted (each foot from
+  `set_ladder_foot`, leaning `LADDER_LEAN_M` toward the wall, the top at the walk + 0.9 m, poles + 1.6 m; the nearer of the 6 / 9 m ladder or 7.2 / 10 m
+  pole stretched along its length, the -y face to the wall). Ram: carried 2 m back. Tower: base, storeys stacked and stretched from 1.3 m to the walk's
+  height, the top at the walk (its pennon in the side's colour: one MultiMesh a side), carried 1 m forward, planted at `eq_centre` facing the wall; the
+  bridge up at 80 degrees while it rolls. Wagon: the wagon and one `siege_horse` for each living horse at the box code's places. Every wrecked piece is its wreck.
+- **The planted bridge.** Down 4 degrees on the walk's height it cut through the merlons (the wall is 10 m thick, its walk 4 m with merlons 1.2 m high on the
+  outer edge; the sim plants the tower's front a metre outside the face). It is stretched and pitched up so its far end rests on the merlons' top, 0.5 m in
+  from the face (a ramp onto the parapet), by `BRIDGE_GAP_M`, `BRIDGE_REST_M`, `MERLON_H_M`.
+- **Drawing.** One MultiMesh a model (TRANSFORM_3D), the camp's material (atlas, `faction`, `fire` and `glow` from the weather), shadows as the view's `shadows`.
+  Transforms are one buffer written when the pieces' signature changes (a hash of the gear arrays, once a tick): no mesh is rebuilt. A full siege (6 ladder
+  sets, 4 mantlets of 20 m, a ram, a tower, a wagon: 55 instances) costs 0.18 ms a rewrite. A burning piece keeps the overlay's flame over its ground point.
+- **Fallback.** Models missing from the resource, `--no-siege3d` or `?siege3d=0`: the boxes as before. The top view and the oblique 2D view keep
+  `overlay.gd` / `siege_gear_ob.gd`; not done: the pieces' own animation (the ram's swing, the bridge falling, men on the ladders' rungs).
+- Tests and shots: `tests/siege3d_test.gd` (counts per model in every state, the fallback, the cost), `tests/siege3d_shot.gd` (the real 3D view before a wall,
+  `--stage=planted|ground|carried|real`, `--burn`), `tests/siege_models_shot.gd` (the reference assembly).
+
 ### Pass 4, painted figures (as built, 2026-10-30)
 
 Art half (`tools/`, the two sheet sets, one loader in `game/kit_ob.gd`); `sim/` and `campaign/` untouched, the generated tables did not change.

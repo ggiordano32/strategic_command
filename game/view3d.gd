@@ -55,6 +55,7 @@ const SoldierLayer := preload("res://game/soldier_layer.gd")
 const Kit3D := preload("res://game/kit3d.gd")
 const Fx3D := preload("res://game/fx3d.gd")
 const Camp3D := preload("res://game/camp3d.gd")
+const Siege3D := preload("res://game/siege3d.gd")
 const Weather3D := preload("res://game/weather3d.gd")
 const Weather := preload("res://game/weather.gd")
 const KIT_MESH_SHADER := preload("res://game/kit_mesh3d.gdshader")
@@ -125,6 +126,7 @@ var fx: Node3D                   # the flashes and the smoke (game/fx3d.gd)
 var camp: Node3D                 # a fortified camp's breastwork, tents and fires (game/camp3d.gd), or null
 var wx: Node3D                   # the weather: rain / snow volume, the lamp and the fog, the lightning (game/weather3d.gd)
 var gear_mi: MeshInstance3D
+var siege: Node3D                # the siege equipment as models (game/siege3d.gd), or null (then gear_mi draws the boxes)
 var ship_mi: MeshInstance3D
 var _gear_tick := -1
 var _gear_sig := 0
@@ -486,6 +488,12 @@ func _build_kits() -> void:
 	ship_mi = MeshInstance3D.new()
 	ship_mi.material_override = _solid_mat
 	add_child(ship_mi)
+	var sg := Siege3D.new()
+	add_child(sg)
+	if sg.setup(self):
+		siege = sg
+	else:
+		sg.queue_free()
 	refresh_kit(true)
 
 
@@ -507,7 +515,11 @@ func refresh_kit(force := false) -> void:
 	for km in kit_meshes:
 		if force or int(km["rev"]) != int((km["kit"]).ob_rev):
 			_fill_meshes(km)
-	if sim.n_eq > 0 and (force or sim.tick != _gear_tick) and battle.overlay != null:
+	if siege != null:
+		siege.update(force)   # (the models: the boxes' mesh stays empty)
+		if gear_mi.mesh != null:
+			gear_mi.mesh = null
+	elif sim.n_eq > 0 and (force or sim.tick != _gear_tick) and battle.overlay != null:
 		_gear_tick = sim.tick
 		# (rebuilt only when a piece moved, turned or changed state: a native hash of the sim's gear arrays)
 		var gsig := hash([sim.q_x, sim.q_y, sim.q_state, sim.q_face, sim.q_unit, sim.u_face, sim.u_alive])
@@ -1147,6 +1159,8 @@ func _drop_ghost() -> void:
 func set_shadows(on: bool) -> void:
 	shadows = on
 	lamp.shadow_enabled = on
+	if siege != null:
+		siege.set_shadows(on)
 	if terrain_mat != null:
 		terrain_mat.set_shader_parameter("fake_lamp", 0.0 if on else 1.0)
 
