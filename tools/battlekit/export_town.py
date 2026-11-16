@@ -2571,6 +2571,254 @@ EN = {
 }
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# the French town (france: Saint-Christophe, Martinique, the coast of Saint-Domingue): colombage on a stone footing or over a stone
+# ground floor, tall shuttered windows, steep hipped roofs flared at the eaves in shingle or slate, lucarnes. Keys "fr_" + the name.
+def roof_flared(m, x0, x1, z0, z1, y, rise, reg="shingle", along="x", skirt=0.85, eave=0.55):
+    """A steep hipped roof kicked out at the eaves (a coyau): a low skirt, the steep roof rising from inside it."""
+    lo = skirt * 0.42
+    roof_hip(m, x0, x1, z0, z1, y, min(x1 - x0, z1 - z0) / 2 * 0.42, eave=eave, reg=reg, ridge_reg=reg, along=along)
+    roof_hip(m, x0 + skirt, x1 - skirt, z0 + skirt, z1 - skirt, y + lo, rise, eave=0.0, reg=reg, ridge_reg=reg, along=along, fascia=reg)
+
+
+def french(m, w, d, storeys=1, roof="hip", seed=0, wall_h=None, along="x", stone=None, rreg=None):
+    """A French colonial house: a timber frame with limewashed panels on a stone footing, or over a ground floor of stone; tall
+    windows between shutters; a steep flared roof; a plastered stack."""
+    rng = np.random.default_rng(seed)
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    h = wall_h or (3.4 if storeys == 1 else 6.2)
+    h1 = h if storeys == 1 else h / 2
+    st = (rng.uniform() < 0.35) if stone is None else stone
+    upr = "plaster" if st else "halftimber"
+    usz = None if st else ((2.4, h - h1) if storeys > 1 else (2.4, h - 0.6))
+    if storeys == 1:
+        walls4(m, x0, x1, z0, z1, -SKIRT, 0.6, "stone_rough")
+        walls4(m, x0, x1, z0, z1, 0.6, h, upr, usz)
+    else:
+        walls4(m, x0, x1, z0, z1, -SKIRT, h1, "stone_rough" if not st else "plaster")
+        walls4(m, x0, x1, z0, z1, h1, h, upr, usz)
+        box(m, x0 - 0.05, x1 + 0.05, h1 - 0.1, h1 + 0.08, z0 - 0.06, z0 + 0.02, "wood_dk" if not st else "white")
+    hw, hd = w / 2, d / 2
+    bays = max(2, int(w / 2.4))
+    xs = [x0 + w * (k + 0.5) / bays for k in range(bays)]
+    dk = int(rng.integers(0, bays))
+    for k, x in enumerate(xs):
+        if k == dk:
+            door(m, FRONT, hd, x, 1.3, 2.4, "door_p", surround="white", arch=st)
+        else:
+            window(m, FRONT, hd, x, 1.75, 0.9, 1.6, "shutter")
+        if storeys > 1:
+            window(m, FRONT, hd, x, h1 + 1.5, 0.9, 1.5, "shutter")
+    for face, half, ln in ((LEFT, hw, d), (RIGHT, hw, d), (BACK, hd, w)):
+        n = max(1, int(ln / 3.4))
+        for k in range(n):
+            al = -ln / 2 + ln * (k + 0.5) / n
+            if rng.uniform() < 0.7:
+                window(m, face, half, al, 1.75, 0.8, 1.4, "shutter")
+            if storeys > 1 and rng.uniform() < 0.75:
+                window(m, face, half, al, h1 + 1.5, 0.8, 1.4, "shutter")
+    if roof == "flat":
+        parapet(m, x0, x1, z0, z1, h, h=0.7, reg=upr if st else "plaster", cap="white", deck="azotea", finials=False)
+        chimney(m, x1 - 0.7, z1 - 0.7, h, h + 1.7, reg="plaster")
+        return
+    rr = rreg or ("shingle" if rng.uniform() < 0.7 else "slate")
+    rise = min(w, d) * (0.62 if storeys == 1 else 0.56)
+    roof_flared(m, x0, x1, z0, z1, h, rise, reg=rr, along=along)
+    cx = (x1 - 1.6) if rng.uniform() < 0.5 else (x0 + 1.6)
+    chimney(m, cx, 0.3, h + 0.3, h + rise * 0.55 + 1.6, w=0.85, reg="plaster")
+    if storeys > 1 or w > 8.5:
+        for x in ((xs[0], xs[-1]) if bays > 2 else (0.0,)):
+            dormer(m, x, h + 0.55, z0 + 1.0, FRONT, w=1.0, h=1.1, depth=2.0, wall="plaster", roof=rr, win="window")
+    if storeys > 1 and rng.uniform() < 0.6:
+        b0, b1 = max(x0 + 0.3, xs[dk] - 1.9), min(x1 - 0.3, xs[dk] + 1.9)
+        balcony(m, FRONT, hd, b0, b1, h1 + 0.05, roofed=False)
+
+
+def b_fr_tavern(m):             # a French auberge: stone below, colombage above, a long gallery, the sign of a bush on a pole, casks
+    w, d = 11.4, 8.4
+    french(m, w, d, 2, "hip", seed=342, stone=False)
+    m.bar((w / 2 - 0.4, 3.4, -d / 2), (w / 2 - 0.4, 4.0, -d / 2 - 1.8), 0.08, "wood_dk", sides=4)
+    lump(m, (w / 2 - 0.4, 3.75, -d / 2 - 1.9), 0.4, 0.4, 0.4, "canopy_dk", seed=345, lat=2, lon=6, under=1.0)
+    C.cask(m, (-w / 2 + 0.9, 0.0, -d / 2 - 0.75), 0.42, 1.0)
+    C.cask(m, (-w / 2 + 1.9, 0.0, -d / 2 - 0.7), 0.42, 1.0)
+    C.cask(m, (-w / 2 + 1.4, 0.0, -d / 2 - 1.6), 0.36, 0.9, lying=True, yaw=0.3)
+    box(m, 1.6, 3.6, 0.38, 0.48, -d / 2 - 0.85, -d / 2 - 0.45, "wood")
+    for x in (1.75, 3.45):
+        box(m, x - 0.06, x + 0.06, 0.0, 0.38, -d / 2 - 0.82, -d / 2 - 0.48, "wood_dk")
+
+
+def b_fr_shop(m):               # a French boutique: a stone room under a terrace (its deck the Spanish shop's), an open shopfront under
+    # a pent of shingles, the goods on its board
+    w, d, h = 7.4, 7.0, 3.8
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    walls4(m, x0, x1, z0, z1, -SKIRT, h, "plaster")
+    walls4(m, x0 - 0.03, x1 + 0.03, z0 - 0.03, z1 + 0.03, -SKIRT, 0.7, "stone_rough")
+    parapet(m, x0, x1, z0, z1, h, h=0.6, reg="plaster", cap="white", deck="azotea", finials=False)
+    decal(m, (-0.9, 1.5, z0), 3.4, 2.3, FRONT, "dark", 0.04)
+    for sgn in (-1, 1):
+        box(m, -0.9 + sgn * 1.82 - 0.1, -0.9 + sgn * 1.82 + 0.1, 0.0, 2.8, z0 - 0.1, z0, "wood_dk")
+    box(m, -2.7, 0.9, 0.85, 0.95, z0 - 0.75, z0 - 0.05, "wood")
+    goods(m, (-0.9, 0.95, z0 - 0.4), seed=15, n=5, spread=1.5)
+    fill(m, [(-3.1, 2.75, z0 - 1.5), (1.3, 2.75, z0 - 1.5), (1.3, 3.35, z0), (-3.1, 3.35, z0)], "shingle", out=(0, 0, z0), udir=(1, 0, 0))
+    for x in (-3.0, 1.2):
+        m.bar((x, 0.0, z0 - 1.4), (x, 2.75, z0 - 1.4), 0.12, "wood_dk", sides=4)
+    door(m, FRONT, d / 2, 2.4, 1.2, 2.4, "door_p", surround="white")
+    window(m, LEFT, w / 2, 0.5, 1.8, 0.8, 1.3, "shutter")
+    window(m, RIGHT, w / 2, -0.5, 1.8, 0.8, 1.3, "shutter")
+
+
+def fr_shed(m, w, d, h, doors, hoist=True):
+    """A French magasin: stone walls, cart doors under timber lintels, a steep flared roof of shingles."""
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    walls4(m, x0, x1, z0, z1, -SKIRT, h, "stone_rough")
+    for x in doors:
+        decal(m, (x, 1.45, z0), 2.4, 2.9, FRONT, "door", 0.04)
+        box_on(m, FRONT, d / 2, x, 2.92, 3.16, 1.45, 0.12, "wood_dk")
+    roof_flared(m, x0, x1, z0, z1, h, d * 0.5, reg="shingle")
+    if hoist:
+        dormer(m, 0.0 if len(doors) != 1 else w / 4, h + 0.5, z0 + 0.9, FRONT, w=1.5, h=1.6, depth=2.4, wall="wood_grey", roof="shingle", win="door")
+    for al in (-d / 4, d / 4):
+        window(m, LEFT, w / 2, al, 2.0, 0.8, 1.1, "shutter")
+        window(m, RIGHT, w / 2, al, 2.0, 0.8, 1.1, "shutter")
+
+
+def b_fr_store(m):
+    fr_shed(m, 10.4, 8.6, 3.8, [-1.2])
+    C.cask(m, (3.6, 0.0, -4.9), 0.42, 1.0)
+    C.cask(m, (4.4, 0.0, -4.8), 0.4, 0.95)
+
+
+def b_fr_warehouse(m):
+    fr_shed(m, 17.6, 12.2, 4.4, [-5.4, 0.0, 5.4])
+
+
+def b_fr_chandler(m):
+    fr_shed(m, 8.4, 8.0, 3.6, [-0.8], hoist=False)
+    x0 = 4.2
+    for z in (-3.4, 3.4):
+        m.bar((x0 + 2.6, -0.2, z), (x0 + 2.6, 2.4, z), 0.18, "wood_dk", sides=4)
+    fill(m, [(x0, 3.2, -3.9), (x0 + 3.0, 2.4, -3.9), (x0 + 3.0, 2.4, 3.9), (x0, 3.2, 3.9)], "shingle", out=(x0 + 2, 0, 0), udir=(0, 0, 1))
+    for k in range(4):
+        m.bar((x0 + 0.5 + 0.2 * k, 0.2 + 0.16 * k, -3.2), (x0 + 0.5 + 0.2 * k, 0.2 + 0.16 * k, 3.0), 0.16, "wood", sides=5)
+    lathe(m, (x0 + 1.9, 0.0, -2.0), [(0.5, 0.0), (0.5, 0.5), (0.3, 0.5)], 8, "rope", rep=2)
+    m.bar((-3.2, 0.1, -4.6), (-1.8, 1.5, -4.2), 0.1, "iron", sides=4)
+    m.bar((-3.5, 0.15, -4.3), (-2.8, 0.15, -5.0), 0.09, "iron", sides=4)
+
+
+def pepperpot(m, cx, cz, r, y0, y1, cone=2.6, reg="plaster", roof="slate", n=8):
+    """A round turret under a conical cap (a chateau's corner)."""
+    lathe(m, (cx, 0.0, cz), [(r, y0), (r, y1)], n, reg, rep=3)
+    lathe(m, (cx, y1, cz), [(r + 0.22, 0.0), (r + 0.22, 0.12), (0.0, cone)], n, roof, rep=3)
+    lathe(m, (cx, y1 + cone, cz), [(0.06, -0.1), (0.06, 0.5), (0.0, 0.6)], 4, "iron")
+
+
+def b_fr_governor(m):           # the governor's hotel: dressed stone, tall shuttered windows, a terrace behind a balustrade (its deck the
+    # Spanish governor's), a round turret under a slate cap on each front corner, a frontispiece with the arms, the lilies flying
+    w, d, h = 18.4, 12.6, 7.0
+    x0, x1, z0, z1 = -w / 2, w / 2, -d / 2, d / 2
+    walls4(m, x0, x1, z0, z1, -SKIRT, h, "stone")
+    box(m, x0 - 0.06, x1 + 0.06, 3.4, 3.6, z0 - 0.07, z0 + 0.02, "white")
+    box(m, x0 - 0.1, x1 + 0.1, h - 0.3, h, z0 - 0.14, z0 + 0.02, "white")
+    xs = [x0 + w * (k + 0.5) / 7 for k in range(7)]
+    for k, x in enumerate(xs):
+        if k == 3:
+            block(m, x - 1.9, x + 1.9, -SKIRT, h + 1.9, z0 - 0.45, z0, "stone")
+            tri(m, [(x - 2.1, h + 1.9, z0 - 0.5), (x + 2.1, h + 1.9, z0 - 0.5), (x, h + 3.1, z0 - 0.5)], "white", both=True)
+            box(m, x - 2.1, x + 2.1, h + 1.75, h + 1.95, z0 - 0.55, z0, "white")
+            decal(m, (x, 1.6, z0 - 0.45), 1.9, 3.2, FRONT, "arch", 0.03)
+            decal(m, (x, 1.4, z0 - 0.45), 1.4, 2.7, FRONT, "door_p", 0.05)
+            decal(m, (x, 5.0, z0 - 0.45), 1.1, 2.0, FRONT, "window", 0.04)
+            box(m, x - 0.4, x + 0.4, h + 0.5, h + 1.4, z0 - 0.55, z0 - 0.45, "gold")
+            for q in range(3):
+                box(m, x - 1.9 - 0.3 * q, x + 1.9 + 0.3 * q, -0.3, 0.42 - 0.14 * q, z0 - 0.95 - 0.3 * q, z0 - 0.65 - 0.3 * q, "stone")
+        else:
+            window(m, FRONT, d / 2, x, 1.95, 1.0, 1.9, "shutter")
+            window(m, FRONT, d / 2, x, 5.2, 1.0, 1.8, "shutter")
+    for face, half, ln in ((LEFT, w / 2, d), (RIGHT, w / 2, d), (BACK, d / 2, w)):
+        n = max(2, int(ln / 3.2))
+        for k in range(n):
+            al = -ln / 2 + ln * (k + 0.5) / n
+            window(m, face, half, al, 1.95, 0.9, 1.7, "shutter")
+            window(m, face, half, al, 5.2, 0.9, 1.6, "shutter")
+    parapet(m, x0, x1, z0, z1, h, h=0.8, reg="stone", cap="white", deck="azotea", finials=True)
+    for sx in (-1, 1):
+        pepperpot(m, sx * (w / 2 + 0.35), z0 - 0.35, 1.25, -SKIRT, h + 1.6, cone=3.0, reg="stone")
+        decal(m, (sx * (w / 2 + 0.35), h + 0.7, z0 - 0.35 - 1.26), 0.5, 1.0, FRONT, "arch", 0.01)
+    chimney(m, x0 + 1.4, z1 - 1.2, h, h + 2.6, w=1.1, reg="stone")
+    chimney(m, x1 - 1.4, z1 - 1.2, h, h + 2.6, w=1.1, reg="stone")
+    C.banner(m, (0.0, h + 0.8, z0 + 1.6), 4.6, 2.2, 1.3, reg="white", mask=NONE, pole="wood_dk", fin="gold", tails=0)   # (the white flag of France)
+
+
+def eglise(m, W, L, h, fleche=5.0, reg="stone_rough"):
+    """A French parish church, its west front on the plaza at -z: a round-headed door under an oculus, a steep slate roof, a
+    slender fleche over the front, buttresses, a narrower choir."""
+    hw = W / 2
+    z0, zn1, z1 = -L / 2, L / 2 - L * 0.22, L / 2
+    walls4(m, -hw, hw, z0, zn1, -SKIRT, h, reg)
+    rise = W * 0.62
+    roof_gable(m, -hw, hw, z0, zn1, h, rise, eave=0.3, verge=0.0, reg="slate", ridge_reg="slate", along="z", gable=reg)
+    box(m, -hw - 0.12, hw + 0.12, h - 0.12, h + 0.1, z0 - 0.1, z0 + 0.25, "white")
+    cw = hw * 0.74
+    walls4(m, -cw, cw, zn1, z1, -SKIRT, h * 0.85, reg)
+    roof_hip(m, -cw, cw, zn1 - 0.4, z1, h * 0.85, cw * 1.15, eave=0.3, reg="slate", ridge_reg="slate", along="z")
+    decal(m, (0.0, 1.6, z0), 1.9, 3.2, FRONT, "arch", 0.03)
+    decal(m, (0.0, 1.4, z0), 1.4, 2.7, FRONT, "door", 0.05)
+    decal(m, (0.0, h + rise * 0.22, z0), 1.1, 1.1, FRONT, "window", 0.03)
+    nb = max(2, int((zn1 - z0) / 3.4))
+    for k in range(nb):
+        al = z0 + (zn1 - z0) * (k + 0.5) / nb
+        for face in (LEFT, RIGHT):
+            decal(m, _on(face, al, h * 0.58, 0.0, hw), 0.8, h * 0.48, face, "arch", 0.03)
+    for k in range(nb + 1):
+        al = z0 + (zn1 - z0) * k / nb
+        for sx in (-1, 1):
+            block(m, min(sx * hw, sx * (hw + 0.7)), max(sx * hw, sx * (hw + 0.7)), -SKIRT, h * 0.78, al - 0.3, al + 0.3, reg, top="white")
+    # the fleche: a boarded belfry astride the ridge, a slate spire, a cross
+    fz = z0 + 1.6
+    fy = h + rise - 0.9
+    block(m, -0.75, 0.75, fy, fy + 1.9, fz - 0.75, fz + 0.75, "wood_grey", size=(1.2, 2.4))
+    for face, c in ((FRONT, (0.0, fy + 1.1, fz - 0.75)), (BACK, (0.0, fy + 1.1, fz + 0.75)), (LEFT, (-0.75, fy + 1.1, fz)), (RIGHT, (0.75, fy + 1.1, fz))):
+        decal(m, c, 0.6, 0.9, face, "dark", 0.02)
+    lathe(m, (0.0, fy + 1.9, fz), [(1.15, 0.0), (0.55, 0.7), (0.0, fleche)], 4, "slate", rep=2, a0=math.pi / 4)
+    m.bar((0.0, fy + 1.9 + fleche - 0.2, fz), (0.0, fy + 1.9 + fleche + 0.9, fz), 0.05, "iron", sides=3)
+    box(m, -0.28, 0.28, fy + 1.9 + fleche + 0.45, fy + 1.9 + fleche + 0.52, fz - 0.03, fz + 0.03, "iron")
+
+
+def b_fr_church(m):
+    sub = M()
+    eglise(sub, 9.0, 25.0, 5.4, fleche=5.5)
+    put(m, sub, (0, 0, 0), yaw=-math.pi / 2)
+
+
+FR = {
+    "fr_house_hip_s": lambda m: french(m, 7.0, 7.0, 1, "hip", seed=303, wall_h=3.5),
+    "fr_house_hip_m": lambda m: french(m, 9.0, 9.0, 2, "hip", seed=307),
+    "fr_house_gable_s": lambda m: french(m, 8.0, 6.2, 1, "hip", seed=311, wall_h=3.4),
+    "fr_house_gable_m": lambda m: french(m, 10.0, 7.2, 2, "hip", seed=314),
+    "fr_house_gable_l": lambda m: french(m, 13.0, 8.0, 2, "hip", seed=331),
+    "fr_house_flat_s": lambda m: french(m, 7.6, 6.4, 1, "flat", seed=321, wall_h=3.2, stone=True),
+    "fr_house_flat_m": lambda m: french(m, 10.6, 7.8, 1, "flat", seed=325, wall_h=3.5, stone=True),
+    "fr_house_hip_s.b": lambda m: french(m, 7.0, 7.0, 1, "hip", seed=403, wall_h=3.5),
+    "fr_house_hip_s.c": lambda m: french(m, 7.0, 7.0, 1, "hip", seed=404, wall_h=3.5),
+    "fr_house_hip_m.b": lambda m: french(m, 9.0, 9.0, 2, "hip", seed=407),
+    "fr_house_hip_m.c": lambda m: french(m, 9.0, 9.0, 2, "hip", seed=408),
+    "fr_house_gable_s.b": lambda m: french(m, 8.0, 6.2, 1, "hip", seed=411, wall_h=3.4),
+    "fr_house_gable_s.c": lambda m: french(m, 8.0, 6.2, 1, "hip", seed=412, wall_h=3.4),
+    "fr_house_gable_m.b": lambda m: french(m, 10.0, 7.2, 2, "hip", seed=414),
+    "fr_house_gable_m.c": lambda m: french(m, 10.0, 7.2, 2, "hip", seed=415),
+    "fr_house_gable_l.b": lambda m: french(m, 13.0, 8.0, 2, "hip", seed=431),
+    "fr_house_flat_s.b": lambda m: french(m, 7.6, 6.4, 1, "flat", seed=421, wall_h=3.2, stone=True),
+    "fr_house_flat_m.b": lambda m: french(m, 10.6, 7.8, 1, "flat", seed=425, wall_h=3.5, stone=True),
+    "fr_tavern": b_fr_tavern, "fr_shop": b_fr_shop, "fr_store": b_fr_store, "fr_warehouse": b_fr_warehouse, "fr_chandler": b_fr_chandler,
+    "fr_governor": b_fr_governor, "fr_church": b_fr_church,
+    "fr_cv_chapel": lambda m: eglise(m, 7.0, 11.6, 4.0, fleche=3.6),
+    "fr_cv_church": lambda m: eglise(m, 8.6, 18.2, 5.0, fleche=5.2),
+    "fr_cv_cathedral": lambda m: eglise(m, 11.4, 19.0, 6.0, fleche=6.0),
+    "fr_cv_twin_cathedral": lambda m: eglise(m, 13.4, 23.2, 6.6, fleche=6.8),
+    "fr_cv_mansion": lambda m: french(m, 9.0, 6.6, 2, "hip", seed=351, stone=True, rreg="slate"),
+}
+
+
 def _turned(fn):
     """The piece turned half round: a landmark's -z is the side the plan turns to the town, so a harbour fort built here with the
     water at -z shows the town its gate."""
@@ -2621,6 +2869,7 @@ VARIANTS = {
 }
 PIECES.update(VARIANTS)
 PIECES.update(EN)
+PIECES.update(FR)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
