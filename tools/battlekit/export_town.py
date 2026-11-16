@@ -4228,12 +4228,242 @@ def _turned(fn):
     return g
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Wall towers and gate fronts (2026-11-16; the Rome pack's rings and the palisades). The wall itself is the kit's procedural strip.
+# A tower's origin is the middle of its deck, y 0 the wall walk (the men's floor: the sim's height), its body going down 9 m and a
+# skirt more, so a lower wall only buries more of it; made for a tower of the sim's radius 7 (the view scales x and z by r / 7).
+# A gate front's origin is on the wall's outer face at the middle of the opening, the ground at y 0, the field at -z; made for the
+# 8 m opening under a walk 7 m up (the view scales y by the walk / 7, x by the opening / 8); the leaves and the passage are the kit's.
+TW_DEEP = 9.0 + SKIRT + 0.2
+
+
+def ring4(m, ho, hi, y0, y1, reg):
+    """A square ring between the half-sides hi and ho."""
+    box(m, -ho, ho, y0, y1, -ho, -hi, reg)
+    box(m, -ho, ho, y0, y1, hi, ho, reg)
+    box(m, -ho, -hi, y0, y1, -hi, hi, reg)
+    box(m, hi, ho, y0, y1, -hi, hi, reg)
+
+
+def merlon(m, x0, x1, z0, z1, y, h, style, reg, cap):
+    if style == "step":                                       # the stepped merlon of the Phoenician coast
+        cx, cz, wx, wz = (x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (z1 - z0) / 2
+        lx, lz = wx >= wz, wz > wx
+        for k, f in enumerate((1.0, 0.64, 0.3)):
+            box(m, cx - wx * (f if lx else 1.0), cx + wx * (f if lx else 1.0), y + h * k / 3, y + h * (k + 1) / 3,
+                cz - wz * (f if lz else 1.0), cz + wz * (f if lz else 1.0), reg)
+        return
+    box(m, x0, x1, y, y + h, z0, z1, reg)
+    box(m, x0 - 0.07, x1 + 0.07, y + h, y + h + 0.14, z0 - 0.07, z1 + 0.07, cap)
+
+
+def tower_sq(m, hs=6.1, style="ro"):
+    """A square wall tower: ashlar faces, a string course under the deck, loopholes, a breast wall and merlons round the platform."""
+    pu = style == "pu"
+    th, sill, mh, mw, nm = 0.75, 0.6, 1.3 if not pu else 1.5, 1.5, 5
+    walls4(m, -hs, hs, -hs, hs, -TW_DEEP, 0.0, "stone")
+    flat(m, -hs + th, hs - th, -hs + th, hs - th, -0.01, "stone_dk", True, size=(2.4, 2.4))
+    if pu:                                                    # limewashed above a band of blue under the deck
+        walls4(m, -hs - 0.03, hs + 0.03, -hs - 0.03, hs + 0.03, -1.9, -0.45, "white")
+        ring4(m, hs + 0.07, hs - 0.02, -2.2, -1.9, "water")
+        ring4(m, hs + 0.14, hs - 0.02, -0.45, -0.12, "white")
+    else:
+        ring4(m, hs + 0.13, hs - 0.02, -0.45, -0.14, "stone_dk")
+        ring4(m, hs + 0.08, hs - 0.02, -5.4, -5.15, "stone_dk")
+    for face in (FRONT, BACK, LEFT, RIGHT):
+        for al in ((-2.5, 2.5) if not pu else (-3.2, 0.0, 3.2)):
+            if pu:
+                decal(m, _on(face, al, -3.6, 0.0, hs), 0.3, 1.3, face, "dark", 0.04)
+            else:
+                decal(m, _on(face, al, -2.9, 0.0, hs), 1.1, 1.55, face, "arch", 0.04)
+    wreg = "white" if pu else "stone"
+    ring4(m, hs, hs - th, 0.0, sill, wreg)
+    gap = (2 * hs - nm * mw) / (nm - 1)
+    for k in range(nm):
+        a0 = -hs + k * (mw + gap)
+        corner = k in (0, nm - 1)
+        for sz in (-1, 1):
+            z0, z1 = (hs - (mw if corner else th), hs) if sz > 0 else (-hs, -hs + (mw if corner else th))
+            merlon(m, a0, a0 + mw, z0, z1, sill, mh, "step" if pu and not corner else "flat", wreg, "white" if pu else "stone_dk")
+            if not corner:
+                x0, x1 = (hs - th, hs) if sz > 0 else (-hs, -hs + th)
+                merlon(m, x0, x1, a0, a0 + mw, sill, mh, "step" if pu else "flat", wreg, "white" if pu else "stone_dk")
+
+
+def tower_rd(m, R=5.9, style="gr"):
+    """A round wall tower: a drum drawing in a little to its top, a string course, loopholes; the Greeks' with merlons, the Gauls'
+    of rough stone laced with timber under a breastwork of planks."""
+    ce = style == "ce"
+    reg = "stone_rough" if ce else "stone"
+    n, th, sill = 16, 0.7, 0.6
+    D = TW_DEEP
+    for k in range(n):                                        # the drum's faces, the stone laid by the metre in level courses
+        t0, t1 = math.tau * k / n, math.tau * (k + 1) / n
+        rb = R + 0.5
+        fill(m, [(rb * math.cos(t0), -D, rb * math.sin(t0)), (rb * math.cos(t1), -D, rb * math.sin(t1)),
+                 (R * math.cos(t1), -0.5, R * math.sin(t1)), (R * math.cos(t0), -0.5, R * math.sin(t0))], reg, out=(0, -D / 2, 0))
+        wall(m, (R * math.cos(t0), R * math.sin(t0)), (R * math.cos(t1), R * math.sin(t1)), -0.1, 0.0, reg, (0, 0, 0))
+    lathe(m, (0, -D, 0), [(R, D - 0.5), (R + 0.14, D - 0.45), (R + 0.14, D - 0.16), (R, D - 0.1)], n, "wood_dk" if ce else "stone_dk", rep=n)
+    lathe(m, (0, 0, 0), [(R - th, -0.02), (0.0, -0.01)], n, "stone_dk")
+    if ce:
+        lathe(m, (0, 0, 0), [(R, 0.0), (R, 1.35), (R - 0.22, 1.35), (R - 0.22, 0.0)], n, "wood", rep=8)
+        for k in range(n):
+            a = math.tau * (k + 0.5) / n
+            m.bar((math.cos(a) * (R - 0.1), -0.1, math.sin(a) * (R - 0.1)), (math.cos(a) * (R - 0.1), 1.6, math.sin(a) * (R - 0.1)), 0.2, "wood_dk", sides=4)
+        for j, y in enumerate((-1.6, -3.2, -4.8)):            # the beam ends of the lacing
+            for k in range(n):
+                a = math.tau * (k + 0.5 * (j % 2)) / n
+                rr = R + 0.5 * (-y / D)
+                decal(m, (math.cos(a) * rr, y, math.sin(a) * rr), 0.3, 0.3, (math.cos(a), math.sin(a)), "wood_dk", 0.05)
+        return
+    for k in range(n):                                        # the breast wall
+        t0, t1 = math.tau * k / n, math.tau * (k + 1) / n
+        ri = R - th
+        wall(m, (R * math.cos(t0), R * math.sin(t0)), (R * math.cos(t1), R * math.sin(t1)), 0.0, sill, reg, (0, 0, 0))
+        wall(m, (ri * math.cos(t0), ri * math.sin(t0)), (ri * math.cos(t1), ri * math.sin(t1)), 0.0, sill, reg, (R * 3 * math.cos(t0), 0, R * 3 * math.sin(t0)))
+        fill(m, [(R * math.cos(t0), sill, R * math.sin(t0)), (R * math.cos(t1), sill, R * math.sin(t1)),
+                 (ri * math.cos(t1), sill, ri * math.sin(t1)), (ri * math.cos(t0), sill, ri * math.sin(t0))], reg, out=(0, -5, 0))
+    mer = M()
+    merlon(mer, R - th - 0.02, R - 0.04, -0.62, 0.62, sill, 1.3, "flat", reg, "stone_dk")
+    nm = 12
+    for k in range(nm):
+        put(m, mer, (0, 0, 0), yaw=math.tau * k / nm)
+    for k in range(6):
+        a = math.tau * (k + 0.5) / 6
+        rr = R + 0.5 * 2.8 / D
+        decal(m, (math.cos(a) * rr, -2.8, math.sin(a) * rr), 0.3, 1.3, (math.cos(a), math.sin(a)), "dark", 0.05)
+
+
+def arch_front(m, hw, spring, rise, zf, ytop, ring=0.6, reg="stone", vregs=("stone", "stone_dk"), nv=13, key="stone_dk"):
+    """A gate's arch on the plane z = -zf: a segmental arch over the opening 2 hw wide springing at `spring` and rising `rise`,
+    its ring of voussoirs a little proud, the spandrels filled up to ytop, the soffit back to the wall's face (z 0)."""
+    R = (hw * hw + rise * rise) / (2 * rise)
+    cy = spring + rise - R
+    a0 = math.asin(min(1.0, hw / R))
+
+    def pt(t, r):
+        return (r * math.sin(t), cy + r * math.cos(t))
+    zv = -zf - 0.06
+    for k in range(nv):
+        t0, t1 = -a0 + 2 * a0 * k / nv, -a0 + 2 * a0 * (k + 1) / nv
+        i0, i1, e0, e1 = pt(t0, R), pt(t1, R), pt(t0, R + ring), pt(t1, R + ring)
+        fill(m, [(i0[0], i0[1], zv), (i1[0], i1[1], zv), (e1[0], e1[1], zv), (e0[0], e0[1], zv)], vregs[k % len(vregs)], out=(0, cy + R, 3.0))
+        fill(m, [(i0[0], i0[1], zv), (i1[0], i1[1], zv), (i1[0], i1[1], 0.0), (i0[0], i0[1], 0.0)], reg, out=(i0[0], i0[1] + 3.0, zv / 2))
+        fill(m, [(e0[0], e0[1], -zf), (e1[0], e1[1], -zf), (e1[0], ytop, -zf), (e0[0], ytop, -zf)], reg, out=(0, ytop, 3.0))
+    if key:
+        box(m, -0.42, 0.42, spring + rise - 0.05, spring + rise + ring + 0.22, -zf - 0.2, -zf, key)
+
+
+def gate_ro(m):                 # a Roman gate front: an arch between engaged columns on pedestals, a cornice, the attic and its tablet
+    hw, top = 4.0, 6.9
+    for sx in (-1, 1):
+        box(m, min(sx * hw, sx * (hw + 1.35)), max(sx * hw, sx * (hw + 1.35)), -SKIRT, 5.6, -0.5, 0.0, "stone")
+        box(m, sx * (hw + 0.68) - 0.55, sx * (hw + 0.68) + 0.55, -SKIRT, 0.9, -1.2, -0.5, "stone_dk")
+        column(m, sx * (hw + 0.68), -0.85, 0.9, 4.3, r=0.34, reg="white")
+        box(m, sx * (hw + 0.68) - 0.5, sx * (hw + 0.68) + 0.5, 5.2, 5.6, -1.25, -0.5, "white")
+    arch_front(m, hw, 2.6, 2.0, 0.38, 5.6)
+    box(m, -hw - 1.5, hw + 1.5, 5.6, 5.95, -0.72, 0.0, "white")
+    box(m, -hw - 1.35, hw + 1.35, 5.95, top, -0.5, 0.0, "stone")
+    decal(m, (0.0, 6.42, -0.5), 3.8, 0.62, FRONT, "white", 0.05)
+    box(m, -hw - 1.45, hw + 1.45, top - 0.14, top, -0.6, 0.0, "stone_dk")
+
+
+def gate_gr(m):                 # a Greek gate front: the jambs corbelled in under one great lintel, the relieving triangle over it
+    hw, top = 4.0, 6.9
+    for sx in (-1, 1):
+        box(m, min(sx * hw, sx * (hw + 1.4)), max(sx * hw, sx * (hw + 1.4)), -SKIRT, top - 0.2, -0.45, 0.0, "stone")
+        for k in range(4):
+            xa, xb = sx * (hw - 0.35 * (k + 1)), sx * (hw - 0.35 * k)
+            box(m, min(xa, xb), max(xa, xb), 2.8 + 0.45 * k, 4.6, -0.45, 0.0, "stone")
+    box(m, -hw - 0.9, hw + 0.9, 4.6, 5.5, -0.58, 0.0, "white")
+    box(m, -hw, hw, 5.5, top - 0.2, -0.45, 0.0, "stone")
+    fill(m, [(-1.7, 5.5, -0.47), (1.7, 5.5, -0.47), (0.0, 6.55, -0.47)], "dark", out=(0, 6.0, 3.0))
+    box(m, -hw - 1.5, hw + 1.5, top - 0.2, top, -0.56, 0.0, "stone_dk")
+    for sx in (-1, 1):                                                                        # a bronze shield hung on each pier
+        sh = M()
+        lathe(sh, (0, 0, 0), [(0.62, 0.0), (0.55, 0.1), (0.0, 0.2)], 10, "bronze")
+        put(m, sh, (sx * (hw + 0.7), 3.9, -0.45), roll=-math.pi / 2)
+
+
+def gate_pu(m):                 # a Punic gate front: a plain arch, the wall limewashed above a blue band, a gorge cornice, the disc of the sun
+    hw, top = 4.0, 6.9
+    for sx in (-1, 1):
+        box(m, min(sx * hw, sx * (hw + 1.35)), max(sx * hw, sx * (hw + 1.35)), -SKIRT, 5.3, -0.48, 0.0, "stone")
+    arch_front(m, hw, 1.9, 2.8, 0.38, 5.3, ring=0.55, vregs=("stone", "white"), key=None)
+    box(m, -hw - 1.4, hw + 1.4, 5.3, 5.55, -0.52, 0.0, "water")
+    box(m, -hw - 1.35, hw + 1.35, 5.55, 6.4, -0.46, 0.0, "white")
+    x0, x1 = -hw - 1.35, hw + 1.35
+    fill(m, [(x0, 6.4, -0.46), (x1, 6.4, -0.46), (x1 + 0.3, top, -0.95), (x0 - 0.3, top, -0.95)], "white", out=(0, 6.0, 3.0))   # the gorge
+    fill(m, [(x0 - 0.3, top, -0.95), (x1 + 0.3, top, -0.95), (x1 + 0.3, top, 0.0), (x0 - 0.3, top, 0.0)], "white", out=(0, 0.0, -0.4))
+    for sx in (-1, 1):
+        xe = x1 if sx > 0 else x0
+        fill(m, [(xe, 6.4, -0.46), (xe + sx * 0.3, top, -0.95), (xe + sx * 0.3, top, 0.0), (xe, 6.4, 0.0)], "white", out=(0, 6.6, -0.4))
+    sun = M()
+    lathe(sun, (0, 0, 0), [(0.5, 0.0), (0.46, 0.07), (0.0, 0.1)], 12, "gold")
+    put(m, sun, (0.0, 5.98, -0.46), roll=-math.pi / 2)
+
+
+def gate_ce(m):                 # a Gallic gate front: rough stone laced with timber, the opening framed in great posts under a beam and a breastwork of planks
+    hw, top = 4.0, 6.9
+    for sx in (-1, 1):
+        box(m, min(sx * hw, sx * (hw + 1.4)), max(sx * hw, sx * (hw + 1.4)), -SKIRT, 5.0, -0.4, 0.0, "stone_rough")
+        for j, y in enumerate((1.0, 2.3, 3.6)):
+            for i in range(2):
+                decal(m, (sx * (hw + 0.4 + 0.6 * i + 0.3 * (j % 2)), y, -0.4), 0.3, 0.3, FRONT, "wood_dk", 0.05)
+        m.bar((sx * (hw - 0.3), -SKIRT, -0.5), (sx * (hw - 0.3), 5.0, -0.5), 0.6, "wood_dk", sides=6)
+        m.bar((sx * (hw - 0.3), 3.3, -0.5), (sx * (hw - 1.9), 4.75, -0.5), 0.3, "wood_dk", sides=4)
+    box(m, -hw - 1.5, hw + 1.5, 4.6, 5.15, -0.8, 0.0, "wood_dk")
+    box(m, -hw - 1.4, hw + 1.4, 5.15, top, -0.3, 0.0, "wood_grey")
+    for y in (5.5, 6.5):
+        box(m, -hw - 1.45, hw + 1.45, y, y + 0.16, -0.38, -0.3, "wood_dk")
+    for k in range(5):                                                                        # shields hung along the breastwork
+        sh = M()
+        lathe(sh, (0, 0, 0), [(0.5, 0.0), (0.44, 0.08), (0.12, 0.12), (0.0, 0.2)], 8, ("clay", "bronze", "white")[k % 3])
+        put(m, sh, (-3.6 + 1.8 * k, 6.05, -0.38), roll=-math.pi / 2)
+
+
+def gate_pal(m):                # a palisade's gate front: great posts sharpened at the top, two beams across, planks between them, raking braces
+    hw = 4.0
+    for sx in (-1, 1):
+        for x, h, t in ((hw + 0.75, 7.7, 0.75), (hw - 0.05, 6.9, 0.6)):
+            m.bar((sx * x, -SKIRT, -0.3), (sx * x, h, -0.3), t, "wood", sides=7)
+            lathe(m, (sx * x, h, -0.3), [(t * 0.5, 0.0), (0.0, 0.7)], 7, "wood")
+        m.bar((sx * (hw - 0.1), 3.4, -0.35), (sx * (hw - 1.8), 4.8, -0.35), 0.3, "wood_dk", sides=4)
+    box(m, -hw - 1.3, hw + 1.3, 4.6, 5.1, -0.65, -0.05, "wood_dk")
+    box(m, -hw - 1.3, hw + 1.3, 6.2, 6.6, -0.6, -0.05, "wood_dk")
+    box(m, -hw + 0.2, hw - 0.2, 5.1, 6.2, -0.4, -0.2, "wood")
+    for k in range(9):
+        x = -3.4 + 0.85 * k
+        lathe(m, (x, 6.6, -0.32), [(0.16, 0.0), (0.16, 0.5), (0.0, 0.95)], 5, "wood")
+
+
+def _pv_wall(style, walk=7.0, sq=True, gate=None):
+    """A preview only (SC_PREVIEW=1; never packed for the game): a stretch of wall 10 m thick with its gate front between two towers."""
+    def f(m):
+        box(m, -24, 24, -SKIRT, walk, 0.0, 10.0, "stone" if style != "pal" else "wood")
+        decal(m, (0.0, 2.3 * walk / 7, 0.0), 8.0, 4.6 * walk / 7, FRONT, "door", 0.03)
+        g = M()
+        gate(g)
+        put(m, g, (0, 0, 0))
+        for sx in (-1, 1):
+            t = M()
+            if sq:
+                tower_sq(t, hs=5.2, style=style)
+            else:
+                tower_rd(t, R=5.2, style=style)
+            put(m, t, (sx * 10.0, walk, 4.0))
+    return f
+
+
 PIECES_MORE = {
     "house_gable_l": b_house_gable_l, "governor": b_governor, "church": b_church, "tavern": b_tavern, "shop": b_shop, "store": b_store,
     "warehouse": b_warehouse, "chandler": b_chandler, "shack": b_shack, "leanto": b_leanto, "magazine": b_magazine, "lowwall": b_lowwall,
     "stakes": b_stakes, "stall": b_stall, "well": b_well, "cart": b_cart, "barrels": b_barrels, "crates": b_crates, "pier": b_pier,
     "fort_garita": b_fort_garita, "fort_gate": b_fort_gate, "fort_flag": b_fort_flag,
     "rk_a": b_rk_a, "rk_b": b_rk_b, "rk_c": b_rk_c,
+    "tw_sq_ro": lambda m: tower_sq(m, style="ro"), "tw_sq_pu": lambda m: tower_sq(m, style="pu"),
+    "tw_rd_gr": lambda m: tower_rd(m, style="gr"), "tw_rd_ce": lambda m: tower_rd(m, style="ce"),
+    "gt_ro": gate_ro, "gt_gr": gate_gr, "gt_pu": gate_pu, "gt_ce": gate_ce, "gt_pal": gate_pal,
     "cv_chapel": b_cv_chapel, "cv_church": b_cv_church, "cv_cathedral": b_cv_cathedral, "cv_twin_cathedral": b_cv_twin_cathedral,
     "cv_mansion": b_cv_mansion, "lm_bast_wall": b_lm_bast_wall, "lm_baluarte": b_lm_baluarte,
     "lm_fuerza": b_lm_fuerza, "lm_san_marcos": b_lm_san_marcos, "cv_fort": b_cv_fort, "lm_harbour_fort": _turned(b_lm_harbour_fort),
@@ -4249,6 +4479,9 @@ PIECES = {
     "house_flat_s": b_house_flat_s, "house_flat_m": b_house_flat_m,
 }
 PIECES.update(PIECES_MORE)
+if os.environ.get("SC_PREVIEW"):
+    PIECES.update({"pv_ro": _pv_wall("ro", gate=gate_ro), "pv_pu": _pv_wall("pu", gate=gate_pu), "pv_gr": _pv_wall("gr", sq=False, gate=gate_gr),
+                   "pv_ce": _pv_wall("ce", sq=False, gate=gate_ce)})
 # Variants of a house (the view picks among `name`, `name.b`, `name.c` by a stable hash of the lot, so a street is not one house
 # repeated): the same kind and deck height, another seed (the door's bay, cages or shutters, a balcony, a climber, the jars) and a
 # little off the size.
