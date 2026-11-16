@@ -90,6 +90,7 @@ const GAP := 5.0
 const FONT := 15
 const FONT_SMALL := 13
 const CARD_H := 34.0
+var card_h := CARD_H     # the card's height (the sea's cards carry the ship bars: taller)
 const CARD_MIN_W := 84.0
 const CARD_NARROW_W := 58.0  # below CARD_MIN_W: symbol and number only
 const CARD_MAX_W := 136.0
@@ -1102,7 +1103,7 @@ func _layout_cards() -> void:
 		rows += 1
 	w = minf(w, CARD_MAX_W)
 	for u in _cards:
-		(_cards[u] as Control).custom_minimum_size = Vector2(w, CARD_H)
+		(_cards[u] as Control).custom_minimum_size = Vector2(w, card_h)
 		(_faces[u] as CardFace).narrow = w < CARD_MIN_W
 	card_rows = rows
 
@@ -1122,7 +1123,7 @@ func bottom_height() -> float:
 	var up_h := 0.0
 	if chips_up != null and chips_up.visible:
 		up_h = chips_up.custom_minimum_size.y + GAP   # (the double stack's upper row)
-	return MARGIN * 3 + row_h + up_h + GAP + card_rows * (CARD_H + CARD_GAP) + 6.0
+	return MARGIN * 3 + row_h + up_h + GAP + card_rows * (card_h + CARD_GAP) + 6.0
 
 
 ## Readout: short line always, details when expanded.
@@ -1490,6 +1491,22 @@ func card_mark_unit_at(p: Vector2) -> int:
 			if (p - rc.position - (sl[1] as Vector2)).length() <= CardFace.MARK_D * 0.5 + 3.0:
 				return u
 	return -1
+
+
+## The ship bar of a sea card under the screen point `p` (desktop hover, a long press): [unit, kind, side] or [] (kind: hull, rig, crew,
+## guns, mor; side 0 port / 1 starboard for the guns).
+func card_bar_at(p: Vector2) -> Array:
+	for u in _faces:
+		var f = _faces[u]
+		if not f.is_visible_in_tree() or not ("bar_rects" in f):
+			continue
+		var rc: Rect2 = f.get_global_rect()
+		if not rc.has_point(p):
+			continue
+		for br in f.bar_rects:
+			if (br[2] as Rect2).grow(1.5).has_point(p - rc.position):
+				return [u, br[0], br[1], Rect2(rc.position + (br[2] as Rect2).position, (br[2] as Rect2).size)]
+	return []
 
 
 func is_over_ui(screen_pos: Vector2) -> bool:
@@ -3240,6 +3257,9 @@ class CardFace extends Control:
 	## headcount bar, left of the shot count (the tide's mark last, so it is the one kept when the card is short).
 	var marks: Array = []
 	const MARK_D := 11.0
+	## The sea's ship bars: x taken from the headcount bar's left end for its glyph; its fill colour (alpha 0: the side's).
+	var lead := 0.0
+	var crew_col := Color(0, 0, 0, 0)
 	var last_mslots: Array = []   # the slots drawn last ([kind, centre in the card]), for the pointer's rest (hover)
 
 	## The marks that fit, as [kind, centre]: from the right end of the headcount bar leftwards (left of the shot count),
@@ -3251,6 +3271,7 @@ class CardFace extends Control:
 		var bx := 3.0 if narrow else (minf(size.y * 0.3, 10.0) * 2 + 6)
 		if role != "":
 			bx += 16.0
+		bx += lead
 		var bw := size.x - bx - 3
 		var by := size.y - 14
 		var aw := font.get_string_size(ammo_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 3 if ammo_text != "" else 0.0
@@ -3325,6 +3346,8 @@ class CardFace extends Control:
 				bg = Color(0.1, 0.1, 0.1, 0.7)
 				txt = Color(0.5, 0.5, 0.5)
 				bar = Color(0.4, 0.4, 0.4)
+		if crew_col.a > 0.0 and state != ST_GONE and state != ST_ROUT:
+			bar = crew_col
 		if selected:
 			bg = bg.lightened(0.22)
 		if foreign:
@@ -3394,6 +3417,8 @@ class CardFace extends Control:
 			draw_rect(Rect2(0, sz.y - 2, sz.x, 2), Color(RoleBadge.colour(role), 0.5 if state == ST_GONE else 0.9))
 			bx += 16.0
 			bw -= 16.0
+		bx += lead
+		bw -= lead
 		var frac := clampf(float(alive) / maxf(count0, 1), 0.0, 1.0)
 		draw_rect(Rect2(bx, by, bw, 12), Color(1, 1, 1, 0.1))
 		draw_rect(Rect2(bx, by, bw * frac, 12), Color(bar, 0.55))

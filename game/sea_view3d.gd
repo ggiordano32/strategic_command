@@ -580,9 +580,11 @@ func _update_ship(s: int, dt: float) -> void:
 		tint = 0.88
 	if fire and sim.s_lit[s] >= 0:
 		tint = 0.55
-	(n["mat"] as ShaderMaterial).set_shader_parameter("tint", Vector3(tint, tint, tint))
+	var hg: float = fx.hit_glow(s) if fx != null else 0.0   # a hit lights her hull for a quarter second
+	var tv := Vector3(tint + 0.7 * hg, tint + 0.32 * hg, tint + 0.05 * hg)
+	(n["mat"] as ShaderMaterial).set_shader_parameter("tint", tv)
 	if n["hmat"] != n["mat"]:
-		(n["hmat"] as ShaderMaterial).set_shader_parameter("tint", Vector3(tint, tint, tint))
+		(n["hmat"] as ShaderMaterial).set_shader_parameter("tint", tv)
 	# The rig, when the ship's state changed enough (and not oftener than RIG_EVERY).
 	var rigf := float(sim.s_rig[s]) / maxi(sim.s_rig0[s], 1)
 	var furled: bool = sim.s_sail[s] == 0 or st != SeaSim.S_SAIL

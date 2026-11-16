@@ -168,6 +168,9 @@ var _end_panel: PanelContainer
 var marks := SeaMarks.new()        # the status marks (game/sea_marks.gd)
 var _plate: PanelContainer = null  # the mark plate (hover / long press)
 var _plate_ship := -1
+var _plate_bar: Array = []         # a card's bar the plate explains: [ship, kind, side, Rect2 on the screen] (empty: the marks')
+var _bh_cand: Array = []           # desktop hover on a card's bar
+var _bh_since := 0.0
 var _plate_until := 0.0
 var _mh_cand := -1                 # desktop hover on a mark row
 var _mh_since := 0.0
@@ -590,8 +593,18 @@ func _age_fx(delta: float) -> void:
 	var dt := delta * maxf(speed_q / 4.0, 0.0) if speed_q > 0 else 0.0
 	_gs.tick(dt, _wind_to() * (2.0 + sim.w_str * 0.03))
 	var keep: Array = []
+	var cam := _cam_center() if (camera != null or v3 != null) else Vector2.ZERO
 	for f in _fx:
+		var was_late := float(f[2]) < 0.0
 		f[2] = float(f[2]) + dt
+		if was_late and float(f[2]) >= 0.0 and (str(f[0]) == "hit" or str(f[0]) == "splash"):
+			# a ball lands: a wooden crunch for a hit, a splash for a miss (samples the game has: bolt_impact, whoosh)
+			var fp: Vector2 = f[1]
+			var near := clampf(1.0 - fp.distance_to(cam) / 1500.0, 0.2, 1.0)
+			if str(f[0]) == "hit":
+				AudioFx.play("bolt_impact", 0.55 * near, clampf((fp.x - cam.x) / 900.0, -0.8, 0.8), "impact")
+			else:
+				AudioFx.play("whoosh", 0.22 * near, clampf((fp.x - cam.x) / 900.0, -0.8, 0.8), "splash")
 		var life := 1.2
 		match str(f[0]):
 			"blast":
@@ -1374,7 +1387,13 @@ func _build_hud() -> void:
 		_follow_btn = hud.follow_button
 	marks.reset(sim)
 	hud.card_pressed.connect(_on_card)
-	hud.card_long_pressed.connect(func(u: int): _open_book(u))
+	hud.card_long_pressed.connect(func(u: int):
+		# a long press on one of the card's bars shows what it is (the plate); anywhere else on the card, her page
+		var bar: Array = hud.card_bar_at(get_viewport().get_mouse_position()) if _confirm_orders() else []
+		if not bar.is_empty() and int(bar[0]) == u:
+			_show_bar_plate(bar, 4.5)
+		else:
+			_open_book(u))
 	hud.cards_reordered.connect(func(): _count("card_reorder"))
 	hud.pause_pressed.connect(_pause_pressed)
 	hud.speed_pressed.connect(func(): _count("speed_open"))
@@ -1452,7 +1471,7 @@ func _build_hud() -> void:
 	root.add_child(_key_panel)
 	if not _key_panel.visible and not SeaKey.hinted:
 		SeaKey.hinted = true
-		_show_hint("Not sure what a line means? Tap the Key button, top right.")
+		_show_hint("Not sure what a line or a bar means? Tap the Key button, top right.")
 	# The deployment bar is the land's (Start battle, the countdown, the zone's weather line); the formations sit in its row.
 	var tips := {}
 	for f in DEP_FORMS:
@@ -2175,7 +2194,7 @@ func _mark_row_pos(s: int) -> Vector2:
 	var ln := float(ST.stat(sim.s_type[s], "len")) * VIS
 	if v3 != null:
 		var top := v3.project(_pos(s), ln * 0.46 + 4.0)
-		return top + Vector2(0.0, -12.0 - MARK_D * 0.5 - 4.0)
+		return top + Vector2(0.0, -25.0 - 3.0 - MARK_D * 0.5)
 	return world_to_screen(_pos(s) + Vector2(0, -(ln * 0.5 + 6.0))) + Vector2(0, -MARK_D * 0.5 - 2.0)
 
 
@@ -2185,7 +2204,30 @@ func _show_plate(s: int, secs: float) -> void:
 	_fill_plate()
 
 
+## The plate for one bar of a card (a long press, or the pointer's rest): the bar's own line, with its numbers.
+func _show_bar_plate(bar: Array, secs: float) -> void:
+	_plate_bar = bar
+	_show_plate(int(bar[0]), secs)
+	_count("bar_plate")
+
+
+func _plate_lines() -> Array:
+	if _plate_ship < 0:
+		return []
+	if not _plate_bar.is_empty():
+		return [SeaMarks.bar_line(sim, _plate_ship, str(_plate_bar[1]), int(_plate_bar[2]))]
+	return marks.lines_of(sim, _plate_ship)
+
+
+func _plate_anchor() -> Vector2:
+	if not _plate_bar.is_empty():
+		var rc: Rect2 = _plate_bar[3]
+		return Vector2(rc.position.x + rc.size.x * 0.5, rc.position.y + 12.0)
+	return _mark_row_pos(_plate_ship)
+
+
 func _close_plate() -> void:
+	_plate_bar = []
 	_plate_ship = -1
 	if _plate != null:
 		_plate.visible = false
@@ -2197,7 +2239,7 @@ func _fill_plate() -> void:
 	for k in _plate.get_children():
 		_plate.remove_child(k)
 		k.queue_free()
-	var lines := marks.lines_of(sim, _plate_ship) if _plate_ship >= 0 else []
+	var lines := _plate_lines()
 	if lines.is_empty():
 		_plate.visible = false
 		return
@@ -2223,7 +2265,7 @@ func _place_plate() -> void:
 	_plate.reset_size()
 	var sz := _plate.get_combined_minimum_size()
 	var vp := get_viewport_rect().size
-	var at := _mark_row_pos(_plate_ship)
+	var at := _plate_anchor()
 	_plate.size = sz
 	_plate.position = Vector2(clampf(at.x - sz.x * 0.5, 6.0, maxf(vp.x - sz.x - 6.0, 6.0)), clampf(at.y - sz.y - 12.0, 6.0, maxf(vp.y - sz.y - 6.0, 6.0)))
 
@@ -2232,8 +2274,8 @@ func _place_plate() -> void:
 ## mark row (or a card's mark) shows it too.
 func _plate_tick() -> void:
 	if _plate_ship >= 0:
-		if _clock > _plate_until or marks.marks_of(sim, _plate_ship).is_empty():
-			if _mh_cand != _plate_ship:
+		if _clock > _plate_until or (_plate_bar.is_empty() and marks.marks_of(sim, _plate_ship).is_empty()):
+			if _mh_cand != _plate_ship and _bh_cand.is_empty():
 				_close_plate()
 		else:
 			if _plate_ship >= 0:
@@ -2241,7 +2283,11 @@ func _plate_tick() -> void:
 			_place_plate()
 	if not UiScale.is_touch():
 		var cand := _mh_cand
-		if cand >= 0 and _clock - _mh_since >= 0.4 and _plate_ship != cand:
+		if not _bh_cand.is_empty():
+			if _clock - _bh_since >= 0.4 and (_plate_bar.is_empty() or _plate_bar[0] != _bh_cand[0] or _plate_bar[1] != _bh_cand[1] or _plate_bar[2] != _bh_cand[2]):
+				_show_bar_plate(_bh_cand, 0.0)
+		elif cand >= 0 and _clock - _mh_since >= 0.4 and (_plate_ship != cand or not _plate_bar.is_empty()):
+			_plate_bar = []
 			_show_plate(cand, 0.0)
 		elif cand < 0 and _plate_until > 1e11:
 			_close_plate()
@@ -2249,7 +2295,7 @@ func _plate_tick() -> void:
 
 var _plate_text := ""
 func _fill_plate_if_changed() -> void:
-	var t := str(marks.lines_of(sim, _plate_ship))
+	var t := str(_plate_lines())
 	if t != _plate_text:
 		_plate_text = t
 		_fill_plate()
@@ -2265,6 +2311,14 @@ func _mark_hover_update(pos: Vector2) -> void:
 	if cand != _mh_cand:
 		_mh_cand = cand
 		_mh_since = _clock
+	var bc: Array = []
+	if not _dragging and not _boxing and _touch.is_empty():
+		bc = hud.card_bar_at(pos)
+	if bc.size() > 0 and _bh_cand.size() > 0 and bc[0] == _bh_cand[0] and bc[1] == _bh_cand[1] and bc[2] == _bh_cand[2]:
+		_bh_cand = bc
+	elif bc != _bh_cand:
+		_bh_cand = bc
+		_bh_since = _clock
 
 
 # ------------------------------------------------------------------ input ---
@@ -2461,23 +2515,70 @@ func _draw_marks() -> void:
 			for m in ms:
 				StatusMarks.draw_mark(_marks, str(m), Vector2(mx, mc.y), MARK_D, mt)
 				mx += MARK_D + 2.0
-		if sim.u_state[s] != SeaSim.S_SAIL:
-			continue
-		var ln := float(ST.stat(sim.s_type[s], "len")) * VIS * ppm
-		var bw := maxf(ln, 26.0)
-		var top := v3.project(_pos(s), float(ST.stat(sim.s_type[s], "len")) * VIS * 0.46 + 4.0)
-		var bp := top + Vector2(-bw * 0.5, -12.0)
-		var hp := float(sim.s_hull[s]) / sim.s_hull0[s]
-		var cp := float(sim.s_crew[s]) / maxi(sim.s_crew0[s], 1)
-		_marks.draw_rect(Rect2(bp, Vector2(bw, 3.5)), Color(0, 0, 0, 0.55))
-		_marks.draw_rect(Rect2(bp, Vector2(bw * hp, 3.5)), Color(0.45, 0.85, 0.4) if hp > 0.5 else Color(0.95, 0.7, 0.25) if hp > 0.25 else Color(0.95, 0.3, 0.25))
-		_marks.draw_rect(Rect2(bp + Vector2(0, 4.0), Vector2(bw, 2.5)), Color(0, 0, 0, 0.55))
-		_marks.draw_rect(Rect2(bp + Vector2(0, 4.0), Vector2(bw * cp, 2.5)), Color(0.6, 0.75, 1.0))
-		_marks.draw_rect(Rect2(bp + Vector2(-5.0, 0), Vector2(3.5, 6.5)), _side_col(sim.u_side[s]))
+	_draw_bars_3d(ppm)
 	if _boxing:
 		var r2 := Rect2(_box_a, _box_b - _box_a).abs()
 		_marks.draw_rect(r2, Color(1, 1, 1, 0.12))
 		_marks.draw_rect(r2, Color(1, 1, 1, 0.8), false, 1.5)
+
+
+const BAR_H := 6.0              # the hull bar's height over a ship, HUD px (>= 5 on a phone), with a 1 px keyline round it
+const BAR_CREW_H := 4.5         # the crew bar's
+const BAR_GLYPH := 11.0         # the glyphs at the bars' left ends
+const BAR_FAR_PX := 40.0        # an enemy ship shorter than this on the screen, not picked, shows her hull bar only
+var bar_log: Array = []         # [ship, kind, Rect2 of the bar, Rect2 of its glyph's box] of the last frame (the tests read it)
+
+
+## Where ship s's bar strip sits: [the hull bar's rect, the screen length of the ship]. The strip stands on the ship's top point (her flag
+## is above it): the hull bar 20 px over it, the crew bar's middle 6 px over it.
+func _bar_geom(s: int, ppm: float) -> Array:
+	var len_m := float(ST.stat(sim.s_type[s], "len"))
+	var ln := len_m * VIS * ppm
+	var bw := maxf(ln, 30.0)
+	var top := v3.project(_pos(s), len_m * VIS * 0.46 + 4.0)
+	return [Rect2(top.x - bw * 0.5, top.y - 20.0, bw, BAR_H), ln]
+
+
+## (3D) The hull and crew bars over each ship, each with its glyph at the left end (game/sea_marks.gd): picked ships first, then ours, then
+## the enemy's. Crowding rule: a block that would land on one already drawn, and an enemy ship that is short on the screen and not picked,
+## show the hull bar only (the crew's is the one that goes).
+func _draw_bars_3d(ppm: float) -> void:
+	bar_log = []
+	var prio: Array = []
+	for s in sim.n_units:
+		if sim.u_state[s] == SeaSim.S_SAIL:
+			prio.append([0 if selection.has(s) else (1 if sim.u_side[s] == player_side else 2), s])
+	prio.sort_custom(func(x, y): return x[0] < y[0] or (x[0] == y[0] and x[1] < y[1]))
+	var taken: Array = []
+	for o in prio:
+		var s: int = o[1]
+		var g := _bar_geom(s, ppm)
+		var hr: Rect2 = g[0]
+		var picked: bool = o[0] == 0
+		var full := true
+		if o[0] == 2 and not picked and float(g[1]) < BAR_FAR_PX:
+			full = false
+		var blk := Rect2(hr.position + Vector2(-19.0, -5.0), Vector2(hr.size.x + 20.0, 25.0))
+		if full:
+			for t in taken:
+				if blk.intersects(t):
+					full = false
+					break
+		taken.append(blk if full else Rect2(blk.position, Vector2(blk.size.x, 12.0)))
+		var hp := float(sim.s_hull[s]) / maxi(sim.s_hull0[s], 1)
+		var cp := float(sim.s_crew[s]) / maxi(sim.s_crew0[s], 1)
+		_marks.draw_rect(Rect2(hr.position + Vector2(-17.0, -1.0), Vector2(2.5, 13.0 if full else 8.0)), Color(0.04, 0.03, 0.02, 0.9))
+		_marks.draw_rect(Rect2(hr.position + Vector2(-16.5, -0.5), Vector2(1.5, 12.0 if full else 7.0)), _side_col(sim.u_side[s]))
+		SeaMarks.draw_bar(_marks, hr, hp, SeaMarks.bar_col("hull", hp))
+		var gc := hr.position + Vector2(-8.0, BAR_H * 0.5)
+		SeaMarks.draw_glyph(_marks, "hull", gc, BAR_GLYPH, SeaMarks.bar_col("hull", hp))
+		bar_log.append([s, "hull", hr, Rect2(gc - Vector2.ONE * BAR_GLYPH * 0.5, Vector2.ONE * BAR_GLYPH)])
+		if full:
+			var cr := Rect2(hr.position + Vector2(0, 11.75), Vector2(hr.size.x, BAR_CREW_H))
+			SeaMarks.draw_bar(_marks, cr, cp, SeaMarks.COL_CREW)
+			var cc := cr.position + Vector2(-8.0, BAR_CREW_H * 0.5)
+			SeaMarks.draw_glyph(_marks, "crew", cc, BAR_GLYPH, SeaMarks.COL_CREW)
+			bar_log.append([s, "crew", cr, Rect2(cc - Vector2.ONE * BAR_GLYPH * 0.5, Vector2.ONE * BAR_GLYPH)])
 
 
 func _unhandled_input(e: InputEvent) -> void:

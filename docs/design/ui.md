@@ -2300,3 +2300,31 @@ the sea HUD at 844 x 390, 1180 x 820 and 1280 x 720), and the updated `sea_scree
 
 **Known.** The ship card's second line is dense at 84 px (the gauges and the rigging are 2 to 3 px bars); the Orders overlay
 (show every ship's course) has no sea twin; no device check; the Key button's icon is the land's "details" page.
+
+### The ship bars explain themselves (as built, 2026-11-16, view only)
+
+The owner, on a weak laptop at Low: "I have no idea what the different bars mean on the ships during battle. Green is health, but I don't
+know the others." (the audit, `~/.cache/sc_sea/report.md` section 1: no glyph, hull green / amber / red over the ship but cream on the card,
+rigging a hairline the colour of the hull, morale shown nowhere, nothing on screen explaining any of it, 3 px lines on a phone). Nothing
+under `sim/`, `campaign/` or `game/net/`; no hash or pin moved.
+- **One glyph, one colour, one sentence a quantity** (`game/sea_marks.gd`, "the ship bars' glyphs": `BAR_KINDS`, `bar_col`, `draw_glyph`,
+  `draw_bar`, `bar_line`; drawn in code on a dark disc the way the status marks are, no texture): hull (a hull's cross-section; the bar
+  green above half, amber above a quarter, red under), rigging (a sail; cream sail-cloth), crew (a head under a tricorn; blue), guns (a
+  cannon, with P or S beside it on the card; gold loaded, brown reloading and filling), morale (a flag flying; rose). The sentences
+  are `SeaKey.BARS` (`game/sea_key.gd`), each under 60 characters.
+- **Over the ship** (`SeaBattle._draw_bars_3d`): the hull bar 6 px high and the crew bar 4.5 px under it (HUD px; 5.85 and 4.4 screen px
+  on an 844 x 390 phone), each with a 1 px dark keyline and its 10 px glyph at the left end, a small side-colour strip left of them. The
+  strip stands 20 px over the ship's top point, so it stays clear of her flag and the selection ring, and the status marks moved up to
+  sit over it. Crowding rule: ships are drawn picked first, then ours, then the enemy's; a ship whose block would land on one already
+  drawn, and an enemy ship shorter than 40 screen px that is not picked, draw the hull bar only (the crew bar is the one that goes).
+  Morale is not drawn over the ship (a third bar did not stay legible): it is on the card.
+- **On the card** (`SeaHud.SeaFace`, the land's CardFace with the sea's rows; the sea's cards are 52 px high, `Hud.card_h`): row one the
+  hull and the rigging bars side by side, row two port guns, starboard guns and morale, then the crew bar at the foot with its count (blue
+  now, not the side's colour), each with its glyph. A narrow card (more than about a dozen ships) keeps hull, the two gun bars (the
+  glyph once) and crew. `CardFace.lead` and `crew_col` are the shared card's two new knobs.
+- **The orange edge** (`CardFace.under_fire`, never set at sea before) shows for 3 s (30 ticks) after a hit, read from `s_hit_t`.
+- **The plate**: the pointer resting on a card's bar (0.4 s, a desktop) or a long press on it (a touch screen; elsewhere on the card the
+  long press still opens her ship book) shows the status marks' plate with the bar's line and its numbers ("Hull 312 of 450: she sinks at
+  nothing."; `Hud.card_bar_at`, `SeaBattle._show_bar_plate`).
+- **The Key** has a "Ship bars" section (a glyph-and-bar sample and the line for each of the five) and the Ship book a "Ship bars" page with
+  the same rows; the 3 s hint reads "Not sure what a line or a bar means? Tap the Key button, top right."

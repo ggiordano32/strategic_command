@@ -44,6 +44,12 @@ const WOOD := Color(0.42, 0.29, 0.17)
 const WOOD_PALE := Color(0.62, 0.5, 0.32)
 const CANVAS := Color(0.86, 0.82, 0.7)
 const FOAM := Color(0.96, 0.98, 1.0)
+const FLASH_MIN_PX := 5.0     # a muzzle flash's halo is at least this many screen px in radius (10 px across) ...
+const FLASH_MIN_M := 9.0      # ... but never more than this many metres (a ship is 20 to 60)
+const BALL_MIN_PX := 1.5      # a ball in flight is at least this many screen px in radius
+const MUZZLE_GAIN := 2.4
+const MUZZLE_LIFE := 0.42     # a muzzle flash: a white core in the first 0.14 s, then embers
+const HIT_GLOW_S := 0.25      # the struck hull's tint, seconds
 
 var view
 var host
@@ -94,6 +100,8 @@ var _drift := Vector2.ZERO             # m/s
 var _wd := Vector2.RIGHT
 var _ws := 0.5
 var _lt := 0.0
+var _ppm := 4.0                          # screen px per metre at the view's centre (the floors of the flashes and the balls)
+var _hit_t := {}                         # ship -> gt of the last hit that landed on her (the hull tint)
 var _cb := Basis.IDENTITY
 var _sink_seen := {}
 ## For the tests: what the frame drew, and the events seen.
@@ -215,6 +223,7 @@ func reset() -> void:
 	_rig_prev.clear()
 	_cv_prev.clear()
 	_sink_seen.clear()
+	_hit_t.clear()
 
 
 # ------------------------------------------------------------------------------------------------ helpers
@@ -478,17 +487,24 @@ func _broadside(s: int, side: int, t: int, hits: int, shot: int) -> void:
 	var guns: int = ST.stat(ty, "guns")
 	var n := clampi(guns / 2 + 1, 1, 12)
 	var sk: int = sim.tick * 31 + s
+	var cpos: Vector3 = view.cam.global_position
+	var near_side := (Vector2(cpos.x, cpos.z) - p).dot(sd) > 0.0
 	var ports: Array = []
 	for i in n:
 		var f := (float(i) + 0.5) / n - 0.5
 		var at2 := p + fwd * f * ln * 0.7 + sd * (bm * 0.5 + 0.7)
 		var wp := Vector3(at2.x, fb * 0.72 + 0.5, at2.y)
+		if not near_side:
+			# the firing side is turned away from the camera: the flash and smoke come from the rail over the deck, where it is seen
+			var at4 := p + fwd * f * ln * 0.7 + sd * (bm * 0.12)
+			wp = Vector3(at4.x, fb + 1.0, at4.y)
 		ports.append(wp)
 		var ripple := _h(sk, i) * 0.12
-		_rec(_flashes, {"p": wp + Vector3(sd.x, 0, sd.y) * 1.0, "t0": gt + ripple, "r": 2.3 + guns * 0.04})
+		_rec(_flashes, {"p": wp + Vector3(sd.x, 0, sd.y) * 1.6, "t0": gt + ripple, "r": 3.0 + guns * 0.05, "d": MUZZLE_LIFE})
 		for j in 3:
-			_rec(_puffs, {"p": wp, "dir": sd, "t0": gt + ripple + j * 0.07, "life": SMOKE_LIFE - j * 1.0, "r0": 5.0 + guns * 0.06 - j * 0.8,
-				"r1": 17.0 + guns * 0.2 + j * 3.0, "roll": 20.0 - j * 7.0, "rise": 1.2 + j * 0.6, "a": 0.82,
+			# the smoke starts thin and a little late, so the flash is seen through it (the white smoke buried the 0.2 s flash)
+			_rec(_puffs, {"p": wp, "dir": sd, "t0": gt + ripple + 0.08 + j * 0.07, "life": SMOKE_LIFE - j * 1.0, "r0": 4.0 + guns * 0.05 - j * 0.6,
+				"r1": 17.0 + guns * 0.2 + j * 3.0, "roll": 20.0 - j * 7.0, "rise": 1.2 + j * 0.6, "a": 0.82, "ramp": 0.6,
 				"col": Color(1, 1, 1), "code": float(int(_h(sk, i * 3 + j) * 4.0))})
 	if t < 0 or t >= sim.n_units:
 		return
@@ -506,8 +522,8 @@ func _broadside(s: int, side: int, t: int, hits: int, shot: int) -> void:
 		var at3: Vector2 = tp + r
 		var port: Vector3 = ports[j % ports.size()]
 		if j < 8:
-			_rec(_balls, {"a": port, "b": Vector3(at3.x, 0.3, at3.y), "t0": gt + j * 0.03, "fl": flight, "col": col, "chain": shot == ST.SHOT_CHAIN})
-		_rec(_splashes, {"p": at3, "t0": gt + j * 0.03 + flight, "sk": 2.0 if shot == ST.SHOT_ROUND else 1.4})
+			_rec(_balls, {"a": port, "b": Vector3(at3.x, 0.3, at3.y), "t0": gt + j * 0.03, "fl": flight, "col": col, "chain": shot == ST.SHOT_CHAIN, "k": j})
+		_rec(_splashes, {"p": at3, "t0": gt + j * 0.03 + flight, "sk": 1.2 if shot == ST.SHOT_ROUND else 0.85})
 	# the sign of the side the shot comes from, in the target's frame (the hull side that is struck)
 	var ht: float = host._head(t)
 	var perp := Vector2(-sin(ht), cos(ht))
@@ -522,7 +538,7 @@ func _broadside(s: int, side: int, t: int, hits: int, shot: int) -> void:
 		var tlocal := Vector3(lx, ly, lz)
 		var port: Vector3 = ports[j % ports.size()]
 		if nm + j < 8 + 4:
-			_rec(_balls, {"a": port, "b": _ship_pt(t, tlocal), "t0": gt + j * 0.03, "fl": flight, "col": col, "chain": shot == ST.SHOT_CHAIN})
+			_rec(_balls, {"a": port, "b": _ship_pt(t, tlocal), "t0": gt + j * 0.03, "fl": flight, "col": col, "chain": shot == ST.SHOT_CHAIN, "k": nm + j})
 		_rec(_hits, {"s": t, "l": tlocal, "sg": sg, "shot": shot, "t0": gt + j * 0.03 + flight, "armed": false, "seed": sk + j})
 
 
@@ -571,6 +587,7 @@ func update(delta: float) -> void:
 	_ws = view.look._wstr(sim)
 	_lt = view.look._clock
 	_cb = view.cam.global_transform.basis
+	_ppm = maxf(view.vp_size().y / maxf(view.size, 1.0), 0.01)
 	for m in [smoke_mat, flame_mat, flash_mat]:
 		(m as ShaderMaterial).set_shader_parameter("cam_r", _cb.x)
 		(m as ShaderMaterial).set_shader_parameter("cam_u", _cb.y)
@@ -627,7 +644,7 @@ func _commit() -> void:
 
 ## Records whose time has run out go (each kind keeps its own life).
 func _prune() -> void:
-	_flashes = _flashes.filter(func(r): return gt - float(r["t0"]) < 0.4)
+	_flashes = _flashes.filter(func(r): return gt - float(r["t0"]) < float(r.get("d", 0.2)) + 0.05)
 	_puffs = _puffs.filter(func(r): return gt - float(r["t0"]) < float(r["life"]))
 	_balls = _balls.filter(func(r): return gt - float(r["t0"]) < float(r["fl"]))
 	_splashes = _splashes.filter(func(r): return gt - float(r["t0"]) < 4.2)
@@ -688,17 +705,28 @@ func _mast_down(s: int) -> void:
 # ------------------------------------------------------------------------------------------------ the records, drawn
 
 func _do_flashes() -> void:
+	var floor_m := minf(FLASH_MIN_PX / _ppm, FLASH_MIN_M)
 	for r in _flashes:
+		var d: float = float(r.get("d", 0.2))
 		var age := gt - float(r["t0"])
-		if age < 0.0 or age > 0.2:
+		if age < 0.0 or age > d:
 			continue
-		var f := 1.0 - age / 0.2
 		var p: Vector3 = r["p"]
-		var rr: float = float(r["r"])
+		var rr: float = maxf(float(r["r"]), floor_m)
+		if d > 0.3:
+			rr *= MUZZLE_GAIN   # (the flash tile's bright part is a third of its quad)
+			# a muzzle flash, every quality: a quick white core, an orange halo that fades as embers (the glow layer only above Low)
+			var core := clampf(1.0 - age / 0.14, 0.0, 1.0)
+			var ember := pow(clampf(1.0 - age / d, 0.0, 1.0), 1.4)
+			_flash(p, rr * (0.9 + 0.5 * ember), 0.55 * ember + 0.45 * core, 0.0)
+			if not low:
+				_flash(p, rr * 0.55, 0.4 * ember + 0.7 * core, 1.0)
+			_flash(p, rr * (0.2 + 0.3 * core), core, 2.0)
+			continue
+		var f := 1.0 - age / d
 		_flash(p, rr * (0.8 + 0.4 * f), 0.34 * f * f, 0.0)
 		_flash(p, rr * 0.45, 0.6 * f * f, 1.0)
-		if not low:
-			_flash(p, rr * 0.16, f * f, 2.0)
+		_flash(p, rr * 0.16, f * f, 2.0)
 
 
 func _do_puffs() -> void:
@@ -713,18 +741,19 @@ func _do_puffs() -> void:
 		var roll: float = float(r["roll"]) * (1.0 - exp(-age * 1.4))
 		var q := Vector2(p.x, p.z) + dir * roll + _drift * age * 1.4
 		var rad := lerpf(float(r["r0"]), float(r["r1"]), 1.0 - (1.0 - f) * (1.0 - f))
-		var a := float(r["a"]) * minf(age / 0.18, 1.0) * (1.0 - f) * (1.0 - f)
+		var a := float(r["a"]) * minf(age / float(r.get("ramp", 0.18)), 1.0) * (1.0 - f) * (1.0 - f)
 		_smoke(Vector3(q.x, p.y + float(r["rise"]) * age, q.y), rad, a, float(r["code"]), r["col"])
 
 
 func _do_balls() -> void:
-	if low:
-		return
+	var rad := clampf(BALL_MIN_PX / _ppm, 0.55, 2.0)
 	for r in _balls:
 		var age := gt - float(r["t0"])
 		var fl: float = float(r["fl"])
 		if age < 0.0 or age >= fl:
 			continue
+		if low and int(r.get("k", 0)) % 3 != 0:
+			continue   # (Low: one ball in three)
 		var u := age / fl
 		var a: Vector3 = r["a"]
 		var b: Vector3 = r["b"]
@@ -733,11 +762,11 @@ func _do_balls() -> void:
 		var pos := a.lerp(b, u) + Vector3(0, arc * sin(PI * u), 0)
 		var pos2 := a.lerp(b, maxf(u - 0.08, 0.0)) + Vector3(0, arc * sin(PI * maxf(u - 0.08, 0.0)), 0)
 		var c: Color = r["col"]
-		_ball(pos, 0.55, c)
+		_ball(pos, rad, c)
 		if bool(r["chain"]):
-			_ball(pos + Vector3(0, 0.9, 0), 0.45, c)
+			_ball(pos + Vector3(0, 0.9, 0), rad * 0.8, c)
 			_bar(pos, pos + Vector3(0, 0.9, 0), 0.12, c)
-		_bar(pos2, pos, 0.22, Color(c.r, c.g, c.b, 0.6))
+		_bar(pos2, pos, rad * 0.4, Color(c.r, c.g, c.b, 0.7))
 
 
 ## Splash column, droplets, a spreading foam ring and a little spray, from the impacts' water column (game/impacts3d.gd `_splash`),
@@ -755,13 +784,14 @@ func _do_splashes() -> void:
 			var rise := sin(PI * minf(f * 1.15, 1.0))
 			var hmax := (4.2 + 3.4 * _h(int(p2.x * 7.0), int(p2.y * 5.0))) * sk
 			# a column of water: overlapping spheres, fat at the foot and tapering to a ragged crown, a mound of foam at its base
-			for j in 11:
-				var jf := float(j) / 10.0
+			var nsp := 7 if low else 11
+			for j in nsp:
+				var jf := float(j) / float(nsp - 1)
 				var cy := gy + 0.2 + hmax * rise * jf * 0.9
 				var rad := (0.45 + 1.7 * pow(1.0 - jf, 0.9)) * sk * (0.35 + 0.65 * rise)
 				var wob := Vector2(cos(j * 2.1 + sk * 3.0 + p2.x), sin(j * 2.1 + sk * 3.0 + p2.y)) * 0.3 * jf * sk
-				_ball(Vector3(p2.x + wob.x, cy, p2.y + wob.y), rad, Color(0.93 - 0.05 * jf, 0.97, 1.0, 0.9 * (1.0 - f * f)), 1.35)
-			_ball(Vector3(p2.x, gy + 0.3, p2.y), 2.1 * sk * (0.5 + 0.5 * rise), Color(0.97, 0.99, 1.0, 0.85 * (1.0 - f * f)), 0.45)
+				_ball(Vector3(p2.x + wob.x, cy, p2.y + wob.y), rad, Color(0.74 - 0.05 * jf, 0.87, 0.98, 0.8 * (1.0 - f * f)), 1.35)
+			_ball(Vector3(p2.x, gy + 0.3, p2.y), 2.1 * sk * (0.5 + 0.5 * rise), Color(0.8, 0.9, 0.98, 0.75 * (1.0 - f * f)), 0.45)
 		if age < 2.4 and not low:
 			for j in 6:
 				var ang := float(j) * 1.047 + sk
@@ -773,12 +803,29 @@ func _do_splashes() -> void:
 				_ball(Vector3(p2.x + cos(ang) * out, gy + h + 0.2, p2.y + sin(ang) * out), 0.32 * sk, Color(0.9, 0.96, 1.0, clampf((tf + 1.0 - age) / 1.0, 0.0, 1.0)))
 		if age < 4.0:
 			var f3 := age / 4.0
-			_disc(Vector3(p2.x, gy + 0.2, p2.y), (1.5 + 6.5 * f3) * sk, Color(0.95, 0.98, 1.0, 0.7 * (1.0 - f3)), true)
-			_smoke(Vector3(p2.x, gy + 1.5 + 2.5 * f3 * sk, p2.y), (1.5 + 2.4 * f3) * sk, 0.55 * (1.0 - f3), 1.0, Color(1.0, 1.0, 1.0))
+			_disc(Vector3(p2.x, gy + 0.2, p2.y), (1.5 + 6.5 * f3) * sk, Color(0.82, 0.92, 1.0, 0.55 * (1.0 - f3)), true)
+			_smoke(Vector3(p2.x, gy + 1.5 + 2.5 * f3 * sk, p2.y), (1.5 + 2.4 * f3) * sk, 0.28 * (1.0 - f3), 1.0, Color(0.85, 0.93, 1.0))
 
 
-## A hit: when it lands the ball's splinters and a dark puff burst from the hull (a mark stays on the strake), or canvas and spars
-## fly from the rig (chain).
+## Is the hull side of ship s that the sign `sg` names turned toward the camera?
+func _side_faces_camera(s: int, sg: float) -> bool:
+	var ht: float = host._head(s)
+	var perp := Vector2(-sin(ht), cos(ht)) * sg
+	var cp: Vector3 = view.cam.global_position
+	var sp: Vector2 = host._pos(s)
+	return (Vector2(cp.x, cp.z) - sp).dot(perp) > 0.0
+
+
+## The brightness 0..1 of ship s's hull tint: a hit lights her for HIT_GLOW_S (SeaView3D tints her material with it).
+func hit_glow(s: int) -> float:
+	if not _hit_t.has(s):
+		return 0.0
+	return clampf(1.0 - (gt - float(_hit_t[s])) / HIT_GLOW_S, 0.0, 1.0)
+
+
+## A hit, on every quality: when it lands the hull flares (a short orange tongue and flash, the hull's tint), a dark puff and splinter
+## chips fly out (4 on Low, 7 above; canvas and spars for chain), and above Low a mark stays on the strake. The effect sits on the
+## struck side when that side faces the camera, else it is raised to the deck line so it shows over the hull.
 func _do_hits() -> void:
 	var sim = host.sim
 	for r in _hits:
@@ -790,32 +837,37 @@ func _do_hits() -> void:
 			continue
 		if not bool(r["armed"]):
 			r["armed"] = true
-			r["wp"] = _ship_pt(s, r["l"])
 			var shot: int = r["shot"]
+			var lc: Vector3 = r["l"]
+			var near_side := _side_faces_camera(s, float(r["sg"]))
+			r["near"] = near_side
+			var tdm := _dims(s)
+			var hp: Vector3 = lc if (near_side or shot == ST.SHOT_CHAIN) else Vector3(lc.x, float(tdm["fb"]) + 1.0, lc.z * 0.25)
+			r["wp"] = _ship_pt(s, hp)
+			_hit_t[s] = gt
 			var wp0: Vector3 = r["wp"]
 			_rec(_puffs, {"p": wp0, "dir": Vector2.ZERO, "t0": gt, "life": 3.0, "r0": 3.0, "r1": 9.0, "roll": 0.0, "rise": 1.4, "a": 0.6,
 				"col": Color(0.42, 0.34, 0.28) if shot != ST.SHOT_GRAPE else Color(0.55, 0.3, 0.26), "code": float(int(_h(int(r["seed"]), 1) * 4.0))})
-			_rec(_flashes, {"p": wp0, "t0": gt, "r": 4.5})
+			_rec(_flashes, {"p": wp0, "t0": gt, "r": 6.0, "d": 0.3})
 			if shot != ST.SHOT_CHAIN and not low:
 				var arr: Array = _decals.get(s, [])
-				var lc: Vector3 = r["l"]
 				arr.append({"lx": lc.x, "ly": lc.y, "lz": lc.z, "sg": r["sg"], "t0": gt, "sz": 2.0 + _h(int(r["seed"]), 5) * 1.2})
 				if arr.size() > 14:
 					arr.remove_at(0)
 				_decals[s] = arr
 			_count("hit")
-		if age < 0.4 and not low:
+		if age < 0.4:
 			# the strike's flare: a short tongue of fire that shows through the rig (the flame shader is not depth-tested)
 			var wf: Vector3 = r["wp"]
-			_flame(wf + Vector3(0, 1.0, 0), (1.0 - age / 0.4) * 3.2, 1.0, float(int(r["seed"]) % 17), 0.0)
-		if low or age > 1.6:
+			_flame(wf + Vector3(0, 1.0, 0), (1.0 - age / 0.4) * 3.6, 1.0, float(int(r["seed"]) % 17), 0.0)
+		if age > 1.6:
 			continue
 		var wp: Vector3 = r["wp"]
 		var seed_i: int = r["seed"]
 		var shot2: int = r["shot"]
 		var side_w := Vector2(-sin(host._head(s)), cos(host._head(s))) * float(r["sg"])
 		var chain: bool = shot2 == ST.SHOT_CHAIN
-		var n := 4 if chain else 7
+		var n := 4 if (chain or low) else 7
 		for j in n:
 			var sp := 3.0 + _h(seed_i, 10 + j) * 6.5
 			var lat := (_h(seed_i, 30 + j) - 0.5) * 6.0

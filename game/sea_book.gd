@@ -17,10 +17,11 @@ const SeaSim := preload("res://sim/sea_sim.gd")
 const ST := preload("res://sim/sea_types.gd")
 const FM := preload("res://sim/fixed_math.gd")
 const Kit := preload("res://game/campaign/ui_kit.gd")
+const SeaKey := preload("res://game/sea_key.gd")
 const BTheme := preload("res://game/battle_theme.gd")
 const TouchScroll := preload("res://game/touch_scroll.gd")
 
-const PAGES := ["Points of sail", "Sails", "Shot", "Fighting", "Fire", "Galleys", "Ships", "Selecting", "Deployment"]
+const PAGES := ["Points of sail", "Sails", "Shot", "Fighting", "Ship bars", "Fire", "Galleys", "Ships", "Selecting", "Deployment"]
 const KT := 1.94   # the status line's knots per unit (game/sea_battle.gd)
 
 var sim: SeaSim = null
@@ -138,14 +139,16 @@ func show_page(i: int) -> void:
 		3:
 			_page_fight()
 		4:
-			_page_fire()
+			_page_bars()
 		5:
-			_page_galleys()
+			_page_fire()
 		6:
-			_page_ships()
+			_page_galleys()
 		7:
-			_page_selecting()
+			_page_ships()
 		8:
+			_page_selecting()
+		9:
 			_page_deploy()
 	_scroll.scroll_vertical = 0
 
@@ -313,6 +316,22 @@ func _page_fight() -> void:
 	_h("Fire ships")
 	_p("A fire ship (no guns) is sailed at an enemy and lit within %d m of her mark when she can lie the course; her crew take to the boat at %d m; what she touches is grappled and set alight and she burns down. Tap an enemy to send her in, or press Light her. Ships within %d m of a burning fire ship catch fire too. Fires and Douse: the Fire page." % [
 		SeaSim.FS_LIGHT_M, SeaSim.FS_ABANDON_M, SeaSim.FS_SPREAD_M])
+
+
+## The bars over each ship and on her card: the Key's list (game/sea_key.gd BARS) with its glyphs.
+func _page_bars() -> void:
+	_p("Over every ship, and on her card at the foot of the screen, a bar shows each thing a ship can lose. The little picture at the left end of a bar says which, wherever you see it. Hold a bar on a card (the pointer resting on it, on a computer) for its numbers.")
+	for b in SeaKey.BARS:
+		var row := Kit.hbox(10)
+		row.name = "sea_book_bar_" + str(b[0])
+		row.add_child(SeaKey.BarSample.new(str(b[0])))
+		var v := Kit.vbox(0)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_child(Kit.label(str(b[1]), 17, Kit.COL_GOLD))
+		v.add_child(Kit.label(str(b[2]), 16, Color(0.9, 0.9, 0.88), true))
+		row.add_child(v)
+		_body.add_child(row)
+	_p("The strip over a ship has the hull and, under it, the crew; a ship far off, or hidden among others, shows only her hull unless you pick her. The rest is on her card. A card's left edge turns orange for three seconds after a hit.")
 
 
 func _page_fire() -> void:

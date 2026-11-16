@@ -138,13 +138,13 @@ func _run() -> void:
 	# ---- 3. The cards: the land's CardFace with a ship face
 	_check(h._cards.size() == _mine.size(), "one card per ship of ours (%d)" % h._cards.size())
 	var f = h._faces[_mine[0]]
-	_check(f.get_script() != null and f.alive == sb.sim.s_crew[_mine[0]] and f.bld_pm == 1000 and f.name_text != "", "a ship's card: crew count, hull bar, name (%s)" % f.name_text)
+	_check(f.get_script() != null and f.alive == sb.sim.s_crew[_mine[0]] and f.hull_pm == 1000 and f.name_text != "", "a ship's card: crew count, hull bar, name (%s)" % f.name_text)
 	sb.sim.s_hull[_mine[0]] = sb.sim.s_hull0[_mine[0]] / 2
 	sb.sim.s_crew[_mine[0]] -= 10
 	sb._refresh_hud()
 	await _f(2)
 	f = h._faces[_mine[0]]
-	_check(f.bld_pm == 500 and f.alive == sb.sim.s_crew[_mine[0]], "the card follows hull and crew")
+	_check(f.hull_pm == 500 and f.alive == sb.sim.s_crew[_mine[0]], "the card follows hull and crew")
 	sb.sim.s_hull[_mine[0]] = sb.sim.s_hull0[_mine[0]]
 	sb.sim.s_crew[_mine[0]] += 10
 	_check(h._faces[_mine[0]].icon >= 40 and h._faces[_mine[0]].icon <= 45, "the card's marker is a ship class glyph (%d)" % h._faces[_mine[0]].icon)
@@ -317,6 +317,75 @@ func _run() -> void:
 	h.set_weather_open(false)
 	await _new("sloops_galleon")
 	_check(h.wx_chip.visible, "a battle with no weather still has the chip (clear: no effect, the wind's rules in the plate)")
+	# ---- 10b. The ship bars (2026-11-16): a glyph on every bar, over the ship and on the card; one colour a quantity; morale; the plate
+	await _new("sloops_galleon")
+	var m0: int = _mine[0]
+	var m1: int = _mine[1]
+	sb.speed_q = 0
+	sb.sim.s_hull[m0] = sb.sim.s_hull0[m0] / 5
+	sb.sim.s_crew[m0] = sb.sim.s_crew0[m0] / 4
+	sb.sim.s_rig[m0] = sb.sim.s_rig0[m0] / 2
+	sb.sim.s_mor[m0] = 50
+	sb.sim.s_rl[m0 * 2] = 60000
+	sb.sim.s_hit_t[m1] = sb.sim.tick
+	sb.selection = [m0]
+	sb._refresh_bar()
+	await _f(4)
+	var cf = h._faces[m0]
+	var kinds := {}
+	for br in cf.bar_rects:
+		kinds[str(br[0])] = true
+	_check(kinds.has("hull") and kinds.has("rig") and kinds.has("crew") and kinds.has("guns") and kinds.has("mor"),
+		"the card draws a bar (with its glyph) for hull, rigging, crew, guns and morale (%s)" % str(kinds.keys()))
+	var gcount := 0
+	for br in cf.bar_rects:
+		if str(br[0]) == "guns":
+			gcount += 1
+	_check(gcount == 2 and cf.hull_pm == 200 and cf.mor == 500 and absf(cf.rig - 0.5) < 0.02 and not bool(cf.loaded[0]) and bool(cf.loaded[1]),
+		"two gun bars (port reloading, starboard loaded), hull 20 %%, morale 50 %% (%d, %d)" % [cf.hull_pm, cf.mor])
+	_check(SeaMarks.bar_col("hull", 0.9) != SeaMarks.bar_col("hull", 0.4) and SeaMarks.bar_col("hull", 0.4) != SeaMarks.bar_col("hull", 0.1)
+		and SeaMarks.bar_col("hull", 0.1).r > 0.9 and SeaMarks.bar_col("rig") != SeaMarks.bar_col("hull", 0.9)
+		and SeaMarks.bar_col("guns", 1.0, true) != SeaMarks.bar_col("guns", 1.0, false), "one colour a quantity: hull green, amber, red; rigging cloth; guns gold or brown")
+	_check(cf.under_fire == false and h._faces[m1].under_fire, "the card's orange edge shows for the ship hit in the last 3 s and not for the others")
+	sb.sim.s_hit_t[m1] = sb.sim.tick - 31
+	sb._refresh_hud()
+	await _f(2)
+	_check(not h._faces[m1].under_fire, "... and goes 3 s after the hit")
+	if v3d:
+		await _f(3)
+		var seen := {}
+		var phone_k := minf(844.0 / 800.0, 390.0 / 400.0)   # the stretch of a phone screen: logical px to screen px
+		var small := 0
+		for e in sb.bar_log:
+			seen["%d:%s" % [e[0], e[1]]] = true
+			var br: Rect2 = e[2]
+			var gl: Rect2 = e[3]
+			if gl.size.x * phone_k < 10.0 or br.size.y * phone_k < (5.0 if str(e[1]) == "hull" else 4.0):
+				small += 1
+		var all_hull := true
+		for s in sb.sim.n_units:
+			if sb.sim.u_state[s] == SeaSim.S_SAIL and not seen.has("%d:hull" % s):
+				all_hull = false
+		_check(not sb.bar_log.is_empty() and all_hull and seen.has("%d:crew" % m0) and small == 0,
+			"over the ships: a hull bar and glyph for every ship, a crew bar and glyph on the picked one, none under 5 / 4 / 10 px at 844 x 390 (%d bars, %d small)" % [sb.bar_log.size(), small])
+	# the plate for a card's bar
+	var bar: Array = []
+	var rc: Rect2 = cf.get_global_rect()
+	for br in cf.bar_rects:
+		if str(br[0]) == "hull":
+			bar = h.card_bar_at(rc.position + (br[2] as Rect2).get_center())
+	_check(bar.size() == 4 and bar[0] == m0 and bar[1] == "hull", "the pointer on a card's hull bar finds it")
+	sb._show_bar_plate(bar, 4.5)
+	await _f(2)
+	var pl: Label = sb._plate.find_child("sea_plate_line_0", true, false)
+	_check(sb._plate.visible and pl != null and pl.text.begins_with("Hull ") and pl.text.contains("she sinks at nothing"), "the plate says what the hull bar is: %s" % (pl.text if pl != null else "none"))
+	sb._close_plate()
+	sb._show_bar_plate(h.card_bar_at(rc.position + ((cf.bar_rects[cf.bar_rects.size() - 1] as Array)[2] as Rect2).get_center()), 4.5)
+	await _f(2)
+	_check(sb._plate.visible and sb._plate_bar.size() == 4, "a bar of the card's foot has its plate too (%s)" % str(sb._plate_bar.slice(0, 3)))
+	sb._close_plate()
+	_check(SeaMarks.bar_line(sb.sim, m0, "mor").contains("Morale 50") and SeaMarks.bar_line(sb.sim, m0, "guns", 0).contains("reloading")
+		and SeaMarks.bar_line(sb.sim, m0, "guns", 1).contains("loaded") and SeaMarks.bar_line(sb.sim, m0, "crew").contains("hands"), "each bar has its one line, with the numbers")
 	# ---- 11. The result card
 	sb.sim.ai_sides[0] = 1
 	var n := 0

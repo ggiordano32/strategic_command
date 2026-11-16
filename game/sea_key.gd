@@ -28,6 +28,18 @@ const KINDS: Array = [
 	["zone", "Deployment zone", "Only while deploying: yours tinted blue inside a brass rule, where your ships may be placed; the enemy's faint red.", "line"],
 ]
 
+const SeaMarks := preload("res://game/sea_marks.gd")
+
+## The ship bars (over each ship and on her card): [id, name, one line under 60 characters]. One list for the Key, the Ship book and
+## the tests; the glyph and colour of each come from game/sea_marks.gd.
+const BARS: Array = [
+	["hull", "Hull", "Green to red. At nothing she sinks."],
+	["rig", "Rigging", "Sail cloth. Torn, she sails slow."],
+	["crew", "Crew", "Guns, sails and boarding all need hands."],
+	["guns", "Guns, port and starboard", "Gold is loaded, brown is reloading."],
+	["mor", "Morale", "Falls under fire. At nothing she strikes."],
+]
+
 static var hinted := false   # the 3 s pointer at the Key is shown once per session
 
 
@@ -75,6 +87,32 @@ static func save_pref(on: bool) -> void:
 	cf.load(SETTINGS)
 	cf.set_value("ui", "sea_key", 1 if on else 0)
 	cf.save(SETTINGS)
+
+
+## A drawn sample of a ship bar: its glyph and the bar, half full (guns: a loaded and a reloading pair, P and S).
+class BarSample extends Control:
+	const KeyS := preload("res://game/sea_key.gd")
+	var id := ""
+
+	func _init(p_id: String) -> void:
+		id = p_id
+		custom_minimum_size = Vector2(76, 30)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var M := KeyS.SeaMarks
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.13, 0.36, 0.5))
+		var cy := size.y * 0.5
+		if id == "guns":
+			for k in 2:
+				var y := cy - 8.0 + k * 16.0
+				M.draw_glyph(self, "guns", Vector2(10, y), 12.0, M.bar_col("guns", 1.0, k == 0))
+				draw_string(ThemeDB.fallback_font, Vector2(19, y + 3.5), "P" if k == 0 else "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.9))
+				M.draw_bar(self, Rect2(28, y - 2.5, 40, 5), 1.0 if k == 0 else 0.45, M.bar_col("guns", 1.0, k == 0))
+			return
+		var frac := 0.5
+		M.draw_glyph(self, id, Vector2(10, cy), 13.0, M.bar_col(id, frac))
+		M.draw_bar(self, Rect2(22, cy - 3.0, 46, 6), frac, M.bar_col(id, frac))
 
 
 ## A drawn sample of a kind on a strip of sea.
@@ -163,3 +201,17 @@ class KeyPanel extends PanelContainer:
 			tv.add_child(KeyS.Kit.label(str(k[2]), KeyS.Kit.FONT_SMALL, KeyS.Kit.COL_BONE, true))
 			row.add_child(tv)
 			list.add_child(row)
+		var hd := KeyS.Kit.label("Ship bars", KeyS.Kit.FONT_SMALL + 2, KeyS.Kit.COL_GOLD)
+		hd.name = "sea_key_bars_head"
+		list.add_child(hd)
+		list.add_child(KeyS.Kit.rule())
+		for b in KeyS.BARS:
+			var brow := KeyS.Kit.hbox(8)
+			brow.name = "sea_key_bar_" + str(b[0])
+			brow.add_child(BarSample.new(str(b[0])))
+			var bv := KeyS.Kit.vbox(0)
+			bv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			bv.add_child(KeyS.Kit.label(str(b[1]), KeyS.Kit.FONT_SMALL + 1, KeyS.Kit.COL_GOLD))
+			bv.add_child(KeyS.Kit.label(str(b[2]), KeyS.Kit.FONT_SMALL, KeyS.Kit.COL_BONE, true))
+			brow.add_child(bv)
+			list.add_child(brow)

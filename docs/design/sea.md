@@ -1255,6 +1255,24 @@ High costs +0.2 to +0.55 ms (gate: +1.5 ms), draws +6 to +8; Low in a fight +0.2
 hull but sit proud of a heavily flared one); a fire's flames sit on the deck plane, none in the sails; the sails do not burn away; the
 foam ring and the wake do not know of the splash; the flag's hoist is a straight slide; no device check (the Tab S7's Low path above all).
 
+### A broadside and a hit are seen on every quality (as built, 2026-11-16, view only)
+
+The owner, on a weak laptop at Low: "There is no muzzle flash for the cannons or visuals for successful hits with the cannons." (the audit,
+section 2: Low dropped the white core, the ball, splinters, flare and hull hole, the hit was one grey puff and a 0.2 s flash on the hull
+side facing the shooter, behind the ship from the far camera, the white smoke buried the flash, a miss splash out-shouted a hit). All in
+the existing six pools (no draw call added; `game/sea_fx3d.gd`, `game/sea_view3d.gd`, `game/sea_battle.gd`); no sim state, no hash.
+- **Muzzle flash** on every quality: one a gun port (`MUZZLE_LIFE` 0.42 s): a white core in the first 0.14 s, an orange halo that fades
+  as embers (Low: halo and core, 2 quads a port; above: 3), the halo at least `FLASH_MIN_PX` 5 px in radius on the screen (capped at 9 m so a
+  far zoom does not paint the sea). The smoke starts 0.08 s late and thin (it rises over 0.6 s) so the flash is seen. When the firing
+  side faces away from the camera the flash and smoke come from the rail over the deck.
+- **The ball** on every quality (Low: one in three), a dark dot with a short streak, at least 1.5 px.
+- **A hit**: a flame flare (0.4 s), an orange flash (0.3 s), a dark puff, splinter chips (4 on Low, 7 above; canvas and spars for chain)
+  and the struck ship's hull tinted bright for `HIT_GLOW_S` 0.25 s (`SeaFx.hit_glow`, read by `SeaView3D` into the ship's `tint`). The
+  persistent hull hole stays Medium and High only. On the struck side when that side faces the camera, else raised to the deck line.
+- **A miss** is a smaller (round shot 1.2 against 2.0 before), bluer splash with a thinner smoke (Low: 7 spheres a column, not 11).
+- **Sound** (`SeaBattle._age_fx`): when a ball lands, a hit plays `bolt_impact` (the land's wooden thud) and a miss `whoosh` (quiet), through
+  `AudioFx` with the cannon's volume and pan rules; no new sample.
+
 ### Sailing without tacking (as built, 2026-11-12)
 
 The owner: "The ship battles are frustrating. The tacking mechanics don't work properly and ships end up going in

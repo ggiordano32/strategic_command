@@ -11,6 +11,7 @@ extends "res://game/hud.gd"
 const SeaSim := preload("res://sim/sea_sim.gd")
 const ST := preload("res://sim/sea_types.gd")
 const SeaBook := preload("res://game/sea_book.gd")
+const SeaMarks := preload("res://game/sea_marks.gd")
 
 signal sea_chip(key: String)        # a single-action chip: "board", "hold", "flee", "douse", "light"
 signal follow_toggled(on: bool)     # the follow chit (3D)
@@ -27,6 +28,7 @@ var _sea_chips := {}                 # key -> chip
 var _classes := {}                   # group kind -> Array of ship ids
 var _sea_ok := Callable()            # (key, ship) -> bool: does the chip apply to that ship (dims it when not every one has it)
 var _tips_key := ""
+const UNDER_FIRE_TICKS := 30         # the card's orange edge shows for 3 s after a hit (s_hit_t)
 var _face_key := {}                  # ship -> last card key
 
 
@@ -73,30 +75,74 @@ class Shim extends RefCounted:
 ## above it, the shot kind at the right, the status marks, the gold brackets when picked) with the rigging as a line
 ## through the crew bar's top and the two broadside gauges along its foot (gold when loaded, filling while reloading).
 class SeaFace extends CardFace:
+	const M := preload("res://game/sea_marks.gd")
+	const ROWS_H := 52.0
 	var rig := 1.0
 	var gauge: Array = []     # [port, starboard] fill 0..1000 per mille (-1: none: a fire ship)
 	var loaded: Array = [true, true]
+	var hull_pm := -1         # hull per mille of its start (-1: none)
+	var mor := -1             # morale per mille of the full line (-1: none)
+	var bar_rects: Array = [] # [kind, side, Rect2 in the card] of what was drawn (the hover and the long press read it)
+
+	func _init() -> void:
+		lead = 13.0
+		crew_col = Color(M.COL_CREW, 0.6)
 
 	func _draw() -> void:
 		super._draw()
+		bar_rects = []
 		if state == ST_GONE:
 			return
 		var sz := size
 		var bx := 3.0 if narrow else (minf(sz.y * 0.3, 10.0) * 2 + 6)
-		var bw := sz.x - bx - 3
+		var aw := sz.x - bx - 3
+		var font := ThemeDB.fallback_font
+		# the crew bar's glyph (the bar itself is the base's, at the foot, with the count)
 		var by := sz.y - 14
-		draw_rect(Rect2(bx, by, bw, 2.0), Color(0, 0, 0, 0.5))
-		draw_rect(Rect2(bx, by, bw * clampf(rig, 0.0, 1.0), 2.0), Color(0.95, 0.92, 0.8, 0.95))
+		M.draw_glyph(self, "crew", Vector2(bx + 5.5, by + 6.0), 11.0, M.COL_CREW)
+		bar_rects.append(["crew", 0, Rect2(bx, by, aw, 12.0)])
+		# row 1: hull | rigging (narrow: the hull alone)
+		var y1 := 21.0
+		var half := (aw - 4.0) * 0.5 if not narrow else aw
+		if hull_pm >= 0:
+			var hf := hull_pm / 1000.0
+			M.draw_glyph(self, "hull", Vector2(bx + 5.0, y1), 10.0, M.bar_col("hull", hf))
+			var hr := Rect2(bx + 12.0, y1 - 2.75, half - 12.0, 5.5)
+			M.draw_bar(self, hr, hf, M.bar_col("hull", hf))
+			bar_rects.append(["hull", 0, Rect2(bx, y1 - 5.0, half, 10.0)])
+		if not narrow:
+			var rx := bx + half + 4.0
+			M.draw_glyph(self, "rig", Vector2(rx + 5.0, y1), 10.0, M.COL_RIG)
+			M.draw_bar(self, Rect2(rx + 12.0, y1 - 2.75, half - 12.0, 5.5), rig, M.COL_RIG)
+			bar_rects.append(["rig", 0, Rect2(rx, y1 - 5.0, half, 10.0)])
+		# row 2: port guns | starboard guns | morale (narrow: the two gauges and one glyph)
+		var y2 := 31.0
 		if gauge.size() == 2:
-			var gw := (bw - 2.0) * 0.5
+			var cols := 2 if narrow else 3
+			var cw := (aw - 4.0 * (cols - 1)) / (cols + (0.0 if narrow else -0.1))
+			var gw := cw if narrow else (aw - 8.0) * 0.34
 			for k in 2:
 				var g: int = gauge[k]
-				if g < 0:
-					continue
-				var x := bx + k * (gw + 2.0)
-				draw_rect(Rect2(x, by + 9.0, gw, 3.0), Color(0, 0, 0, 0.55))
-				draw_rect(Rect2(x, by + 9.0, gw * clampf(g / 1000.0, 0.0, 1.0), 3.0),
-					Color(1.0, 0.85, 0.4) if bool(loaded[k]) else Color(0.62, 0.56, 0.42))
+				var x := bx + k * (gw + 4.0)
+				var col := M.bar_col("guns", 1.0, bool(loaded[k]))
+				var gx := x
+				if not narrow or k == 0:
+					M.draw_glyph(self, "guns", Vector2(x + 4.5, y2), 9.0, col)
+					gx = x + 10.0
+				if not narrow:
+					draw_string(font, Vector2(x + 10.0, y2 + 3.5), "P" if k == 0 else "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.9))
+					gx = x + 16.0
+				M.draw_bar(self, Rect2(gx, y2 - 2.0, maxf(x + gw - gx, 4.0), 4.0), clampf(g / 1000.0, 0.0, 1.0), col)
+				bar_rects.append(["guns", k, Rect2(x, y2 - 5.0, gw, 10.0)])
+			if not narrow and mor >= 0:
+				var mx := bx + 2.0 * (gw + 4.0)
+				M.draw_glyph(self, "mor", Vector2(mx + 4.5, y2), 9.0, M.COL_MORALE)
+				M.draw_bar(self, Rect2(mx + 10.0, y2 - 2.0, maxf(bx + aw - mx - 10.0, 4.0), 4.0), mor / 1000.0, M.COL_MORALE)
+				bar_rects.append(["mor", 0, Rect2(mx, y2 - 5.0, bx + aw - mx, 10.0)])
+		elif not narrow and mor >= 0:
+			M.draw_glyph(self, "mor", Vector2(bx + 4.5, y2), 9.0, M.COL_MORALE)
+			M.draw_bar(self, Rect2(bx + 10.0, y2 - 2.0, aw - 10.0, 4.0), mor / 1000.0, M.COL_MORALE)
+			bar_rects.append(["mor", 0, Rect2(bx, y2 - 5.0, aw, 10.0)])
 
 
 ## Build the HUD over `sea_sim`: `title`, `pack` the battle's name for a desktop's bar; `v3` the 3D view (the map and follow chits);
@@ -111,6 +157,7 @@ func build_sea(sea_sim, side: int, can_act: bool, title: String, pack: String, v
 		sh.u_type.append(0)
 		sh.u_otype.append(0)
 		sh.u_vet.append(0)
+	card_h = SeaFace.ROWS_H
 	build(sh, side, can_act)
 	# --- the top bar: no Orders / Paths; Units is Ships; Withdraw leaves the battle; the camera chits; the rose beside the weather
 	orders_button.visible = false
@@ -120,7 +167,7 @@ func build_sea(sea_sim, side: int, can_act: bool, title: String, pack: String, v
 	map_button.visible = v3
 	key_button = _button("", Vector2(46, BTN_H), "details")
 	key_button.name = "sea_key_button"
-	Kit.tip(key_button, "Key", "What each line and marker on the water means.")
+	Kit.tip(key_button, "Key", "What each line, marker and ship bar means.")
 	key_button.pressed.connect(func(): key_pressed.emit())
 	_top.add_child(key_button)
 	_top.move_child(key_button, book_button.get_index() + 1)
@@ -450,9 +497,10 @@ func update_ship_cards(names: Dictionary, marks: Dictionary, mine: Callable) -> 
 			l0 = sea.s_rl[u * 2] == 0
 			l1 = sea.s_rl[u * 2 + 1] == 0
 		var word := _state_word(u)
+		var under: bool = sea.tick - sea.s_hit_t[u] < UNDER_FIRE_TICKS and st == SeaSim.S_SAIL
 		var ms: Array = marks.get(u, [])
 		var gtxt := card_group_text(u)
-		var key := "%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%d|%d" % [st, crew, hull, sea.s_rig[u], g0, g1, sea.s_shot[u], word, str(ms), gtxt, sea.s_burn[u], 1 if mine.call(u) else 0]
+		var key := "%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%d" % [st, crew, hull, sea.s_rig[u], g0, g1, sea.s_shot[u], word, str(ms), gtxt, sea.s_burn[u], 1 if mine.call(u) else 0, sea.s_mor[u], 1 if under else 0]
 		if str(_face_key.get(u, "")) == key and ms.is_empty():
 			continue
 		_face_key[u] = key
@@ -460,8 +508,9 @@ func update_ship_cards(names: Dictionary, marks: Dictionary, mine: Callable) -> 
 		f.number_text = str(u + 1)
 		f.alive = crew
 		f.count0 = maxi(sea.s_crew0[u], 1)
-		f.bld_pm = 1000 * hull / maxi(sea.s_hull0[u], 1) if st == SeaSim.S_SAIL or st == SeaSim.S_STRUCK else -1
-		f.bld_fire = sea.s_burn[u] > 0
+		f.bld_pm = -1
+		f.hull_pm = 1000 * hull / maxi(sea.s_hull0[u], 1) if st == SeaSim.S_SAIL or st == SeaSim.S_STRUCK else -1
+		f.mor = int(1000.0 * SeaMarks.morale_frac(sea, u)) if st == SeaSim.S_SAIL or st == SeaSim.S_STRUCK else -1
 		f.rig = float(sea.s_rig[u]) / maxi(sea.s_rig0[u], 1)
 		f.gauge = [g0, g1] if g0 >= 0 else []
 		f.loaded = [l0, l1]
@@ -469,7 +518,7 @@ func update_ship_cards(names: Dictionary, marks: Dictionary, mine: Callable) -> 
 		f.state_text = word
 		f.marks = ms
 		f.group_text = gtxt
-		f.under_fire = false
+		f.under_fire = under
 		match st:
 			SeaSim.S_SUNK, SeaSim.S_FLED, SeaSim.S_TAKEN:
 				f.state = CardFace.ST_GONE

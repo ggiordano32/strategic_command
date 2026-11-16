@@ -139,6 +139,12 @@ func _case() -> void:
 		"broadside", "hits", "splash":
 			# run until the event shows, then freeze the game clock a moment after it: the shot is then a fixed instant of the effect
 			var fp := [Vector2(b.v3.field) * 0.5, 0.0]
+			# step the sim itself to just before the first broadside (it took 150 s of frames on a loaded machine), then let frames show it
+			var n_steps := 0
+			while sim.ev_n == 0 and n_steps < 6000 and sim.ended == 0:
+				sim.step()
+				n_steps += 1
+			b._snap_prev()
 			var cond := func() -> bool:
 				if case_name == "broadside":
 					if fx._flashes.is_empty():

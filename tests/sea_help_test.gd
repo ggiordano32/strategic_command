@@ -165,6 +165,26 @@ func _process(_d: float) -> bool:
 				if row == null or row.find_children("*", "Control", true, false).is_empty():
 					missing.append(id)
 			_check(missing.is_empty(), "the Key has a row with a sample for every kind (%d kinds; missing %s)" % [SK.ids().size(), missing])
+			# The Key's "Ship bars" section (2026-11-16): a row, a glyph-and-bar sample and a short plain line for each of the five.
+			var SM := preload("res://game/sea_marks.gd")
+			var bmiss: Array = []
+			var blong: Array = []
+			for bd in SK.BARS:
+				var brow: Node = kp.find_child("sea_key_bar_" + str(bd[0]), true, false)
+				if brow == null or brow.find_children("*", "Control", true, false).is_empty():
+					bmiss.append(bd[0])
+				if str(bd[2]).length() >= 60 or str(bd[1]) == "" or not SM.BAR_KINDS.has(str(bd[0])):
+					blong.append(bd[0])
+			_check(SK.BARS.size() == 5 and bmiss.is_empty() and blong.is_empty() and kp.find_child("sea_key_bars_head", true, false) != null,
+				"the Key lists the five ship bars (hull, rigging, crew, guns, morale) with a line under 60 characters (missing %s, bad %s)" % [bmiss, blong])
+			sb._open_book()
+			sb.book.show_page(sb.book.PAGES.find("Ship bars"))
+			var bk := 0
+			for bd in SK.BARS:
+				if sb.book.find_child("sea_book_bar_" + str(bd[0]), true, false) != null:
+					bk += 1
+			_check(bk == 5, "the Ship book's Ship bars page has the same five rows (%d)" % bk)
+			sb.book.close()
 			var src := FileAccess.get_file_as_string("res://game/sea_battle.gd")
 			var used := {}
 			for m in RegEx.create_from_string("SeaKey\\.col\\(\"([a-z]+)\"").search_all(src):

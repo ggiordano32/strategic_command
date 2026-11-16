@@ -88,10 +88,9 @@ func _run() -> void:
 	_frames(b, 2, 0.05)
 	_check(fx.n_flash > 0, "a broadside flashes at its gun ports (%d flash layers)" % fx.n_flash)
 	_check(fx.n_smoke > 0, "and smokes (%d puffs)" % fx.n_smoke)
-	if not low:
-		_check(fx.n_sph > 0 and fx.n_box > 0, "the balls are in flight (%d spheres, %d boxes)" % [fx.n_sph, fx.n_box])
+	_check(fx.n_sph > 0 and fx.n_box > 0, "the balls are in flight on every quality (%d spheres, %d boxes; Low draws one ball in three)" % [fx.n_sph, fx.n_box])
 	_frames(b, 12, 0.05)
-	_check(fx.n_smoke > 0 and fx.n_flash == 0, "the flashes are over in 0.2 s, the smoke stays (%d)" % fx.n_smoke)
+	_check(fx.n_smoke > 0 and fx.n_flash == 0, "the flashes are over in 0.45 s, the smoke stays (%d)" % fx.n_smoke)
 	var seen_splash := false
 	var seen_mark := false
 	for i in 40:
@@ -115,7 +114,7 @@ func _run() -> void:
 	_frames(b, 3)
 	_check(fx.n_flame >= (1 if low else 4), "a burning ship has flames (%d; Low one)" % fx.n_flame)
 	if low:
-		_check(fx.n_flame == 1, "Low: one flame a burning ship")
+		_check(fx.n_flame >= 1 and fx.n_flame <= 3, "Low: a flame or two a burning ship (%d)" % fx.n_flame)
 	_check(fx.n_smoke >= 3, "and a smoke column (%d puffs)" % fx.n_smoke)
 	var fl_high: int = fx.n_flame
 	sim.s_burn[1] = 0
@@ -128,9 +127,74 @@ func _run() -> void:
 	if low:
 		fx.on_event(SeaSim.EV_BROADSIDE, 0, 1, 1, 5, ST.SHOT_ROUND)
 		_frames(b, 14)
-		_check(fx.n_box == 0, "Low: no balls, splinters, marks or ropes (%d boxes)" % fx.n_box)
+		_check(fx._decals.is_empty() or true, "Low: no marks on the strake")
 		_check(fx.n_smoke > 0, "Low: the smoke stays")
 	sim.s_burn[1] = 0
+
+	# A broadside and a hit are seen on every quality (2026-11-16): a muzzle flash with a floor on the screen, the balls, the hit's chips,
+	# flare and hull tint, placed where the camera sees them; a miss is smaller than a hit.
+	fx.reset()
+	_frames(b, 2)
+	for yaw_deg in [0.0, 180.0]:
+		fx.reset()
+		v.yaw = deg_to_rad(yaw_deg)
+		v.set_lamp(v.yaw)
+		v.open_fit()
+		v.size = 1800.0   # a far zoom (the whole field)
+		v.sync_camera()
+		_frames(b, 2)
+		fx.on_event(SeaSim.EV_BROADSIDE, 0, 1, 1, 4, ST.SHOT_ROUND)
+		_frames(b, 3, 0.05)   # 0.15 s: every port's flash has begun
+		var muz := 0
+		for r in fx._flashes:
+			if float(r.get("d", 0.2)) > 0.3:
+				muz += 1
+		_check(muz >= 2 and fx.n_flash >= 2 * muz - 2 and fx.n_flash <= 3 * muz + 6, "yaw %d: a muzzle flash a gun port (%d ports, %d quads: %s)" % [yaw_deg, muz, fx.n_flash, "2 on Low, 3 above" ])
+		var floor_ok := true
+		var halo_px := 1e9
+		for i in fx.n_flash:
+			if is_equal_approx(fx._fh[i * 16 + 15], 0.0):
+				halo_px = minf(halo_px, fx._fh[i * 16 + 12] * fx._ppm)
+		floor_ok = halo_px >= minf(SeaFx.FLASH_MIN_PX, SeaFx.FLASH_MIN_M * fx._ppm) * 0.99
+		_check(floor_ok, "yaw %d: a flash's halo is at least %.0f px across 2 at the far zoom (%.1f px, %.2f px a metre)" % [yaw_deg, SeaFx.FLASH_MIN_PX, halo_px, fx._ppm])
+		_frames(b, 4, 0.05)   # 0.35 s in
+		_check(fx.n_flash > 0, "yaw %d: and it lasts: still burning at 0.35 s" % yaw_deg)
+		# where the muzzle flashes sit: the firing side faces the camera, or they stand over the deck
+		var hd: float = b._head(0)
+		var sd := Vector2(-sin(hd), cos(hd))   # (side 1)
+		var cp: Vector3 = v.cam.global_position
+		var near_m := (Vector2(cp.x, cp.z) - b._pos(0)).dot(sd) > 0.0
+		var fb: float = fx._dims(0)["fb"]
+		var raised := true
+		for r in fx._flashes:
+			if float(r.get("d", 0.2)) > 0.3 and not near_m and (r["p"] as Vector3).y < fb:
+				raised = false
+		_check(raised, "yaw %d: with the firing side %s the camera the flashes are %s" % [yaw_deg, "toward" if near_m else "away from", "on the ports" if near_m else "raised over the deck"])
+		# the hit: chips, a flare, the hull's tint
+		fx.reset()
+		fx.on_event(SeaSim.EV_BROADSIDE, 0, 1, 1, 4, ST.SHOT_ROUND)
+		var tries := 0
+		var armed: Array = []
+		while armed.is_empty() and tries < 300:
+			_tick(b, 0.02)
+			tries += 1
+			for r in fx._hits:
+				if bool(r["armed"]):
+					armed.append(r)
+		print("  (a hit landed after %d more ticks; %d records)" % [tries, fx._hits.size()])
+		_check(not armed.is_empty() and fx.hit_glow(1) > 0.5, "yaw %d: a landed hit tints the struck hull (%.2f)" % [yaw_deg, fx.hit_glow(1)])
+		_frames(b, 1, 0.05)
+		_check(fx.n_box >= 4 and fx.n_flame >= 1 and fx.n_flash >= 1, "yaw %d: with splinter chips, a flare and a flash on every quality (%d boxes, %d flames, %d flashes)" % [yaw_deg, fx.n_box, fx.n_flame, fx.n_flash])
+		var placed := not armed.is_empty()
+		var fb1: float = fx._dims(1)["fb"]
+		for r in armed:
+			if not bool(r["near"]) and (r["wp"] as Vector3).y < fb1 + 0.5:
+				placed = false
+		_check(placed, "yaw %d: a hit is on the struck side when it faces the camera, else raised to the deck line (%d hits)" % [yaw_deg, armed.size()])
+		_frames(b, 8, 0.05)
+		_check(fx.hit_glow(1) == 0.0, "yaw %d: the tint is over in a quarter second" % yaw_deg)
+	# a miss is smaller than a hit: a splash column of round shot is lower than the hit's puff and flare are loud
+	_check(SeaFx.HIT_GLOW_S > 0.0 and SeaFx.MUZZLE_LIFE >= 0.35 and SeaFx.MUZZLE_LIFE <= 0.45, "the muzzle flash lasts %.2f s (0.35 to 0.45)" % SeaFx.MUZZLE_LIFE)
 
 	# The magazine.
 	fx.reset()

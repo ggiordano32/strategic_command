@@ -149,3 +149,103 @@ func lines_of(sea, s: int) -> Array:
 					w += " Her crew is down to a third: she may be taken."
 				out.append(w)
 	return out
+
+
+# ------------------------------------------------------------------------------------------------ the ship bars' glyphs
+## (2026-11-16, docs/design/ui.md "Ship bars explain themselves") One glyph, one colour and one sentence for each quantity a bar
+## shows, the same over the ship, on her card, in the Key and in the Ship book: hull (a hull's cross-section), rigging (a sail),
+## crew (a head under a hat), guns (a cannon; the card writes P or S beside it), morale (a flag). Drawn in code on a dark disc
+## the way the status marks above are, no texture.
+
+const BAR_KINDS := ["hull", "rig", "crew", "guns", "mor"]
+const COL_RIG := Color(0.93, 0.87, 0.66)        # sail cloth
+const COL_CREW := Color(0.6, 0.75, 1.0)
+const COL_GUN_LOADED := Color(1.0, 0.85, 0.4)
+const COL_GUN_RELOAD := Color(0.62, 0.56, 0.42)
+const COL_MORALE := Color(0.95, 0.6, 0.74)
+const COL_KEY := Color(0.04, 0.03, 0.02, 0.92)   # the keyline round every bar
+
+
+## The colour of a bar: hull by its fraction (green above half, amber above a quarter, red below), the rest one each.
+static func bar_col(kind: String, frac := 1.0, loaded := true) -> Color:
+	match kind:
+		"hull":
+			return Color(0.45, 0.85, 0.4) if frac > 0.5 else (Color(0.95, 0.7, 0.25) if frac > 0.25 else Color(0.95, 0.3, 0.25))
+		"rig":
+			return COL_RIG
+		"crew":
+			return COL_CREW
+		"guns":
+			return COL_GUN_LOADED if loaded else COL_GUN_RELOAD
+		"mor":
+			return COL_MORALE
+	return Color.WHITE
+
+
+## A bar: a dark keyline, a dark trough, the fill. `r` is the bar itself (the keyline is drawn 1 px outside it).
+static func draw_bar(ci: CanvasItem, r: Rect2, frac: float, col: Color) -> void:
+	ci.draw_rect(r.grow(1.0), COL_KEY)
+	ci.draw_rect(r, Color(0.0, 0.0, 0.0, 0.62))
+	var w := r.size.x * clampf(frac, 0.0, 1.0)
+	if w > 0.0:
+		ci.draw_rect(Rect2(r.position, Vector2(maxf(w, 1.0) if frac > 0.0 else 0.0, r.size.y)), col)
+
+
+## A glyph of diameter d centred at c, in colour col, on a dark disc.
+static func draw_glyph(ci: CanvasItem, kind: String, c: Vector2, d: float, col: Color = Color.WHITE) -> void:
+	var r := d * 0.5
+	ci.draw_circle(c, r * 1.1, COL_KEY)
+	ci.draw_circle(c, r, Color(col.darkened(0.72), 0.96))
+	var lw := maxf(1.0, r * 0.2)
+	match kind:
+		"hull":
+			# a cross-section: the bowl of the hull with a deck line and a plank seam
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.78, -r * 0.2), c + Vector2(r * 0.78, -r * 0.2),
+				c + Vector2(r * 0.46, r * 0.6), c + Vector2(-r * 0.46, r * 0.6)]), col)
+			ci.draw_line(c + Vector2(-r * 0.62, r * 0.18), c + Vector2(r * 0.62, r * 0.18), col.darkened(0.6), maxf(0.8, r * 0.12))
+			ci.draw_line(c + Vector2(-r * 0.78, -r * 0.2), c + Vector2(r * 0.78, -r * 0.2), col.lightened(0.3), lw)
+		"rig":
+			# a mast with a bellied square sail under its yard
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.55, -r * 0.62), c + Vector2(r * 0.55, -r * 0.62),
+				c + Vector2(r * 0.62, r * 0.05), c + Vector2(r * 0.42, r * 0.4), c + Vector2(-r * 0.42, r * 0.4), c + Vector2(-r * 0.62, r * 0.05)]), col)
+			ci.draw_line(c + Vector2(0, -r * 0.88), c + Vector2(0, r * 0.82), col.lightened(0.25), lw)
+			ci.draw_line(c + Vector2(-r * 0.72, -r * 0.62), c + Vector2(r * 0.72, -r * 0.62), col.lightened(0.25), lw)
+		"crew":
+			# a head under a tricorn hat, and the shoulders
+			ci.draw_circle(c + Vector2(0, -r * 0.12), r * 0.3, col)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.62, r * 0.78), c + Vector2(-r * 0.5, r * 0.32),
+				c + Vector2(0, r * 0.2), c + Vector2(r * 0.5, r * 0.32), c + Vector2(r * 0.62, r * 0.78)]), col)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.7, -r * 0.3), c + Vector2(0, -r * 0.88), c + Vector2(r * 0.7, -r * 0.3)]), col.lightened(0.2))
+		"guns":
+			# a cannon: the barrel on its carriage, a wheel under it
+			ci.draw_line(c + Vector2(-r * 0.7, r * 0.05), c + Vector2(r * 0.72, -r * 0.2), col, maxf(1.6, r * 0.55))
+			ci.draw_circle(c + Vector2(-r * 0.7, r * 0.05), r * 0.3, col)
+			ci.draw_circle(c + Vector2(-r * 0.12, r * 0.55), r * 0.3, col.lightened(0.15))
+			ci.draw_circle(c + Vector2(-r * 0.12, r * 0.55), r * 0.1, col.darkened(0.7))
+		"mor":
+			# a flag flying: the staff and a swallow-tailed pennant
+			ci.draw_line(c + Vector2(-r * 0.5, -r * 0.82), c + Vector2(-r * 0.5, r * 0.82), col.lightened(0.2), lw)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.5, -r * 0.78), c + Vector2(r * 0.78, -r * 0.5),
+				c + Vector2(r * 0.3, -r * 0.2), c + Vector2(r * 0.78, r * 0.1), c + Vector2(-r * 0.5, 0.0)]), col)
+
+
+## Morale as a fraction of the full line (the sim's s_mor starts at 100 and a ship strikes when it is gone).
+static func morale_frac(sea, s: int) -> float:
+	return clampf(float(sea.s_mor[s]) / 100.0, 0.0, 1.0)
+
+
+## The plate's one line for a bar of ship s (the number as well as the words). side: 0 port, 1 starboard (guns).
+static func bar_line(sea, s: int, kind: String, side := 0) -> String:
+	match kind:
+		"hull":
+			return "Hull %d of %d: she sinks at nothing." % [sea.s_hull[s], sea.s_hull0[s]]
+		"rig":
+			return "Rigging %d %%: torn sails slow her." % (100 * sea.s_rig[s] / maxi(sea.s_rig0[s], 1))
+		"crew":
+			return "Crew %d of %d: guns, sails and boarding need hands." % [sea.s_crew[s], sea.s_crew0[s]]
+		"guns":
+			var rl: int = sea.s_rl[s * 2 + side]
+			return "%s guns: %s." % ["Port" if side == 0 else "Starboard", "loaded" if rl == 0 else "reloading"]
+		"mor":
+			return "Morale %d %%: when it breaks she strikes." % clampi(sea.s_mor[s], 0, 150)
+	return ""
