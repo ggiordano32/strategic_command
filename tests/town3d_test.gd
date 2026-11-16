@@ -11,6 +11,7 @@ extends SceneTree
 ##    each landmark row's card code in the kit's 3D rows is 0 (main before 2026-11-16 left them all, view3d._hide_cards)
 
 const BattleKit := preload("res://game/battlekit.gd")
+const Dress3D := preload("res://game/dress3d.gd")
 const Battle := preload("res://game/battle.gd")
 const BoardView := preload("res://game/board_view.gd")
 const ConfirmOrders := preload("res://game/confirm_orders.gd")
@@ -77,6 +78,8 @@ func _count() -> Dictionary:
 				continue
 			var nm: String = KitAtlas.NAMES[k.i_piece[i]]
 			if km["town"] and Town3D.has(nm):
+				if nm == "well" and Dress3D.well_replaced(k, i, battle.sim):
+					continue   # (High: the dressing draws the plaza's well, not the town model's row)
 				want[nm] = int(want.get(nm, 0)) + 1
 		for key in km["mmis"]:
 			var n: int = (km["mmis"][key] as MultiMeshInstance3D).multimesh.instance_count
@@ -182,6 +185,17 @@ func _nation_town(key: String, label: String, want_pfx: String) -> Dictionary:
 			plain_with_set.append(k2)
 	_check(bad_key == 0 and d.size() > 5, "%s: every drawn key exists in the pack (%d keys)" % [label, d.size()])
 	return {"pfx": pfx, "drawn": d, "plain": plain_with_set}
+
+
+## The plaza wells of the open battle that the dressing draws instead of the town model (High, Spanish-built towns).
+func _wells_replaced() -> int:
+	var n := 0
+	for km in battle.view3d.kit_meshes:
+		var k = km["kit"]
+		for i in km["inst"]:
+			if KitAtlas.NAMES[k.i_piece[i]] == "well" and Dress3D.well_replaced(k, i, battle.sim):
+				n += 1
+	return n
 
 
 ## Fit scales of the last fill stay inside the clamps (houses 0.85 .. 1.2, civic pieces 0.85 .. 1.35).
@@ -409,7 +423,8 @@ func _run() -> void:
 		tot2 += int(po["drawn"][k2])
 		if str(k2).begins_with("en_"):
 			n_en2 += int(po["drawn"][k2])
-	_check(n_en2 == 0 and tot2 == en_total, "port_royal with the switch off: the Spanish keys (%d instances, same count as with the set: %d)" % [tot2, en_total])
+	var wr := _wells_replaced()   # (High: the Spanish set's plaza piece is the dressing's, the English town keeps the well model)
+	_check(n_en2 == 0 and tot2 + wr == en_total, "port_royal with the switch off: the Spanish keys (%d instances + %d plaza wells the dressing draws, same count as with the set: %d)" % [tot2, wr, en_total])
 	_decks_ok("port_royal switch off")
 	Town3D.force_nation_off = false
 	Town3D.reset()

@@ -19,7 +19,7 @@ func _initialize() -> void:
 		if s.begins_with("--"):
 			var kv := s.substr(2).split("=", true, 1)
 			A[kv[0]] = kv[1] if kv.size() > 1 else "1"
-	BoardView.force = "3d"
+	BoardView.force = str(A.get("view", "3d"))   # (--view=top|oblique: the 2D views, to prove a 3D-only change leaves them alone)
 	if A.has("notown"):
 		preload("res://game/town3d.gd").force_off = true
 	_run.call_deferred()
@@ -159,7 +159,7 @@ func _run() -> void:
 					for j in mm.instance_count:
 						print("FIND ", key, " ", mm.get_instance_transform(j).origin)
 	var kt := 0
-	for km in b.view3d.kit_meshes:
+	for km in (b.view3d.kit_meshes if b.view3d != null else []):
 		for key in km["mmis"]:
 			var mm2: MultiMesh = (km["mmis"][key] as MultiMeshInstance3D).multimesh
 			kt += mm2.instance_count * (mm2.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_INDEX].size() / 3

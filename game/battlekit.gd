@@ -35,6 +35,7 @@ const SHADER_STRIP := preload("res://game/battlekit_strip.gdshader")
 const BoardView := preload("res://game/board_view.gd")
 const KitOb := preload("res://game/kit_ob.gd")
 const Fort3D := preload("res://game/fort3d.gd")
+const Town3D := preload("res://game/town3d.gd")
 ## The oblique view (tabletop pass 3, game/board_view.gd): every piece stands upright at its place (the oblique kit
 ## sheet, game/kit_ob.gd, when present: each piece rendered once at 40 degrees, its anchor on the ground at the
 ## footprint's centre; else the top-down piece stood up with its lower edge at the footprint's centre), the walls of
@@ -185,6 +186,8 @@ var ob_regate := false              # a gate changed state: the oblique rows aga
 var _gate_rows: Array = []          # per gate: [first wall row, rows] of its mesh in the oblique view
 var _sq_inst := {}                  # a stone square tower's instance -> [x, y, r, angle] (the oblique view builds it as rows)
 var _timber := false
+var wm_inst := {}                   # a wall tower drawn as a model (game/walls3d.gd): its instance -> true (no rows, no kit mesh)
+var _wm_towers: Array = []          # those towers: [x, y, r, angle, key, the sim's tower (-1 none)]
 var _mm: MultiMesh
 var _mmi: MultiMeshInstance2D
 var _mm_a: MultiMesh                # the instances before strip_at (_mm holds those from strip_at on)
@@ -382,6 +385,8 @@ func _build_instances() -> void:
 	# Gates over the wall, then the towers over everything.
 	_gate_inst.resize(0)
 	_sq_inst.clear()
+	wm_inst.clear()
+	_wm_towers.clear()
 	var gates: Array = lay["gates"]
 	for g in gates.size():
 		var gd: Dictionary = gates[g]
@@ -829,6 +834,59 @@ func _tower(tw: Array, q: int, hs: float) -> void:
 	_cur_bld = keep_bld
 
 
+## The wall models (game/walls3d.gd): the 3D view of a Rome-pack or native ring (not a West fort's, which is Fort3D's), a stone ring, the
+## pack's models and not Graphics Low or `--no-walls3d`.
+func _wm_on() -> bool:
+	return BoardView.v3d and not _timber and int(lay.get("west", 0)) == 0 and culture <= 3 and CData.pack == "rome" and Town3D.walls_on()
+
+
+## (A West-pack town's stone ring, a walls-3 Castrum plan on a Spanish town, keeps the old rows: Rome's period, not the West's.)
+## The gate fronts are drawn: the same, and a palisade of any culture or pack (its one front).
+func _wm_gates_on() -> bool:
+	return BoardView.v3d and int(lay.get("west", 0)) == 0 and (_timber or (culture <= 3 and CData.pack == "rome")) and Town3D.walls_on()
+
+
+## A stone tower's model key by the town's culture (square: Punic or Roman; round: Celtic or Greek).
+func _wm_tower_key(sq: bool) -> String:
+	if sq:
+		return "tw_sq_pu" if culture == 2 else "tw_sq_ro"
+	return "tw_rd_ce" if culture == 3 else "tw_rd_gr"
+
+
+## The tower being added is drawn as a model: its instance is noted (the rows and the kit's mesh leave it out).
+func _wm_note(pos: Vector2, r: float, ang: float, sq: bool, tw: Array) -> void:
+	if not _wm_on():
+		return
+	wm_inst[i_piece.size()] = true
+	_wm_towers.append([pos.x, pos.y, r, ang, _wm_tower_key(sq), _sim_tower(tw)])
+
+
+## Where the wall models stand now (game/walls3d.gd): {"hm" the walk's height, "cul" the town's culture, "towers": [[x, y, r, yaw, key]]
+## for every tower not fallen, "gates": [[x, y, nx, ny, hw, key]] for every gate not broken, on the wall's outer face}; empty when
+## the models are off.
+func wall_marks() -> Dictionary:
+	if _rings.is_empty() or not _wm_gates_on():
+		return {}
+	var t: float = _rings[0][1]
+	var res := {"hm": float(_rings[0][2]), "cul": culture, "towers": [], "gates": []}
+	for w in _wm_towers:
+		if int(w[5]) >= 0 and _tower_down(int(w[5])):
+			continue
+		(res["towers"] as Array).append([w[0], w[1], w[2], w[3], w[4]])
+	var gates: Array = lay.get("gates", [])
+	for g in gates.size():
+		var st: int = sim.g_state[g] if g < sim.n_gates else BattleSim.GATE_CLOSED
+		if st == BattleSim.GATE_BROKEN:
+			continue
+		var gd: Dictionary = gates[g]
+		var ang := float(int(gd["dir"])) * TAU / 1024.0
+		var n := Vector2(cos(ang), sin(ang))
+		var o := Vector2(float(gd["x"]), float(gd["y"])) + n * t * 0.5
+		var key: String = "gt_pal" if _timber else str(["gt_ro", "gt_gr", "gt_pu", "gt_ce"][culture])
+		(res["gates"] as Array).append([o.x, o.y, n.x, n.y, float(int(gd.get("hw", 4))), key])
+	return res
+
+
 func _tower_add(tw: Array, q: int, hs: float, r: float, pos: Vector2) -> void:
 	if _timber:
 		var a := float((q * 37) % 100) * 0.0628
@@ -836,9 +894,11 @@ func _tower_add(tw: Array, q: int, hs: float, r: float, pos: Vector2) -> void:
 	elif tw.size() > 3 and int(tw[3]) != 0:
 		var ang := float(int(tw[4])) * TAU / 1024.0 if tw.size() > 4 else 0.0
 		_sq_inst[i_piece.size()] = [pos.x, pos.y, r, ang]
+		_wm_note(pos, r, ang, true, tw)
 		_add("tower_sq", pos, Vector2(cos(ang), sin(ang)), r / 6.1, r / 6.1, hs)
 	else:
 		var a2 := float((q * 37) % 100) * 0.0628
+		_wm_note(pos, r, a2, false, tw)
 		_add("tower_round", pos, Vector2(cos(a2), sin(a2)), r / 6.4, r / 6.4, hs)
 
 
@@ -1359,7 +1419,7 @@ func _ob_walls() -> void:
 		_ob_gate_rows(float(_rings[0][1]), float(_rings[0][2]))
 		for q in _sq_inst:
 			var sqt: Array = _sq_inst[q]
-			if not _ob_is_mesh(q) or fallen(q):
+			if not _ob_is_mesh(q) or fallen(q) or wm_inst.has(q):
 				continue
 			_ob_sqtower(Vector2(float(sqt[0]), float(sqt[1])), float(sqt[2]), float(sqt[3]), float(_rings[0][2]))
 	if not _rings.is_empty() and _ob_drums_on():

@@ -60,6 +60,7 @@ const Fx3D := preload("res://game/fx3d.gd")
 const Camp3D := preload("res://game/camp3d.gd")
 const Siege3D := preload("res://game/siege3d.gd")
 const Fort3D := preload("res://game/fort3d.gd")
+const Walls3D := preload("res://game/walls3d.gd")
 const Plants3D := preload("res://game/plants3d.gd")
 const Dress3D := preload("res://game/dress3d.gd")
 const Weather3D := preload("res://game/weather3d.gd")
@@ -133,6 +134,7 @@ var fx: Node3D                   # the flashes and the smoke (game/fx3d.gd)
 var camp: Node3D                 # a fortified camp's breastwork, tents and fires (game/camp3d.gd), or null
 var wx: Node3D                   # the weather: rain / snow volume, the lamp and the fog, the lightning (game/weather3d.gd)
 var gear_mi: MeshInstance3D
+var walls: Node3D                # the rings' wall towers and gate fronts as models (game/walls3d.gd), or null
 var fort: Node3D                 # a West fort's garitas, gate and flag as models (game/fort3d.gd), or null
 var plants: Node3D               # the plants as models (game/plants3d.gd), or null (then the cards draw)
 var dress: Node3D                # the West towns' and forts' dressing (game/dress3d.gd), or null
@@ -522,6 +524,7 @@ func _build_kits() -> void:
 	else:
 		sg.queue_free()
 	_build_fort()
+	_build_walls()
 	refresh_kit(true)
 
 
@@ -540,6 +543,23 @@ func _build_fort() -> void:
 		mesh_mats.append(mat)
 	else:
 		ft.queue_free()
+
+
+## The rings' wall towers and gate fronts (game/walls3d.gd; the town's models, material and light as the fort's).
+func _build_walls() -> void:
+	if kits.is_empty() or not Town3D.walls_on():
+		return
+	var mat := ShaderMaterial.new()
+	mat.shader = Town3D.SHADER
+	copy_params(((kits[0][1] as MultiMeshInstance3D).material_override as ShaderMaterial), mat)
+	mat.set_shader_parameter("kit_tex", Town3D.tex)
+	var w := Walls3D.new()
+	add_child(w)
+	if w.setup(self, mat):
+		walls = w
+		mesh_mats.append(mat)
+	else:
+		w.queue_free()
 
 
 ## The kit's rows again when they changed (a gate's state, a fallen house, a breach) or when the camera's yaw crossed into another
@@ -562,6 +582,8 @@ func refresh_kit(force := false) -> void:
 			_fill_meshes(km)
 	if fort != null:
 		fort.update(force)
+	if walls != null:
+		walls.update(force)
 	if siege != null:
 		siege.update(force)   # (the models: the boxes' mesh stays empty)
 		if gear_mi.mesh != null:
@@ -641,8 +663,8 @@ func _fill_meshes(km: Dictionary) -> void:
 	if not kit_meshes.is_empty() and km == kit_meshes[0]:
 		town_fit_log.clear()
 	for i in km["inst"]:
-		if k.fallen(i):
-			continue
+		if k.fallen(i) or k.wm_inst.has(i):
+			continue   # (a tower drawn as a wall model, game/walls3d.gd, is not drawn here)
 		var nm: String = KitAtlas.NAMES[k.i_piece[i]]
 		var e: Vector2 = k.i_e[i]
 		if km["tmat"] != null and ROCK_KEYS.has(nm) and Town3D.rocks_on():
@@ -1427,6 +1449,8 @@ func set_shadows(on: bool) -> void:
 		siege.set_shadows(on)
 	if fort != null:
 		fort.set_shadows(on)
+	if walls != null:
+		walls.set_shadows(on)
 	if terrain_mat != null:
 		terrain_mat.set_shader_parameter("fake_lamp", 0.0 if on else 1.0)
 

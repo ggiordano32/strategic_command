@@ -4262,7 +4262,7 @@ def tower_sq(m, hs=6.1, style="ro"):
     pu = style == "pu"
     th, sill, mh, mw, nm = 0.75, 0.6, 1.3 if not pu else 1.5, 1.5, 5
     walls4(m, -hs, hs, -hs, hs, -TW_DEEP, 0.0, "stone")
-    flat(m, -hs + th, hs - th, -hs + th, hs - th, -0.01, "stone_dk", True, size=(2.4, 2.4))
+    flat(m, -hs + th, hs - th, -hs + th, hs - th, -0.01, "stone", True, size=(3.0, 3.0))   # (the walk's own stone: the view tints it with the wall)
     if pu:                                                    # limewashed above a band of blue under the deck
         walls4(m, -hs - 0.03, hs + 0.03, -hs - 0.03, hs + 0.03, -1.9, -0.45, "white")
         ring4(m, hs + 0.07, hs - 0.02, -2.2, -1.9, "water")
@@ -4304,7 +4304,8 @@ def tower_rd(m, R=5.9, style="gr"):
                  (R * math.cos(t1), -0.5, R * math.sin(t1)), (R * math.cos(t0), -0.5, R * math.sin(t0))], reg, out=(0, -D / 2, 0))
         wall(m, (R * math.cos(t0), R * math.sin(t0)), (R * math.cos(t1), R * math.sin(t1)), -0.1, 0.0, reg, (0, 0, 0))
     lathe(m, (0, -D, 0), [(R, D - 0.5), (R + 0.14, D - 0.45), (R + 0.14, D - 0.16), (R, D - 0.1)], n, "wood_dk" if ce else "stone_dk", rep=n)
-    lathe(m, (0, 0, 0), [(R - th, -0.02), (0.0, -0.01)], n, "stone_dk")
+    fill(m, [((R - th + 0.05) * math.cos(math.tau * k / n), -0.01, (R - th + 0.05) * math.sin(math.tau * k / n)) for k in range(n)], "stone",
+         out=(0, -5, 0), size=(3.0, 3.0))
     if ce:
         lathe(m, (0, 0, 0), [(R, 0.0), (R, 1.35), (R - 0.22, 1.35), (R - 0.22, 0.0)], n, "wood", rep=8)
         for k in range(n):
@@ -4359,12 +4360,12 @@ def gate_ro(m):                 # a Roman gate front: an arch between engaged co
     for sx in (-1, 1):
         box(m, min(sx * hw, sx * (hw + 1.35)), max(sx * hw, sx * (hw + 1.35)), -SKIRT, 5.6, -0.5, 0.0, "stone")
         box(m, sx * (hw + 0.68) - 0.55, sx * (hw + 0.68) + 0.55, -SKIRT, 0.9, -1.2, -0.5, "stone_dk")
-        column(m, sx * (hw + 0.68), -0.85, 0.9, 4.3, r=0.34, reg="white")
-        box(m, sx * (hw + 0.68) - 0.5, sx * (hw + 0.68) + 0.5, 5.2, 5.6, -1.25, -0.5, "white")
+        column(m, sx * (hw + 0.68), -0.85, 0.9, 4.3, r=0.34, reg="render")
+        box(m, sx * (hw + 0.68) - 0.5, sx * (hw + 0.68) + 0.5, 5.2, 5.6, -1.25, -0.5, "render")
     arch_front(m, hw, 2.6, 2.0, 0.38, 5.6)
-    box(m, -hw - 1.5, hw + 1.5, 5.6, 5.95, -0.72, 0.0, "white")
+    box(m, -hw - 1.5, hw + 1.5, 5.6, 5.95, -0.72, 0.0, "render")
     box(m, -hw - 1.35, hw + 1.35, 5.95, top, -0.5, 0.0, "stone")
-    decal(m, (0.0, 6.42, -0.5), 3.8, 0.62, FRONT, "white", 0.05)
+    decal(m, (0.0, 6.42, -0.5), 3.8, 0.62, FRONT, "render", 0.05)
     box(m, -hw - 1.45, hw + 1.45, top - 0.14, top, -0.6, 0.0, "stone_dk")
 
 

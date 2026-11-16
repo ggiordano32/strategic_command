@@ -21,12 +21,15 @@ const NATION_PREFIX := {"england": "en_", "france": "fr_", "dutch": "nl_", "bret
 const NATIVE_PREFIX := {"itza": "it_", "miskito": "mi_"}
 ## The Rome pack's towns by the builder culture of the building (the kit's i_cul: LATIN 0, GREEK 1, PUNIC 2, CELTIC 3).
 const CULTURE_PREFIX := ["ro_", "gr_", "pu_", "ce_"]
+## The wall pieces: square towers (Roman, Punic), round drums (Greek, Gallic), the gate fronts and the palisade's.
+const WALL_KEYS := ["tw_sq_ro", "tw_sq_pu", "tw_rd_gr", "tw_rd_ce", "gt_ro", "gt_gr", "gt_pu", "gt_ce", "gt_pal"]
 ## Landmark and civic pieces whose plain key is drawn in any town of the culture rule (they have no Spanish twin).
 const LANDMARKS := ["lm_acropolis", "lm_byrsa", "lm_cothon", "lm_euryalus", "lm_greek_temple", "cv_itza_temple", "cv_maya_pyramid"]
 
 static var force_off := false   # (a test's switch)
 static var force_culture_off := false   # (a test's switch: Rome-pack and native towns draw the old meshes)
 static var force_rocks_off := false   # (a test's switch: the outcrops draw the old kit's rock pieces)
+static var force_walls_off := false   # (a test's switch: the rings draw the old towers and bare gates)
 static var force_nation_off := false   # (a test's switch: every town draws the Spanish set)
 static var _pfx_cache := {}     # "pack:seed" -> prefix
 static var _done := false
@@ -87,6 +90,23 @@ static func rocks_on() -> bool:
 				if kv == "rocks3d=0":
 					return false
 	return has("rk_a") and has("rk_b") and has("rk_c")
+
+
+## The wall towers and gate fronts (game/walls3d.gd, 2026-11-16): the town models' gate, and not Graphics Low; `--no-walls3d` /
+## `?walls3d=0` (a testing aid: the old rows and meshes).
+static func walls_on() -> bool:
+	if force_walls_off or Quality.is_low() or not ok() or "--no-walls3d" in OS.get_cmdline_user_args():
+		return false
+	if OS.has_feature("web"):
+		var q = JavaScriptBridge.eval("window.location.search", true)
+		if q is String:
+			for kv in (q as String).trim_prefix("?").split("&"):
+				if kv == "walls3d=0":
+					return false
+	for k in WALL_KEYS:
+		if not has(k):
+			return false
+	return true
 
 
 ## `--no-culture3d` / `?culture3d=0` (a testing aid: the Rome pack's and the native towns draw the old kit's meshes).
