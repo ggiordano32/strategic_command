@@ -1,0 +1,229 @@
+extends SceneTree
+## The towns' models in the 3D battle view (game/town3d.gd, view3d.gd _town_row; docs/design/art_pipeline.md "Town models in the
+## 3D view"): windowed.  godot --path . --script res://tests/town3d_test.gd   (RESULT: PASS / FAIL)
+##  - a West town draws every placed piece that has a model as an instance of it (counts per piece match), never also the old mesh
+##  - a Rome town and a native town draw no new model
+##  - Town3D.force_off (then reset) brings the old meshes back
+##  - the palette and the variant of an instance are stable over two rebuilds and three yaws; y scale is 1.0 on every instance
+##  - variants are used (more than one house_hip_s variant appears when a town has 6 or more)
+
+const Battle := preload("res://game/battle.gd")
+const BoardView := preload("res://game/board_view.gd")
+const ConfirmOrders := preload("res://game/confirm_orders.gd")
+const UiScale := preload("res://game/ui_scale.gd")
+const Kit3D := preload("res://game/kit3d.gd")
+const KitAtlas := preload("res://game/battlekit_atlas.gd")
+const Town3D := preload("res://game/town3d.gd")
+const View3D := preload("res://game/view3d.gd")
+
+var ok := true
+var battle: Battle
+
+
+func _check(c: bool, what: String) -> void:
+	print(("PASS " if c else "FAIL ") + what)
+	if not c:
+		ok = false
+
+
+func _initialize() -> void:
+	UiScale.load_settings()
+	ConfirmOrders.force = "off"
+	BoardView.force = "3d"
+	_run.call_deferred()
+
+
+func _f(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func _open(sc: String) -> void:
+	if battle != null:
+		battle.queue_free()
+		await _f(2)
+	battle = Battle.new()
+	battle.scenario_id = sc
+	battle.seed_value = 7
+	battle.dive = false
+	root.add_child(battle)
+	await _f(4)
+
+
+func _base(nm: String) -> String:
+	return nm.get_slice(".", 0)
+
+
+## piece -> instances: [placed pieces with a model, new-model instances by base piece, old-mesh instances by piece]
+func _count() -> Dictionary:
+	var want := {}
+	var got_new := {}
+	var got_old := {}
+	for km in battle.view3d.kit_meshes:
+		var k = km["kit"]
+		for i in km["inst"]:
+			if k.fallen(i):
+				continue
+			var nm: String = KitAtlas.NAMES[k.i_piece[i]]
+			if km["town"] and Town3D.has(nm):
+				want[nm] = int(want.get(nm, 0)) + 1
+		for key in km["mmis"]:
+			var n: int = (km["mmis"][key] as MultiMeshInstance3D).multimesh.instance_count
+			if str(key).begins_with(View3D.TOWN_KEY):
+				var b := _base(str(key).substr(View3D.TOWN_KEY.length()))
+				got_new[b] = int(got_new.get(b, 0)) + n
+			else:
+				got_old[str(key)] = int(got_old.get(str(key), 0)) + n
+	return {"want": want, "new": got_new, "old": got_old}
+
+
+## "mesh@x,z:culture" of every new instance (a set's lines, sorted), and the worst y scale.
+func _snap() -> Array:
+	var lines: Array = []
+	var worst := 0.0
+	for km in battle.view3d.kit_meshes:
+		for key in km["mmis"]:
+			if not str(key).begins_with(View3D.TOWN_KEY):
+				continue
+			var mm: MultiMesh = (km["mmis"][key] as MultiMeshInstance3D).multimesh
+			for j in mm.instance_count:
+				var t := mm.get_instance_transform(j)
+				worst = maxf(worst, absf(t.basis.y.length() - 1.0))
+				lines.append("%s@%.2f,%.2f:%d" % [key, t.origin.x, t.origin.z, int(mm.get_instance_custom_data(j).r)])
+	lines.sort()
+	return [lines, worst]
+
+
+func _run() -> void:
+	await _f(3)
+	_check(Town3D.ok(), "the town models load")
+	await _open("west_town")
+	var c := _count()
+	var want: Dictionary = c["want"]
+	var n_want := 0
+	var same := true
+	for nm in want:
+		n_want += int(want[nm])
+		if int(c["new"].get(nm, 0)) != int(want[nm]):
+			same = false
+		if c["old"].has(nm):
+			same = false
+	print("west_town new models: ", c["new"], " old meshes: ", c["old"])
+	_check(n_want > 50 and same, "west_town: every placed piece with a model draws as it (%d instances, counts per piece match, no old mesh of them)" % n_want)
+	# colour and variant stable across rebuilds and yaws
+	var s0 := _snap()
+	_check((s0[0] as Array).size() == n_want, "west_town: %d new instances" % (s0[0] as Array).size())
+	_check(float(s0[1]) < 0.0001, "west_town: y scale 1.0 on every new instance (worst %.5f)" % float(s0[1]))
+	var stable := true
+	for yaw in [0.0, 37.0, 120.0, 271.0]:
+		BoardView.set_view(deg_to_rad(yaw), 40.0)
+		battle.view3d.sync_camera()
+		battle.view3d.refresh_kit(true)
+		if _snap()[0] != s0[0]:
+			stable = false
+	battle.view3d.refresh_kit(true)
+	if _snap()[0] != s0[0]:
+		stable = false
+	_check(stable, "west_town: palette and variant of every instance stable over two rebuilds and four yaws")
+	BoardView.set_view(0.0, 40.0)
+	# palettes and variants spread
+	var cul := {}
+	var vars := {}
+	for line in s0[0]:
+		var key := str(line).get_slice("@", 0)
+		vars[key] = int(vars.get(key, 0)) + 1
+		if key.begins_with(View3D.TOWN_KEY + "house") or key.begins_with(View3D.TOWN_KEY + "shop") or key.begins_with(View3D.TOWN_KEY + "tavern"):
+			var cc: String = str(line).rsplit(":", true, 1)[1]
+			cul[cc] = int(cul.get(cc, 0)) + 1
+	print("variant spread: ", vars, " palettes of houses: ", cul)
+	_check(cul.size() == 3, "west_town: houses take all three palettes (%s)" % str(cul))
+	# a piece with 6 or more instances and variants in the resource uses more than one of them
+	var per := {}
+	for key in vars:
+		var bs := _base(str(key).substr(View3D.TOWN_KEY.length()))
+		if not per.has(bs):
+			per[bs] = [0, 0]
+		per[bs][0] += int(vars[key])
+		per[bs][1] += 1
+	var checked := 0
+	for bs in per:
+		if per[bs][0] >= 6 and Town3D.variants(bs).size() >= 2:
+			checked += 1
+			_check(per[bs][1] > 1, "west_town: %s uses more than one variant (%d instances, %d variants)" % [bs, per[bs][0], per[bs][1]])
+	_check(checked > 0, "west_town: a piece with 6 or more instances and variants was checked (%d)" % checked)
+	var fl: Array = battle.view3d.town_fit_log
+	var fs := {}
+	var hit_lo := 0
+	var hit_hi := 0
+	for e in fl:
+		var b2 := _base(str(e[0]))
+		if not fs.has(b2):
+			fs[b2] = []
+		(fs[b2] as Array).append(float(e[1]))
+		if float(e[1]) <= View3D.TOWN_FIT_LO + 0.0001:
+			hit_lo += 1
+		elif float(e[1]) >= View3D.TOWN_FIT_HI - 0.0001:
+			hit_hi += 1
+	for b2 in fs:
+		var a2: Array = fs[b2]
+		var sm := 0.0
+		for v in a2:
+			sm += v
+		print("fit %s: n=%d mean %.2f min %.2f max %.2f" % [b2, a2.size(), sm / a2.size(), a2.min(), a2.max()])
+	print("fit: %d instances, %d at the 0.85 clamp, %d at the 1.2 clamp" % [fl.size(), hit_lo, hit_hi])
+	# held roofs: the men's deck is the sim's height (held_dm), not scaled with the lot
+	var BK := load("res://game/battlekit.gd")
+	var decks_ok := true
+	var n_decks := 0
+	var fall_k = null
+	var fall_b := -1
+	for km in battle.view3d.kit_meshes:
+		var k = km["kit"]
+		for i in km["inst"]:
+			var nm: String = KitAtlas.NAMES[k.i_piece[i]]
+			if km["town"] and k.i_bld[i] >= 0 and not k.fallen(i):
+				if BK.DECK_DM.has(nm):
+					n_decks += 1
+					if int(BK.held_dm.get(k.i_bld[i], -1)) != int(BK.DECK_DM[nm]):
+						decks_ok = false
+				if fall_b < 0 and nm.begins_with("house_gable") and k.i_bld[i] < k.sim.ob_state.size():
+					fall_k = k
+					fall_b = k.i_bld[i]
+	_check(n_decks > 10 and decks_ok, "west_town: %d held-roof pieces carry the sim's deck height in held_dm" % n_decks)
+	# a fallen house leaves the new model out
+	var before := 0
+	for key in s0[0]:
+		before += 1
+	if fall_k != null:
+		fall_k.sim.ob_state[fall_b] = 1
+		fall_k._rubble_changed()
+		battle.view3d.refresh_kit()
+		var after: int = (_snap()[0] as Array).size()
+		_check(after < before, "west_town: a fallen house's model is left out (%d -> %d instances)" % [before, after])
+	else:
+		_check(false, "west_town: a gable house to bring down")
+	# the fallback switch
+	Town3D.force_off = true
+	Town3D.reset()
+	await _open("west_town")
+	c = _count()
+	var any_new := 0
+	for key in c["new"]:
+		any_new += int(c["new"][key])
+	_check(any_new == 0 and int(c["old"].get("tavern", 0)) > 0, "west_town with force_off: the old meshes are back (old %s)" % str(c["old"]))
+	Town3D.force_off = false
+	Town3D.reset()
+	# Rome and native towns
+	for sc in ["siege_city", "tutorial_native"]:
+		await _open(sc)
+		c = _count()
+		var nn := 0
+		for key in c["new"]:
+			nn += int(c["new"][key])
+		var drawn := 0
+		for key in c["old"]:
+			drawn += int(c["old"][key])
+		print(sc, " old meshes: ", c["old"])
+		_check(nn == 0 and drawn > 0, "%s: no new model (old meshes %d)" % [sc, drawn])
+	print("RESULT: ", "PASS" if ok else "FAIL")
+	quit(0 if ok else 1)

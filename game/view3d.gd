@@ -53,6 +53,8 @@ const GroundPalette := preload("res://game/ground_palette.gd")
 const BattleLook := preload("res://game/battle_look.gd")
 const SoldierLayer := preload("res://game/soldier_layer.gd")
 const Kit3D := preload("res://game/kit3d.gd")
+const Town3D := preload("res://game/town3d.gd")
+const BattleKit := preload("res://game/battlekit.gd")
 const Fx3D := preload("res://game/fx3d.gd")
 const Camp3D := preload("res://game/camp3d.gd")
 const Siege3D := preload("res://game/siege3d.gd")
@@ -551,8 +553,17 @@ func _build_meshes(k, kmat: ShaderMaterial) -> void:
 			lms.append(lm)
 	if inst.is_empty() and lms.is_empty():
 		return
-	var km := {"kit": k, "mat": mat, "mmis": {}, "rev": -1, "inst": inst, "lm": lms}
+	var km := {"kit": k, "mat": mat, "mmis": {}, "rev": -1, "inst": inst, "lm": lms, "tmat": null, "town": false}
 	mesh_mats.append(mat)
+	if Town3D.ok() and not (k.lay.is_empty()) and int(k.lay.get("west", 0)) != 0:
+		# (a West town's pieces with a model of the new set: game/town3d.gd; the Rome pack's and the native towns' keep the kit's)
+		var tm := ShaderMaterial.new()
+		tm.shader = Town3D.SHADER
+		copy_params(kmat, tm)
+		tm.set_shader_parameter("kit_tex", Town3D.tex)
+		km["tmat"] = tm
+		km["town"] = true
+		mesh_mats.append(tm)
 	kit_meshes.append(km)
 
 
@@ -561,11 +572,16 @@ func _fill_meshes(km: Dictionary) -> void:
 	var k = km["kit"]
 	km["rev"] = k.ob_rev
 	var rows := {}    # piece -> PackedFloat32Array (16 floats an instance)
+	if not kit_meshes.is_empty() and km == kit_meshes[0]:
+		town_fit_log.clear()
 	for i in km["inst"]:
 		if k.fallen(i):
 			continue
 		var nm: String = KitAtlas.NAMES[k.i_piece[i]]
 		var e: Vector2 = k.i_e[i]
+		if km["town"] and Town3D.has(nm):
+			_town_row(rows, k, i, nm, e)
+			continue
 		if nm in DOOR_PIECES and _street_flip(k, i):
 			e = -e
 		var c := Kit3D.centre(nm)
@@ -586,13 +602,13 @@ func _fill_meshes(km: Dictionary) -> void:
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.use_custom_data = true
-			mm.mesh = Kit3D.mesh(nm)
+			mm.mesh = Town3D.mesh(nm.substr(TOWN_KEY.length())) if nm.begins_with(TOWN_KEY) else Kit3D.mesh(nm)
 			mm.custom_aabb = AABB(Vector3(-60.0, ground_lo - 20.0, -60.0), Vector3(field_m.x + 120.0, ground_hi - ground_lo + 140.0, field_m.y + 120.0))
 			mi = MultiMeshInstance3D.new()
 			mi.multimesh = mm
-			mi.material_override = km["mat"]
+			mi.material_override = km["tmat"] if nm.begins_with(TOWN_KEY) else km["mat"]
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			mi.name = "kit3d_" + nm
+			mi.name = ("town3d_" + nm.substr(TOWN_KEY.length())) if nm.begins_with(TOWN_KEY) else ("kit3d_" + nm)
 			add_child(mi)
 			mmis[nm] = mi
 		mi.multimesh.instance_count = buf.size() / 16
@@ -604,6 +620,73 @@ func _fill_meshes(km: Dictionary) -> void:
 	for e2 in kit_meshes:
 		for nm2 in e2["mmis"]:
 			mesh_instances += (e2["mmis"][nm2] as MultiMeshInstance3D).multimesh.instance_count
+
+
+const TOWN_KEY := "town:"   # (a row / MultiMesh key of a piece drawn as the new model)
+## Pieces laid end to end along a line (their length fits the run, not a lot): the new model is stretched along its length.
+const TOWN_TILED := ["lowwall", "pier", "stakes"]
+## Buildings that always take the town's own palette.
+const TOWN_OWN_PAL := ["church", "governor", "magazine", "warehouse"]
+const TOWN_PALS := [4, 6, 7]
+const TOWN_FIT_LO := 0.85
+const TOWN_FIT_HI := 1.2
+var town_fit_log: Array = []   # [piece, scale, clamped] of the last fill (a test's and the report's read)
+
+
+## The palette of building `i`: the town's own (the instance's culture) 60 %, each of the other two 20 %, by a stable hash of its
+## lot's place (never of the frame or the yaw); props and the civic pieces keep the town's.
+static func town_palette(nm: String, base: int, is_bld: bool, pos: Vector2) -> int:
+	if not is_bld or nm in TOWN_OWN_PAL or not base in TOWN_PALS:
+		return base
+	var h := absi(int(roundf(pos.x * 10.0)) * 73856093 ^ int(roundf(pos.y * 10.0)) * 19349663) % 100
+	if h < 60:
+		return base
+	var others: Array = []
+	for c in TOWN_PALS:
+		if c != base:
+			others.append(c)
+	return others[0] if h < 80 else others[1]
+
+
+## The model of building `nm` at a lot: one of Town3D.variants(nm) by a stable hash of the lot's place (another hash than the palette's).
+static func town_variant(nm: String, is_bld: bool, pos: Vector2) -> String:
+	if not is_bld:
+		return nm
+	var vs := Town3D.variants(nm)
+	if vs.size() < 2:
+		return nm
+	var h := absi((int(roundf(pos.x * 10.0)) * 668265263 + 374761393) ^ (int(roundf(pos.y * 10.0)) * 2246822519 + 3266489917)) / 7
+	return vs[h % vs.size()]
+
+
+## One instance of a new model: the old mesh's footprint (its bounds times the old scale) on the old place, the new model fitted
+## into it uniformly in x and z (0.85 .. 1.2), height 1.0 (the decks are the sim's), turned as the old mesh was.
+func _town_row(rows: Dictionary, k, i: int, nm: String, e: Vector2) -> void:
+	var old := Kit3D.mesh(nm).get_aabb() if Kit3D.has(nm) else AABB()
+	var is_bld := int(k.i_bld[i]) >= 0
+	var vn := town_variant(nm, is_bld, k.i_pos[i])
+	var nb := Town3D.box(vn)
+	var sx: float = k.i_sx[i]
+	var sy: float = k.i_sy[i]
+	var f := Vector2(-e.y, e.x)
+	var rx := 1.0
+	var rz := 1.0
+	if old.size.x > 0.1 and old.size.z > 0.1 and nb.size.x > 0.1 and nb.size.z > 0.1:
+		rx = old.size.x * sx / nb.size.x
+		rz = old.size.z * sy / nb.size.z
+	var s := clampf(minf(rx, rz), TOWN_FIT_LO, TOWN_FIT_HI)
+	var scx := s
+	if nm in TOWN_TILED:
+		scx = clampf(rx, 0.5, 2.0)
+	town_fit_log.append([vn, s, s != minf(rx, rz)])
+	var c := nb.position + nb.size * 0.5
+	var o: Vector2 = k.i_pos[i] - e * (c.x * scx) - f * (c.z * s)
+	if is_bld and BattleKit.DECK_DM.has(nm):
+		# (the men on a held roof stand at the sim's deck: the new model's deck is that height at y scale 1.0, where the old mesh's
+		# deck scaled with its lot's depth and held_dm followed it)
+		BattleKit.held_dm[int(k.i_bld[i])] = int(BattleKit.DECK_DM[nm])
+	var pal := town_palette(nm, int(k.i_cul[i]), is_bld, k.i_pos[i])
+	_mesh_row(rows, TOWN_KEY + vn, o, e, scx, s, 1.0, float(pal))
 
 
 ## One instance: the piece's origin `o` (m, the map), its right `e` (a unit vector on the map, y down), scales along its right,
