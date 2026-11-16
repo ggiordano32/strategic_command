@@ -5,8 +5,8 @@ extends SceneTree
 ##   godot --path . --script res://tests/dress3d_test.gd -- --quality=low      (Low at launch: draws none)
 ## Cartagena: yard items (1 .. 120), each footprint clear of buildings, streets, the plaza, flagged ground, walls and the yard plants
 ## by the rule, the same list when built twice, the plaza's piece one of the allowed models at the well's place and nothing else on
-## the plaza's open ground but benches against its kerb; a West fort: 2 .. 4 shot piles inside the ring and guns on the walk at the
-## bastions' tips only; Low and the switch draw none; a Rome-pack town draws none.
+## the plaza's open ground but benches against its kerb; a West fort: 2 .. 4 shot piles inside the ring and no ft_gun at all (the decorative
+## guns were removed 2026-11-16); Low and the switch draw none; a Rome-pack town draws none.
 
 const Battle := preload("res://game/battle.gd")
 const BoardView := preload("res://game/board_view.gd")
@@ -281,27 +281,18 @@ func _run() -> void:
 		var ring: PackedVector2Array = k._ring_pts(k._rings[0][0])
 		var shots := 0
 		var guns := 0
-		var bad_g := 0
 		var bad_s2 := 0
-		var sal: Array = k._fort_salients()
 		for it in d.items:
 			var kind := str(it[3])
 			if kind == "shot":
 				shots += 1
 				if not Geometry2D.is_point_in_polygon(it[1], ring):
 					bad_s2 += 1
-			elif kind == "gun":
+			elif str(it[0]) == "ft_gun":
 				guns += 1
-				var near := false
-				for s in sal:
-					if (s[4] as Vector2).distance_to(it[1]) < 9.0:
-						near = true
-				var kd: int = v.sim.obs_kind(int(it[1].x * 1024.0), int(it[1].y * 1024.0))
-				if not near or (kd != MapGen.C_WALK and kd != MapGen.C_TOWER):
-					bad_g += 1
 		print("FORT shots ", shots, " guns ", guns, " counts ", d.counts, " hidden ", d.items.map(func(x): return x[5]), " rub_n ", v.sim.rub_n)
 		_check(shots >= 2 and shots <= 4 and bad_s2 == 0, "a fort: 2 .. 4 shot piles inside the ring (%d)" % shots)
-		_check(guns > 0 and bad_g == 0, "guns only on the walk at the bastions' tips (%d guns, %d wrong)" % [guns, bad_g])
+		_check(guns == 0 and int(d.counts.get("ft_gun", 0)) == 0, "a fort places no ft_gun (%d)" % guns)
 		var gates: Array = k.lay.get("gates", [])
 		var near_gate := 0
 		for it in d.items:
@@ -310,15 +301,16 @@ func _run() -> void:
 					if (it[1] as Vector2).distance_to(Vector2(float(g["x"]), float(g["y"]))) < 8.0:
 						near_gate += 1
 		_check(near_gate == 0, "no shot pile within 8 m of a gate")
-		# Rubble hides: a breach over a gun's cell leaves it out.
+		# Rubble hides: a breach over a shot pile's cell leaves it out.
 		var gi := -1
 		for i in d.items.size():
-			if str(d.items[i][3]) == "gun":
+			if str(d.items[i][3]) == "shot":
 				gi = i
 				break
+		_check(gi >= 0, "a shot pile to test rubble on")
 		if gi >= 0:
 			var gp: Vector2 = d.items[gi][1]
-			var before: int = d.counts["ft_gun"]
+			var before: int = d.counts["ft_shot"]
 			var obs: PackedByteArray = v.sim.obs
 			var cx := int(gp.x / 2.0)
 			var cy := int(gp.y / 2.0)
@@ -327,7 +319,7 @@ func _run() -> void:
 			obs[cy * v.sim.ob_w + cx] = MapGen.C_RUBBLE
 			v.sim.obs = obs
 			d._write()
-			_check(int(d.counts["ft_gun"]) == before - 1, "a gun over rubble is not drawn (%d -> %d)" % [before, d.counts["ft_gun"]])
+			_check(int(d.counts["ft_shot"]) == before - 1, "a shot pile over rubble is not drawn (%d -> %d)" % [before, d.counts["ft_shot"]])
 			obs[cy * v.sim.ob_w + cx] = old
 			v.sim.rub_n = 0
 			v.sim.obs = obs

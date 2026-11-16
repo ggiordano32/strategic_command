@@ -8,8 +8,8 @@ extends Node3D
 ##   plaza    the plaza's centre piece in place of the well (view3d skips the kit's well when `well_replaced`): well, pz_rollo or
 ##            pz_cross by a hash of the town (pz_fountain only where the sim blocks its whole footprint: never so far), and up to
 ##            four pz_bench against the kerb inside, away from the streets
-##   forts    ft_shot piles on the parade inside the ring, ft_gun on the bastions' tops (the sharpest salients, two each, on the walk
-##            1.4 m behind the parapet), both hidden over rubble
+##   forts    ft_shot piles on the parade inside the ring, hidden over rubble (no decorative guns: removed 2026-11-16, the owner: "Remove
+##            the decorative ones, we should only have usable weapons"; the ft_gun model stays in the pack, nothing places it)
 ## Everything is a function of the map (hashes of places: no random numbers, no clock), so every client sees the same. Off with
 ## Graphics Low, `--no-dress3d` / `?dress3d=0`, `force_off`, and whenever the town models are off.
 
@@ -23,7 +23,7 @@ const Quality := preload("res://game/quality.gd")
 const Town3D := preload("res://game/town3d.gd")
 
 const KEYS: Array[String] = ["pz_cross", "pz_fountain", "pz_rollo", "pz_bench", "yd_oven", "yd_beds", "yd_coop", "yd_line",
-	"yd_trough", "yd_fence", "ft_gun", "ft_shot"]
+	"yd_trough", "yd_fence", "ft_shot"]
 const YARD_MODELS: Array[String] = ["yd_oven", "yd_beds", "yd_coop", "yd_line", "yd_trough"]
 const CAP := 120                  # items a town
 const MARGIN := 0.5               # the footprint's margin round the model's box
@@ -38,9 +38,6 @@ const KERB := 1.1                 # the plaza's paved kerb, inside its square (t
 const BENCH_STREET := 4.0         # no street enters within this of a bench
 const SHOT_CLEAR_GATE := 8.0
 const SHOT_CLEAR_STAIR := 3.0
-const GUN_CLEAR_STAIR := 4.0
-const GUN_BACK := 1.4             # behind the parapet's inner edge
-const GUNS_PER_BASTION := 2
 const CUL := 4.0                  # the West kit's palette (battlekit.gd W_CUL)
 
 ## A test's switch: true draws nothing.
@@ -394,7 +391,6 @@ func _forts(k) -> void:
 	if nv < 3:
 		return
 	var t: float = float(k._rings[0][1])
-	var pp := clampf(float(int(k.lay.get("pp", 2))), 1.0, 4.0)
 	var gates: Array = k.lay.get("gates", [])
 	var stairs: Array = []
 	for f in CityDraw.stair_flights(k.lay):
@@ -458,66 +454,6 @@ func _forts(k) -> void:
 		shots.append(p)
 		used_edges.append(int(c[0]))
 		got += 1
-	# Guns on the sharpest salients' tops: on the walk, GUN_BACK behind the parapet, muzzle out along each face's normal.
-	var sal: Array = k._fort_salients()
-	var turn_max := 0.0
-	for s in sal:
-		turn_max = maxf(turn_max, float(s[2]))
-	for s in sal:
-		if float(s[2]) < turn_max - 0.3:
-			continue   # (the sharpest tips only: the bastions' and corner towers' tops)
-		var vtx: Vector2 = s[4]
-		var vi := -1
-		for i in nv:
-			if ring[i].distance_to(vtx) < 1.5:
-				vi = i
-		if vi < 0:
-			continue
-		var dr: float = float(s[3])
-		var outv: Vector2 = s[1]
-		var placed := 0
-		if dr > 0.0:
-			# A drum: its middle embrasures (the walk's polygon: BattleKit.DRUM_SIDES flats), the gun on the platform behind each.
-			var sec := TAU / float(BattleKit.DRUM_SIDES)
-			var ne := clampi(roundi(dr * 0.75), 4, 6)
-			var a_out := atan2(outv.y, outv.x)
-			for q in [ne / 2 - 1, ne / 2]:
-				var ang := a_out + (float(q) - float(ne - 1) * 0.5) * sec * 2.0
-				var side_i := int(floor(ang / sec))
-				var mid := (float(side_i) + 0.5) * sec
-				var u := Vector2(cos(mid), sin(mid))
-				var gp: Vector2 = vtx + u * (dr - BattleKit.DRUM_MERLON_T - GUN_BACK)
-				if _gun_ok(gp, u, stairs):
-					_add("ft_gun", gp, u, "gun", CUL)
-					placed += 1
-		else:
-			for side in 2:
-				if placed >= GUNS_PER_BASTION or items.size() >= CAP:
-					break
-				var nb_i := (vi + nv - 1) % nv if side == 0 else (vi + 1) % nv
-				var along_f := (ring[nb_i] - vtx).normalized()   # (away from the vertex along the face)
-				var outn := Vector2(-along_f.y, along_f.x)       # (the face's outward normal: the side the tip looks to)
-				if outn.dot(outv) < 0.0:
-					outn = -outn
-				var gp2: Vector2 = vtx + along_f * 4.5 + outn * (t * 0.5 - pp - GUN_BACK)
-				if _gun_ok(gp2, outn, stairs):
-					_add("ft_gun", gp2, outn, "gun", CUL)
-					placed += 1
-
-
-func _gun_ok(gp: Vector2, out: Vector2, stairs: Array) -> bool:
-	for s in stairs:
-		if gp.distance_to(s) < GUN_CLEAR_STAIR:
-			return false
-	for it in items:
-		if str(it[0]) == "ft_gun" and gp.distance_to(it[1]) < 2.5:
-			return false
-	# (on the walk or a tower's platform, and its breech and muzzle ends on the wall too)
-	for q in [0.0, 1.0, -0.9]:
-		var kd: int = _sim.obs_kind(int((gp.x + out.x * q) * 1024.0), int((gp.y + out.y * q) * 1024.0))
-		if kd != MapGen.C_WALK and kd != MapGen.C_TOWER:
-			return false
-	return true
 
 
 # ------------------------------------------------------------------------------------------------ the node ----
@@ -593,15 +529,13 @@ func _process(_dt: float) -> void:
 		_write()
 
 
-## Whether an item stands over rubble (its middle, or for a gun its muzzle too; the rubble is the sim's, read only).
+## Whether an item stands over rubble (its middle and footprint; the rubble is the sim's, read only).
 func _over_rubble(it: Array) -> bool:
 	var kind: String = it[3]
-	if kind != "shot" and kind != "gun":
+	if kind != "shot":
 		return false
 	var pos: Vector2 = it[1]
 	if Fort3D._rubble_at(_sim, pos):
-		return true
-	if kind == "gun" and Fort3D._rubble_at(_sim, pos + (it[2] as Vector2) * 1.5):
 		return true
 	if kind == "shot":
 		for p in footprint(str(it[0]), pos, it[2], 0.0):
@@ -615,7 +549,6 @@ func _write() -> void:
 	_rev = int(_kit.ob_rev)
 	var rows := {}
 	tris = 0
-	var hm := float(_kit.fort_marks().get("hm", 6.0))
 	for key in KEYS:
 		rows[key] = PackedFloat32Array()
 	for it in items:
@@ -628,8 +561,6 @@ func _write() -> void:
 		var bx := Vector3(-f.y, 0.0, f.x)
 		var bz := Vector3(-f.x, 0.0, -f.y)
 		var g := BoardView.ground_m(pos * view.ppm)
-		if it[3] == "gun":
-			g += hm   # (on the walk, as Fort3D stands a garita)
 		var rb: PackedFloat32Array = rows[model]
 		rb.append_array(PackedFloat32Array([bx.x, 0.0, bz.x, pos.x, bx.y, 1.0, bz.y, g,
 			bx.z, 0.0, bz.z, pos.y, float(it[4]), 0.0, 0.0, 0.0]))
