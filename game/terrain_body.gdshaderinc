@@ -1,3 +1,4 @@
+// Texture-unit budget: at most 14 sampler uniforms with the includes in a spatial shader (phones give 16 units, Godot takes some); tests/shader_budget_test.gd.
 #include "res://game/weather.gdshaderinc"
 // The battlefield ground's shading, shared by game/terrain.gdshader (the top and oblique views) and game/terrain3d.gdshader (the
 // 3D view's board mesh): the uniforms and `terrain_col`, the colour of the ground at a world point (px). Include
@@ -60,11 +61,9 @@ uniform vec3 sand_col = vec3(0.55, 0.49, 0.36);
 // streets and plazas, plough for fields, rock on slopes and above the tree line, sand along water. At most
 // four tiles are read per pixel in practice (ground + one or two of the others). Off on Graphics Low.
 uniform bool splat_on = false;
-uniform sampler2D tile_grass : filter_linear_mipmap, repeat_enable;
-uniform sampler2D tile_dirt : filter_linear_mipmap, repeat_enable;
-uniform sampler2D tile_rock : filter_linear_mipmap, repeat_enable;
-uniform sampler2D tile_sand : filter_linear_mipmap, repeat_enable;
-uniform sampler2D tile_plough : filter_linear_mipmap, repeat_enable;
+// The five tiles are layers of one array (one texture unit, not five; tile_array, built by terrain_layer.gd _tile_array):
+// 0 grass (dry grass on arid palettes), 1 dirt, 2 rock, 3 sand, 4 plough.
+uniform sampler2DArray tile_array : filter_linear_mipmap, repeat_enable;
 uniform vec3 grass_mean = vec3(0.39, 0.49, 0.235);
 uniform float splat_sat = 1.0;
 // The painterly ground (2026-10-27): grass and earth patches in two octaves (one on Low), a brushed grain
@@ -256,7 +255,7 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 	col *= 1.0 + grain;
 	bool splat = splat_on && !low;
 	if (splat) {
-		vec3 gt = texture(tile_grass, wm / 64.0).rgb;
+		vec3 gt = texture(tile_array, vec3(wm / 64.0, 0.0)).rgb;
 		col *= mix(vec3(1.0), clamp(gt / grass_mean, vec3(0.55), vec3(1.55)), 0.85);
 	}
 	float contour_k = 1.0;
@@ -332,7 +331,7 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		vec3 pv = pave_col * worn;
 		vec3 pl = pave_col * 1.12 * (0.92 + 0.16 * n3);
 		if (splat && (v.g > 0.02 || v.a > 0.02)) {
-			vec3 dt = texture(tile_dirt, wm / 24.0).rgb * 2.0;
+			vec3 dt = texture(tile_array, vec3(wm / 24.0, 1.0)).rgb * 2.0;
 			pv = dt * pave_col * 0.95 * worn;
 			pl = dt * pave_col * 1.0 * (0.92 + 0.16 * n3);
 		}
@@ -361,7 +360,7 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		// Fields: straw-coloured strips (ploughed earth with the splatted ground).
 		float strip = 0.85 + 0.15 * step(0.5, fract(world.y / 30.0));
 		if (splat && v.b > 0.02) {
-			vec3 pt = texture(tile_plough, wm / 32.0).rgb * 1.25;
+			vec3 pt = texture(tile_array, vec3(wm / 32.0, 4.0)).rgb * 1.25;
 			col = mix(col, pt * strip, v.b * 0.8);
 		} else {
 			col = mix(col, field_col * strip * (0.92 + 0.16 * n2), v.b * 0.55);
@@ -415,7 +414,7 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		rock_o = rock;
 		vec3 rc = rock_col * (0.88 + 0.24 * n3);
 		if (splat && rock > 0.02) {
-			rc = texture(tile_rock, wm / 24.0).rgb * (rock_col / vec3(0.5)) * 0.95;
+			rc = texture(tile_array, vec3(wm / 24.0, 2.0)).rgb * (rock_col / vec3(0.5)) * 0.95;
 		}
 		col = mix(col, rc * (1.0 + shade_k * shade * 0.8), rock * 0.78);
 		// Contours at h_base + (k + 0.5) * minor_m: the plain (the commonest
@@ -563,7 +562,7 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		float w2 = clamp(wet * (0.75 + 0.6 * n3), 0.0, 1.0) * (1.0 - sea) * (1.0 - ford);
 		vec3 sc = sand_col * (0.9 + 0.2 * n2);
 		if (splat) {
-			sc = texture(tile_sand, wm / 20.0).rgb * (sand_col / vec3(0.76, 0.685, 0.49));
+			sc = texture(tile_array, vec3(wm / 20.0, 3.0)).rgb * (sand_col / vec3(0.76, 0.685, 0.49));
 		}
 		col = mix(col, sc, w2 * 0.8);
 		col *= 1.0 - 0.18 * w2;

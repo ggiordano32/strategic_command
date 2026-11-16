@@ -291,10 +291,8 @@ func _splat(m: ShaderMaterial, pal_i: int) -> void:
 	if not diorama:
 		return
 	var dry := pal_i == MapGen.PAL_ARID or pal_i == MapGen.PAL_DRY
-	m.set_shader_parameter("tile_grass", _tile("dry" if dry else "grass"))
+	m.set_shader_parameter("tile_array", _tile_array("dry" if dry else "grass"))
 	m.set_shader_parameter("grass_mean", Vector3(0.62, 0.565, 0.335) if dry else Vector3(0.39, 0.49, 0.235))
-	for n in ["dirt", "rock", "sand", "plough"]:
-		m.set_shader_parameter("tile_" + n, _tile(n))
 	m.set_shader_parameter("splat_sat", 1.12)
 	# Sculpted board: a clear NW hill shade from the height field, no valley darkening (that was the dark
 	# ring round every hill), stepped contour bands like layered foam and a slope tone.
@@ -309,12 +307,20 @@ func _splat(m: ShaderMaterial, pal_i: int) -> void:
 	m.set_shader_parameter("major_col", Vector4(mc.x, mc.y, mc.z, mc.w * 0.55))
 
 
-static func _tile(n: String) -> Texture2D:
-	var img := (load("res://assets/battlekit/ground/%s.png" % n) as Texture2D).get_image()
-	if img.is_compressed():
-		img.decompress()
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
+## The ground tiles as the layers of one texture array (grass or dry grass, dirt, rock, sand, plough: the order the
+## shader reads), each with the mipmaps made here; one texture unit instead of five (the phones' 16, shader_budget_test).
+static func _tile_array(first: String) -> Texture2DArray:
+	var imgs: Array[Image] = []
+	for n in [first, "dirt", "rock", "sand", "plough"]:
+		var img := (load("res://assets/battlekit/ground/%s.png" % n) as Texture2D).get_image()
+		if img.is_compressed():
+			img.decompress()
+		img.convert(Image.FORMAT_RGB8)
+		img.generate_mipmaps()
+		imgs.append(img)
+	var t := Texture2DArray.new()
+	t.create_from_images(imgs)
+	return t
 
 
 static func _v3(c: Color) -> Vector3:

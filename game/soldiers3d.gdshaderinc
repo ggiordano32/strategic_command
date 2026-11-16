@@ -1,3 +1,4 @@
+// Texture-unit budget: at most 14 sampler uniforms with the includes in a spatial shader (phones give 16 units, Godot takes some); this one is at 14; tests/shader_budget_test.gd.
 // The 3D battle view's men (game/view3d.gd, docs/design/art_pipeline.md "The 3D battle view, step one"): every man a painted
 // card standing on the board at his feet, facing the camera, cut from the oblique sheets (game/sprite_ob.gd), his sheet direction
 // picked against the camera's yaw (the sheets' contract: 8 directions relative to the camera, the key light in camera space, so a
