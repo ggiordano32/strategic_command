@@ -34,6 +34,7 @@ const Strips := preload("res://game/battlekit_strips.gd")
 const SHADER_STRIP := preload("res://game/battlekit_strip.gdshader")
 const BoardView := preload("res://game/board_view.gd")
 const KitOb := preload("res://game/kit_ob.gd")
+const Fort3D := preload("res://game/fort3d.gd")
 ## The oblique view (tabletop pass 3, game/board_view.gd): every piece stands upright at its place (the oblique kit
 ## sheet, game/kit_ob.gd, when present: each piece rendered once at 40 degrees, its anchor on the ground at the
 ## footprint's centre; else the top-down piece stood up with its lower edge at the footprint's centre), the walls of
@@ -51,6 +52,21 @@ const WALL_SEG := 8.0
 const MITRE_MAX := 2.5          # a mitre longer than this many wall thicknesses is bevelled instead
 const DRUM_SIDES := 20            # a trace fort's corner tower in the oblique view (_ob_drum): faces round
 const DRUM_MERLON_T := 1.0        # its parapet's thickness (m)
+## The West's forts in the 3D view (docs/design/art_pipeline.md "The West's forts: the Spanish look"): the batter, the cordon, the
+## parapet with its embrasures (view only: the sim's solids are the same). Row flags in custom.w (battlekit3d.gdshaderinc): a SLOPE row
+## (8 + (drop + 6) x 2: a top whose height falls DROP metres from its first line to its second), a CAP row (a face cut to a triangle).
+const FORT_BATTER := 1.2          # the wall's foot stands this far out from its face (a talus) ...
+const FORT_BATTER_UP := 0.55      # ... up to this share of the walk's height
+const FORT_CORDON_OUT := 0.2      # the cordon's depth proud of the face; its height 0.4 m (a half round), centred on the walk
+const FORT_SILL := 0.55           # an embrasure's sill above the walk
+const FORT_SPLAY := 0.3           # the parapet's top falls this much toward the field
+const FORT_EMB_IN := 1.0          # an embrasure's width at the parapet's inner side, ...
+const FORT_EMB_OUT := 1.6         # ... at the outer face
+const FORT_EMB_GAP := 5.0         # the spacing of embrasures on a straight stretch (4.5 to 5.5)
+const FORT_EDGE_CLEAR := 1.5      # none within this of a corner, a gate or a stair
+const FORT_GARITA_MAX := 8
+const FORT_SLOPE := 8.0
+const FORT_CAP := 40.0
 const MERLON_H := 1.2           # the merlons above the walk (tools/battlekit b_wall_sim); a palisade's stake tips: STAKE_TIP
 const STAKE_TIP := 0.8
 const RAMP_DROP := 1.1          # the inner rampart below the walk
@@ -153,6 +169,9 @@ var shadow_cell := 0.5              # metres per cell of the baked shadow
 var tropic := false                 # palms and the Caribbean palette (pack "west")
 var i_flash := PackedFloat32Array()
 var i_bld := PackedInt32Array()     # the layout building the instance draws (-1 none; a wall tower t: -2 - t, 2026-11-07): hidden once it has fallen
+var _marks: Dictionary = {}         # fort_marks()'s answer, kept
+var _fort := false                  # the West fort's look in the rows (3D view, a stone West fort; Fort3D.look_on)
+var _emb: Array = []                # the current edge's embrasures: [centre u (m along the outer line), outer line start, d, n]
 var _drums: Array = []               # a trace fort's corner towers [x, y, r] (m): drum rows in the oblique view
 var _drum_inst := {}                 # their sprite instances (the top view's): left out of the oblique sort
 var _cur_bld := -1                  # (set while a building's pieces are added)
@@ -1150,6 +1169,8 @@ func _ob_landmarks() -> void:
 ## height, merlons MERLON_H above it on the outer edge, a 4 m walk, the inner rampart RAMP_DROP lower; a palisade the
 ## same with stakes for merlons. Rows carry world px and metres; battlekit.gdshader puts them on the board.
 func _ob_walls() -> void:
+	_fort = _fort_look()
+	_emb.clear()
 	_ob_wall.clear()
 	_ob_wkey.clear()
 	_ob_lm.clear()
@@ -1172,6 +1193,10 @@ func _ob_walls() -> void:
 		# (A stockade's second line is the stakes' inner face, not the parapet's: its platform starts there.)
 		var offs := PackedFloat32Array([-t * 0.5, -t * 0.5 + (STAKE_W if _timber else pp),
 			minf(-t * 0.5 + pp + WALK_W, t * 0.5 - 0.5), t * 0.5])
+		if _fort:
+			# (A West fort's two more lines, mitred like the rest: the batter's foot, and the cordon's front.)
+			offs.append(-t * 0.5 - FORT_BATTER)
+			offs.append(-t * 0.5 - FORT_CORDON_OUT)
 		var nl := offs.size()
 		var dirs := PackedVector2Array()
 		var nrms := PackedVector2Array()
@@ -1265,6 +1290,9 @@ func _ob_walls() -> void:
 				var s_in := t * 0.5 + float(MapGen.RING_W) * 0.5 - float(f[2])   # (S's offset in from the wall's line)
 				if (f[1] as Vector2).dot(n) > 0.9 and absf(rf.dot(n) - s_in) < 1.5 and rf.dot(d) > 0.0 and rf.dot(d) < l:
 					notch.append([rf.dot(d) - CityDraw.FLIGHT_HW, rf.dot(d) + CityDraw.FLIGHT_HW])
+			_emb.clear()
+			if _fort:
+				_fort_embrasures(ps[e * nl], pe[e2 * nl], d, n, l, stand, notch)
 			for iv in stand:
 				var a0: float = iv[0]
 				var a1: float = iv[1]
@@ -1321,6 +1349,7 @@ func _ob_walls() -> void:
 				for li in nl:
 					wa.append(pe[e2 * nl + li])
 					wb.append(ps[e2 * nl + li])
+				_emb.clear()
 				_ob_wseg_rows(wa, wb, t, hm, false, false)
 	_gate_rows.clear()
 	if not _rings.is_empty():
@@ -1334,7 +1363,10 @@ func _ob_walls() -> void:
 		for dr in _drums:
 			if (dr as Array).size() > 3 and _tower_down(int(dr[3])):
 				continue   # (fallen: its rubble is drawn instead)
-			_ob_drum(Vector2(float(dr[0]), float(dr[1])), float(dr[2]), float(_rings[0][2]))
+			if _fort:
+				_ob_drum_fort(Vector2(float(dr[0]), float(dr[1])), float(dr[2]), float(_rings[0][2]))
+			else:
+				_ob_drum(Vector2(float(dr[0]), float(dr[1])), float(dr[2]), float(_rings[0][2]))
 	if not _rings.is_empty():
 		_ob_stairs(float(_rings[0][2]))
 		if _timber and int(lay.get("wring", 0)) != 0:
@@ -1375,6 +1407,173 @@ func _ob_drum(c: Vector2, r: float, hm: float) -> void:
 		_ob_top(pi[i], pi[i + 1], c, c, hm, WK_WALK, base)
 		_ob_top(po[i], po[i + 1], pi[i], pi[i + 1], zt, WK_MTOP, base)
 	# (A stretch of its own with no facing, as a stair's: never fades.)
+	_ob_seg.append([c, c, Vector2.ZERO, 0.0, w0, _ob_wkey.size() - w0])
+	for w in _ob_wkey.size() - w0:
+		_ob_wseg.append(_ob_seg.size() - 1)
+
+
+## The fort ring's salients (the corners that turn toward the inside by 25 degrees or more: a bastion's tip, a corner drum), sharpest
+## first: [point on the outer face (m), outward unit vector, turn (rad), the drum's radius or 0, the centre line's vertex, the walk's
+## inner point at the vertex].
+func _fort_salients() -> Array:
+	var res: Array = []
+	if _rings.is_empty():
+		return res
+	var t: float = _rings[0][1]
+	var pp := clampf(float(int(lay.get("pp", 2))), 1.0, 4.0)
+	var p := _ring_pts(_rings[0][0])
+	var nv := p.size()
+	if nv < 3:
+		return res
+	for i in nv:
+		var d0 := (p[i] - p[(i + nv - 1) % nv]).normalized()
+		var d1 := (p[(i + 1) % nv] - p[i]).normalized()
+		var turn := atan2(d0.x * d1.y - d0.y * d1.x, d0.dot(d1))
+		if turn < deg_to_rad(25.0):
+			continue
+		var n0 := Vector2(-d0.y, d0.x)
+		var n1 := Vector2(-d1.y, d1.x)
+		var den := 1.0 + n0.dot(n1)
+		var m := (n0 + n1) / maxf(den, 0.0001)
+		var outv := -(n0 + n1).normalized()
+		var vo := -t * 0.5
+		var pos: Vector2
+		if den < 0.05 or m.length() * absf(vo) > MITRE_MAX * t:
+			pos = p[i] + (n0 + n1) * 0.5 * vo
+		else:
+			pos = p[i] + m * vo
+		var dr := 0.0
+		for tw in _drums:
+			if Vector2(float(tw[0]), float(tw[1])).distance_to(p[i]) < 1.5:
+				dr = float(tw[2])
+				pos = Vector2(float(tw[0]), float(tw[1])) + outv * _drum_radius_at(dr, outv)
+		var vi := minf(-t * 0.5 + pp + WALK_W, t * 0.5 - 0.5) - 0.4
+		var inner_pt: Vector2 = p[i] + (m if den >= 0.05 else (n0 + n1) * 0.5) * vi
+		if dr > 0.0:
+			inner_pt = p[i] - outv * (dr - DRUM_MERLON_T - 0.7)
+		res.append([pos, outv, turn, dr, p[i], inner_pt])
+	res.sort_custom(func(x, y): return float(x[2]) > float(y[2]))
+	return res
+
+
+## The drum polygon's radius in the direction `u` (the faces' flats: DRUM_SIDES, circumradius r).
+static func _drum_radius_at(r: float, u: Vector2) -> float:
+	var sec := TAU / float(DRUM_SIDES)
+	var ph := fposmod(atan2(u.y, u.x), sec) - sec * 0.5
+	return r * cos(sec * 0.5) / cos(ph)
+
+
+## Where a West fort's three models stand (game/fort3d.gd): {"hm" the walk's height, "garitas" [[x, y, nx, ny]] (the sharpest salients,
+## at most FORT_GARITA_MAX, none within 6 m of a gate), "gate" [x, y, nx, ny] (the main gate's middle on the wall's outer face),
+## "flag" [x, y, nx, ny] (the platform of the salient nearest the main gate, at its inner edge)}; empty without the fort's look.
+func fort_marks() -> Dictionary:
+	if not _fort_look() or _rings.is_empty():
+		return {}
+	if not _marks.is_empty():
+		return _marks
+	var t: float = _rings[0][1]
+	var res := {"hm": float(_rings[0][2]), "garitas": [], "gate": [], "flag": []}
+	var gates: Array = lay.get("gates", [])
+	var main := -1
+	for g in gates.size():
+		if int((gates[g] as Dictionary).get("main", 0)) != 0:
+			main = g
+			break
+	if main < 0:
+		for g in gates.size():
+			if main < 0 or int((gates[g] as Dictionary).get("hw", 4)) > int((gates[main] as Dictionary).get("hw", 4)):
+				main = g
+	var gc := Vector2.ZERO
+	if main >= 0 and int((gates[main] as Dictionary).get("hw", 4)) >= 4:
+		var gd: Dictionary = gates[main]
+		var ang := float(int(gd["dir"])) * TAU / 1024.0
+		var gn := Vector2(cos(ang), sin(ang))
+		gc = Vector2(float(gd["x"]), float(gd["y"]))
+		var go := gc + gn * t * 0.5
+		res["gate"] = [go.x, go.y, gn.x, gn.y]
+	var sal := _fort_salients()
+	var near_i := -1
+	var near_d := 1e9
+	for i in sal.size():
+		var s_: Array = sal[i]
+		var far := true
+		for gd2 in gates:
+			if (s_[0] as Vector2).distance_to(Vector2(float(gd2["x"]), float(gd2["y"]))) < 6.0:
+				far = false
+		if far and (res["garitas"] as Array).size() < FORT_GARITA_MAX:
+			(res["garitas"] as Array).append([(s_[0] as Vector2).x, (s_[0] as Vector2).y, (s_[1] as Vector2).x, (s_[1] as Vector2).y])
+		var dg := (s_[4] as Vector2).distance_to(gc)
+		if dg < near_d:
+			near_d = dg
+			near_i = i
+	if near_i >= 0 and main >= 0:
+		var sf: Array = sal[near_i]
+		var fp: Vector2 = sf[5]
+		res["flag"] = [fp.x, fp.y, (sf[1] as Vector2).x, (sf[1] as Vector2).y]
+	_marks = res
+	return res
+
+
+## A West fort's corner tower: the drum of the oblique rows in the fort's look: a flared foot (the batter all round), the cordon, a
+## parapet round the platform cut by 4 to 6 embrasures on its outer arc (a side of the polygon each, the sill 0.55 m above the platform).
+func _ob_drum_fort(c: Vector2, r: float, hm: float) -> void:
+	var w0 := _ob_wkey.size()
+	var zt := hm + MERLON_H
+	var zl := zt - FORT_SPLAY
+	var zs := _dm(hm + FORT_SILL)
+	var zb := _dm(hm * FORT_BATTER_UP)
+	var base := BoardView.near_px(c * k) + r * 0.8 * k * BoardView.OBLIQUE_SIN
+	var sec := TAU / float(DRUM_SIDES)
+	# The outward direction: the salient at this drum.
+	var outv := Vector2.ZERO
+	for sl in _fort_salients():
+		if (sl[4] as Vector2).distance_to(c) < 1.5:
+			outv = sl[1]
+	if outv == Vector2.ZERO and not _rings.is_empty():
+		var cen := Vector2.ZERO
+		var pts := _ring_pts(_rings[0][0])
+		for q in pts:
+			cen += q
+		outv = (c - cen / float(maxi(pts.size(), 1))).normalized()
+	var emb := PackedByteArray()
+	emb.resize(DRUM_SIDES)
+	var ne := clampi(roundi(r * 0.75), 4, 6)
+	var a_out := atan2(outv.y, outv.x)
+	for q in ne:
+		var ang := a_out + (float(q) - float(ne - 1) * 0.5) * sec * 2.0
+		emb[posmod(int(floor(ang / sec)), DRUM_SIDES)] = 1
+	var pf := PackedVector2Array()
+	var po := PackedVector2Array()
+	var pc := PackedVector2Array()
+	var pi := PackedVector2Array()
+	for i in DRUM_SIDES + 1:
+		var a := TAU * float(i % DRUM_SIDES) / float(DRUM_SIDES)
+		var u := Vector2(cos(a), sin(a))
+		pf.append(c + u * (r + FORT_BATTER))
+		po.append(c + u * r)
+		pc.append(c + u * (r + FORT_CORDON_OUT))
+		pi.append(c + u * maxf(r - DRUM_MERLON_T, 0.5))
+	for i in DRUM_SIDES:
+		_ob_slope(pf[i], pf[i + 1], po[i], po[i + 1], 0.0, zb, 5, base)
+		_ob_face(po[i], po[i + 1], zb, zs, WK_OUT, base)
+		_ob_slope(po[i], po[i + 1], pc[i], pc[i + 1], hm - 0.2, hm - 0.1, 7, base)
+		_ob_face(pc[i], pc[i + 1], hm - 0.1, hm + 0.1, WK_CAP, base)
+		_ob_slope(pc[i], pc[i + 1], po[i], po[i + 1], hm + 0.1, hm + 0.2, 7, base)
+		_ob_top(pi[i], pi[i + 1], c, c, hm, WK_WALK, base)
+		_ob_face(pi[i + 1], pi[i], hm, zs, WK_MERLON, base)
+		if emb[i] != 0:
+			# (The slot in the middle of the side: 1.6 m at the face, 1.0 m at the parapet's inner edge, as on the straight stretches.)
+			var f_o := FORT_EMB_OUT * 0.5 / maxf(po[i].distance_to(po[i + 1]), 0.1)
+			var f_i := FORT_EMB_IN * 0.5 / maxf(pi[i].distance_to(pi[i + 1]), 0.1)
+			var o1 := po[i].lerp(po[i + 1], 0.5 - f_o)
+			var o2 := po[i].lerp(po[i + 1], 0.5 + f_o)
+			var i1 := pi[i].lerp(pi[i + 1], 0.5 - f_i)
+			var i2 := pi[i].lerp(pi[i + 1], 0.5 + f_i)
+			_ob_top(o1, o2, i1, i2, zs, WK_RAMP, base)
+			_ob_block([po[i], pi[i], 0.0, false], [o1, i1, 0.0], zs, zt, zl, base, true)
+			_ob_block([o2, i2, 0.0, true], [po[i + 1], pi[i + 1], 0.0], zs, zt, zl, base, false)
+		else:
+			_ob_block([po[i], pi[i], 0.0, false], [po[i + 1], pi[i + 1], 0.0], zs, zt, zl, base, false)
 	_ob_seg.append([c, c, Vector2.ZERO, 0.0, w0, _ob_wkey.size() - w0])
 	for w in _ob_wkey.size() - w0:
 		_ob_wseg.append(_ob_seg.size() - 1)
@@ -1448,7 +1647,7 @@ func _ob_gate_rows(t: float, hm: float) -> void:
 		var dw := DOOR_ROW + flash
 		var base := BoardView.near_px(c * k) + t * 0.5 * k * BoardView.OBLIQUE_SIN
 		var w0 := _ob_wkey.size()
-		var dd := t + 1.0           # the piece's depth: the wall's thickness and a half metre either side
+		var dd := t if _fort else t + 1.0   # the piece's depth: the wall's thickness and a half metre either side (a West fort's: the thickness, the frontispiece stands on its face)
 		var vh := dd * 0.5
 		var jh := hm   # (the jambs, the lintel and the deck flush with the walk the men stand on: they were max(hm + 1, 7 hw / 4), up to 4 m over the men beside a gate)
 		var zd := clampf(4.6 * hw / 4.0, 2.4, jh - 1.4)   # the door's height
@@ -1508,6 +1707,17 @@ func _ob_gate_lintel(c: Vector2, e: Vector2, n: Vector2, hw: float, vh: float, j
 	var zt := jh + MERLON_H
 	var v1 := vh - 0.9
 	var v2 := vh - GATE_JAMB
+	if _fort:
+		var fa := c + e * -hw + n * vh
+		var fb := c + e * hw + n * vh
+		var fq := c + e * -hw + n * (vh - 2.0)
+		var fr := c + e * hw + n * (vh - 2.0)
+		_ob_face(c + e * hw + n * v2, c + e * -hw + n * v2, zd, jh, WK_CAP, base, -1.0, 0.0, sw)
+		_ob_face(fa, fb, zd, zt - FORT_SPLAY * 0.5, WK_OUT, base, -1.0, 0.0, sw)
+		_ob_face(fr, fq, jh, zt, WK_MERLON, base, -1.0, 0.0, sw)
+		_ob_top(fa, fb, fq, fr, jh, WK_WALK, base, -1.0, sw)
+		_ob_top(fa, fb, fq, fr, zt - FORT_SPLAY * 0.5, WK_MTOP, base, -1.0, sw)   # (flat: a gate's rows take no sloped row, the flash rewrites custom.w)
+		return
 	var pa := c + e * -hw + n * vh
 	var pb := c + e * hw + n * vh
 	var qa := c + e * -hw + n * v1
@@ -1623,6 +1833,13 @@ func _ob_wseg_rows(a: Array, b: Array, t: float, hm: float, cs: bool, ce: bool, 
 		for w in _ob_wkey.size() - w0:
 			_ob_wseg.append(_ob_seg.size() - 1)
 		return
+	if _fort:
+		_ob_fort_rows(a, b, hm, cs, ce, inner, ics, ice, base)
+		var fo: Vector2 = (b[0] - a[0]).normalized()
+		_ob_seg.append([ca, cb, Vector2(fo.y, -fo.x), t, w0, _ob_wkey.size() - w0])
+		for w in _ob_wkey.size() - w0:
+			_ob_wseg.append(_ob_seg.size() - 1)
+		return
 	var zt := hm + (STAKE_TIP if _timber else MERLON_H)
 	var zr := maxf(hm - RAMP_DROP, 0.5)
 	_ob_face(a[0], b[0], 0.0, zt, WK_OUT, base)
@@ -1655,6 +1872,168 @@ func _ob_wseg_rows(a: Array, b: Array, t: float, hm: float, cs: bool, ce: bool, 
 	_ob_seg.append([ca, cb, outw, t, w0, _ob_wkey.size() - w0])
 	for w in _ob_wkey.size() - w0:
 		_ob_wseg.append(si)
+
+
+# ---------------------------------------------------------------- the West's forts (3D view) ----
+
+## Whether the walls take the West fort's look: the 3D view, a stone ring of a West town's fort (`lay.west`: the trace fort's walls are
+## the only West ring), and not switched off (`--no-fort-look`, `?fortlook=0`: the medieval rows as before).
+func _fort_look() -> bool:
+	return BoardView.v3d and not _timber and int(lay.get("west", 0)) != 0 and Fort3D.look_on()
+
+
+## A height in whole decimetres (a row's foot is carried as dm in its code).
+static func _dm(z: float) -> float:
+	return roundf(z * 10.0) / 10.0
+
+
+## A sloped top: the quad between the line A0 -> B0 (its height z0) and A1 -> B1 (its height z1), the batter's wedge, the cordon's
+## chamfers, the parapet's splayed top. `kind` picks the shading in the shader (5 the render face, 6 the coping, 7 the dressed stone).
+func _ob_slope(a0: Vector2, b0: Vector2, a1: Vector2, b1: Vector2, z0: float, z1: float, kind: int, base: float) -> void:
+	if a0.distance_squared_to(b0) + a1.distance_squared_to(b1) < 0.0004:
+		return
+	var code := float(WALL_ROW + kind + 8 * clampi(roundi(z0 * 10.0), 0, 200))
+	_ob_wall.append_array(PackedFloat32Array([a0.x * k, b0.x * k, 0.0, a1.x * k, a0.y * k, b0.y * k, 0.0, a1.y * k,
+		code, (b1.x - b0.x) * k, (b1.y - b0.y) * k, FORT_SLOPE + (z0 - z1 + 6.0) * 2.0]))
+	_ob_wkey.append(base + 0.004 + z0 * 0.0005)
+
+
+## A face cut to a triangle: its base on the ground edge A -> B at z0, its top rising from z0 at A to z1 at B (the batter's end, a
+## cheek's upper half).
+func _ob_tri(pa: Vector2, pb: Vector2, z0: float, z1: float, kind: int, base: float) -> void:
+	_ob_face(pa, pb, z0, z1, kind, base, -1.0, 0.0, FORT_CAP)
+
+
+## The embrasures of the edge being built (p = centre of the outer line's start O0 ... see _emb): positions along the outer line, spaced
+## about FORT_EMB_GAP over each clear bay of every standing stretch: FORT_EDGE_CLEAR from a corner, a gate, a tower, a breach and a stair
+## (the embrasure's half width kept clear as well).
+func _fort_embrasures(o0: Vector2, o1: Vector2, d: Vector2, n: Vector2, l: float, stand: Array, notch: Array) -> void:
+	var lo := (o1 - o0).dot(d)
+	if lo < 1.0 or l < 1.0:
+		return
+	var sc := lo / l
+	var m := FORT_EDGE_CLEAR + FORT_EMB_OUT * 0.5
+	for iv in stand:
+		var z0 := float(iv[0]) * sc + m
+		var z1 := float(iv[1]) * sc - m
+		var zones: Array = [[z0, z1]]
+		for nt in notch:
+			var cut: Array = []
+			var n0 := float(nt[0]) * sc - m
+			var n1 := float(nt[1]) * sc + m
+			for zz in zones:
+				if n1 <= float(zz[0]) or n0 >= float(zz[1]):
+					cut.append(zz)
+					continue
+				if n0 > float(zz[0]):
+					cut.append([zz[0], n0])
+				if n1 < float(zz[1]):
+					cut.append([n1, zz[1]])
+			zones = cut
+		for zz in zones:
+			var len_z := float(zz[1]) - float(zz[0])
+			if len_z < 0.0:
+				continue
+			var cnt := maxi(roundi(len_z / FORT_EMB_GAP), 1)
+			for q in cnt:
+				_emb.append([float(zz[0]) + len_z * (float(q) + 0.5) / float(cnt), o0, d, n])
+
+
+## A West fort's wall stretch (a, b: the lines at its two ends as _ob_wseg_rows': 0 the outer face, 1 the parapet's inner edge, 2 the
+## walk's inner edge, 3 the inner face, 4 the batter's foot, 5 the cordon's front): the batter (a sloped wedge from the ground out to
+## FORT_BATTER up to 55 % of the walk, a cap triangle at each cut end), the outer face above it, the cordon (a half round of two
+## chamfers and a front, in pale stone) at the walk's height, the parapet as blocks with an embrasure between them (the cheeks slanted
+## from 1.0 m at the inner side to 1.6 m at the face, the sill 0.55 m above the walk, the top splayed), the walk and the inner faces as
+## before.
+func _ob_fort_rows(a: Array, b: Array, hm: float, cs: bool, ce: bool, inner: bool, ics: bool, ice: bool, base: float) -> void:
+	var zt := hm + MERLON_H
+	var zr := maxf(hm - RAMP_DROP, 0.5)
+	var zb := _dm(hm * FORT_BATTER_UP)
+	var zs := _dm(hm + FORT_SILL)
+	var zl := zt - FORT_SPLAY
+	# The batter, the face over it up to the sill, the cordon.
+	_ob_slope(a[4], b[4], a[0], b[0], 0.0, zb, 5, base)
+	_ob_face(a[0], b[0], zb, zs, WK_OUT, base)
+	_ob_slope(a[0], b[0], a[5], b[5], hm - 0.2, hm - 0.1, 7, base)
+	_ob_face(a[5], b[5], hm - 0.1, hm + 0.1, WK_CAP, base)
+	_ob_slope(a[5], b[5], a[0], b[0], hm + 0.1, hm + 0.2, 7, base)
+	# The inner face of the parapet up to the sill, the inner steps, the walk.
+	_ob_face(b[1], a[1], hm, zs, WK_MERLON, base)
+	if inner:
+		_ob_face(b[2], a[2], zr, hm, WK_STEP, base)
+		_ob_face(b[3], a[3], 0.0, zr, WK_IN, base)
+	if cs:   # (facing back along the wall: A to B outward)
+		_ob_tri(a[4], a[0], 0.0, zb, WK_CAP, base)
+		_ob_face(a[2], a[0], 0.0, hm, WK_CAP, base)
+		if inner:
+			_ob_face(a[3], a[2], 0.0, zr, WK_CAP, base)
+		_ob_face(a[1], a[0], hm, zs, WK_CAP, base)
+		_ob_face(a[1], a[0], zs, zt, WK_CAP, base)
+	if ce:
+		_ob_tri(b[4], b[0], 0.0, zb, WK_CAP, base)
+		_ob_face(b[0], b[2], 0.0, hm, WK_CAP, base)
+		if inner:
+			_ob_face(b[2], b[3], 0.0, zr, WK_CAP, base)
+		_ob_face(b[0], b[1], hm, zs, WK_CAP, base)
+		_ob_face(b[0], b[1], zs, zt, WK_CAP, base)
+	if ics:
+		_ob_face(a[3], a[2], 0.0, zr, WK_CAP, base)
+	if ice:
+		_ob_face(b[2], b[3], 0.0, zr, WK_CAP, base)
+	if inner:
+		_ob_top(a[2], b[2], a[3], b[3], zr, WK_RAMP, base)
+	_ob_top(a[0], b[0], a[2], b[2], hm, WK_WALK, base)
+	# The parapet: blocks between the embrasures that fall in this stretch (an embrasure on a seam is cut by both).
+	var ob: Vector2 = a[0]
+	var oe: Vector2 = b[0]
+	var o0: Vector2 = Vector2.ZERO
+	var d := (oe - ob).normalized()
+	var n := Vector2(-d.y, d.x)
+	var pp := ((a[1] as Vector2) - (a[0] as Vector2)).dot(n)
+	var ua := 0.0
+	var ub := (oe - ob).dot(d)
+	if _emb.size() > 0:
+		o0 = _emb[0][1]
+		ua = (ob - o0).dot(d)
+		ub = (oe - o0).dot(d)
+	# (A block's end: [outer point, inner point, u of the outer point, whether it is an embrasure's far cheek].)
+	var cur: Array = [ob, a[1], ua, false]
+	var hw_o := FORT_EMB_OUT * 0.5
+	var hw_i := FORT_EMB_IN * 0.5
+	for em in _emb:
+		var uc: float = em[0]
+		if uc + hw_o <= ua or uc - hw_o >= ub:
+			continue
+		var op1: Vector2 = o0 + d * (uc - hw_o)
+		var op2: Vector2 = o0 + d * (uc + hw_o)
+		var ip1: Vector2 = op1 + n * pp + d * (hw_o - hw_i)
+		var ip2: Vector2 = op2 + n * pp - d * (hw_o - hw_i)
+		if uc - hw_o > float(cur[2]) + 0.02:
+			_ob_block(cur, [op1, ip1, uc - hw_o], zs, zt, zl, base, true)
+		# the sill, in pale stone (cheeks go with the blocks that end there)
+		if uc >= ua and uc < ub:
+			_ob_top(op1, op2, ip1, ip2, zs, WK_RAMP, base)
+		cur = [op2, ip2, uc + hw_o, true]
+	if ub > float(cur[2]) + 0.02:
+		_ob_block(cur, [oe, b[1], ub], zs, zt, zl, base, false)
+
+
+## One parapet block from its start [outer, inner, u] to its end: the outer face, the inner face, the splayed top; the cheek where an
+## end meets an embrasure (the block's far end when `cheek_end`, its near end when the start is not the stretch's own).
+func _ob_block(s0: Array, s1: Array, zs: float, zt: float, zl: float, base: float, cheek_end: bool) -> void:
+	var os: Vector2 = s0[0]
+	var is_: Vector2 = s0[1]
+	var oe: Vector2 = s1[0]
+	var ie: Vector2 = s1[1]
+	_ob_face(os, oe, zs, zl, WK_OUT, base)
+	_ob_face(ie, is_, zs, zt, WK_MERLON, base)
+	_ob_slope(os, oe, is_, ie, zl, zt, 6, base)
+	if cheek_end:
+		_ob_face(oe, ie, zs, zl, WK_CAP, base)
+		_ob_tri(oe, ie, zl, zt, WK_CAP, base)
+	if bool(s0[3]):
+		_ob_face(os, is_, zs, zl, WK_CAP, base)
+		_ob_tri(os, is_, zl, zt, WK_CAP, base)
 
 
 ## A stockade stretch's rows (the timber flag; `a`, `b` as _ob_wseg_rows'): the stakes' outer face from the ground to
@@ -1840,7 +2219,8 @@ func _make_ob_nodes(mat: ShaderMaterial) -> void:
 	BoardView.apply(mat)
 	mat.set_shader_parameter("ob_ppm", k)
 	mat.set_shader_parameter("ob_timber", 1.0 if _timber else 0.0)
-	mat.set_shader_parameter("ob_wall_cul", float(culture))
+	mat.set_shader_parameter("ob_wall_cul", 4.0 if _fort else float(culture))   # (a West fort: the Spanish colonial palette, as its models)
+	mat.set_shader_parameter("ob_fort", Vector2(1.0 if _fort else 0.0, float(_rings[0][2]) if _fort and not _rings.is_empty() else 6.0))
 	KitOb.apply(mat, k)
 	var rq := PackedFloat32Array([-1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0])
 	var ri := 0
@@ -1924,8 +2304,8 @@ func _ob_fill() -> void:
 ## shares the MultiMesh, so the men behind see the fade too). `view` the board rect on the screen (px), `side` the
 ## viewer's (a unit hidden from it does not count). Called every frame by the battle.
 func ob_fade_update(zoom: float, view: Rect2, side: int) -> void:
-	if ob_mm == null or _ob_seg.is_empty():
-		return
+	if ob_mm == null or _ob_seg.is_empty() or _fort:
+		return   # (the West fort's rows carry their flags in custom.w: they never fade)
 	var ms := Time.get_ticks_msec()
 	var dt := clampf(float(ms - _fade_ms) / 1000.0, 0.0, 0.1) if _fade_ms != 0 else 0.0
 	_fade_ms = ms

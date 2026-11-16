@@ -1270,6 +1270,40 @@ pilot is the Spanish town and fort; the other Caribbean themes and the Rome pack
   (`--keys=`, `--cul=4,6,7` for the palettes). Renders: `~/.cache/sc_town3d/`.
 - Not done: nothing draws them yet (the wiring into `game/view3d.gd` and the fort's rows is the next step); no variants of a piece; the other themes.
 
+#### The West's forts: the Spanish look (as built, 2026-11-15)
+
+The owner asked for "the walls, buildings, and accessories in the cities, towns, and forts" with "the time period and themes in mind", and "Gates and
+towers as well". A West trace fort was drawn with the Roman city wall's rows (grey ashlar, narrow merlons, 20-sided drums with a merlon ring, a box
+gate). In the 3D view it now takes a Spanish colonial look (San Juan's El Morro, Havana's La Fuerza, San Juan de Ulua). View only: nothing under
+`sim/`, `campaign/`, `game/net/`; the sim's thickness, walk, parapet, gates, towers and trace are the truth and no solid moves.
+
+- **Which rows.** `BattleKit._fort_look()`: the 3D view (`BoardView.v3d`), a stone ring, `lay.west != 0` (the trace fort's walls are the only West ring), and
+  `Fort3D.look_on()` (`--no-fort-look` / `?fortlook=0` bring the medieval rows back, models too). The Rome pack's walls, palisades, timber towers and a
+  West town's stake palisade take the old code path (the shader's old branch is untouched: a Rome city wall before / after is pixel-equal outside the
+  run-to-run noise). The oblique 2D view and the top view are unchanged.
+- **Geometry** (`game/battlekit.gd` `_ob_fort_rows`, `_ob_drum_fort`): two more offset lines are mitred like the others (the batter's foot 1.2 m out, the
+  cordon's front 0.2 m out). The batter is a sloped row (`_ob_slope`, custom.w 8..32: a top whose height falls by (w - 8) / 2 - 6 metres from its first
+  line to its second) from the ground to 55 % of the walk, with a triangle cap (`_ob_tri`, custom.w 40) where the wall ends at a gate or a breach; the
+  cordon is two chamfers and a front, 0.4 m high centred on the walk; the parapet is blocks of the view's 1.2 m with a top splayed 0.3 m, cut by embrasures
+  (1.0 m inside to 1.6 m at the face, sill 0.55 m over the walk, cheeks slanted, one every 4.5 to 5.5 m over each clear bay, 1.5 m clear of a corner, a gate,
+  a tower, a breach and a stair, the half width kept clear as well). The drums flare the same way, with a ring parapet cut by 4 to 6 slots on the outer arc.
+  A fort's gate piece is a wall thick (no 0.5 m jamb overhang: the frontispiece stands on the face). Rows with a flag in custom.w never fade (the fade write
+  would overwrite it: `ob_fade_update` returns for a fort).
+- **Surface** (`game/battlekit3d.gdshaderinc` `ob_fort_col`, switched by the uniform `ob_fort` (x on, y the walk's height); the old stone code is not
+  touched): a procedural lime render over coral stone, no new sampler (the include keeps 5; the town atlas's `render` / `coral` swatches would be a sixth
+  on a procedure that is cheap and needs no UVs on a row): cream 0.87 / 0.82 / 0.69 under half the Spanish palette's stone tint, soft stains, dark streaks
+  down from the cordon (noise, not tied to an embrasure's sill), coursed coral patches low down with darker joints, a damp foot; the cordon, cheeks, ends,
+  sills and coping in pale dressed stone; the walk in warm flags.
+- **Models** (`game/fort3d.gd`, owned by `view3d.gd` through `fort`, `_build_fort` and one `fort.update` in `refresh_kit`; `town3d.gdshader`, the kit's palette
+  copied, palette 4): `fort_garita` at the sharpest salients (bastion tips, drums' outermost points), at most 8, none within 6 m of a gate, hidden over rubble;
+  `fort_gate` on the main gate (`main` in the layout) scaled by walk / 6 in y; `fort_flag` on the platform's inner edge of the salient nearest the main gate.
+  `BattleKit.fort_marks()` says where, from the rows' own mitre. `Town3D.force_off` removes the three models and keeps the rows.
+- Tests: `tests/fort3d_test.gd`, shots `tests/fort_shot.gd` (the survey's script with `--gate=`, `--breach=`, `--bench=`, `--nomen`) and `fort_siege_shot.gd`;
+  renders `~/.cache/sc_fort/`.
+- Not done: the harbour sea wall (`lm_bast_wall` tiled with `lm_baluarte`) keeps its boxes with stretched brick; it would need its own run of wall rows
+  (batter, cordon, a parapet with embrasures along the shore line) and the garita model in place of the landmark's sentry boxes. Streaks are not tied to the
+  embrasures' sills. The West's sieges carry poles and a ram, no tower, so the tower's bridge was not met against the new parapet (it rests 1.2 m up; the splayed
+  top is up to 0.3 m lower). A ladder planted where a garita stands passes in front of it.
 #### Town models in the 3D view (as built, 2026-11-15)
 
 The pilot's models (above) are drawn in the 3D battle view (view only: `game/view3d.gd` `_build_meshes` / `_fill_meshes` / `_town_row`, `tests/town3d_test.gd` and `tests/town3d_shot.gd` new; `tests/v3d_test.gd` accepts the `town:` MultiMesh keys; nothing under `sim/`, `campaign/` or `game/net/`, no hash moved).

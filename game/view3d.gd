@@ -58,6 +58,7 @@ const BattleKit := preload("res://game/battlekit.gd")
 const Fx3D := preload("res://game/fx3d.gd")
 const Camp3D := preload("res://game/camp3d.gd")
 const Siege3D := preload("res://game/siege3d.gd")
+const Fort3D := preload("res://game/fort3d.gd")
 const Weather3D := preload("res://game/weather3d.gd")
 const Weather := preload("res://game/weather.gd")
 const KIT_MESH_SHADER := preload("res://game/kit_mesh3d.gdshader")
@@ -128,6 +129,7 @@ var fx: Node3D                   # the flashes and the smoke (game/fx3d.gd)
 var camp: Node3D                 # a fortified camp's breastwork, tents and fires (game/camp3d.gd), or null
 var wx: Node3D                   # the weather: rain / snow volume, the lamp and the fog, the lightning (game/weather3d.gd)
 var gear_mi: MeshInstance3D
+var fort: Node3D                 # a West fort's garitas, gate and flag as models (game/fort3d.gd), or null
 var siege: Node3D                # the siege equipment as models (game/siege3d.gd), or null (then gear_mi draws the boxes)
 var ship_mi: MeshInstance3D
 var _gear_tick := -1
@@ -496,7 +498,25 @@ func _build_kits() -> void:
 		siege = sg
 	else:
 		sg.queue_free()
+	_build_fort()
 	refresh_kit(true)
+
+
+## A West fort's three models (game/fort3d.gd; the town's models, game/town3d.gdshader, the kit's palette and light).
+func _build_fort() -> void:
+	if kits.is_empty() or not Fort3D.enabled():
+		return
+	var mat := ShaderMaterial.new()
+	mat.shader = Town3D.SHADER
+	copy_params(((kits[0][1] as MultiMeshInstance3D).material_override as ShaderMaterial), mat)
+	mat.set_shader_parameter("kit_tex", Town3D.tex)
+	var ft := Fort3D.new()
+	add_child(ft)
+	if ft.setup(self, mat):
+		fort = ft
+		mesh_mats.append(mat)
+	else:
+		ft.queue_free()
 
 
 ## The kit's rows again when they changed (a gate's state, a fallen house, a breach) or when the camera's yaw crossed into another
@@ -517,6 +537,8 @@ func refresh_kit(force := false) -> void:
 	for km in kit_meshes:
 		if force or int(km["rev"]) != int((km["kit"]).ob_rev):
 			_fill_meshes(km)
+	if fort != null:
+		fort.update(force)
 	if siege != null:
 		siege.update(force)   # (the models: the boxes' mesh stays empty)
 		if gear_mi.mesh != null:
@@ -1244,6 +1266,8 @@ func set_shadows(on: bool) -> void:
 	lamp.shadow_enabled = on
 	if siege != null:
 		siege.set_shadows(on)
+	if fort != null:
+		fort.set_shadows(on)
 	if terrain_mat != null:
 		terrain_mat.set_shader_parameter("fake_lamp", 0.0 if on else 1.0)
 

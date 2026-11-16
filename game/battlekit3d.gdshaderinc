@@ -16,6 +16,7 @@ uniform vec2 ob_near_r = vec2(0.0, 1.0);
 uniform float ob_ppm = 10.0;
 uniform float ob_timber = 0.0;
 uniform float ob_wall_cul = 0.0;   // the walls' culture (the kit's)
+uniform vec2 ob_fort = vec2(0.0, 6.0);   // x 1: a West fort's walls (lime render over coral stone, battlekit.gd _fort), y: its walk's height (m)
 uniform float ob_kit = 0.0;
 uniform sampler2D ob_kalb : filter_linear, repeat_disable;
 uniform sampler2D ob_knrm : filter_linear, repeat_disable;
@@ -89,10 +90,27 @@ void vertex() {
 		float z;
 		bool tim = ob_timber > 0.5;
 		bool stair = cw > 1.5 && cw < 2.5;
-		bool gate = cw > 2.5;
-		if (kind < 4.5 || (tim && kind > 6.5)) {
+		bool gate = cw > 2.5 && cw < 7.5;
+		// A West fort's rows (battlekit.gd _ob_slope / _ob_tri): custom.w 8 .. 32 a top whose height falls (cw - 8) / 2 - 6 metres from
+		// its first line to its second (shaded as the face, the dressed stone or the coping by its kind), 40 a face cut to a triangle
+		// (its top rising from the foot's height at A to the row's top at B).
+		bool slope = cw > 7.5 && cw < 32.0;
+		bool capm = cw > 39.5;
+		if (slope) {
+			g = mix(mix(A, B, uv.x), mix(C, B + vec2(cy, cz), uv.x), uv.y);
+			float z0 = zdm * 0.1;
+			float drop = (cw - 8.0) * 0.5 - 6.0;
+			z = z0 - drop * uv.y;
+			float sk = kind < 5.5 ? 0.0 : (kind < 6.5 ? 6.0 : 4.0);
+			v_wall = vec4(10.0 + sk, dot(g, d) / ob_ppm, z, max(z0, z0 - drop));
+			rot_cs = vec2(d.y, -d.x);
+			NORMAL = vec3(rot_cs.x, 0.0, rot_cs.y);
+		} else if (kind < 4.5 || (tim && kind > 6.5)) {
 			g = mix(A, B, uv.x);
 			z = mix(C.y, zdm * 0.1, uv.y);
+			if (capm) {
+				z = mix(mix(zdm * 0.1, C.y, uv.x), zdm * 0.1, uv.y);
+			}
 			v_wall = vec4(10.0 + kind, dot(g, d) / ob_ppm, z, C.y);
 			if (stair) {
 				float fr = cy > 0.0 ? uv.x : 1.0 - uv.x;
@@ -118,6 +136,9 @@ void vertex() {
 		}
 		culture = ob_wall_cul;
 		flash = 0.0;   // (a wall row's fade: never in 3D)
+		if (slope || capm) {
+			gate = false;
+		}
 		if (gate) {
 			v_gate = cw > 4.5 ? 2.0 : 1.0;
 			flash = clamp(cw - (cw > 4.5 ? 5.0 : 3.0), 0.0, 1.0);
@@ -357,6 +378,86 @@ vec4 ob_door_col() {
 	return vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 
+// A West fort's walls (game/battlekit.gd _fort, docs/design/art_pipeline.md "The West's forts: the Spanish look"): lime render over
+// coral stone, weathered. The outer face (kind 0) and the batter: a warm cream render with large soft stains, darker streaks that run
+// down from the cordon, patches low down where the render has fallen and the coursed coral shows (darker joints), a damp band at the
+// foot; the inner faces the same, fresher; the cordon, the embrasures' cheeks and the ends (kind 4) and the sills and the copings
+// (kinds 7 high up, 6) in pale dressed stone; the walk (5) in warm flags. Procedural, no sampler.
+float ob_vn(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(ob_hash(i), ob_hash(i + vec2(1.0, 0.0)), f.x), mix(ob_hash(i + vec2(0.0, 1.0)), ob_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+vec4 ob_fort_col() {
+	int kind = int(v_wall.x - 10.0 + 0.5);
+	int ci = clamp(int(culture + 0.5), 0, 7);
+	vec3 tint = mix(vec3(1.0), stone_tint[ci], 0.5);   // (half the palette's: the render is cream, the culture only warms it)
+	vec3 render = vec3(0.87, 0.82, 0.69) * tint;
+	vec3 coral = vec3(0.74, 0.68, 0.56) * tint;
+	vec3 pale = vec3(0.90, 0.87, 0.79) * tint;
+	float u = v_wall.y;
+	float hmw = ob_fort.y;
+	vec2 L = normalize(light_dir.xy);
+	vec3 col;
+	if (kind <= 4) {
+		float z = v_wall.z;
+		float lf = 0.80 + 0.36 * (0.5 + 0.5 * dot(rot_cs, L));
+		if (kind == 4) {
+			float course = floor(z / 0.4);
+			float jx = fract(u / 0.9 + course * 0.37);
+			float mortar = max(1.0 - smoothstep(0.0, 0.07, fract(z / 0.4)), 1.0 - smoothstep(0.0, 0.04, min(jx, 1.0 - jx)));
+			col = pale * (0.95 + 0.08 * ob_hash(vec2(course, floor(u / 0.9 + course * 0.37))));
+			col *= 1.0 - 0.10 * mortar;
+		} else {
+			float outer = kind == 0 ? 1.0 : 0.4;
+			float blot = ob_vn(vec2(u * 0.11, z * 0.2 + float(kind) * 3.1));
+			float fine = ob_vn(vec2(u * 1.3, z * 1.3));
+			float run = ob_vn(vec2(u * 1.7, z * 0.06 + 5.0));
+			col = render * (0.91 + 0.12 * fine);
+			col *= mix(0.82, 1.06, blot);
+			// streaks running down from the cordon (and from the sills above it)
+			float under = clamp((hmw - 0.2 - z) / 4.5, 0.0, 1.0);
+			col *= 1.0 - 0.26 * smoothstep(0.52, 0.82, run) * (1.0 - under) * step(z, hmw - 0.15) * outer;
+			col *= 1.0 - 0.18 * smoothstep(0.55, 0.8, ob_vn(vec2(u * 2.1, 9.0))) * smoothstep(hmw + 0.1, hmw + 0.4, z) * outer;
+			// the render fallen away low down: coursed coral stone, darker joints
+			float pat = ob_vn(vec2(u * 0.33, z * 0.8 + 11.0));
+			float thr = mix(0.50, 0.80, smoothstep(0.0, 3.2, z));
+			float pm = smoothstep(thr, thr + 0.04, pat) * outer;
+			float course = floor(z / 0.42);
+			float jx = fract(u / 0.85 + course * 0.41);
+			float mortar = max(1.0 - smoothstep(0.0, 0.08, fract(z / 0.42)), 1.0 - smoothstep(0.0, 0.05, min(jx, 1.0 - jx)));
+			vec3 stn = coral * (0.9 + 0.14 * ob_hash(vec2(course, floor(u / 0.85 + course * 0.41)))) * (1.0 - 0.3 * mortar);
+			col = mix(col, stn, pm);
+			// the damp band along the foot
+			col *= mix(0.70, 1.0, smoothstep(0.0, 0.9, z)) * mix(1.0, 0.9, 1.0 - smoothstep(0.0, 0.5, z));
+		}
+		col *= lf * 0.9;
+		col *= 0.80 + 0.20 * smoothstep(0.0, 1.0, z);
+	} else {
+		float ac = v_wall.z;
+		if (kind == 6) {
+			col = pale * 0.84 * (0.95 + 0.07 * ob_hash(vec2(floor(u / 1.1), 4.0)));   // the coping
+			col *= 0.88 + 0.2 * (0.5 + 0.5 * dot(rot_cs, L));
+		} else if (kind == 5) {
+			float fl = ob_hash(floor(vec2(u / 1.3, ac * 4.0)));
+			col = vec3(0.70, 0.64, 0.54) * tint * 0.86 * (0.9 + 0.12 * fl);   // the walk: warm worn flags
+			col *= 1.0 - 0.16 * (1.0 - smoothstep(0.0, 0.05, min(fract(u / 1.3), fract(ac * 4.0))));
+			col = mix(col, col * 1.25, smoothstep(0.9, 0.97, ac));
+		} else {
+			float hi = v_wall.w > hmw + 0.3 ? 1.0 : 0.0;   // a sill (high above the walk) or the terrace behind
+			float fl = ob_hash(floor(vec2(u / 1.1, ac * 3.0)));
+			col = mix(vec3(0.70, 0.62, 0.48) * tint * 0.80, pale * 0.92, hi) * (0.92 + 0.1 * fl);
+			col = mix(col, col * 1.18, smoothstep(0.88, 0.97, ac));
+		}
+	}
+	float lum = dot(col, vec3(0.3, 0.59, 0.11));
+	col = mix(vec3(lum), col, sat);
+	col = (col - 0.5) * contrast + 0.5;
+	return vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+
 const float MERLON_STEP = 2.0;   // tools/battlekit b_wall_strip: 8 merlons a 16 m tile, 1.1 m wide
 const float MERLON_W = 1.1;
 vec4 ob_wall_col() {
@@ -365,6 +466,9 @@ vec4 ob_wall_col() {
 	}
 	if (ob_timber > 0.5) {
 		return ob_timber_col();
+	}
+	if (ob_fort.x > 0.5) {
+		return ob_fort_col();
 	}
 	int kind = int(v_wall.x - 10.0 + 0.5);
 	int ci = clamp(int(culture + 0.5), 0, 7);
