@@ -1013,20 +1013,53 @@ def b_crates(m):                # crates and bales stacked
     lathe(m, (0.7, 0.0, 0.5), [(0.36, 0.0), (0.4, 0.22), (0.28, 0.46), (0.0, 0.54)], 6, "sack", sx=1.0, sz=1.2)
 
 
-def b_pier(m):                  # a jetty, 12.4 m: planks on piles, mooring posts, a coil of cable, a ladder down the side
+def b_pier(m):                  # a jetty, 12.4 m: boards laid across on stringers and piles, a kerb timber, mooring posts with their
+    # turns of cable, a skiff turned over on the boards, a little cargo, a ladder down the side (all inside the old footprint: the
+    # view fits and tiles the piece by its box)
     x0, x1, z0, z1 = -6.2, 6.2, -2.0, 2.0
-    box(m, x0, x1, 0.62, 0.78, z0, z1, "wood_grey")
-    flat(m, x0, x1, z0, z1, 0.785, "wood_grey", True, size=(1.2, 2.4))
+    rng = np.random.default_rng(4417)
+    nb = 40
+    bw = (x1 - x0) / nb
+    for k in range(nb):                                                                       # the boards, ragged at their ends
+        xa = x0 + bw * k
+        j0, j1, jy = rng.uniform(0.0, 0.14), rng.uniform(0.0, 0.14), rng.uniform(0.0, 0.025)
+        box(m, xa + 0.012, xa + bw - 0.012, 0.69, 0.765 + jy, z0 + j0, z1 - j1, "wood_dk" if k in (7, 8, 23, 31) else "wood_grey")
+    for z in (z0 + 0.5, 0.0, z1 - 0.5):                                                       # the stringers under them
+        box(m, x0 + 0.1, x1 - 0.1, 0.5, 0.69, z - 0.11, z + 0.11, "wood_dk")
+    tall = (0, 2, 5)
     for k in range(6):
         x = x0 + 0.5 + (x1 - x0 - 1.0) * k / 5
-        for z in (z0 + 0.15, z1 - 0.15):
-            m.bar((x, -SKIRT, z), (x, 0.62 if k % 2 else 1.5, z), 0.3, "wood_dk", sides=6)
-        box(m, x - 0.1, x + 0.1, 0.42, 0.62, z0, z1, "wood_dk")
+        for si, z in enumerate((z0 + 0.15, z1 - 0.15)):
+            post = k in tall and (si == 0 or k != 2)
+            m.bar((x, -SKIRT, z), (x, 1.62 if post else 0.66, z), 0.32, "wood_dk", sides=6)
+            if post:
+                lathe(m, (x, 1.62, z), [(0.17, 0.0), (0.2, 0.05), (0.0, 0.12)], 6, "wood_grey")
+                lathe(m, (x, 1.0, z), [(0.2, 0.0), (0.24, 0.06), (0.24, 0.26), (0.2, 0.32)], 7, "rope")
+        box(m, x - 0.11, x + 0.11, 0.3, 0.5, z0, z1, "wood_dk")                               # a cap across each bent
     for z in (z0 + 0.15, z1 - 0.15):
-        box(m, x0, x1, 0.3, 0.44, z - 0.08, z + 0.08, "wood_dk")
-    lathe(m, (x1 - 1.4, 0.79, 0.4), [(0.55, 0.0), (0.6, 0.12), (0.55, 0.24), (0.26, 0.24), (0.26, 0.0)], 9, "rope")
-    C.cask(m, (x0 + 1.2, 0.79, -1.0), 0.4, 0.95)
-    box(m, x0 + 2.0, x0 + 3.0, 0.79, 1.5, 0.3, 1.2, "wood")
+        box(m, x0, x1, 0.2, 0.34, z - 0.08, z + 0.08, "wood_dk")                              # the walings
+    for xa, xb in ((x0 + 0.9, -3.3), (-1.9, 0.9), (1.6, 3.2), (4.1, x1 - 0.9)):               # the kerb, open at the ladder and the posts
+        box(m, xa, xb, 0.765, 0.9, z0 + 0.03, z0 + 0.19, "wood_dk")
+    for xa, xb in ((x0 + 0.9, -1.4), (-0.5, 3.2), (4.1, x1 - 0.9)):
+        box(m, xa, xb, 0.765, 0.9, z1 - 0.19, z1 - 0.03, "wood_dk")
+    for x in (-2.85, -2.35):                                                                  # the ladder down the side
+        m.bar((x, -0.6, z0 - 0.02), (x, 1.25, z0 - 0.02), 0.07, "wood", sides=4)
+    for y in (-0.3, 0.0, 0.3, 0.6):
+        m.bar((-2.85, y, z0 - 0.02), (-2.35, y, z0 - 0.02), 0.05, "wood", sides=4)
+    sk = M()                                                                                  # a skiff keel up on two chocks
+    hull(sk, 3.5, 1.3, 0.55, ns=6, na=4, low="wood_grey", up="wood_dk", deck_reg="wood_dk")
+    put(m, sk, (-4.1, 0.86, 0.75), roll=math.pi, yaw=0.18)
+    for x in (-5.0, -3.2):
+        box(m, x - 0.08, x + 0.08, 0.77, 0.9, 0.2, 1.3, "wood_dk")
+    m.bar((-5.6, 0.83, -0.2), (-2.7, 0.83, -0.45), 0.06, "wood", sides=4)                     # her oars beside her
+    m.bar((-5.5, 0.83, -0.4), (-2.6, 0.83, -0.62), 0.06, "wood", sides=4)
+    lathe(m, (x1 - 1.5, 0.78, 0.9), [(0.55, 0.0), (0.6, 0.12), (0.55, 0.24), (0.26, 0.24), (0.26, 0.0)], 9, "rope")   # a coil of cable
+    C.cask(m, (2.3, 0.78, 1.1), 0.4, 0.95)                                                    # cargo landed
+    C.cask(m, (3.05, 0.78, 0.75), 0.36, 0.85)
+    box(m, 0.7, 1.6, 0.78, 1.45, 0.5, 1.35, "wood")
+    box(m, 0.85, 1.5, 1.45, 1.95, 0.6, 1.2, "wood_grey")
+    lathe(m, (1.95, 0.78, -0.2), [(0.36, 0.0), (0.4, 0.2), (0.28, 0.42), (0.0, 0.5)], 6, "sack", sx=1.0, sz=1.2)
+    lathe(m, (1.35, 0.78, -0.35), [(0.34, 0.0), (0.38, 0.2), (0.26, 0.4), (0.0, 0.48)], 6, "sack", sx=1.2, sz=1.0)
 
 
 
@@ -1857,6 +1890,71 @@ def crag(m, poly, h, seed=0, levels=3, inset=2.0, reg="rock", top=None, jag=0.6,
     for k in range(n):
         facet(c3, tr[k], tr[(k + 1) % n], top or reg, up=True)
     return [(q.x, q.z) for q in tr]
+
+
+def boulder(m, at, rx, rz, h, seed=0, n=7, reg="rock", lean=0.0, yaw=0.0, crown=None):
+    """A boulder standing at `at`: rings of facets up to a blunt crown, each facet its own flat shade; its foot goes SKIRT under
+    the ground. `lean` carries the crown along the stone's own x, `crown` paints the top facets (moss, turf)."""
+    rng = np.random.default_rng(seed)
+    x0, y0, z0 = at
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    prof = [(0.94, None), (1.0, 0.2), (0.88, 0.58), (0.52, 0.9)]
+    rings = []
+    ph = rng.uniform(0, math.tau)
+    rad = [rng.uniform(0.82, 1.12) for _ in range(n)]
+    for L, (rf, t) in enumerate(prof):
+        ring = []
+        for k in range(n):
+            a = ph + math.tau * k / n + (0.0 if L == 0 else rng.uniform(-0.16, 0.16))
+            r = rf * rad[k] * (1.0 if L == 0 else rng.uniform(0.9, 1.08))
+            lx, lz = math.cos(a) * rx * r + (lean * t if t else 0.0), math.sin(a) * rz * r
+            y = -SKIRT if t is None else h * (t + rng.uniform(-0.07, 0.07))
+            ring.append(Vector((x0 + lx * cy - lz * sy, y0 + y, z0 + lx * sy + lz * cy)))
+        rings.append(ring)
+    ctr = Vector((x0, y0 + h * 0.3, z0))
+
+    def facet(a, b, c, rg):
+        uv = C._win(rng, 0.5)
+        ids = [m.v(q, rg, uv[k][0], uv[k][1]) for k, q in enumerate((a, b, c))]
+        if (b - a).cross(c - a).dot((a + b + c) / 3 - ctr) < 0:
+            ids = ids[::-1]
+        m.tri(*ids)
+    for L in range(len(rings) - 1):
+        for k in range(n):
+            a, b, c, d = rings[L][k], rings[L][(k + 1) % n], rings[L + 1][(k + 1) % n], rings[L + 1][k]
+            if (k + L) % 2:
+                facet(a, b, c, reg)
+                facet(a, c, d, reg)
+            else:
+                facet(a, b, d, reg)
+                facet(b, c, d, reg)
+    tr = rings[-1]
+    top = Vector((x0 + (lean * cy), y0 + h, z0 + (lean * sy))) + Vector((rng.uniform(-0.2, 0.2) * rx, 0, rng.uniform(-0.2, 0.2) * rz))
+    for k in range(n):
+        facet(top, tr[k], tr[(k + 1) % n], crown or reg)
+
+
+def b_rk_a(m):                  # an outcrop for the field (the kit's rock_a: about 4.6 m across, 2.2 m high): one stone and its chips
+    boulder(m, (-0.2, 0, 0.0), 2.15, 1.8, 2.2, seed=11, lean=0.3, yaw=0.3)
+    boulder(m, (1.75, 0, 1.2), 0.85, 0.7, 0.75, seed=12, n=6)
+    boulder(m, (-1.7, 0, -1.35), 0.55, 0.5, 0.45, seed=13, n=5)
+
+
+def b_rk_b(m):                  # rock_b (about 6 m): two stones leaning together, scree at their foot
+    boulder(m, (-1.0, 0, 0.25), 2.2, 1.9, 2.3, seed=21, lean=0.45, yaw=-0.4)
+    boulder(m, (1.45, 0, -0.5), 1.6, 1.35, 1.5, seed=22, lean=-0.3, yaw=0.9)
+    boulder(m, (0.9, 0, 1.75), 0.8, 0.65, 0.65, seed=23, n=6)
+    boulder(m, (-2.4, 0, -1.6), 0.6, 0.5, 0.45, seed=24, n=5)
+    boulder(m, (2.6, 0, 1.0), 0.45, 0.4, 0.35, seed=25, n=5)
+
+
+def b_rk_c(m):                  # rock_c (about 8 m): a ledge of three big stones and their scree
+    boulder(m, (0.2, 0, 0.0), 2.9, 2.3, 2.5, seed=31, n=8, lean=0.5, yaw=0.2)
+    boulder(m, (-2.7, 0, 1.1), 1.8, 1.5, 1.7, seed=32, lean=-0.3, yaw=1.2)
+    boulder(m, (2.6, 0, -1.2), 1.9, 1.5, 1.9, seed=33, lean=0.25, yaw=-0.7)
+    boulder(m, (1.3, 0, 2.3), 1.0, 0.8, 0.8, seed=34, n=6)
+    boulder(m, (-1.2, 0, -2.3), 0.8, 0.7, 0.6, seed=35, n=6)
+    boulder(m, (-3.6, 0, -1.0), 0.5, 0.45, 0.4, seed=36, n=5)
 
 
 def gate_at(m, at, yaw, w=2.4, h=3.0, top=4.4):
@@ -3810,7 +3908,7 @@ GR = {
     "gr_house_hip_m": lambda m: domus(m, 9.0, 7.2, 2, "hip", seed=1207, porch=True, dado=None),
     "gr_house_gable_s": lambda m: domus(m, 8.0, 6.2, 1, "gable", seed=1211, shops=False, dado=None),
     "gr_house_gable_m": lambda m: domus(m, 10.0, 5.6, 2, "gable", seed=1214, porch=True, dado=None),
-    "gr_house_gable_l": lambda m: domus(m, 13.0, 6.2, 2, "hip", seed=1231, porch=True, dado=None),
+    "gr_house_gable_l": lambda m: domus(m, 12.4, 5.4, 2, "hip", seed=1231, porch=True, dado=None),   # (with its porch and eaves inside the 13 x 8 lot)
     "gr_house_flat_s": lambda m: domus(m, 7.6, 6.4, 1, "flat", seed=1221, wall_h=3.2, dado=None, shops=False),
     "gr_house_flat_m": lambda m: domus(m, 10.6, 7.8, 1, "flat", seed=1225, wall_h=3.5, dado=None, shops=False),
     "gr_house_hip_s.b": lambda m: domus(m, 7.0, 7.0, 1, "hip", seed=1303, wall_h=3.4, shops=False, dado=None),
@@ -4135,6 +4233,7 @@ PIECES_MORE = {
     "warehouse": b_warehouse, "chandler": b_chandler, "shack": b_shack, "leanto": b_leanto, "magazine": b_magazine, "lowwall": b_lowwall,
     "stakes": b_stakes, "stall": b_stall, "well": b_well, "cart": b_cart, "barrels": b_barrels, "crates": b_crates, "pier": b_pier,
     "fort_garita": b_fort_garita, "fort_gate": b_fort_gate, "fort_flag": b_fort_flag,
+    "rk_a": b_rk_a, "rk_b": b_rk_b, "rk_c": b_rk_c,
     "cv_chapel": b_cv_chapel, "cv_church": b_cv_church, "cv_cathedral": b_cv_cathedral, "cv_twin_cathedral": b_cv_twin_cathedral,
     "cv_mansion": b_cv_mansion, "lm_bast_wall": b_lm_bast_wall, "lm_baluarte": b_lm_baluarte,
     "lm_fuerza": b_lm_fuerza, "lm_san_marcos": b_lm_san_marcos, "cv_fort": b_cv_fort, "lm_harbour_fort": _turned(b_lm_harbour_fort),
