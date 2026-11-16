@@ -1,4 +1,8 @@
 shader_type spatial;
+// 2026-11-16 (game/plants3d.gd draws them): wind sway (grows with the height over the foot, none at the foot), a per-plant shade
+// (INSTANCE_CUSTOM.b), the canopy cut away in a dither over men standing under it (INSTANCE_CUSTOM.g 1.0: the trees; the tree
+// layer's occupancy texture), the season's grade and snow on what looks up. INSTANCE_CUSTOM: r culture (0), g fade 0/1, b shade,
+// a sway factor.
 // The plants' models (tools/battlekit/export_town.py "plants", keys pl_*): the towns' shader with the atlas's alpha as a cut-out
 // (palm fronds, tufts, reeds) and both faces drawn.
 // The towns' models (tools/battlekit/export_town.py; game/town3d.gd): the kit's mesh shader with a baked vertex occlusion (UV2.y)
@@ -24,36 +28,71 @@ uniform float key = 0.55;
 uniform float sat = 0.86;
 uniform float contrast = 1.04;
 uniform vec3 key_dir = vec3(-0.40, 0.77, -0.50);   // world, toward the light
+uniform sampler2D occ : filter_linear, repeat_disable;   // the tree layer's occupancy of men (4 m cells, R)
+uniform vec2 occ_scale = vec2(1.0); // metres -> uv (1 / texture size in metres)
+uniform float fade_keep = 0.38;     // the share of a canopy's pixels kept over men
+uniform float sway_k = 0.012;       // metres of sway at 12 m high: calm .. storm
+uniform float wind_lean = 0.0;      // a steady lean downwind (0 .. 0.6)
+uniform vec2 wind_dir = vec2(0.958, 0.287);
+uniform vec3 cam_b = vec3(0.0, 0.643, 0.766);   // (view3d.gd's card_mats set it: the shadow pass is told by it)
 
 varying vec3 w_nrm;
 varying float culture;
 varying float mclass;
-varying float occ;
+varying float occ_ao;
+varying float shade_k;
+varying float fade_on;
+varying float local_h;
+varying vec2 foot_xz;
+varying float shadow_pass;
 
 void vertex() {
 	culture = INSTANCE_CUSTOM.r;
-	if (INSTANCE_CUSTOM.g > 0.0) {
-		// A tower's (or bastion's) deck at the walk's height (custom: g the deck's height in the mesh, b the walk's height in
-		// metres, a the scale of what stands above the deck): the body under the deck is squeezed or stretched to it, the
-		// parapet above keeps its own size, so the men the sim stands at the walk's height stand on the deck.
-		float sz = max(length(MODEL_MATRIX[1].xyz), 0.0001);
-		float deck = INSTANCE_CUSTOM.g;
-		float to = INSTANCE_CUSTOM.b / sz;
-		VERTEX.y = VERTEX.y <= deck ? VERTEX.y * to / deck : to + (VERTEX.y - deck) * INSTANCE_CUSTOM.a;
-	}
+	fade_on = INSTANCE_CUSTOM.g;
+	shade_k = INSTANCE_CUSTOM.b > 0.0 ? INSTANCE_CUSTOM.b : 1.0;
+	vec3 foot = MODEL_MATRIX[3].xyz;
+	foot_xz = foot.xz;
+	float sy = length(MODEL_MATRIX[1].xyz);
+	float sx = max(length(MODEL_MATRIX[0].xyz), 0.0001);
+	float h = max(VERTEX.y, 0.0) * sy;
+	local_h = h;
+	// Wind: the sway grows with the height squared over the foot (a trunk bends, a frond tip travels), each plant on its own phase.
+	float ph = foot.x * 0.37 + foot.z * 0.53;
+	float wv = sin(TIME * (1.2 + wind_lean) + ph) * 0.6 + sin(TIME * 2.7 + ph * 1.9) * 0.4;
+	float amt = sway_k * INSTANCE_CUSTOM.a * h * h / 12.0 * (wv + wind_lean * 2.0);
+	vec3 xa = MODEL_MATRIX[0].xyz / sx;
+	vec3 za = MODEL_MATRIX[2].xyz / sx;
+	VERTEX += vec3(dot(vec3(wind_dir.x, 0.0, wind_dir.y), xa), 0.0, dot(vec3(wind_dir.x, 0.0, wind_dir.y), za)) * amt / sx;
+	shadow_pass = dot(INV_VIEW_MATRIX[2].xyz, cam_b) < 0.999 ? 1.0 : 0.0;
 	mclass = UV2.x;
-	occ = UV2.y;
+	occ_ao = UV2.y;
 	w_nrm = MODEL_NORMAL_MATRIX * NORMAL;
+}
+
+float bayer4(vec2 p) {
+	int x = int(mod(p.x, 4.0));
+	int y = int(mod(p.y, 4.0));
+	int i = x + y * 4;
+	const float B[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+	return (B[i] + 0.5) / 16.0;
 }
 
 void fragment() {
 	vec4 a4 = texture(kit_tex, UV);
 	vec3 a = a4.rgb;
 	ALPHA = a4.a;
-	ALPHA_SCISSOR_THRESHOLD = 0.5;
+	ALPHA_SCISSOR_THRESHOLD = 0.45;
+	if (fade_on > 0.5 && shadow_pass < 0.5 && local_h > 1.8) {
+		// Men under the canopy: a dithered cut-out of what is over them (no blending; the trunk and the foot stay).
+		float o = texture(occ, foot_xz * occ_scale).r;
+		float keep = mix(1.0, fade_keep, smoothstep(0.05, 0.5, o));
+		if (bayer4(FRAGCOORD.xy) >= keep) {
+			discard;
+		}
+	}
 	bool palm = culture > 7.5;
 	int ci = clamp(int(culture + 0.5) - (palm ? 8 : 0), 0, 7);
-	vec3 col = a * occ;
+	vec3 col = a * occ_ao * shade_k;
 	float mc = mclass;
 	if (mc > 0.85) {
 		if (palm) {
@@ -65,6 +104,7 @@ void fragment() {
 		vec3 p = mc > 0.55 ? pal_r[ci] : (mc > 0.25 ? pal_g[ci] : pal_b[ci]);
 		col *= p / 0.85;
 	}
+	col = wx_veg(col);
 	vec3 N = normalize(w_nrm) * (FRONT_FACING ? 1.0 : -1.0);
 	if (wx_surf.y > 0.001) {
 		// Snow on the roofs (the mask class 0.7) and the faces that look up (the weather pass).

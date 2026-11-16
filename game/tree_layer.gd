@@ -60,6 +60,8 @@ var _ob_sheet := false   # the oblique view draws the kit sheet's trees (assets/
 var _n_inner := 0   # instances before the orchard rows (gameplay woods)
 ## The 3D view (game/view3d.gd): the woods' and orchards' instances as built (16 floats each, the custom data at 12-15).
 var data3d := PackedFloat32Array()
+## The 3D view's plant models draw the cover (tufts, scrub, bushes, reeds) from here (game/plants3d.gd).
+var cover3d := PackedFloat32Array()
 
 
 func setup(p_sim, p_px_per_m: float) -> void:
@@ -253,6 +255,7 @@ func _build() -> void:
 		data = _sorted_by_y(data, _n_inner, data.size() / 16)
 	if BoardView.v3d:
 		data3d = data
+		cover3d = cover
 	var shades: Array = pal["trees"]
 	var base: Color = pal["base"]
 	_occ_bytes.resize(vw * vh)

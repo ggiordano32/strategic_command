@@ -59,6 +59,7 @@ const Fx3D := preload("res://game/fx3d.gd")
 const Camp3D := preload("res://game/camp3d.gd")
 const Siege3D := preload("res://game/siege3d.gd")
 const Fort3D := preload("res://game/fort3d.gd")
+const Plants3D := preload("res://game/plants3d.gd")
 const Weather3D := preload("res://game/weather3d.gd")
 const Weather := preload("res://game/weather.gd")
 const KIT_MESH_SHADER := preload("res://game/kit_mesh3d.gdshader")
@@ -130,6 +131,7 @@ var camp: Node3D                 # a fortified camp's breastwork, tents and fire
 var wx: Node3D                   # the weather: rain / snow volume, the lamp and the fog, the lightning (game/weather3d.gd)
 var gear_mi: MeshInstance3D
 var fort: Node3D                 # a West fort's garitas, gate and flag as models (game/fort3d.gd), or null
+var plants: Node3D               # the plants as models (game/plants3d.gd), or null (then the cards draw)
 var siege: Node3D                # the siege equipment as models (game/siege3d.gd), or null (then gear_mi draws the boxes)
 var ship_mi: MeshInstance3D
 var _gear_tick := -1
@@ -180,6 +182,7 @@ func setup(p_battle: Node, p_sim, p_ppm: float) -> void:
 	_build_board()
 	_build_table()
 	_build_trees()
+	_build_plants()
 	_build_men()
 	_build_fx()
 	if not battle.wx_spec.is_empty() and not Weather.is_clear(battle.wx_spec):
@@ -187,6 +190,7 @@ func setup(p_battle: Node, p_sim, p_ppm: float) -> void:
 		add_child(wx)
 		wx.setup(self, battle.wx_spec)
 	_build_kits()
+	_build_plant_yards()
 	_build_camp()
 	_build_ground_canvas()
 	if "--v3d-no-men" in OS.get_cmdline_user_args():
@@ -846,6 +850,30 @@ func _build_trees() -> void:
 	add_child(tree_mmi)
 
 
+## The plants as models (game/plants3d.gd): the trees, the cover, the undergrowth and the maize in place of the cards. The cards stay
+## (hidden) so Graphics Low can bring them back.
+func _build_plants() -> void:
+	var pl := Plants3D.new()
+	add_child(pl)
+	var ground_mat := terrain_mat
+	if pl.setup(self):
+		plants = pl
+		if tree_mmi != null:
+			tree_mmi.visible = false
+		mesh_mats.append(pl.mat)
+		card_mats.append(pl.mat)
+	else:
+		pl.queue_free()
+	if ground_mat != null:
+		ground_mat.set_shader_parameter("crown_discs", 0.0 if plants != null else 1.0)
+
+
+## A West town's back-yard plants (the kit is built by now).
+func _build_plant_yards() -> void:
+	if plants != null and not kits.is_empty():
+		plants.add_yards((kits[0][0]))
+
+
 ## A card: a quad whose corners (its UV, 0..1, v up) the card shaders place in the camera's plane.
 static func card_quad() -> ArrayMesh:
 	var arr := []
@@ -1213,6 +1241,16 @@ func path_name() -> String:
 func apply_quality() -> void:
 	if not Quality.is_low():
 		return
+	if plants != null:
+		# (the models off, the cards back, the ground's crown discs under them)
+		mesh_mats.erase(plants.mat)
+		card_mats.erase(plants.mat)
+		plants.queue_free()
+		plants = null
+		if tree_mmi != null:
+			tree_mmi.visible = true
+		if terrain_mat != null:
+			terrain_mat.set_shader_parameter("crown_discs", 1.0)
 	_anim_drop()
 	_drop_ghost()
 	if shadows and not "--v3d-shadows=1" in OS.get_cmdline_user_args():
