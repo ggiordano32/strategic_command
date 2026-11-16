@@ -17,8 +17,8 @@ const POLL_SEC := 0.1
 const TOP_Y := 116.0   # logical px: under the battle's top bar and its deployment bar
 
 ## The pure rule: offer the chip after this loss?
-static func should_offer(was_full: bool, now_full: bool, ms_since_visibility: float, hidden_now: bool) -> bool:
-	if not was_full or now_full:
+static func should_offer(was: bool, now: bool, ms_since_visibility: float, hidden_now: bool) -> bool:
+	if not was or now:
 		return false
 	return hidden_now or absf(ms_since_visibility) <= float(LOSS_WINDOW_MS)
 
@@ -88,10 +88,10 @@ func update(now_full: bool, hidden: bool, ms_since_visibility: float, lost_hidde
 		was_full = false
 		if should_offer(true, false, ms_since_visibility, hidden or lost_hidden):
 			offered = true
-	var show := offered and not hidden
-	if show and not _chip.visible:
+	var vis := offered and not hidden
+	if vis and not _chip.visible:
 		_tele("shown")
-	_chip.visible = show
+	_chip.visible = vis
 
 
 ## The chip stays after the tap until fullscreen is really on (update() clears it): a browser may refuse the request,
