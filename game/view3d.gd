@@ -619,6 +619,17 @@ func _build_meshes(k, kmat: ShaderMaterial) -> void:
 		km["tmat"] = cm
 		km["cult"] = true
 		mesh_mats.append(cm)
+	if km["tmat"] == null and Town3D.rocks_on():
+		# (the outcrops' boulder models: a field has no town material, build the one the same way)
+		for i in inst:
+			if str(KitAtlas.NAMES[k.i_piece[i]]).begins_with("rock_"):
+				var rm := ShaderMaterial.new()
+				rm.shader = Town3D.SHADER
+				copy_params(kmat, rm)
+				rm.set_shader_parameter("kit_tex", Town3D.tex)
+				km["tmat"] = rm
+				mesh_mats.append(rm)
+				break
 	kit_meshes.append(km)
 
 
@@ -634,6 +645,9 @@ func _fill_meshes(km: Dictionary) -> void:
 			continue
 		var nm: String = KitAtlas.NAMES[k.i_piece[i]]
 		var e: Vector2 = k.i_e[i]
+		if km["tmat"] != null and ROCK_KEYS.has(nm) and Town3D.rocks_on():
+			_rock_row(rows, k, i, nm, e)
+			continue
 		if km["town"] and Town3D.has(nm):
 			if nm == "well" and Dress3D.well_replaced(k, i, sim):
 				continue   # (the dressing draws the plaza's piece there)
@@ -762,6 +776,32 @@ func _town_row(rows: Dictionary, k, i: int, nm: String, e: Vector2, pfx := "", b
 		BattleKit.held_dm[int(k.i_bld[i])] = int(BattleKit.DECK_DM[nm])
 	var pal := town_palette(nm, int(k.i_cul[i]), is_bld, k.i_pos[i])
 	_mesh_row(rows, TOWN_KEY + vn, o, e, scx, s, 1.0, float(pal))
+
+
+const ROCK_KEYS := {"rock_a": "rk_a", "rock_b": "rk_b", "rock_c": "rk_c"}
+const ROCK_FIT_LO := 0.4
+const ROCK_FIT_HI := 2.5
+
+
+## One outcrop boulder as its model: one scale in x and z that fits the model's larger horizontal side to the larger side the old piece
+## covered (its bounds times its scale; 0.4 .. 2.5), the height the kit's height scale (the sim's outcrop height / 2.2, 0.5 .. 1.6) gives it on top of that scale, the
+## model's footprint middle on the instance's place, turned as the old piece was.
+func _rock_row(rows: Dictionary, k, i: int, nm: String, e: Vector2) -> void:
+	var key: String = ROCK_KEYS[nm]
+	var old := Kit3D.mesh(nm).get_aabb()
+	var nb := Town3D.box(key)
+	var sx: float = k.i_sx[i]
+	var sy: float = k.i_sy[i]
+	var hs: float = k.i_hs[i]
+	var oside := maxf(old.size.x * sx, old.size.z * sy)
+	var nside := maxf(nb.size.x, nb.size.z)
+	var raw := oside / maxf(nside, 0.01)
+	var s := clampf(raw, ROCK_FIT_LO, ROCK_FIT_HI)
+	var sh := hs * s   # (the model at its fitted scale, stretched by the kit's height scale: a 4 m outcrop stands about 4 m, where old.end.y / nb.end.y would have made it 6)
+	var f := Vector2(-e.y, e.x)
+	var c := nb.position + nb.size * 0.5
+	var o: Vector2 = k.i_pos[i] - e * (c.x * s) - f * (c.z * s)
+	_mesh_row(rows, TOWN_KEY + key, o, e, s, s, sh, float(k.i_cul[i]))
 
 
 ## A civic or landmark piece with a new model (the plaza's church, the great house): fitted into the footprint the old mesh covered

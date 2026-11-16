@@ -10,6 +10,7 @@ extends SceneTree
 ##  - a West town's plan pieces drawn as a mesh or model (Cartagena's cathedral, bastions, San Felipe) leave no card standing:
 ##    each landmark row's card code in the kit's 3D rows is 0 (main before 2026-11-16 left them all, view3d._hide_cards)
 
+const BattleKit := preload("res://game/battlekit.gd")
 const Battle := preload("res://game/battle.gd")
 const BoardView := preload("res://game/board_view.gd")
 const ConfirmOrders := preload("res://game/confirm_orders.gd")
@@ -81,6 +82,8 @@ func _count() -> Dictionary:
 			var n: int = (km["mmis"][key] as MultiMeshInstance3D).multimesh.instance_count
 			if str(key).begins_with(View3D.TOWN_KEY):
 				var b := _base(str(key).substr(View3D.TOWN_KEY.length()))
+				if b.begins_with("rk_"):
+					continue   # (the outcrops' boulders are not the town's pieces)
 				got_new[b] = int(got_new.get(b, 0)) + n
 			else:
 				got_old[str(key)] = int(got_old.get(str(key), 0)) + n
@@ -88,11 +91,11 @@ func _count() -> Dictionary:
 
 
 ## A campaign town's battle (tests/town3d_shot.gd's: the West pack, level 2, walls 2): its town plan places the landmark pieces.
-func _town_scn(key: String, real_seed := false, pack := "west") -> Dictionary:
+func _town_scn(key: String, real_seed := false, pack := "west", level := 2) -> Dictionary:
 	CData.use_pack(pack)
 	var st := CState.new_campaign("t3d", 5, [], {}, [], pack)
 	var r := CData.region_index(key)
-	st["regions"][r]["level"] = 2
+	st["regions"][r]["level"] = level
 	var got := false
 	for sl in st["regions"][r]["slots"]:
 		if int(sl[0]) == CData.WALLS:
@@ -149,6 +152,8 @@ func _drawn() -> Dictionary:
 			var n: int = (km["mmis"][key] as MultiMeshInstance3D).multimesh.instance_count
 			if n > 0 and str(key).begins_with(View3D.TOWN_KEY):
 				var k2 := str(key).substr(View3D.TOWN_KEY.length())
+				if k2.begins_with("rk_"):
+					continue   # (the outcrops' boulders)
 				out[k2] = int(out.get(k2, 0)) + n
 	return out
 
@@ -235,7 +240,7 @@ func _snap() -> Array:
 	var worst := 0.0
 	for km in battle.view3d.kit_meshes:
 		for key in km["mmis"]:
-			if not str(key).begins_with(View3D.TOWN_KEY):
+			if not str(key).begins_with(View3D.TOWN_KEY) or str(key).begins_with(View3D.TOWN_KEY + "rk_"):
 				continue
 			var mm: MultiMesh = (km["mmis"][key] as MultiMeshInstance3D).multimesh
 			for j in mm.instance_count:
@@ -469,6 +474,22 @@ func _run() -> void:
 						if str(key).contains(pn):
 							old_n += 1
 		_check(old_n == 0, "%s: no house is drawn as the old mesh (%d)" % [rc[0], old_n])
+	# The palisade gate (2026-11-16): a timber gate's passage floor was a flat WK_RAMP top row, which the timber shader reads as a
+	# vertical face as high as the quad's pixel y (an 8 m slab rising off the screen): no row of a timber gate may be a WK_RAMP top.
+	for pg in [["arverni", 0], ["latium", 0]]:
+		await _open("", _town_scn(pg[0], true, "rome", int(pg[1])))
+		var kg = battle.view3d.kit_meshes[0]["kit"] if not battle.view3d.kit_meshes.is_empty() else battle.city.kit
+		var ramp := 0
+		var rows_n := 0
+		for gr in kg._gate_rows:
+			if (gr as Array).size() < 2:
+				continue
+			for w in range(int(gr[0]), int(gr[0]) + int(gr[1])):
+				rows_n += 1
+				var code := int(kg._ob_wall[w * 12 + 8]) - BattleKit.WALL_ROW
+				if (code & 7) == BattleKit.WK_RAMP:
+					ramp += 1
+		_check(kg._timber and rows_n > 0 and ramp == 0, "%s level 0: a palisade gate writes no WK_RAMP row (%d rows, %d ramp)" % [pg[0], rows_n, ramp])
 	# (the switch off: the old meshes)
 	Town3D.force_culture_off = true
 	Town3D.reset()

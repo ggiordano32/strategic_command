@@ -1668,7 +1668,10 @@ func _ob_gate_rows(t: float, hm: float) -> void:
 					if st != BattleSim.GATE_BROKEN:
 						_ob_gate_deck(c, e, n, hw, vh, jh, zd, base, sw)
 				3:   # the passage floor, then the jambs
-					_ob_prism(c, e, n, -hw, hw, -vh, vh, 0.0, 0.03, base, WK_CAP, WK_RAMP, dw, 0)
+					# (stone gates only: a flat WK_RAMP top reads as a vertical face in the timber shader, its height the quad's pixel y,
+					# an 8 m slab rising off the screen; the timber gate's passage is the ground)
+					if not _timber:
+						_ob_prism(c, e, n, -hw, hw, -vh, vh, 0.0, 0.03, base, WK_CAP, WK_RAMP, dw, 0)
 					_ob_gate_jambs(c, e, n, hw, vh, jh, base, sw, st, g)
 		var nr := _ob_wkey.size() - w0
 		_ob_seg.append([c, c, Vector2.ZERO, 0.0, w0, nr])

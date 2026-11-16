@@ -12,6 +12,7 @@ const TEX_PATH := "res://assets/battlekit_ob/town3d_albedo.png"
 const SHADER := preload("res://game/town3d.gdshader")
 const CData := preload("res://campaign/cdata.gd")
 const CState := preload("res://campaign/cstate.gd")
+const Quality := preload("res://game/quality.gd")
 
 ## The nation that built a town sets the model set it draws (2026-11-16): the key prefix by the starting owner's faction key
 ## (the campaign pack's data); any other faction, and a battle that names no region, draw the Spanish set (no prefix).
@@ -25,6 +26,7 @@ const LANDMARKS := ["lm_acropolis", "lm_byrsa", "lm_cothon", "lm_euryalus", "lm_
 
 static var force_off := false   # (a test's switch)
 static var force_culture_off := false   # (a test's switch: Rome-pack and native towns draw the old meshes)
+static var force_rocks_off := false   # (a test's switch: the outcrops draw the old kit's rock pieces)
 static var force_nation_off := false   # (a test's switch: every town draws the Spanish set)
 static var _pfx_cache := {}     # "pack:seed" -> prefix
 static var _done := false
@@ -71,6 +73,20 @@ static func nation_off() -> bool:
 				if kv == "nation3d=0":
 					return true
 	return false
+
+
+## The outcrops (the kit's rock_a, rock_b, rock_c) draw as the pack's rk_a, rk_b, rk_c boulders (2026-11-16): the town models' gate,
+## and not Graphics Low; `--no-rocks3d` / `?rocks3d=0` (a testing aid: the old pieces).
+static func rocks_on() -> bool:
+	if force_rocks_off or Quality.is_low() or not ok() or "--no-rocks3d" in OS.get_cmdline_user_args():
+		return false
+	if OS.has_feature("web"):
+		var q = JavaScriptBridge.eval("window.location.search", true)
+		if q is String:
+			for kv in (q as String).trim_prefix("?").split("&"):
+				if kv == "rocks3d=0":
+					return false
+	return has("rk_a") and has("rk_b") and has("rk_c")
 
 
 ## `--no-culture3d` / `?culture3d=0` (a testing aid: the Rome pack's and the native towns draw the old kit's meshes).
