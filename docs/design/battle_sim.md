@@ -3798,6 +3798,74 @@ release's "no way" rule) when its nearest node in sight is in that piece; not re
 that already hung on one defender standing at a place in the gate's cells for 700 ticks (u17 of the set piece, HEAD
 and after alike); whatever brings the attackers there sooner tips it. No AI rule changed (docs/AI.md not touched).
 
+### Town paths: cut-off yards, the last leg, stake gaps (as built, 2026-11-16)
+
+The owner, from a Brethren campaign battle at Santiago de los Caballeros: "They have an incredibly difficult time
+moving through the city to attack. The path finding is all over, and they just refuse to move forward to get to the
+middle or rear of the city" and "They won't walk over the green patches between buildings either. It looks like open
+ground from the players perspective." Code: `sim/battle_sim.gd` `NN_PIECE_MIN`, `_nn_piece` (in `_nn_ready`),
+`_near_nodes`; `_leg_walk`, `_leg_fix`, `LEG_*`, the last leg in `route_to`; `GAP_THIN`, `stk_c`, `_gap_at`,
+`_gap_thin`, `_gd_*`; the "keep to the middle" shift in `_squeeze`. Probe `tests/town_path_probe.gd` (a campaign town's battle
+built as the campaign builds it; arrival per unit-order, `--sweep` the planner over every spot, `--goals` where a unit
+ends against the spot ordered, `--gaps` / `--gapedge` the stake palisade's openings as the filing rule reads them,
+`--trace`). The green patches are open ground in the sim: it was routing, not passability. Not changed (the owner's):
+"paths clear of the enemy" (`RT_DETOUR_HUMAN`) sends a player's units the long way round the defenders.
+
+- **Cut-off yards.** The West street graph's join leaves some yards' nodes in pieces of their own (no 3 m line joins
+  them; Santiago's 510 nodes are 7 pieces: 499, 4, 2, 2, 1, 1, 1). A goal there took such a node as its exit, got no
+  route, walked straight at the houses and the stuck release dropped the order. `_near_nodes` now skips nodes of a
+  piece smaller than `NN_PIECE_MIN` 8 (`_nn_piece`, derived with the node buckets, not in snapshots); with no clear
+  one it takes the nearest node of a big piece. Santiago: planner no-route spots 27 -> 0 of 876, dropped orders
+  6 -> 0, arrivals 25 -> 30 of 32; Cartagena no-route 11 -> 0, spots 30 -> 32; the Rome towns' no-route 3 / 3 / 22 ->
+  0 / 0 / 1; no other town's arrivals change.
+- **The last leg.** A way ends at the node nearest the goal and went straight from there. On a move order, when that
+  line is not clear (a yard behind the houses, its way in narrower than the graph's 3 m line), `_leg_fix` lays the
+  last leg over the open 2 m cells (`_leg_walk`: the cheapest walk within the box of both ends and `LEG_PAD` 8 cells,
+  a cell beside a blocked one dearer, cut where its straight line turns, at most `LEG_WP` 6 waypoints, ends at most
+  `LEG_MAX` 64 m apart); `route_to` (the preview, the stuck rule) lays it the same way. Not for attacks (their goal
+  moves and is planned again every second). Santiago, a cutlass unit sent alone to each of the 27 formerly cut-off
+  spots (`--goals`), HEAD -> with the cut-off yards only -> all of this pass: anchor within 12 m 11 -> 23 -> 26, the
+  order done 9 -> 17 -> 24, the men's middle from the spot 20 s after, median 29 -> 10 -> 5 m, over 12 m 19 -> 10 -> 6
+  (these pockets' mouths are a cell or two wide; single runs move with small changes); 40 ordinary yard spots (12 m
+  or more from the nearest street node): done 37 -> 38, median 3 m, over 12 m 3 -> 2.
+- **Stake gaps.** The filing rule (units file through openings, 2026-11-11) never read a stake palisade's opening:
+  `_gap_at` measures square to the way and 30 degrees either side and calls it no gap when any of the three finds
+  nothing within half the frontage (a house corner either side of a bend); a slantwise look passes out of a band 2
+  cells deep, so every road gap of the West walls-2 palisade read "no gap" (Port Royal 4, Cartagena 14, Havana 12
+  crossings), lines met the stakes at full frontage. Now a reading with one look finding nothing still counts when
+  every look that found something met, on one side at least, a stake palisade's cell (`stk_c`, static, from the
+  map's `B_STAKES` records) thin along the way (open ground `GAP_THIN` 6 m ahead of and behind it; two house corners
+  at a bend stay no gap). Tried and dropped: any thin thing (a shed, a lean-to also passes the test): units filed
+  into every Santiago yard in column and the regroup after the move pulled their anchors back to their strung-out
+  men, 15 m short of the goal (yard goals ending more than 12 m off 3 -> 8 of 40). And on a map with a stake
+  palisade, while a unit files through a gap with one side open (`fl` or `fr` at `half`), its anchor is not shifted to
+  "the middle of the street" (on every map, tried and dropped: determinism_test's river ford and the polis's shut
+  inner gate set pieces turned on it):
+  at Port Royal's slantwise west gap the shift walked the anchor along the stakes' face, past the gap into a notch
+  of the stake staircase, square against it, and the replan from there went back out by the node behind, for
+  minutes. (The diagnosis's "0 m gap" was the unset `u_gpw` of a unit with no gap.) Port Royal (level 1, walls 2):
+  solo and group arrivals 8 -> 25 of 32 (the other 7: buccaneers that fell back from the probe's lone enemy, after
+  which the battle was decided), spots 0 -> 32 of 32; Portobelo (walls 2) 17 -> 20 of 32 but its spots 28 -> 25 (not looked into); Cartagena and Havana
+  (walls 2), Tayasal (a native village's walls 2) unchanged. The Rome palisades have gates, not road gaps
+  (`tests/gap_probe.gd --check`, below).
+
+Measured with `tests/town_path_probe.gd` (empty town, the Brethren's turn-2 stack at each town (a Roman stack in
+Rome, walls 0), 4500 ticks; solo and group: units 1, 3, 5, 6 to the plaza and three rear goals; spots: 16 goals spread
+over the town, units 1 and 5; the planner's no-way spots over every 6 m) before -> after (the rows other than
+Santiago and the walls-2 towns were measured before the stake-only scoping and the cell walk's corner fix, which do
+not touch maps without stakes, beyond rare cell-walk corners):
+
+| town | lv / walls | solo + group arrived | spots arrived | planner no-way spots |
+|---|---|---|---|---|
+| Santiago de los Caballeros | 1 / 0 | 25 -> 31 of 32 | 32 -> 32 | 27 -> 0 of 876 |
+| Cartagena | 2 / 2 | 26 -> 26 | 30 -> 32 | 11 -> 0 of 722 |
+| Havana | 2 / 2 | 29 -> 29 | 32 -> 32 | 0 -> 0 |
+| Port Royal | 1 / 2 | 8 -> 25 | 0 -> 32 | 0 -> 0 |
+| Portobelo | 2 / 2 | 17 -> 20 | 28 -> 25 | 0 -> 0 |
+| Tayasal | 0 / 2 | 28 -> 28 | - | 0 -> 0 |
+| Leogane, Cumana, Port-de-Paix, Santo Domingo, Sevilla, Mompox | | 175 -> 175 of 192 | 192 -> 192 | 7 -> 0 (Mompox) |
+| Latium, Attica, Zeugitana (Rome, walls 0) | 2 / 0 | 69 -> 71 of 84 | 53 -> 53 of 96 | 28 -> 1 |
+
 ### Formed lines: the covered man, flank scoring, pole weapons out of order (as built, 2026-11-14)
 
 The owner (2026-11-14): keep the many-on-one pile-on because it lets flanks succeed; formed lines fight shoulder

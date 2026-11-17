@@ -548,6 +548,8 @@ func _events() -> void:
 			SeaSim.EV_ABANDON:
 				_msg("Her crew take to the boat.", Color(0.9, 0.85, 0.75))
 				_fx.append(["boat", _pos(a), 0.0, a, int(sim.heading(a))])
+			SeaSim.EV_SMALL_ARMS:
+				AudioFx.play("musket", 0.35, 0.0, "volley")  # (2026-11-16) muskets from a tall ship's rail at a craft under her guns
 			SeaSim.EV_FS_CONTACT:
 				_msg("The %s grapples %s: she is ablaze!" % [ST.name_of(sim.s_type[a]).to_lower(), _name(c)], Color(1, 0.45, 0.2))  # (the fire ship / canoe)
 				AudioFx.play("burst", 0.8, 0.0, "art")
@@ -1068,6 +1070,12 @@ func _draw_orders(lw: float) -> void:
 				_ships.draw_arc(p, rng, ctr - half, ctr + half, 16, ac, 1.4 * lw)
 				_ships.draw_line(p, p + Vector2(cos(ctr - half), sin(ctr - half)) * rng, ac, 1.0 * lw)
 				_ships.draw_line(p, p + Vector2(cos(ctr + half), sin(ctr + half)) * rng, ac, 1.0 * lw)
+				var dz := float(SeaView3D.dead_zone_shown(sim, s))
+				if dz > 0.0:
+					# (2026-11-16) The dead zone: a dashed inner arc.
+					for i in 8:
+						var a0 := ctr - half + 2.0 * half * float(i) / 8.0
+						_ships.draw_arc(p, dz, a0, a0 + half / 8.0, 4, ac, 1.2 * lw)
 
 
 func _dashed(a: Vector2, b: Vector2, c: Color, w: float, dash: float) -> void:

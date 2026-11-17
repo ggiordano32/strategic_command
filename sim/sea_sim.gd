@@ -54,6 +54,12 @@ extends RefCounted
 ## ships drift apart. With the scenario's "deck" 1 the sim does not resolve
 ## a boarding itself: deck_request() lists the grappled pairs and their
 ## crews and O_DECK applies an outside melee's result (the N3b hook, kept).
+## (2026-11-16) Any ship of the side may join a friend's melee on the same
+## ship (pooled boarding, _join_of); the first party holds the rail up to
+## POOL_TICKS while a friend coming to board is within POOL_M. A grapple
+## silences only the broadside on the grappled side (_grap_sides). A tall
+## ship's great guns cannot bear on a low craft inside ST.DEAD_ZONE_M
+## (under_guns); her small arms can (_small_arms).
 ##
 ## Deck melee (N3b): the two decks side by side as a small grid of
 ## DECK_CELL_M cells (each ship's length by her beam, masts in the way), the
@@ -280,6 +286,13 @@ const START_CLEAR_M := 300       # no shoal (nor land, where the field allows) t
 const CANOE_BOARD_PCT := 100   # (2026-11-01) a native dugout boards at this % (she has no broadside to trade)
 const CANOE_PACK_PCT := 100      # (2026-11-01) the dugout pack goes for a gunned ship its free dugouts can carry at this %
 const BOARD_PCT := 160          # the battle AI boards when its boarding strength is this % of hers (or more)
+const POOL_TICKS := 100          # (2026-11-16, pooled boarding) boarders short of DECK_BREAK_ATT hold the rail this long
+const POOL_M := 150              # ... while a friend coming to board the same ship is this close to her
+const PACK_M := 500              # (2026-11-16, the AI) free friends this close to her board with a ship (the boarding pack)
+const PACK_JOIN := 300           # ... a ship of the pack counts an enemy its friends board this much nearer
+const PACK_WAIT_M := 100         # ... and one this much nearer her than the pack's last waits outside her guns' reach
+const LOW_KEEP_M := 220          # a tall AI ship turns her broadside on a low enemy craft this close ...
+const KEEP_OFF := false          # ... (switched off 2026-11-16: it undid the dead zone, 4 piraguas on a galleon 39 -> 0 / 72)
 const HOLD_TICKS := 1800         # a rallied fleet holds at most this long (3 min; the flight rule)
 const AV_T := 120                # (2026-11-12, collisions) ticks a ship looks ahead for hulls on her course (12 s)
 const AV_STEP := 48              # ... the headings tried either way in steps of this (17 degrees) ...
@@ -513,6 +526,7 @@ const EV_FS_CONTACT := 14 # a: fire ship, c: the ship she grapples and sets alig
 const EV_DECK_END := 15   # a: boarder, c: target, d: 1 taken / 2 thrown back / 3 both spent
 const EV_RAM := 16        # a: rammer, b: 0 a blow / 1 on the beam / 2 bow to bow, c: struck, d: hull lost, e: closing speed
 const EV_MISSILE := 17    # a: galley, c: target, d: men killed
+const EV_SMALL_ARMS := 18 # (2026-11-16) a: tall ship, c: the low craft under her guns, d: men killed
 # (EV_GRAPPLE's b is 1 when the corvus dropped.)
 var ev_n := 0
 var ev_t := PackedInt32Array()
@@ -526,7 +540,7 @@ var stats := {"broadsides": 0, "hits": 0, "rakes": 0, "boardings": 0, "captured"
 	"sunk": 0, "fires": 0, "blown": 0, "grounded": 0, "fled": 0, "chain": 0, "grape": 0,
 	"deck_fights": 0, "deck_taken": 0, "deck_repelled": 0, "deck_spent": 0, "deck_shots": 0, "deck_ticks": 0,
 	"captains_fallen": 0, "fireships": 0, "fire_contacts": 0, "fs_spread": 0, "fire_sunk": 0, "fire_out": 0,
-	"douse": 0, "douse_out": 0, "joins": 0}
+	"douse": 0, "douse_out": 0, "joins": 0, "small_arms": 0, "small_arms_men": 0}
 
 
 # ------------------------------------------------------------------ setup ---
@@ -1308,6 +1322,8 @@ func step() -> void:
 	if tick % DECK_EVERY == 0:
 		_decks()
 	_gunnery()
+	if tick % ST.SMALL_ARMS_TICKS == 0 and decided_tick < 0:
+		_small_arms()
 	if gal_on != 0:
 		_missiles()
 	if tick % 10 == 0:
@@ -1774,6 +1790,15 @@ func _board_heading(s: int, t: int) -> int:
 	var lead := clampi(d * 10 / maxi(s_spd[s] * 10 / U, 2), 0, 60)  # ticks ahead
 	var tx := s_x[t] + ((FM.cos_a(th) * s_spd[t]) >> 12) * lead / 4
 	var ty := s_y[t] + ((FM.sin_a(th) * s_spd[t]) >> 12) * lead / 4
+	if _pack_wait(s, t, d):
+		# (2026-11-16, the boarding pack) Hove to outside her reach till the pack is up: they go in together.
+		s_sail[s] = 0
+		return FM.atan2_a(ty - s_y[s], tx - s_x[s])
+	if d > 90 and ST.dead_zone_m(s_type[t], s_type[s]) > 0:
+		# (2026-11-16, the dead zone) A low craft at a tall ship: straight in through her fire at full sail or
+		# stroke, to get under her guns (the stern run is longer and she turns her broadside on it anyway).
+		s_sail[s] = 2
+		return _course(s, tx, ty)
 	if d > 90:
 		# Come up under her stern, where her broadsides do not bear.
 		var back := ST.stat(s_type[t], "len") / 2 + mini(d / 3, 70)
@@ -2161,11 +2186,13 @@ func _grapple(s: int, t: int, cv: int = 0) -> void:
 		k_cv[s] = cv
 
 
-## Joint boarding (2026-11-01): the first boarder whose deck melee on ship t
-## dugout s may join (t grappled by a boarder of s's side, its melee on; not
-## with the outside melee, "deck" 1), else -1. A non-dugout never joins.
+## Joint boarding (2026-11-01; every ship since 2026-11-16, pooled boarding):
+## the first boarder whose deck melee on ship t ship s may join (t grappled
+## by a boarder of s's side, its melee on; not with the outside melee,
+## "deck" 1), else -1. (A fire row never boards: _order and _think.) A war
+## galley keeps her own rules (the corvus, R1): she never joins.
 func _join_of(s: int, t: int) -> int:
-	if deck_on != 0 or ST.stat(s_type[s], "canoe") == 0 or u_state[t] != S_SAIL:
+	if deck_on != 0 or u_state[t] != S_SAIL or ST.is_galley(s_type[s]):
 		return -1
 	var m := s_grap[t]
 	if m < 0 or s_boarder[t] != 0 or s_grap[m] != t or s_boarder[m] == 0 or s_join[m] >= 0:
@@ -2618,7 +2645,8 @@ func _deck_step(s: int) -> void:
 	var md: int = men[1]
 	var age := tick - k_t0[s]
 	var def_breaks := md == 0 or k2_mor[s * 2 + 1] <= 0 or md * 100 < ma * DECK_BREAK_DEF
-	var att_breaks := ma == 0 or k2_mor[s * 2] <= 0 or (age >= 20 and ma * 100 < md * DECK_BREAK_ATT)
+	var att_breaks := ma == 0 or k2_mor[s * 2] <= 0 or (age >= 20 and ma * 100 < md * DECK_BREAK_ATT \
+			and not (age < POOL_TICKS and _pool_coming(s, t)))
 	stats["deck_ticks"] = int(stats["deck_ticks"]) + DECK_EVERY
 	if def_breaks and not att_breaks:
 		# The deck is lost: she strikes, and is taken.
@@ -2635,6 +2663,24 @@ func _deck_step(s: int) -> void:
 		stats["deck_spent"] = int(stats["deck_spent"]) + 1
 		_repelled(s, t, 1)
 		s_mor[t] -= 15
+
+
+## (2026-11-16, pooled boarding) A friend of first boarder s is coming to
+## board t too (her board order on t, not yet alongside, within POOL_M of
+## t): s's men hold the rail for her (the DECK_BREAK_ATT test waits up to
+## POOL_TICKS from the grapple) so the craft that board together are
+## counted together.
+func _pool_coming(s: int, t: int) -> bool:
+	var sd := u_side[s]
+	var lim := POOL_M * U
+	for f in n_units:
+		if f == s or u_side[f] != sd or u_state[f] != S_SAIL or s_grap[f] >= 0 or s_mode[f] != M_BOARD or s_tgt[f] != t:
+			continue
+		var dx := s_x[f] - s_x[t]
+		var dy := s_y[f] - s_y[t]
+		if absi(dx) <= lim and absi(dy) <= lim and FM.approx_len(dx, dy) <= lim:
+			return true
+	return false
 
 
 ## Boarder s's men are back aboard (thrown back, or spent: both = 1).
@@ -2772,6 +2818,7 @@ func guns_working(s: int) -> int:
 ## frigate duel: the first-listed won 62 %).
 func _gunnery() -> void:
 	var fire := PackedInt32Array()   # ship, side, target, guns working
+	var gm := _grap_sides()
 	for s in n_units:
 		if u_state[s] != S_SAIL or ST.stat(s_type[s], "guns") == 0 or s_douse[s] != 0:
 			continue  # (dousing: the gun crews are at the buckets; loaded guns keep their load)
@@ -2781,14 +2828,86 @@ func _gunnery() -> void:
 			if s_rl[i] > 0:
 				s_rl[i] = maxi(s_rl[i] - rate, 0)
 				continue
-			if s_grap[s] >= 0 or decided_tick >= 0:
-				continue
+			if (gm[s] >> k) & 1 != 0 or decided_tick >= 0:
+				continue  # (2026-11-16) only the broadside on the grappled side is silent
 			var t := _pick_target(s, k)
 			if t >= 0:
 				fire.append_array(PackedInt32Array([s, k, t, guns_working(s)]))
 	for j in range(0, fire.size(), 4):
 		if u_state[fire[j + 2]] != S_SUNK:
 			_broadside(fire[j], fire[j + 1], fire[j + 2], fire[j + 3])
+
+
+## (2026-11-16, the free broadside) Per ship, the broadsides lying against a
+## grappled ship: bit k (0 port, 1 starboard) set when a ship grappled to
+## her or she to it lies on that side (the bearing of its centre off her
+## heading). Every grapple marks both ships; a ship boarded on both sides
+## has both bits.
+func _grap_sides() -> PackedInt32Array:
+	var gm := PackedInt32Array()
+	gm.resize(n_units)
+	for a in n_units:
+		var b := s_grap[a]
+		if b < 0 or b >= n_units or s_boarder[a] == 0:
+			continue
+		gm[a] |= 1 << grap_side(a, b)
+		gm[b] |= 1 << grap_side(b, a)
+	return gm
+
+
+## The side of ship s (0 port, 1 starboard) that ship o lies on.
+func grap_side(s: int, o: int) -> int:
+	return 1 if FM.angle_diff(heading(s), FM.atan2_a(s_y[o] - s_y[s], s_x[o] - s_x[s])) >= 0 else 0
+
+
+## (2026-11-16, the dead zone) Ship s's great guns cannot bear on ship t: t
+## is inside s's dead zone (ST.dead_zone_m by the two deck classes; a tall
+## ship onto a low craft), centre to centre.
+func under_guns(s: int, t: int) -> bool:
+	var dz := ST.dead_zone_m(s_type[s], s_type[t])
+	if dz <= 0 or ST.stat(s_type[s], "guns") == 0:
+		return false
+	var lim := dz * U
+	var dx := s_x[t] - s_x[s]
+	var dy := s_y[t] - s_y[s]
+	return absi(dx) < lim and absi(dy) < lim and FM.approx_len(dx, dy) < lim
+
+
+## (2026-11-16) Every SMALL_ARMS_TICKS: a ship with a dead zone fires her
+## crew's muskets and rail swivels at the enemy craft inside it (sailing,
+## not grappled): ST.SMALL_ARMS_PM per mille of her crew x her kit's shot %
+## (half while she is grappled, a quarter dousing), shared over them in
+## index order, the remainder a roll. It costs the craft men (troops and
+## crew in proportion) and a little morale, never hull.
+func _small_arms() -> void:
+	for s in n_units:
+		if u_state[s] != S_SAIL or ST.deck(s_type[s]) == ST.DECK_LOW or s_crew[s] <= 0:
+			continue
+		var tg: Array[int] = []
+		for t in n_units:
+			if u_side[t] != u_side[s] and u_state[t] == S_SAIL and s_grap[t] < 0 and under_guns(s, t):
+				tg.append(t)
+		if tg.is_empty():
+			continue
+		var pw := s_crew[s] * s_ck_shot[s] * ST.SMALL_ARMS_PM
+		if s_grap[s] >= 0:
+			pw = pw * ST.SMALL_ARMS_GRAP_PCT / 100
+		if s_douse[s] != 0:
+			pw = pw / 4
+		pw /= tg.size()
+		for t in tg:
+			var men := (pw + _roll(100000)) / 100000
+			stats["small_arms"] = int(stats["small_arms"]) + 1
+			if men <= 0:
+				continue
+			var before := s_crew[t] + s_troops[t]
+			_lose_men(t, men)
+			var lost := before - s_crew[t] - s_troops[t]
+			s_kills[s] += lost
+			stats["small_arms_men"] = int(stats["small_arms_men"]) + lost
+			s_mor[t] -= maxi(lost * 100 / maxi(s_crew0[t], 1), 1)
+			s_hit_t[t] = tick
+			_event(EV_SMALL_ARMS, s, 0, t, lost, 0)
 
 
 ## The target for ship s's broadside k (0 port, 1 starboard): the ordered
@@ -2814,6 +2933,8 @@ func _pick_target(s: int, k: int) -> int:
 			continue
 		if t != s_tgt[s] and s_fire[s] == 0:
 			continue
+		if under_guns(s, t):
+			continue  # (2026-11-16) under her guns: they cannot be depressed onto her
 		var score := d
 		if t == s_tgt[s]:
 			score -= 1 << 30
@@ -3364,6 +3485,17 @@ func _think(s: int) -> void:
 	var hurt := lt and (hull_pct < LT_BAR or crew_pct < LT_BAR)
 	if lt and not held and hurt and _lt_threat(s) and _lt_station(s):
 		return
+	# (2026-11-16, the dead zone) A tall ship with a low enemy craft coming close turns her broadside on it and
+	# keeps under way (the engage rule opens the range inside her preferred one): it must not reach her side.
+	if KEEP_OFF and ST.deck(s_type[s]) == ST.DECK_TALL and ST.stat(s_type[s], "guns") > 0:
+		var lw := _low_threat(s)
+		if lw >= 0:
+			s_mode[s] = M_ENGAGE
+			s_tgt[s] = lw
+			s_fire[s] = 1
+			s_shot[s] = ST.SHOT_ROUND
+			s_sail[s] = 2
+			return
 	# Target: near and weak; keep the current one unless another is much better.
 	# (R1) A light galley (no ram, no corvus) passes over ships of more than
 	# twice her hull unless crippled or her side outnumbers theirs two to one.
@@ -3398,6 +3530,8 @@ func _think(s: int) -> void:
 					pk += s_crew[f] * s_bq[f] / 100 + s_troops[f] * 12 / 10
 			if pk * 100 >= dfn * DECK_BONUS_PCT / 100 * CANOE_PACK_PCT:
 				sc = d - ST.stat(s_type[t], "guns") * maxi(ST.stat(s_type[t], "gun"), 1) * 100000
+		if not canoe_s and not galley and _boarded_by_friends(s, t):
+			sc -= PACK_JOIN  # (2026-11-16, the boarding pack) friends board her: go in with them
 		if lt:
 			var fresh := _lt_fresh(s, t)
 			if held:
@@ -3462,6 +3596,9 @@ func _think(s: int) -> void:
 		if f != s and u_side[f] == u_side[s] and u_state[f] == S_SAIL and s_tgt[f] == t2 \
 				and (s_mode[f] == M_BOARD or s_grap[f] == t2):
 			my_b += s_crew[f] * s_bq[f] / 100 + s_troops[f] * 12 / 10
+	if not canoe and not galley and (s_crew[s] * _deck_pct(s) / 100 + s_troops[s]) * 100 \
+			< (s_crew[t2] + s_troops[t2]) * DECK_BREAK_ATT:
+		my_b += _pack_free(s, t2)  # (2026-11-16) a ship that would be thrown back alone counts her pack
 
 	var crippled := s_rig[t2] * 100 / s_rig0[t2] < 40 or s_spd[t2] < _vmax(t2) / 4
 	var runs := s_mode[t2] == M_FLEE and s_spd[t2] * 10 >= s_spd[s] * 9
@@ -3490,6 +3627,82 @@ func _think(s: int) -> void:
 		s_shot[s] = ST.SHOT_CHAIN
 	else:
 		s_shot[s] = ST.SHOT_ROUND
+
+
+## (2026-11-16, the dead zone) The nearest low enemy craft (sailing, not
+## grappled, not a lit fire hull) within LOW_KEEP_M of tall ship s that her
+## great guns would lose: -1 none.
+func _low_threat(s: int) -> int:
+	var best := -1
+	var bd := LOW_KEEP_M * U
+	for t in n_units:
+		if u_side[t] == u_side[s] or u_state[t] != S_SAIL or s_grap[t] >= 0 or s_lit[t] >= 0:
+			continue
+		if ST.dead_zone_m(s_type[s], s_type[t]) <= 0:
+			continue
+		var dx := s_x[t] - s_x[s]
+		var dy := s_y[t] - s_y[s]
+		if absi(dx) > bd or absi(dy) > bd:
+			continue
+		var d := FM.approx_len(dx, dy)
+		if d < bd:
+			bd = d
+			best = t
+	return best
+
+
+## (2026-11-16, the boarding pack) A friend of s is boarding t or going to.
+func _boarded_by_friends(s: int, t: int) -> bool:
+	for f in n_units:
+		if f != s and u_side[f] == u_side[s] and u_state[f] == S_SAIL and s_tgt[f] == t \
+				and (s_mode[f] == M_BOARD or s_grap[f] == t):
+			return true
+	return false
+
+
+## (2026-11-16, the boarding pack) The boarding strength of the free friends
+## of gunned sailing ship s that would board t with her: sailing, not
+## grappled, not boarding another ship, not fleeing, not a fire row, a
+## galley or a light ship held behind the line, within PACK_M of t.
+func _pack_free(s: int, t: int) -> int:
+	var sum := 0
+	var lim := PACK_M * U
+	for f in n_units:
+		if f == s or u_side[f] != u_side[s] or u_state[f] != S_SAIL or s_grap[f] >= 0 or s_lit[f] >= 0:
+			continue
+		if ST.is_fire(s_type[f]) or ST.is_galley(s_type[f]) or s_mode[f] == M_FLEE or s_mode[f] == M_BOARD:
+			continue
+		if lt_on[f] != 0 and _lt_held(u_side[f]):
+			continue
+		var dx := s_x[f] - s_x[t]
+		var dy := s_y[f] - s_y[t]
+		if absi(dx) > lim or absi(dy) > lim or FM.approx_len(dx, dy) > lim:
+			continue
+		sum += s_crew[f] * s_bq[f] / 100 + s_troops[f] * 12 / 10
+	return sum
+
+
+## (2026-11-16, the boarding pack) Boarder s of the battle AI waits outside
+## t's great guns' reach for the pack's last ship (a friend boarding t, not
+## yet alongside, within PACK_M + her range of t, PACK_WAIT_M farther off
+## than s) while s's own boarding party would be thrown back alone.
+func _pack_wait(s: int, t: int, d: int) -> bool:
+	if ai_sides[u_side[s]] == 0 or ST.is_galley(s_type[s]):
+		return false
+	var reach := shot_range(t, ST.SHOT_ROUND) if ST.stat(s_type[t], "guns") > 0 else 0
+	if d < reach or d > reach + 150:
+		return false
+	var mine := s_crew[s] * _deck_pct(s) / 100 + s_troops[s]
+	if mine * 100 >= (s_crew[t] + s_troops[t]) * DECK_BREAK_ATT:
+		return false
+	for f in n_units:
+		if f == s or u_side[f] != u_side[s] or u_state[f] != S_SAIL or s_grap[f] >= 0 or s_mode[f] != M_BOARD \
+				or s_tgt[f] != t:
+			continue
+		var df := FM.approx_len(s_x[f] - s_x[t], s_y[f] - s_y[t]) / U
+		if df > d + PACK_WAIT_M and df < reach + PACK_M:
+			return true
+	return false
 
 
 # ------------------------------------------ light ships behind the line ---

@@ -562,6 +562,9 @@ func _state_word(u: int) -> String:
 		return "Fire"
 	if sea.s_mode[u] == SeaSim.M_FLEE:
 		return "Fleeing"
+	var tg: int = sea.s_tgt[u]
+	if sea.s_mode[u] == SeaSim.M_ENGAGE and tg >= 0 and sea.u_state[tg] == SeaSim.S_SAIL and sea.under_guns(u, tg):
+		return "Too close"  # (2026-11-16) her target is under her guns: they cannot be depressed onto it
 	var sl: int = sea.s_sail[u]
 	if ST.is_galley(t):
 		return ["Rest", "Cruise", ""][sl]

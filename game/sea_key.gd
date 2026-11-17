@@ -21,7 +21,7 @@ const KINDS: Array = [
 	["board", "Boarding", "Gold: the ship she will board, and the pulsing ring round two ships locked together.", "dashring"],
 	["fire", "Fire ship", "Orange: the ship the fire ship is sent at. The faint ring is how close she must be to light.", "dashring"],
 	["flee", "Flee", "Violet: the heading she runs on for the map edge.", "dash"],
-	["arcs", "Guns", "Teal wedges: the selected ship's broadside arcs and range, brighter on a side that is loaded.", "wedge"],
+	["arcs", "Guns", "Teal wedges: the selected ship's broadside arcs and range, brighter on a side that is loaded. A dashed inner arc: a tall ship's great guns cannot reach down to a low craft (sloop, canoe) that close, only her muskets can.", "wedge"],
 	["wind", "Wind", "White arrow in the top-left rose: the way the wind blows.", "arrow"],
 	["wake", "Wake", "White foam behind a moving ship.", "foam"],
 	["grapple", "Grapples", "Dark lines between ships fighting hand to hand.", "line"],

@@ -119,6 +119,7 @@ const FILE_TK := 40              # the anchor's track kept while filing: this ma
 const FILE_TK_STEP := 2 * M      # ... this far apart (80 m)
 const FILE_RANKS := 24           # a filing column is at most this many ranks deep (more files, a little wider than the gap)
 const FILE_SPARE := 0            # the column this much narrower than the gap
+const GAP_THIN := 6 * M           # _gap_at: a gap whose slantwise look finds none still counts when a stake palisade's cell it met is open this far ahead and behind along the way (thin); 0 as before
 
 # Combat geometry.
 const CONTACT_MARGIN := 12 * M   # unit bboxes closer than this are "in contact"
@@ -1269,6 +1270,7 @@ var nav := PackedByteArray()      # 2 m cells: MapGen.NAV_* bits (gates change i
 var ob_w: int = 0
 var ob_h: int = 0
 var obs_c := PackedByteArray()    # 16 m cells: 1 if any obstacle in it (static)
+var stk_c := PackedByteArray()    # 2 m cells: 1 a West stake palisade's (MapGen.B_STAKES; static, empty without; _gap_thin)
 var obs_cd := PackedByteArray()   # ... or in a neighbouring 16 m cell (melee reach checks)
 var oc_w: int = 0
 var oc_h: int = 0
@@ -2092,6 +2094,8 @@ var stat_sea_exit: int = 0        # defenders who left a coast map along the sho
 var stat_cit_siege: int = 0       # defender unit-seconds of morale lost with the town lost
 var stat_regroup: int = 0         # units that regrouped where their cut-off men were
 var stat_reform: int = 0          # orders that re-formed a strung-out unit on its men (CHASE_REFORM_ON)
+var stat_gap_thin: int = 0        # gap readings between thin things that a slantwise look passed out of (_gap_at, GAP_THIN)
+var stat_legs: int = 0            # last legs into a yard walked over the open cells (_leg_fix)
 var stat_skirm_resume: int = 0    # skirmishers that took up their attack order again after falling back (SKIRM_RESUME_ON)
 var stat_chase_back: int = 0      # man-ticks a fighting man let his man go, left behind his place (CHASE_BACK_ON)
 ## View only (not state, never read by the sim): ring of recent stone
@@ -5373,6 +5377,7 @@ func _setup_map(f: Dictionary) -> void:
 	obs = PackedByteArray()
 	nav = PackedByteArray()
 	obs_c = PackedByteArray()
+	stk_c = PackedByteArray()
 	obs_cd = PackedByteArray()
 	ob_w = 0
 	ob_h = 0
@@ -5468,6 +5473,15 @@ func _setup_map(f: Dictionary) -> void:
 	if city_on != 0:
 		var lay: Dictionary = f["city"]
 		map_info["city"] = lay
+		for bd in lay.get("buildings", []):
+			if int(bd[4]) != MapGen.B_STAKES:
+				continue
+			if stk_c.is_empty():
+				stk_c.resize(ob_w * ob_h)
+				stk_c.fill(0)
+			for j in range(maxi(int(bd[1]) / 2, 0), mini((int(bd[3]) + 1) / 2, ob_h)):
+				for i in range(maxi(int(bd[0]) / 2, 0), mini((int(bd[2]) + 1) / 2, ob_w)):
+					stk_c[j * ob_w + i] = 1
 		city_def = int(lay["def"])
 		city_walls = int(lay["walls"])
 		city_level = int(lay["level"])
@@ -6644,17 +6658,31 @@ func _near_nodes(x: int, y: int, most: int = 3, mask: int = MapGen.NAV_GROUND) -
 				i += 1
 	var out := PackedInt32Array()
 	for k in cand.size():
+		if NN_PIECE_MIN > 0 and _nn_piece[cand[k]] < NN_PIECE_MIN:
+			continue  # (a yard's node cut off from the streets: no way in or out through it; see NN_PIECE_MIN)
 		if _los_fat(x, y, ng_x[cand[k]], ng_y[cand[k]], mask):
 			out.append(cand[k])
 			if out.size() >= most:
 				break
 	if out.is_empty() and not cand.is_empty():
-		out.append(cand[0])
+		var pick := cand[0]
+		if NN_PIECE_MIN > 0:
+			for k in cand.size():
+				if _nn_piece[cand[k]] >= NN_PIECE_MIN:
+					pick = cand[k]
+					break
+		out.append(pick)
 	return out
 
 
 const NN_SHIFT := 14            # _near_nodes: the nodes' buckets, 16 m
 const NN_CELL := 1 << NN_SHIFT
+# Town paths (2026-11-16, the owner at Santiago de los Caballeros: units ordered into a block's green middle walked
+# straight at the houses and stood, their order dropped): a node in a piece of the street graph of fewer than this many
+# nodes (a yard whose node no 3 m line joins to the streets: MapGen._w_join) is not taken as a way in or out by
+# _near_nodes (the nearest node of a bigger piece is, its line clear or not); 0: as before.
+const NN_PIECE_MIN := 8
+var _nn_piece := PackedInt32Array()  # (derived with _nn_head: per node, the node count of its piece over every edge)
 var _nn_key := -1                 # (derived from the graph, rebuilt when it changes; not in snapshots)
 var _nn_x0 := 0
 var _nn_y0 := 0
@@ -6698,6 +6726,31 @@ func _nn_ready() -> void:
 		var c := ((ng_y[k] - y0) >> NN_SHIFT) * _nn_w + ((ng_x[k] - x0) >> NN_SHIFT)
 		_nn_list[cnt[c]] = k
 		cnt[c] += 1
+	# The pieces of the graph over every edge (gates as open), in index order: each node's piece size.
+	_nn_piece.resize(cnt_n)
+	_nn_piece.fill(0)
+	var pid := PackedInt32Array()
+	pid.resize(cnt_n)
+	pid.fill(-1)
+	var psz := PackedInt32Array()
+	for s0 in cnt_n:
+		if pid[s0] >= 0:
+			continue
+		var p := psz.size()
+		psz.append(0)
+		pid[s0] = p
+		var stack := PackedInt32Array([s0])
+		while not stack.is_empty():
+			var v := stack[stack.size() - 1]
+			stack.resize(stack.size() - 1)
+			psz[p] += 1
+			for e in range(ng_e0[v], ng_e0[v + 1]):
+				var b := ng_to[e]
+				if pid[b] < 0:
+					pid[b] = p
+					stack.append(b)
+	for k in cnt_n:
+		_nn_piece[k] = psz[pid[k]]
 
 
 ## Graph distances (1/8 m) from every node to node `dst` with the gates as
@@ -6878,6 +6931,27 @@ func _plan_path(u: int, gx: int, gy: int) -> void:
 	# Where the unit is now heads its trail (stragglers make for it first).
 	_trail_push(u, ax, ay)
 	_rt_plan(u, gx, gy, gm)
+	_leg_fix(u, gx, gy, gm)
+
+
+## Unit u's planned way on a move order: its last leg over the open cells when the line from its last node to the
+## goal is not clear (_leg_walk), the waypoints put in before the goal.
+func _leg_fix(u: int, gx: int, gy: int, gm: int) -> void:
+	var pn0 := u_pn[u]
+	if pn0 < 2 or u_order[u] != O_MOVE:
+		return  # (a move's: an attack's goal moves with its target, planned again every second)
+	var base := u * PATH_MAX
+	var w := _leg_walk(pth_x[base + pn0 - 2], pth_y[base + pn0 - 2], gx, gy, gm)
+	var nw := w.size() / 2
+	if nw == 0 or pn0 + nw > PATH_MAX:
+		return
+	for q in nw:
+		pth_x[base + pn0 - 1 + q] = w[q * 2]
+		pth_y[base + pn0 - 1 + q] = w[q * 2 + 1]
+	pth_x[base + pn0 - 1 + nw] = gx
+	pth_y[base + pn0 - 1 + nw] = gy
+	u_pn[u] = pn0 + nw
+	stat_legs += 1
 
 
 ## The way a unit's anchor at (ax, ay) would go to (gx, gy) through the
@@ -6930,6 +7004,10 @@ func route_to(ax: int, ay: int, gx: int, gy: int, gm: int = MapGen.NAV_GROUND) -
 		cur = nxt
 		out.append_array([ng_x[cur], ng_y[cur]])
 		k += 1
+	if k + 1 < PATH_MAX:
+		var lw := _leg_walk(ng_x[cur], ng_y[cur], gx, gy, gm)  # (the last leg as _plan_path's _leg_fix lays it)
+		if k + lw.size() / 2 + 1 <= PATH_MAX:
+			out.append_array(lw)
 	out.append_array([gx, gy])
 	# Shortcut as _plan_path does: skip waypoints it can already see past.
 	var pk := 0
@@ -6937,6 +7015,137 @@ func route_to(ax: int, ay: int, gx: int, gy: int, gm: int = MapGen.NAV_GROUND) -
 	while pk + 1 < cnt - 1 and _los_fat(ax, ay, out[(pk + 1) * 2], out[(pk + 1) * 2 + 1], gm):
 		pk += 1
 	return out.slice(pk * 2)
+
+
+# The last leg into a yard (2026-11-16, the owner at Santiago de los Caballeros: "They won't walk over the green
+# patches between buildings either"). A way through the streets ends at the node nearest the goal and goes straight
+# from there; when that line is not clear (a yard behind the houses, its way in a gap narrower than the graph's 3 m
+# line), the last leg goes over the open 2 m cells instead: the cheapest walk from the node's cell to the goal's within
+# LEG_BOX of them (a cell beside a blocked one dearer, so it keeps to the middle of a gap), cut to the cells where its
+# straight line (_way_clear) turns. Empty (straight on, as before) when the line is clear, the goal's cell is not open
+# or there is no such walk.
+const LEG_MAX := 64 * M          # _leg_walk: the last leg is walked over the cells when its ends are at most this far apart ...
+const LEG_PAD := 8               # ... over the cells of the box round them and this many cells more each side
+const LEG_WP := 6                # ... at most this many waypoints
+
+
+## The waypoints (x, y interleaved, neither end) of the last leg from (x0, y0) to (gx, gy) over the open cells for
+## `gm` when the 3 m line between them is not clear; empty when it is or no walk is found (see LEG_MAX).
+func _leg_walk(x0: int, y0: int, gx: int, gy: int, gm: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if obs_on == 0 or FM.approx_len(gx - x0, gy - y0) > LEG_MAX or _los_fat(x0, y0, gx, gy, gm):
+		return out
+	if (nav_at(gx, gy) & gm) == 0 or (nav_at(x0, y0) & gm) == 0:
+		return out
+	var si := x0 >> 11
+	var sj := y0 >> 11
+	var ti := gx >> 11
+	var tj := gy >> 11
+	var bi0 := maxi(mini(si, ti) - LEG_PAD, 0)
+	var bj0 := maxi(mini(sj, tj) - LEG_PAD, 0)
+	var bi1 := mini(maxi(si, ti) + LEG_PAD, ob_w - 1)
+	var bj1 := mini(maxi(sj, tj) + LEG_PAD, ob_h - 1)
+	var bw := bi1 - bi0 + 1
+	var bh := bj1 - bj0 + 1
+	var dist := PackedInt32Array()
+	dist.resize(bw * bh)
+	dist.fill(PATH_INF)
+	# (Distances from the goal's cell: 10 a side step, 14 a diagonal past two open sides, +6 beside a blocked cell.)
+	var t0 := (tj - bj0) * bw + (ti - bi0)
+	var s0 := (sj - bj0) * bw + (si - bi0)
+	dist[t0] = 0
+	var heap := PackedInt64Array()
+	_heap_push(heap, t0)
+	while not heap.is_empty():
+		var top := _heap_pop(heap)
+		var v := int(top & 0xFFFFF)
+		var d := int(top >> 20)
+		if d > dist[v]:
+			continue
+		if v == s0:
+			break
+		var vi := v % bw
+		var vj := v / bw
+		for dj in range(-1, 2):
+			for di in range(-1, 2):
+				if di == 0 and dj == 0:
+					continue
+				var ni := vi + di
+				var nj := vj + dj
+				if ni < 0 or nj < 0 or ni >= bw or nj >= bh:
+					continue
+				var gi := bi0 + ni
+				var gj := bj0 + nj
+				if (nav[gj * ob_w + gi] & gm) == 0:
+					continue
+				var cost := 10
+				if di != 0 and dj != 0:
+					if (nav[(bj0 + vj) * ob_w + gi] & gm) == 0 or (nav[gj * ob_w + bi0 + vi] & gm) == 0:
+						continue
+					cost = 14
+				if gi == 0 or gj == 0 or gi == ob_w - 1 or gj == ob_h - 1 \
+						or (nav[gj * ob_w + gi - 1] & gm) == 0 or (nav[gj * ob_w + gi + 1] & gm) == 0 \
+						or (nav[(gj - 1) * ob_w + gi] & gm) == 0 or (nav[(gj + 1) * ob_w + gi] & gm) == 0:
+					cost += 6
+				var nd := d + cost
+				var nc := nj * bw + ni
+				if nd < dist[nc]:
+					dist[nc] = nd
+					_heap_push(heap, (nd << 20) | nc)
+	if dist[s0] >= PATH_INF:
+		return out
+	# Down the distances from the start's cell to the goal's (ties: the first neighbour in order), then the cells where
+	# the straight line from the last waypoint stops being clear.
+	var cells := PackedInt32Array()
+	var c := s0
+	while c != t0 and cells.size() < bw * bh:
+		var ci := c % bw
+		var cj := c / bw
+		var nxt := -1
+		var nv := dist[c]
+		for dj in range(-1, 2):
+			for di in range(-1, 2):
+				var ni := ci + di
+				var nj := cj + dj
+				if (di == 0 and dj == 0) or ni < 0 or nj < 0 or ni >= bw or nj >= bh:
+					continue
+				if di != 0 and dj != 0 and ((nav[(bj0 + cj) * ob_w + bi0 + ni] & gm) == 0 \
+						or (nav[(bj0 + nj) * ob_w + bi0 + ci] & gm) == 0):
+					continue  # (not between two blocked cells: as the walk was costed)
+				var nc := nj * bw + ni
+				if dist[nc] < nv:
+					nv = dist[nc]
+					nxt = nc
+		if nxt < 0:
+			return out
+		c = nxt
+		cells.append(c)
+	var px := x0
+	var py := y0
+	var k := 0
+	while k < cells.size():
+		var far := -1
+		for q in range(k, cells.size()):
+			var qx := (bi0 + cells[q] % bw) * 2 * M + M
+			var qy := (bj0 + cells[q] / bw) * 2 * M + M
+			if q == cells.size() - 1:
+				qx = gx
+				qy = gy
+			if _way_clear(px, py, qx, qy, gm):
+				far = q
+			else:
+				break
+		if far == cells.size() - 1:
+			return out  # (the goal in a straight line from here)
+		if far < 0:
+			far = k  # (the next cell, a corner's)
+		if out.size() >= LEG_WP * 2:
+			return PackedInt32Array()  # (too many turns: straight on, as before)
+		px = (bi0 + cells[far] % bw) * 2 * M + M
+		py = (bj0 + cells[far] / bw) * 2 * M + M
+		out.append_array([px, py])
+		k = far + 1
+	return out
 
 
 # Paths clear of the enemy (docs/design/battle_sim.md "Paths clear of the enemy (as built, 2026-11-06)"). A unit on a
@@ -7722,7 +7931,8 @@ func _squeeze(u: int) -> void:
 		u_settled[u] = 0
 	if sq > 0 and (u_order[u] != O_NONE or hf > 0) and absi(fl - fr) > 2 * M and u_stair[u] != 2 \
 			and (u_contact[u] == 0 or (hf > 0 and u_order[u] == O_NONE)) \
-			and not (u_order[u] == O_MOVE and FM.approx_len(u_dx[u] - ax, u_dy[u] - ay) <= REFORM_IN_PLACE_DIST):
+			and not (u_order[u] == O_MOVE and FM.approx_len(u_dx[u] - ax, u_dy[u] - ay) <= REFORM_IN_PLACE_DIST) \
+			and not (GAP_THIN != 0 and not stk_c.is_empty() and u_gpx[u] >= 0 and (fl >= half or fr >= half)):
 		# Keep to the middle of the street (a metre at a time: at a corner
 		# the free width either side can flip from one check to the next).
 		# Not with an enemy near while on the go (fight jitter pass,
@@ -7732,6 +7942,13 @@ func _squeeze(u: int) -> void:
 		# Not on the last stretch of a move (it faces its final way there,
 		# so the shift went back along its way and it never arrived: units
 		# 2-3 m short of their places for minutes, 2026-10-09).
+		# Not on a map with a stake palisade while it files through a gap
+		# with one side open here (no street to keep to the middle of;
+		# elsewhere as before: the river ford's crossing and the polis's
+		# inner gate set pieces turned on it; 2026-11-16, Port Royal's stake
+		# palisade crossed slantwise: the shift took the anchor along the
+		# stakes' face, away from the gap or past it into a notch of the
+		# stakes, against them, and back by the street behind, for minutes).
 		var sh := clampi((fr - fl) / 2, -M, M)
 		u_ax[u] = clampi(ax - s * sh / FM.TRIG_ONE, 0, field_w)
 		u_ay[u] = clampi(ay + c * sh / FM.TRIG_ONE, 0, field_h)
@@ -7841,6 +8058,10 @@ func _route_gap(u: int, need: int, half: int) -> int:
 	return best
 
 
+var _gd_lx: int = 0  # scratch: _gap_dir's first blocked step on the left and the right (_gap_thin)
+var _gd_ly: int = 0
+var _gd_rx: int = 0
+var _gd_ry: int = 0
 var _gs_x: int = 0  # scratch: _gap_seg's narrowest point and the way's direction there
 var _gs_y: int = 0
 var _gs_c: int = 0
@@ -7877,19 +8098,61 @@ func _gap_seg(x0: int, y0: int, x1: int, y1: int, left: int, carry: int, need: i
 
 ## The free width (sim units) of a gap across a way of direction (c, s) (TRIG_ONE scale) at (x, y): the widest of
 ## the widths measured square to the way and 30 degrees either side of square (_gap_dir), so a house corner on
-## each side of a bend (a pinch square to the way, open slantwise) is no gap; 1 << 30 when any of them finds none.
+## each side of a bend (a pinch square to the way, open slantwise) is no gap; 1 << 30 when any of them finds none,
+## unless each of those that found one met a stake palisade's cell thin along the way on one side at least (GAP_THIN:
+## a road's opening in the stakes, which a slantwise look passes out of): then the widest of those.
 func _gap_at(x: int, y: int, c: int, s: int, half: int) -> int:
 	if x < 0 or y < 0 or (x >> 11) >= ob_w or (y >> 11) >= ob_h:
 		return 1 << 30
 	if (nav[(y >> 11) * ob_w + (x >> 11)] & MapGen.NAV_GROUND) == 0:
 		return 1 << 30
-	var w := _gap_dir(x, y, c, s, half)
-	if w >= 1 << 30:
-		return w
-	w = maxi(w, _gap_dir(x, y, (c * 866 - s * 500) / 1000, (s * 866 + c * 500) / 1000, half))
-	if w >= 1 << 30:
-		return w
-	return maxi(w, _gap_dir(x, y, (c * 866 + s * 500) / 1000, (s * 866 - c * 500) / 1000, half))
+	var w := -1
+	var none := false   # (one of them found none)
+	var thick := false  # (one that found one met something not thin)
+	for q in 3:
+		var cq := c
+		var sq := s
+		if q == 1:
+			cq = (c * 866 - s * 500) / 1000
+			sq = (s * 866 + c * 500) / 1000
+		elif q == 2:
+			cq = (c * 866 + s * 500) / 1000
+			sq = (s * 866 - c * 500) / 1000
+		var wq := _gap_dir(x, y, cq, sq, half)
+		if wq >= 1 << 30:
+			if GAP_THIN == 0:
+				return wq  # (as before)
+			none = true
+		else:
+			w = maxi(w, wq)
+			if not thick and not _gap_thin(c, s):
+				thick = true
+		if none and thick:
+			return 1 << 30
+	if not none:
+		return w  # (all three found one: the widest, as before)
+	if w < 0:
+		return 1 << 30
+	stat_gap_thin += 1
+	return w
+
+
+## One of _gap_dir's last two meetings (the first blocked step either side, _gd_lx.._gd_ry) a stake palisade's cell
+## (stk_c) thin along the way (c, s): open ground GAP_THIN ahead of and behind it (two house corners at a bend are no
+## gap, as before; a shed or a lean-to is not counted: units filed into every yard and stood short of their goals).
+func _gap_thin(c: int, s: int) -> bool:
+	if GAP_THIN == 0 or stk_c.is_empty():
+		return false
+	var dx := c * GAP_THIN / FM.TRIG_ONE
+	var dy := s * GAP_THIN / FM.TRIG_ONE
+	for q in 2:
+		var hx := _gd_lx if q == 0 else _gd_rx
+		var hy := _gd_ly if q == 0 else _gd_ry
+		if hx < 0 or hy < 0 or (hx >> 11) >= ob_w or (hy >> 11) >= ob_h or stk_c[(hy >> 11) * ob_w + (hx >> 11)] == 0:
+			continue  # (only the stake palisade's: a shed or a lean-to as thin read a column into every yard, 2026-11-16)
+		if (nav_at(hx + dx, hy + dy) & MapGen.NAV_GROUND) != 0 and (nav_at(hx - dx, hy - dy) & MapGen.NAV_GROUND) != 0:
+			return true
+	return false
 
 
 ## The free width square to a way of direction (c, s) at (x, y), measured out to `half` either side 2 m at a time
@@ -7911,6 +8174,8 @@ func _gap_dir(x: int, y: int, c: int, s: int, half: int) -> int:
 		fl += stp
 	if fl >= half:
 		return 1 << 30
+	_gd_lx = x + s * (fl + stp) / FM.TRIG_ONE
+	_gd_ly = y - c * (fl + stp) / FM.TRIG_ONE
 	fl += _gap_half(x + s * (fl + M) / FM.TRIG_ONE, y - c * (fl + M) / FM.TRIG_ONE)
 	var fr := 0
 	while fr < half:
@@ -7922,6 +8187,8 @@ func _gap_dir(x: int, y: int, c: int, s: int, half: int) -> int:
 		fr += stp
 	if fr >= half:
 		return 1 << 30
+	_gd_rx = x - s * (fr + stp) / FM.TRIG_ONE
+	_gd_ry = y + c * (fr + stp) / FM.TRIG_ONE
 	fr += _gap_half(x - s * (fr + M) / FM.TRIG_ONE, y + c * (fr + M) / FM.TRIG_ONE)
 	return fl + fr + M
 
@@ -23168,7 +23435,7 @@ func _press_n(u: int, o: int) -> int:
 ## Left out of snapshots: rebuilt identically by setup() from the same
 ## scenario and seed (the unit type tables t_*, the terrain grid) or
 ## view-only diagnostics that are large.
-const _SNAP_SKIP := {"_lofc_w": true, "_nn_key": true, "_nn_head": true, "_nn_list": true, "_nn_x0": true, "_nn_y0": true, "_nn_w": true, "_nn_h": true, "ter_h": true, "ter_gx": true, "ter_gy": true, "ter_info": true, "_xf_tight": true, "_xf_tdone": true,
+const _SNAP_SKIP := {"_lofc_w": true, "_nn_key": true, "_nn_head": true, "_nn_list": true, "_nn_piece": true, "stk_c": true, "_nn_x0": true, "_nn_y0": true, "_nn_w": true, "_nn_h": true, "ter_h": true, "ter_gx": true, "ter_gy": true, "ter_info": true, "_xf_tight": true, "_xf_tdone": true,
 	"ob_ok": true, "ob_z": true, "ob_flat": true, "ob_dx": true, "ob_dy": true, "ob_ix": true, "ob_iy": true, "ob_face": true,
 	"ob_s0": true, "ob_sn": true, "sp_x": true, "sp_y": true, "sp_f": true, "sp_k": true, "occ_bg": true,
 	"dbg_impacted": true, "veg": true, "obs": true, "obs_c": true, "obs_cd": true, "obs_sat": true, "land_sat": true, "map_info": true,

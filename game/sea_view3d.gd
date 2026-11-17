@@ -878,6 +878,13 @@ func _draw_orders() -> void:
 				L.arc(p, rng, ctr - half, ctr + half, 16, ac, 2.2)
 				L.seg(p, p + Vector2(cos(ctr - half), sin(ctr - half)) * rng, ac, 1.6)
 				L.seg(p, p + Vector2(cos(ctr + half), sin(ctr + half)) * rng, ac, 1.6)
+				var dz: float = k["dead"]
+				if dz > 0.0:
+					# (2026-11-16) The dead zone: a dashed inner arc; a low craft inside it is under her guns.
+					var n := 8
+					for i in n:
+						var a0 := ctr - half + 2.0 * half * float(i) / n
+						L.arc(p, dz, a0, a0 + half / n, 4, ac, 1.8)
 	# Grapples: lines across the rails and a pulsing ring round both ships.
 	for s in sim.n_units:
 		var o: int = sim.s_grap[s]
@@ -915,5 +922,17 @@ func broadside_arcs(s: int) -> Array:
 	for k in 2:
 		var ctr := ((h - 256) if k == 0 else (h + 256)) * TAU / 1024.0
 		out.append({"ctr": ctr, "half": SeaSim.ARC * TAU / 1024.0, "range": float(sim.shot_range(s, sim.s_ld[s * 2 + k])),
-			"loaded": sim.s_rl[s * 2 + k] == 0})
+			"loaded": sim.s_rl[s * 2 + k] == 0, "dead": float(dead_zone_shown(sim, s))})
 	return out
+
+
+## (2026-11-16) Metres of ship s's dead zone to draw: the widest over the enemy craft afloat that her great guns
+## cannot be depressed onto inside it (sim/sea_types.gd DEAD_ZONE_M); 0 when no such craft is in play.
+static func dead_zone_shown(sim, s: int) -> int:
+	var dz := 0
+	if ST.stat(sim.s_type[s], "guns") == 0:
+		return 0
+	for t in sim.n_units:
+		if sim.u_side[t] != sim.u_side[s] and sim.u_state[t] == SeaSim.S_SAIL:
+			dz = maxi(dz, ST.dead_zone_m(sim.s_type[s], sim.s_type[t]))
+	return dz

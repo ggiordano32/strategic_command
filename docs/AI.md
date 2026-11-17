@@ -5463,3 +5463,39 @@ forts are taken without a gate-breaker nearly as well as with one (84 % at 37 % 
 attacks a campaign). A recruit rule could add at most about 6 points on a fifth of the West's walled attacks, and the
 earlier attempt (`~/.cache/sc_grenai/`) found the grenadiers raised seldom reach the armies that land; not worth a
 rule now.
+
+## 90. Sea battle AI: boarding packs, the dead zone, the free broadside (2026-11-16)
+
+The rules are `docs/design/sea.md` "Sea battles: boarding together, the dead zone and the free broadside (as built,
+2026-11-16)"; the owner: "2 Spanish galleons easily beat 4 brigadiers with a sloop." Code: `sim/sea_sim.gd` `_think`,
+`_board_heading`, `_low_threat`, `_boarded_by_friends`, `_pack_free`, `_pack_wait`. No AI state (all read from the sim's arrays).
+
+- **Low craft at a tall ship.** `_board_heading`: when the target's great guns have a dead zone on her (`ST.dead_zone_m`), she
+  comes straight at the target's lead point at full sail or stroke from any distance, instead of the run under her stern (the
+  stern run is longer and the tall ship turns her broadside on her anyway). Measured both ways: with the galleon's keep-off answer
+  on, 4 piraguas ganging up win 0 / 72 either way; without it 39 (straight) against 30 (stern).
+- **The boarding pack (gunned sailing ships).** `_think`, for a ship whose own party would be thrown back alone (under
+  `DECK_BREAK_ATT` of her defenders: a brigantine at a galleon, not a frigate at a frigate), adds to her boarding strength (`my_b`) the free friends within `PACK_M`
+  500 m of the target (sailing, not grappled, not boarding another, not fleeing, no fire row, galley or held light ship), still
+  against `BOARD_PCT` 160 % of hers with the deck bonus; and scores an enemy her friends board `PACK_JOIN` 300 m nearer, so the
+  pack converges on one ship. `_pack_wait`: an AI boarder whose own party would be thrown back alone heaves to between her target's
+  round-shot range and 150 m beyond it while a friend boarding the same ship is `PACK_WAIT_M` 100 m or more farther off: they go in
+  together. Dugouts keep note 53's pack. (Counting the pack for every ship made two AI frigates board a lone frigate and broke the
+  flight rule's rally check in `SeaChecks`, 1 of 4 rallied; gated as above it rallies 3 of 4 as before.) At 160 % a fresh galleon (412 with the bonus) needs 660: the Brethren's 4 brigantines and a
+  sloop (439) never board her, and at 100 % or 120 % (measured) they still never grapple under the AI (0 / 72, 1 / 72): their crews
+  are shot down before they gather.
+- **Tall ships keep low craft off: built, switched off (`KEEP_OFF` false).** `_low_threat`: a tall gunned ship of the AI with an enemy low craft (sailing, not grappled, not
+  lit) within `LOW_KEEP_M` 220 m engages the nearest such craft (round shot, full sail): the engage rule turns her broadside on it
+  and opens the range when it is inside her preferred one, so it must close through her fire and cannot catch her hove to. It is
+  decisive: 4 piraguas ganging up on one galleon win 19 / 72 before, 0 / 72 with it, 39 / 72 without it; it undid the owner's
+  rule ("a canoe raider that has come alongside them should be safe for boarding"), so it is off; the code stays for a later call.
+  With it off: 8 piraguas ganging up on 2 galleons 1 -> 17 / 72; 4 brigantines and a sloop under the AI 2 / 72.
+- **The free broadside.** Nothing to add: fire at will is on for AI ships (`s_fire` 1 from setup and every engage), so a grappled
+  AI ship's free side fires at the nearest enemy in its arc.
+- **The flight rule: unchanged.** Under the AI the Brethren fleet against two galleons still runs (1.9 of 5 escape a battle): with
+  the rules as built it has no real chance (1 / 72), so keeping it in the fight would only lose the ships that escape now. No change
+  to the odds estimate (`_fl_strength` counts guns, hull and gun crews; a boarding pack is not in it).
+- **Levers for the gap (measured, not built; 72 battles, small side's wins ai / gang / staged).** Tall onto middle dead zone at 60 m
+  (brigantines under the guns too): 0 / 0 / 0. `DECK_BREAK_ATT` 30 instead of 45: 1 / 0 / 0. Both: 0 / 0 / 0. Raking x1 for every
+  shot: 1 / 0 / 0. Men killed per round-shot hit halved: 4 / 0 / 0. Both of the last: 0 / 0 / 0. The wall is the approach (crews
+  shot down and parties arriving one by one) and the galleons boarding the hurt brigantines themselves, not the 45 % rule.

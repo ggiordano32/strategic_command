@@ -1708,6 +1708,81 @@ build the flat screen without the flag sets `SeaBattle.force_2d` (new, next to `
 Open: the device pass on a phone and the Tab S7 (High and Low); D5 (delete the 2D drawing and the flag); the 3D view has no flash light on the
 ships (D3 note).
 
+### Sea battles: boarding together, the dead zone and the free broadside (as built, 2026-11-16)
+
+The owner, after a playtest: "2 Spanish galleons easily beat 4 brigadiers with a sloop." and "The larger ships should have a
+minimum and maximum fire range. The galleons cannons could not point downward, so a canoe raider that has come alongside them
+should be safe for boarding." He agreed to the three rules below ("Agreed with all of your recommendations"); the audit they rest
+on is the sea audit of 2026-11-16 (sections 3-6). Code: `sim/sea_sim.gd`, `sim/sea_types.gd`; no new hashed state (the rules read
+the existing arrays), so snapshots and the hash layout are unchanged; every sea trajectory with a grapple, a tall ship and a low
+craft, or a boarding pack moves (no pinned sea golden; `Net.rules_hash` moves with `sim/`). Test: `tests/sea_rules_test.gd`.
+
+- **Boarding together (pooled boarding, every ship).** `_join_of` no longer asks for a dugout: any ship of the side whose board
+  target is held by a friend's melee (`k_on`, the first boarder of her side) grapples alongside and *joins* it as the dugouts
+  always did (`_join`: her party, 75 % of her crew, 95 % for a dugout, plus troops, enters side 0 of the first boarder's melee;
+  the losses are pooled and split at the end by `_join_settle`). "At once": the thrown-back test (`DECK_BREAK_ATT` 45 % of the
+  defenders, after 2 s) waits while a friend under orders to board the same ship, not yet alongside, is within `POOL_M` 150 m of
+  her, at most `POOL_TICKS` 10 s from the grapple (`_pool_coming`, `_deck_step`): the first boarder's men hold the rail for her,
+  and every party that comes alongside in that window is counted in the test and in the fight. The defenders do not split: one
+  melee a target, her whole crew against the pooled boarders (the second ship lies on her other side, `_hold_alongside`). A
+  joiner sunk or burnt mid-melee is dropped (her men across fight on, charged nothing); the first boarder sunk, struck or thrown
+  back ends the melee and casts every joiner off, as before. Dugouts: unchanged (the window is new for them too). War galleys keep
+  their own rules (the corvus) and never join. The 45 % rule
+  and the crews are unchanged.
+- **The dead zone.** Each row has a deck height class `deck` (`ST.DECK_LOW` 0, `DECK_MID` 1, `DECK_TALL` 2) and
+  `ST.DEAD_ZONE_M[shooter][target]` the metres (centre to centre) inside which a shooter's great guns cannot bear: 60 m tall onto
+  low, nothing else (tall onto middle, equal classes, lower onto higher: none). `_pick_target` skips a target `under_guns`, so an
+  ordered target there is not fired at and fire at will takes the next enemy in the arc. Classes: low = sloop, war canoe,
+  piragua, great canoe, fire canoe, lembos, trireme; middle = brigantine, frigate, fire ship, corbita, both quinqueremes; tall =
+  galleon, ship of the line. Rome's galleys carry no great guns, so the rule is inert in the Rome pack (their classes only matter
+  as targets, and no Rome row is a gunned tall ship). Maximum range: every gunned row already has `range` (sloop 220, brigantine
+  240, frigate 280, galleon 270, ship of the line 300, war canoe and piragua 120; chain 80 %, grape 40 %, weather may cut it),
+  shown by the selected ship's arcs and the ship book; no row lacked one.
+- **Small arms at a craft under her guns.** `_small_arms` every `SMALL_ARMS_TICKS` (2 s): a ship with a dead zone fires her
+  crew's muskets and rail swivels at the enemy craft inside it that are sailing and not grappled: crew x her kit's shot % x
+  `SMALL_ARMS_PM` 70 / 100000 men (the remainder a roll), shared over those craft, half while she is grappled, a quarter while
+  dousing; men only (troops and crew in proportion), morale by the share lost, never hull; `EV_SMALL_ARMS` (a musket sound in
+  the view). A full Spanish galleon (300 men, shot 14 %): about 3 men every 2 s; 15 of a sloop's 60 in 10 s alongside.
+- **The free broadside.** A grapple silences only the broadside on the grappled side (`_grap_sides`: per ship a bit for the side
+  each grappled ship lies on, by the bearing of its centre off her heading, `grap_side`); the other broadside fires at other
+  ships as usual. A ship boarded on both sides fires neither; the boarder's free side fires too.
+
+The AI (`docs/AI.md` 90): a low craft going to board a tall ship comes straight in at full sail or stroke (no run under her
+stern); a gunned sailing ship whose own party would be thrown back alone counts its free friends near the target as a boarding pack (`_pack_free`, `PACK_M` 500 m), prefers
+an enemy its friends are boarding (`PACK_JOIN`), and waits hove to just outside her guns' reach for the pack's last ship while its
+own party would be thrown back alone (`_pack_wait`). A keep-off answer for tall ships (`_low_threat`: turn the broadside on a low
+craft within `LOW_KEEP_M` 220 m and keep under way) is in the code but switched off (`KEEP_OFF` false): it took 4 piraguas ganging
+up on a galleon from 19 to 0 / 72 and so undid the rule it came with. The flight rule is unchanged.
+
+The view: the selected ship's arcs draw the dead zone as a dashed inner arc while an enemy craft it applies to is afloat
+(`SeaView3D.dead_zone_shown`, both views); her card reads "Too close" while her engage target is under her guns; the Key's Guns
+line and the ship book's gunnery page say the rule; a joining ship's log line ("joins the boarding") was already there.
+
+Measured (`~/.cache/sc_searule/match.gd`, 72 battles a cell: 24 seeds x wind from 0 / 90 / 180, strength 70, open sea; small side
+Brethren kit, piraguas Miskito kit; "gang": every small craft ordered to board the same galleon; "stage": they gather 330 m off
+her first and go in together). Small side's wins, before -> after:
+
+| Cell | Before | After |
+|---|---|---|
+| 4 brigantines + sloop v 2 galleons, both AI | 0 / 72 | 2 / 72 |
+| ... small side ganging up | 0 | 0 (joins 2.8 a battle; galleons taken 0.08) |
+| 4 piraguas v 1 galleon, AI / gang / staged | 0 / 19 / 6 | 0 / 39 / 11 |
+| 8 piraguas v 2 galleons, AI / gang | 0 / 1 | 0 / 17 |
+| 2 brigantines v 1 galleon, AI / gang | 0 / 0 | 0 / 0 |
+| 1 galleon v 1 galleon; 2 quinqueremes v 2 Punic, 4 triremes v 2 Punic | 38; 72; 72 | unchanged, same battles |
+| 4 brigantines v 4 brigantines (both Brethren) | 34 | 37 (grapples 0.2 -> 0.5 a battle) |
+
+`tools/balance` plan `sea` (5 layouts x ai / hold x 24 seeds; before `075f5296cf`, after `113c506f0a`): side 0 wins 33 -> 35 %
+(no group beyond its interval; hold/ns 4 -> 12, hold/camp 12 -> 21), boardings 149 -> 228, ships lost side 0 / 1 328 / 132 ->
+315 / 149, median 4.8 min both.
+
+The three rules do not answer the owner's matchup: the brigantines are middle class (no dead zone), and the galleons' broadsides
+(raking a ship that closes bow on, about 25-65 men a broadside) strip their crews before the pack arrives; the parties that reach
+her are small and are thrown back (with the keep-off answer on, as first built: 1 / 72 AI, piraguas ganging up 0 / 72). In isolation (all grappled at once, `~/.cache/sc_searule/probe/melee.gd`) 4 brigantines and a
+sloop (313 men across) take a full galleon 40 of 40 times, 2 or 3 brigantines never; 4 piraguas (228) 38-40 of 40. The galleon's
+keep-off answer (`_low_threat`) took the piraguas from 19 to 0 ganging up; switched off, the three rules give 39 / 72. Open
+for the owner: the levers tried (dead zone for tall onto middle at 60 m; `DECK_BREAK_ATT` 30; raking x1; men per round-shot hit
+halved) moved the scripted brigantine cells by 0 and the AI cell by at most 5 points; see `docs/AI.md` 90.
 ### Pirates after the owner's playtest (as built, 2026-11-16)
 
 The owner: "the brethren don't work well at the moment. They raid a city, but can't hold it... there is no income to build even a raiding army." Rules as built (full text in `docs/design/campaign_rules.md` section 13): a human pirate's win at a port is answered Sack or Hold (the outcome's `sack` 1 / 2; no answer holds if it may); an army aboard a pirate fleet docked in its own, a friendly or the marque patron's port refills 8 % + 6 % a level of the port's line building a turn, free; France starts at war with Spain so the marque's +50 % pays against Spanish towns from turn 1. Measured and not built: the sack lump for independent towns and the haven's recruits (the session report).
