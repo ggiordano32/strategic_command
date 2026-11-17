@@ -2389,7 +2389,7 @@ static func apply_outcome(st: Dictionary, bid: int, outcome: Dictionary) -> void
 			# settlement does not change hands, the fort's men are its garrison
 			# and the siege goes on (assault it again, or starve it out).
 			rs["gar"] = maxi(int(rs["gar"]), 10)
-		elif present >= 0 and CSea.sacks(st, r, present):
+		elif present >= 0 and CSea.sacks(st, r, present, int(outcome.get("sack", 0))):
 			sacked = present  # (N2) pirates sack the port and keep to their ships
 		elif present >= 0:
 			new_owner = present
@@ -2681,6 +2681,33 @@ static func _capture(st: Dictionary, r: int, f: int, how: String = "") -> void:
 		for a in olds:
 			if int(a["busy"]) == 0 and not CState.friendly(st, int(a["f"]), f):
 				_retreat(st, a, -1, false, CGrid.site(r) if CState.grid_on(st) else -1)
+
+
+## (2026-11-16, the Brethren) An army aboard a fleet that lies docked (CFleet.can_dock: its own port, a friendly port, a
+## marque patron's) replenishes as an army in friendly land does: the same rate (REPLENISH_BASE + REPLENISH_PER_LEVEL a
+## level of the line's building in the port) and no cost. Not at sea, not in an enemy or neutral port, not while the
+## port is besieged or the faction is in debt. Pirate factions only (the Rome pack's fleets, and the nations', play as before:
+## their campaign pins did not move).
+static func _refill_aboard(st: Dictionary) -> void:
+	if not st.has("fleets"):
+		return
+	for fl in st["fleets"]:
+		var r := CFleet.docked(fl)
+		if r < 0 or fl.has("busy") or not CState.siege_at(st, r).is_empty():
+			continue
+		var f := int(fl["f"])
+		if not CSea.pirate(f) or int(st["factions"][f]["treasury"]) < 0 or not CFleet.can_dock(st, f, r):
+			continue
+		for a in fl["carry"]:
+			for unit in a["units"]:
+				var ty := CState.unit_type(unit)
+				var full := UT.size_of(ty)
+				var lvl := CState.building(st, r, int(CData.LINE_CHAIN[UT.line_of(ty)]))
+				var add := full * (CData.REPLENISH_BASE + CData.REPLENISH_PER_LEVEL * lvl) / 100
+				var n0 := int(unit["n"])
+				unit["n"] = mini(n0 + maxi(add, 1), full)
+				if unit.has("xp") and int(unit["n"]) > n0:
+					unit["xp"] = vet_refill(int(unit["xp"]), n0, int(unit["n"]) - n0)
 
 
 ## A beaten army falls back: version 10 (rc not empty) by rules (a)-(c) (_beaten10), else _retreat as before.
@@ -3510,6 +3537,7 @@ static func end_of_turn(st: Dictionary) -> void:
 			unit["n"] = mini(n0 + maxi(add, 1), full)
 			if unit.has("xp") and int(unit["n"]) > n0:
 				unit["xp"] = vet_refill(int(unit["xp"]), n0, int(unit["n"]) - n0)  # (veterancy: recruits water it down)
+	_refill_aboard(st)  # (2026-11-16) crews fill up again in a haven
 	# Sieges: supplies, starvation, surrender.
 	_siege_turn(st)
 	# Garrisons and growth (both stop while besieged).

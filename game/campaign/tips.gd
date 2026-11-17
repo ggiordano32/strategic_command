@@ -75,6 +75,18 @@ static func show(key: String) -> bool:
 	return true
 
 
+## (2026-11-16) Claim `key` for a message the caller shows itself (the trade hint, with a button): the same gating as
+## show(), marked used. True when the caller may show it now.
+static func claim(key: String) -> bool:
+	if _test_run < 0:
+		_test_run = 1 if Saves._test_run() else 0
+	if suppress or not presenter.is_valid() or (_test_run == 1 and not in_tests) or seen(key):
+		return false
+	mark(key)
+	shown_log.append(key)
+	return true
+
+
 # ----------------------------------------------------- the first-launch offer ---
 
 ## The first launch of the game on a device (2026-10-29): the main menu offers the tutorial once. The marker

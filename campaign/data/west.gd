@@ -367,6 +367,7 @@ const PLAYS := {"new_spain": 3, "tierra_firme": 3, "england": 2, "france": 2, "d
 const START_WARS: Array = [
 	["new_spain", "england"], ["new_spain", "brethren"], ["tierra_firme", "brethren"],
 	["brethren", "dutch"],
+	["france", "new_spain"],  # (2026-11-16) 1650s: France at war with Spain, so the Brethren's French marque pays against Spanish towns from turn 1
 ]
 
 ## Starting treaties (state format 10, campaign/cdip.gd; docs/design/campaign_rules.md

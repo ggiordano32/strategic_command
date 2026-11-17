@@ -15,6 +15,8 @@ const HowtoPage := preload("res://game/campaign/howto_page.gd")
 const TouchScroll := preload("res://game/touch_scroll.gd")
 const CData := preload("res://campaign/cdata.gd")
 const CState := preload("res://campaign/cstate.gd")
+const CStory := preload("res://campaign/cstory.gd")
+const FactionBrief := preload("res://game/campaign/faction_brief.gd")
 
 const COL_W := 440.0
 
@@ -188,6 +190,10 @@ func _build_main() -> void:
 	_entry("How to play", "menu_howto", func():
 		page = "howto"
 		_build())
+	if FactionBrief.has(int(s.f)) and not CStory.on(s.st):
+		_entry(FactionBrief.title(int(s.f)), "menu_brief", func():  # (2026-11-16) how this nation plays, again
+			close()
+			s.panels.show_brief())
 	_entry("Controls", "menu_controls", func():
 		close()
 		s.controls_page.open())

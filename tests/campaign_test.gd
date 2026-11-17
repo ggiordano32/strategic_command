@@ -129,6 +129,7 @@ func _init() -> void:
 		quit(0 if fails == 0 else 1)
 		return
 	_data()
+	_brethren_start()
 	_vet()
 	_round_trip()
 	_determinism()
@@ -10069,3 +10070,23 @@ func _grid_repair() -> void:
 	for e in h["events"]:
 		any = any or str(e["k"]) in ["fleet_fixed", "march_dropped"]
 	_check(not any, "repair: a campaign on the current grid is not touched (no fleet_fixed or march_dropped in 3 turns)")
+
+
+## (2026-11-16) The Brethren's start: France at war with Spain (the marque pays against it), a human pirate's port win is
+## held by default and sacked by a standing policy of Sack, the AI pirate keeps the auto rule (tests/brethren_test.gd has the rest).
+func _brethren_start() -> void:
+	CState.new_campaign("pack", 1, [], {}, [], "west")  # the West pack's indices
+	var br := CData.faction_index("brethren")
+	var st := CState.new_campaign("brethren", 56954, [br], {}, [], "west")
+	var fr := CData.faction_index("france")
+	var sp := CData.faction_index("new_spain")
+	_check(CState.dip(st, fr, sp) == CState.WAR, "the West starts with France at war with Spain")
+	_check(CSea.plunder_pct(st, br, sp) == 150, "so the French marque pays +50 % against a Spanish town")
+	var cib := CData.region_index("santiago_caballeros")
+	_check(not CSea.sacks(st, cib, br), "a human Brethren win at a port with no answer is a hold")
+	_check(CSea.sacks(st, cib, br, 1) and not CSea.sacks(st, cib, br, 2), "the outcome's sack 1 sacks and 2 holds")
+	st["factions"][br]["sack_pol"] = 1
+	_check(CSea.sacks(st, cib, br), "a standing policy of Sack sacks without an answer")
+	var ai := CState.new_campaign("ai", 56954, [fr], {}, [], "west")
+	_check(CSea.sacks(ai, cib, br), "the AI Brethren keep the auto rule (2 regions: sack)")
+	CState.new_campaign("rome again", 1, [], {}, [], "rome")  # (the rest of the test runs on the Rome pack)

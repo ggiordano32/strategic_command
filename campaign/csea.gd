@@ -720,15 +720,52 @@ static func spared(st: Dictionary, f: int, r: int) -> bool:
 ## Pirate faction f, winning an assault on region r, sacks it (rather than
 ## taking it): a port, by the faction's policy (auto: hold while it has
 ## fewer than PIRATE_HOLD regions and the port was not sacked lately).
-static func sacks(st: Dictionary, r: int, f: int) -> bool:
+static func sacks(st: Dictionary, r: int, f: int, choice: int = 0) -> bool:
 	if not on(st) or not pirate(f) or CFleet.harbour(r) < 0:
 		return false
+	if CState.is_human(st, f) and not st.has("story"):
+		# (2026-11-16) A human pirate chooses: the battle's outcome carries "sack" 1 (sack) or 2 (hold); else the standing
+		# policy 1 / 2; else (0, "ask me", or no answer: auto-resolve, a timed-out turn) hold if holding is legal.
+		var c := choice if (choice == 1 or choice == 2) else int(st["factions"][f].get("sack_pol", 0))
+		if c == 1:
+			return true
+		return not can_hold(st, r, f)
 	match int(st["factions"][f].get("sack_pol", 0)):
 		1:
 			return true
 		2:
 			return false
 	return CState.regions_of(st, f).size() >= k("PIRATE_HOLD", 2)
+
+
+## Pirate faction f may hold the port of region r once it wins it: the port is not its own marque patron's (a letter
+## of marque is void by war on the patron, and a held patron port would be a seizure of an ally's town). A fort that
+## holds is handled before this (the town does not change hands at all).
+static func can_hold(st: Dictionary, r: int, f: int) -> bool:
+	var o := CState.owner(st, r)
+	return not (o >= 0 and has_marque(st, f, o))
+
+
+## (2026-11-16) The choice a human pirate faces after winning battle b (outcome `outcome`) for a port: {} when none is due
+## (not a human pirate, a story campaign, a standing policy of sack or hold, a field battle, a fort that holds, a port that
+## cannot be held, a defeat), else {"r", "gold" (what a sack pays now, with the marque's bonus), "town", "purse",
+## "income" (what the held town would pay a turn), "gar" (its garrison, %), "owner"}. The answer goes into the outcome
+## as "sack" 1 or 2 (so both clients apply the same result); without one `sacks` holds if it can.
+static func sack_choice(st: Dictionary, b: Dictionary, outcome: Dictionary, f: int) -> Dictionary:
+	if b.is_empty() or b.has("sea") or not on(st) or not pirate(f) or not CState.is_human(st, f) or st.has("story"):
+		return {}
+	if str(b.get("kind", "")) in ["sally", "relief", "field"] or int(b.get("att_f", -1)) != f:
+		return {}
+	if int(outcome.get("winner", 1)) != 0 or int(outcome.get("draw", 0)) != 0 or int(outcome.get("fort_holds", 0)) != 0:
+		return {}
+	var r := int(b["r"])
+	if CFleet.harbour(r) < 0 or int(st["factions"][f].get("sack_pol", 0)) != 0 or not can_hold(st, r, f):
+		return {}
+	var sg := sack_gold(st, r)
+	var o := CState.owner(st, r)
+	var paid := (int(sg[0]) + int(sg[1])) * plunder_pct(st, f, o) / 100
+	return {"r": r, "gold": paid, "town": int(sg[0]), "purse": int(sg[1]),
+		"income": int(_rules()._base_income(st, r)) * k("PIRATE_LAND_PCT", 75) / 100, "gar": CData.CAPTURED_GARRISON, "owner": o}
 
 
 ## What a sack of region r by f would take now: [gold from the town, from

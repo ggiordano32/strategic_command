@@ -68,6 +68,7 @@ const CGrid := preload("res://campaign/cgrid.gd")
 const CFleet := preload("res://campaign/cfleet.gd")
 const CLanes := preload("res://campaign/clanes.gd")
 const CSea := preload("res://campaign/csea.gd")
+const FactionBrief := preload("res://game/campaign/faction_brief.gd")
 const CChars := preload("res://campaign/cchars.gd")
 const MapKey := preload("res://game/campaign/map_key.gd")
 const UiScale := preload("res://game/ui_scale.gd")
@@ -682,6 +683,10 @@ func tip_scan() -> void:
 		if int(p["to"]) == f and CState.is_human(st, f):
 			Tips.show("proposal_received")
 			break
+	if int(st["turn"]) <= 4 and not dialog.visible and not FactionBrief.due(ps, f):
+		var th := FactionBrief.trade_hint(ps, f)  # (2026-11-16) short of gold and nobody trading: Diplomacy, once
+		if th != "" and Tips.claim("hint_trade"):
+			show_toast(th, ["Diplomacy", func(): panels.show_diplomacy()])
 
 
 func _save_tick() -> void:
@@ -3831,6 +3836,12 @@ func _auto_to_fight(bid: int) -> void:
 func _apply_battle(bid: int, outcome: Dictionary) -> void:
 	if int(_battle_snap.get("bid", -1)) != bid:
 		_battle_snap = {}
+	if f >= 0 and not outcome.has("sack"):
+		# (2026-11-16) A human pirate that won a port is asked: sack or hold (the answer rides in the outcome).
+		var due := CSea.sack_choice(st, CState.battle(st, bid), outcome, f)
+		if not due.is_empty():
+			panels.ask_sack(bid, outcome, due)
+			return
 	if online != null:
 		onl.upload(bid, outcome)
 		_after_battle_refresh()

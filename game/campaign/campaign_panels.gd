@@ -18,6 +18,8 @@ const UT := preload("res://sim/unit_types.gd")
 const Terrain := preload("res://sim/terrain.gd")
 const FallenCard := preload("res://game/campaign/fallen_card.gd")
 const Kit := preload("res://game/campaign/ui_kit.gd")
+const Tips := preload("res://game/campaign/tips.gd")
+const FactionBrief := preload("res://game/campaign/faction_brief.gd")
 const Traits := preload("res://game/unit_traits.gd")
 const UiIcons := preload("res://game/ui_icons.gd")
 const Saves := preload("res://game/campaign/saves.gd")
@@ -2327,6 +2329,8 @@ func _realm_sea(box: VBoxContainer, f: int) -> void:
 		h.name = "sack_policy"
 		h.add_child(Kit.label("A port we storm:", Kit.FONT_SMALL, Color.WHITE))
 		var names := ["Auto (hold while under %d ports)" % CSea.k("PIRATE_HOLD", 2), "Sack it", "Hold it"]
+		if CState.is_human(ps, f) and not CStory.on(ps):
+			names[0] = "Ask me (hold if I do not answer)"  # (2026-11-16) a player is asked after each port won
 		for v in 3:
 			var b := Kit.button(names[v], func():
 				s.remove_orders(func(o): return str(o["t"]) == "sack_policy")
@@ -3208,6 +3212,8 @@ func show_summary(seen: int, then: Callable = Callable()) -> void:
 	if nb > 0:
 		box.add_child(Kit.label("%d battle%s to resolve before planning." % [nb, "" if nb == 1 else "s"], Kit.FONT, Kit.COL_BAD))
 	var cont := then
+	if int(st["turn"]) == 0 and nb == 0 and not then.is_valid() and FactionBrief.due(st, f):
+		cont = func(): show_brief()  # (2026-11-16) turn 1: the faction's sheet after the opening news (the West's start has the marque in it)
 	if not rl.is_empty() and nb == 0:
 		cont = func():
 			if then.is_valid():
@@ -3318,7 +3324,86 @@ func show_intro() -> void:
 		int(p["need_regions"]), int(p["need_capitals"]), kc_text, lose], Kit.FONT, Color.WHITE, true))
 	if CState.team_members(s.st, CState.team(s.st, f)).size() > 1:
 		box.add_child(Kit.label("Your " + _team_names(s.st, f) + ".", Kit.FONT, Kit.COL_GOOD, true))
+	if FactionBrief.due(s.st, f):
+		s.show_dialog("A new campaign", box, [["Start", func(): show_brief()]], 600)  # (2026-11-16) then the sheet of how this nation plays
+		return
 	s.show_dialog("A new campaign", box, [["Start", Callable()]], 600)
+
+
+## (2026-11-16) "How this nation plays": the faction's sheet (faction_brief.gd), a parchment of short rules, on turn 1 of a new
+## campaign (once per device) and from the game menu. One button closes it; Diplomacy opens that screen. Phone portrait: one
+## column; wide screens: two. Nothing but a view flag is recorded.
+func show_brief() -> void:
+	var f: int = s.f
+	if not FactionBrief.has(f):
+		return
+	FactionBrief.mark_seen(f)
+	var ink := Color(0.2, 0.12, 0.05)
+	var vp: Vector2 = s._vp()
+	var sheet := Kit.panel(Color(0.87, 0.79, 0.61), 12)
+	sheet.name = "brief_sheet"
+	var sb := sheet.get_theme_stylebox("panel").duplicate()
+	if sb is StyleBoxFlat:
+		(sb as StyleBoxFlat).border_color = Color(0.45, 0.3, 0.14)
+		(sb as StyleBoxFlat).set_border_width_all(2)
+		sheet.add_theme_stylebox_override("panel", sb)
+	var col := Kit.vbox(8)
+	sheet.add_child(col)
+	var short: bool = vp.y < 500.0   # a phone held sideways: smaller type, the room for the buttons only
+	var hd := Kit.label(FactionBrief.title(f), 18 if short else (22 if vp.x >= 500 else 19), ink, true)
+	hd.name = "brief_title"
+	hd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(hd)
+	var wide := vp.x > vp.y * 1.3
+	var grid := GridContainer.new()
+	grid.columns = 2 if wide else 1
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 4 if short else 8)
+	grid.name = "brief_lines"
+	col.add_child(grid)
+	var diplo := false
+	var fs := 13 if short else (15 if vp.x >= 500 else 14)
+	for row in FactionBrief.lines(s.st, f):
+		var l := Kit.icon_label(str(row[1]), str(row[0]), fs, ink, true)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.custom_minimum_size.x = 150
+		grid.add_child(l)
+		if str(row[2]) == "diplomacy":
+			diplo = true
+	var buttons: Array = []
+	if diplo:
+		Tips.mark("hint_trade")  # (the sheet says it: no toast after)
+		buttons.append(["Diplomacy", func(): show_diplomacy()])
+	buttons.append(["Understood", Callable()])
+	s.show_dialog("", sheet, buttons, 860 if wide else 560, true)
+	if short:
+		s.dialog_scroll.set_meta("max_h", vp.y - 24.0 - 64.0)  # (no title bar: only the buttons under the sheet)
+		s._fit_dialog()
+
+
+## (2026-11-16) A human pirate won a port: the choice (csea.gd sack_choice) before the result is applied. The answer goes into
+## the outcome ("sack" 1 or 2), which travels with it (online upload, apply_battle), so both clients apply the same result.
+func ask_sack(bid: int, outcome: Dictionary, due: Dictionary) -> void:
+	var r := int(due["r"])
+	var city := str(CData.REGIONS[r]["city"])
+	var o := int(due["owner"])
+	var owner_name := ("%s's" % CData.faction_name(o)) if o >= 0 else "independent"
+	var box := Kit.vbox(10)
+	box.add_child(Kit.label("%s is yours to take. What will the Brethren do?" % city, Kit.FONT, Kit.COL_GOLD, true))
+	var sack := Kit.icon_label("Sack: %d gold now (%d from the town, %d from its owner's purse). Its buildings fall a level and the town stays %s; your men sail home." % [
+		int(due["gold"]), int(due["town"]), int(due["purse"]), owner_name], "assault", Kit.FONT, Color.WHITE, true)
+	sack.name = "sack_text"
+	box.add_child(sack)
+	var hold := Kit.icon_label("Hold: %s is yours and pays you %d gold a turn. Its garrison starts at %d%%, and its works and recruits are lost. Others may come for it." % [
+		city, int(due["income"]), int(due["gar"])], "barracks", Kit.FONT, Color.WHITE, true)
+	hold.name = "hold_text"
+	box.add_child(hold)
+	var pick := func(v: int):
+		var oc := outcome.duplicate()
+		oc["sack"] = v
+		s.close_dialog()
+		s._apply_battle(bid, oc)
+	s.show_dialog("Sack or hold", box, [["Sack", func(): pick.call(1)], ["Hold", func(): pick.call(2)]], 560)
 
 
 ## Fog of war: may the planner read of event e (CSight.event_seen)?

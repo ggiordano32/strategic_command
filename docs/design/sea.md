@@ -1707,3 +1707,7 @@ build the flat screen without the flag sets `SeaBattle.force_2d` (new, next to `
 
 Open: the device pass on a phone and the Tab S7 (High and Low); D5 (delete the 2D drawing and the flag); the 3D view has no flash light on the
 ships (D3 note).
+
+### Pirates after the owner's playtest (as built, 2026-11-16)
+
+The owner: "the brethren don't work well at the moment. They raid a city, but can't hold it... there is no income to build even a raiding army." Rules as built (full text in `docs/design/campaign_rules.md` section 13): a human pirate's win at a port is answered Sack or Hold (the outcome's `sack` 1 / 2; no answer holds if it may); an army aboard a pirate fleet docked in its own, a friendly or the marque patron's port refills 8 % + 6 % a level of the port's line building a turn, free; France starts at war with Spain so the marque's +50 % pays against Spanish towns from turn 1. Measured and not built: the sack lump for independent towns and the haven's recruits (the session report).
