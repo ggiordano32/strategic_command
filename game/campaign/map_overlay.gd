@@ -1829,8 +1829,8 @@ func _draw_storms(m: float) -> void:
 	for s in CStorm.storms(state):
 		var a := to_screen(storm_point(int(s["px"]), int(s["py"])))
 		var rad := float(s["r"]) * cp * zoom
-		var b1: Array = CStorm.next_point(s, int(s["h"]))
-		var b2: Array = CStorm.next_point(s, int(s["h"]) + 1)
+		var b1: Array = CStorm.next_point(s, CStorm.heading_next(s))
+		var b2: Array = b1
 		var trk: Array = s.get("tr", [])
 		if trk.size() > 1:
 			for k in trk.size() - 1:

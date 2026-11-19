@@ -7,9 +7,13 @@ extends RefCounted
 ## north-west, recurving north), sweeping a band of its radius: fleets in it
 ## lose hull and crew and may founder (galleons and canoes worst, sloops
 ## luckiest, ships in a friendly harbour much safer), ports lose trade and
-## perhaps a building level, armies ashore lose a few men. The forecast cone
-## (the two headings it likely takes, its radius round them) holds unless
-## the storm swerves (STORM_SWERVE_PCT: a point beyond either side). Same discipline as the rest of campaign/: integers
+## perhaps a building level, armies ashore lose a few men. (2026-11-19) The
+## owner: "hurricanes are cool but a new one that covers a large part of the map
+## every turn seems historically inaccurate and a bit hard to play through". A
+## turn is half a year, so each year has one season turn (the even ones);
+## at most one storm forms for it (STORM_FORM_PCT[0] %), only when none is alive,
+## far east, on a fixed track (heading_next: no rolls), STORM_LIFE moves, a disc
+## of STORM_R cells; its next move's band is the exact forecast. Same discipline as the rest of campaign/: integers
 ## (positions in centi-cells), the state's RNG, arrays in index order.
 ##
 ## State (only in a pack with ships; optional): storms [{id, px, py (centre,
@@ -90,6 +94,14 @@ static func cpy(c: int) -> int:
 	return CGrid.cy(c) * 100 + 50
 
 
+## (2026-11-19) The heading storm s takes on its next move: the track is fixed,
+## not rolled, so the forecast is exact. A storm sails on its birth heading
+## (west or west-north-west) for its first move, then curves one point
+## clockwise (north-west) for every later one.
+static func heading_next(s: Dictionary) -> int:
+	return posmod(int(s["h"]) + (1 if (s.get("tr", []) as Array).size() >= 2 else 0), 16)
+
+
 ## Where storm s ends its next move on heading h: [px, py].
 static func next_point(s: Dictionary, h: int) -> Array:
 	var hh := posmod(h, 16)
@@ -110,8 +122,9 @@ static func seg_d2(px: int, py: int, ax: int, ay: int, bx: int, by: int) -> int:
 	return (px - qx) * (px - qx) + (py - qy) * (py - qy)
 
 
-## Cell c lies in storm s's forecast cone (within its radius + margin cells
-## of either track it may take next).
+## Cell c lies in storm s's forecast band: within its radius + margin cells
+## of the exact path of its next move (the cells it covers at the end of this
+## turn, strike() uses the same distance; margin 0 = the cells it really hits).
 static func in_cone(s: Dictionary, c: int, margin: int = 0) -> bool:
 	var x := cpx(c)
 	var y := cpy(c)
@@ -121,11 +134,8 @@ static func in_cone(s: Dictionary, c: int, margin: int = 0) -> bool:
 	var bb := lim + int(s["v"])
 	if absi(x - px) > bb or absi(y - py) > bb:
 		return false
-	for dh in 2:
-		var b := next_point(s, int(s["h"]) + dh)
-		if seg_d2(x, y, px, py, int(b[0]), int(b[1])) <= lim * lim:
-			return true
-	return false
+	var b := next_point(s, heading_next(s))
+	return seg_d2(x, y, px, py, int(b[0]), int(b[1])) <= lim * lim
 
 
 ## Cell c is in the forecast cone of any storm (margin: extra cells).
@@ -171,13 +181,14 @@ static func form(st: Dictionary) -> void:
 	var t := int(st["turn"]) + 1
 	if not season(t):
 		return
+	_rules().event(st, {"k": "storm_season", "yr": year(t)})  # the notice: the season of storms has begun
+	if not storms(st).is_empty():
+		return  # never two alive at once (strike_all already removed the ones that blew out)
 	var chance: Array = CData.ship_const("STORM_FORM_PCT", [65, 15])
 	var box: Array = CData.ship_const("STORM_BOX", [])
 	var n := 0
 	if CState.rand(st, 100) < int(chance[0]):
-		n = 1
-		if chance.size() > 1 and CState.rand(st, 100) < int(chance[1]):
-			n = 2
+		n = 1  # at most one a year (STORM_FORM_PCT[1] is not read)
 	for i in n:
 		var x := int(box[0]) + CState.rand(st, int(box[2]) - int(box[0]) + 1)
 		var y := int(box[1]) + CState.rand(st, int(box[3]) - int(box[1]) + 1)
@@ -195,7 +206,9 @@ static func form(st: Dictionary) -> void:
 			st["storms"] = []
 		(st["storms"] as Array).append(s)
 		_stat(st, "storms", 1)
-		_rules().event(st, {"k": "storm", "id": int(s["id"]), "nm": str(s["nm"]), "yr": int(s["yr"]), "x": x, "y": y})
+		var f0 := next_point(s, heading_next(s))
+		_rules().event(st, {"k": "storm", "id": int(s["id"]), "nm": str(s["nm"]), "yr": int(s["yr"]), "x": x, "y": y,
+			"x1": clampi(int(f0[0]) / 100, 0, CGrid.width() - 1), "y1": clampi(int(f0[1]) / 100, 0, CGrid.height() - 1)})
 
 
 ## A saint's name for a new storm, none of those at sea (by the state's RNG).
@@ -220,13 +233,7 @@ static func strike_all(st: Dictionary) -> void:
 		return
 	var keep: Array = []
 	for s in storms(st):
-		var north := int(s["py"]) < k("STORM_NORTH_Y", 50) * 100
-		var curve := k("STORM_CURVE_NORTH_PCT", 60) if north else k("STORM_CURVE_PCT", 35)
-		var turn_by := 1 if CState.rand(st, 100) < curve else 0
-		var sw := CState.rand(st, 100)
-		if sw < k("STORM_SWERVE_PCT", 0):
-			turn_by = 2 if sw % 2 == 0 else -1  # it swerves out of its cone: forecasts fail
-		var h := posmod(int(s["h"]) + turn_by, 16)
+		var h := heading_next(s)
 		var b := next_point(s, h)
 		strike(st, s, int(s["px"]), int(s["py"]), int(b[0]), int(b[1]))
 		s["h"] = h
@@ -246,6 +253,9 @@ static func strike_all(st: Dictionary) -> void:
 			ev["y"] = int(track[-1][1])
 			_rules().event(st, ev)
 			continue
+		var fp := next_point(s, heading_next(s))
+		_rules().event(st, {"k": "storm_fore", "id": int(s["id"]), "nm": str(s["nm"]), "yr": int(s["yr"]), "x": int(s["px"]) / 100,
+			"y": int(s["py"]) / 100, "x1": clampi(int(fp[0]) / 100, 0, CGrid.width() - 1), "y1": clampi(int(fp[1]) / 100, 0, CGrid.height() - 1)})
 		keep.append(s)
 	st["storms"] = keep
 

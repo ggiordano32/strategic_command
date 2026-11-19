@@ -252,27 +252,28 @@ const MARQUE_INFAMY_MAX := 60
 # campaign/ccaptain.gd, campaign/csea.gd; docs/CAMPAIGN.md "Hurricanes,
 # captains and named galleons (N2b)").
 
-## Hurricanes. The season is the summer turn (CData.date_text: even turns).
-## At the end of the turn before it, 0-2 storms form (STORM_FORM_PCT: the
-## chance of at least one, of a second) in STORM_BOX [x0, y0, x1, y1] (cells,
+## Hurricanes. The season is the summer turn (CData.date_text: even turns; a
+## turn is half a year, so one season turn a year). At the end of the turn
+## before it, with no storm alive, one forms with chance STORM_FORM_PCT[0] %
+## (the second number is unused: 0) in STORM_BOX [x0, y0, x1, y1] (cells, far
 ## east of the Lesser Antilles), heading west or west-north-west (16-point
 ## compass headings, 12 W), at STORM_SPEED [min, max] centi-cells a turn,
-## radius STORM_R [min, max] cells, for STORM_LIFE [min, max] moves. Each
-## move (at the end of a turn) turns it clockwise by one point (recurving
-## north) at STORM_CURVE_PCT % (STORM_CURVE_NORTH_PCT % north of row
-## STORM_NORTH_Y); the forecast cone is the two headings it may take.
-## Over land it shrinks a cell (not below STORM_R_MIN_LAND). At
-## STORM_SWERVE_PCT % a move swerves a point beyond the cone (forecasts fail).
-const STORM_FORM_PCT: Array[int] = [65, 15]
+## radius STORM_R [min, max] cells, for STORM_LIFE [min, max] moves. The track
+## is fixed (no rolls): the first move on the birth heading, every later one a
+## point clockwise; with STORM_LIFE 1 (2026-11-19) a storm is a single move: it is on the map
+## for its summer turn only, strikes at the end of it and is gone before the winter turn.
+## Over land it shrinks a cell (not below STORM_R_MIN_LAND). STORM_CURVE_PCT,
+## STORM_CURVE_NORTH_PCT, STORM_NORTH_Y and STORM_SWERVE_PCT are no longer read.
+const STORM_FORM_PCT: Array[int] = [50, 0]
 const STORM_BOX: Array[int] = [174, 62, 186, 92]
-const STORM_SPEED: Array[int] = [3000, 4200]
-const STORM_R: Array[int] = [4, 6]
-const STORM_LIFE: Array[int] = [2, 3]
+const STORM_SPEED: Array[int] = [3600, 4400]
+const STORM_R: Array[int] = [7, 8]
+const STORM_LIFE: Array[int] = [1, 1]
 const STORM_CURVE_PCT := 35
 const STORM_CURVE_NORTH_PCT := 60
 const STORM_NORTH_Y := 50
 const STORM_R_MIN_LAND := 3
-const STORM_SWERVE_PCT := 12
+const STORM_SWERVE_PCT := 0
 ## Damage. The core is the inner STORM_CORE_PCT % of the radius; the edge
 ## hits at STORM_EDGE_PCT % of the core. A ship at sea in the core sinks at
 ## its row's "storm" % (x (200 - hull %) / 100); a survivor loses

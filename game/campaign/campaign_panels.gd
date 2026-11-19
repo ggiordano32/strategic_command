@@ -3468,7 +3468,7 @@ func _involves(e: Dictionary, f: int) -> bool:
 		return int(e["f"]) == f or int(e["from"]) == f
 	if str(e["k"]) in ["order_failed", "move_failed"]:
 		return int(e["f"]) == f
-	if str(e["k"]) in ["team_joined", "team_notice", "team_left", "flota", "flota_arrived", "storm", "storm_end", "galleon_taken",
+	if str(e["k"]) in ["team_joined", "team_notice", "team_left", "flota", "flota_arrived", "storm", "storm_end", "storm_season", "storm_fore", "galleon_taken",
 			"galleon_lost", "captain_fate", "captain_fame", "captain_rise", "flota_held"]:
 		return true  # the teams, the flota, hurricanes and pirate captains are world news
 	if str(e["k"]) == "storm_hit":
@@ -3514,7 +3514,7 @@ func _event_color(e: Dictionary, f: int) -> Color:
 			return Kit.COL_GOLD
 		"flota", "flota_arrived", "marque", "marque_end", "blockade_end", "galleon_taken", "galleon_lost", "flota_held", "captain_rise", "captain_fame":
 			return Kit.COL_GOLD
-		"storm", "storm_hit", "storm_end":
+		"storm", "storm_hit", "storm_end", "storm_season", "storm_fore":
 			return Color(1.0, 0.72, 0.5)
 		"captain_fate":
 			return Kit.COL_BAD if int(e["f"]) == f else (Kit.COL_GOOD if int(e.get("by", -1)) == f else Kit.COL_GOLD)
@@ -3939,7 +3939,7 @@ func _event_text0(e: Dictionary, f: int) -> String:
 		"marque_end":
 			return "The letter of marque from %s to %s %s." % [CData.faction_name(int(e["a"])), CData.faction_name(int(e["b"])),
 				"lapsed" if str(e["why"]) == "lapsed" else "is broken"]
-		"storm", "storm_hit", "storm_end", "flota_held":
+		"storm", "storm_hit", "storm_end", "storm_season", "storm_fore", "flota_held":
 			return storm_text(e)
 		"captain_rise", "captain_fame", "captain_fate", "galleon_taken", "galleon_lost":
 			return captain_text(e)
@@ -4061,7 +4061,12 @@ func storm_text(e: Dictionary) -> String:
 	var title := "the %s hurricane of %d" % [str(e.get("nm", "")), int(e.get("yr", 0))]
 	match str(e["k"]):
 		"storm":
-			return "A hurricane is brewing east of the Windward Islands: %s. Its forecast cone is on the map; ships in port ride it out best." % title
+			return "A hurricane is brewing east of the Windward Islands: %s. Next turn it passes %s (the shaded band on the map); ships in port ride it out best." % [
+				title, sea_place(int(e.get("x1", e["x"])), int(e.get("y1", e["y"])))]
+		"storm_season":
+			return "The season of storms has begun."
+		"storm_fore":
+			return "The %s lies %s; next turn it passes %s." % [title.substr(4), sea_place(int(e["x"]), int(e["y"])), sea_place(int(e["x1"]), int(e["y1"]))]
 		"storm_hit":
 			var bits: Array[String] = []
 			if not (e["lost"] as Array).is_empty():

@@ -1153,6 +1153,7 @@ func _storms() -> void:
 	for t in [1, 3, 5, 7, 9, 11]:
 		var a := st.duplicate(true)
 		a["turn"] = t
+		a["rng"] = (int(a["rng"]) + t * 7919) & 0xFFFFFFFF  # (a different draw each season)
 		var b := a.duplicate(true)
 		CStorm.form(a)
 		CStorm.form(b)
@@ -1169,6 +1170,8 @@ func _storms() -> void:
 	# The track: deterministic, west-going, in its cone (or a point beyond).
 	var a2 := t1.duplicate(true)
 	var b2 := t1.duplicate(true)
+	(CStorm.storms(a2)[0] as Dictionary)["life"] = 2  # (a real storm has one move, STORM_LIFE 1; give it two to see the move)
+	(CStorm.storms(b2)[0] as Dictionary)["life"] = 2
 	var old: Dictionary = (CStorm.storms(a2)[0] as Dictionary).duplicate(true)
 	CStorm.strike_all(a2)
 	CStorm.strike_all(b2)
