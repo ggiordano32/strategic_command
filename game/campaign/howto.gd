@@ -8,6 +8,7 @@ extends RefCounted
 ## key -> text. Keys: "<section>_<n>" (a section's lines), "lesson_<n>" / "lesson_<n>_title" / "lesson_<n>_obj",
 ## "step_<n>" (the battle tutorial), "nstep_<n>" (the native way), "tip_<key>" (first-time tips), "ui_*" (the cards' buttons and notes).
 const Weather := preload("res://game/weather.gd")
+const CSea := preload("res://campaign/csea.gd")
 
 const T := {
 	# 1. The map and the turn
@@ -49,7 +50,7 @@ const T := {
 
 	# 9. Three ways to play (the nations' asymmetry; every line is a rule as built, docs/design/campaign_rules.md "The tutorial")
 	"ways_1": "The Europeans (England, France, the Dutch and Spain) can build every building to its top level, so they field the whole roster, with guns that break walls. Their shipyards raise frigates; only England and the Dutch launch ships of the line, and Spain's galleons carry six companies. They live on towns, trade agreements and the sea lanes, so keep your ports safe.",
-	"ways_2": "The Brethren of the Coast live on plunder. A fleet lying on a sea lane takes a share of an enemy's trade, and a pirate army that wins an assault can sack the port instead of holding it: three turns of its income and some of the owner's gold, every building a level down. Their havens train buccaneers and cutlass crews 20% cheaper, but every sack raises infamy and the nations hunt them harder. A letter of marque brings peace with a nation and 50% more plunder from its enemies for 12 turns, and a pirate lives on while it has a ship.",
+	"ways_2": "The Brethren of the Coast live on plunder. A fleet lying on a sea lane takes a share of an enemy's trade, and a pirate army that wins an assault can sack the port instead of holding it: {sack_nation} turns of its income and some of the owner's gold ({sack_free} turns of an independent town's income), every building a level down. Their havens train buccaneers and cutlass crews 20% cheaper, but every sack raises infamy and the nations hunt them harder. A letter of marque brings peace with a nation and 50% more plunder from its enemies for 12 turns, and a pirate lives on while it has a ship.",
 	"ways_3": "The Itza and the Miskito fight from cover: in woods and rocks their men take far fewer hits. Their buildings are capped (no Stables, and the War lodge and the Range stop at level 2), yet a War lodge 2 gives them scaling poles to climb walls, the Itza their Holcan and fire arrows, the Miskito torch raiders and poison arrows. War canoes land their war parties on any beach along the coast (a Canoe yard 2 adds piraguas and fire canoes, a Canoe yard 3 the Itza's great canoes), and Miskito muskets need a trade agreement with a European nation, their brigantines one with England. The native way, on the Campaign page, is one battle that shows them.",
 
 	# The guided first campaign: thirteen lessons (title, card text, objective)
@@ -173,7 +174,10 @@ const NSTEPS := 6   # the native way's steps (nstep_<n>)
 static func text(key: String) -> String:
 	if key.begins_with("weather_"):
 		return Weather.howto_line(int(key.get_slice("_", 1)))   # (the Weather page: built from the sim's table, game/weather.gd)
-	return str(T.get(key, ""))
+	var t := str(T.get(key, ""))
+	if key == "ways_2":  # (the sack's numbers are the rules' own)
+		t = t.replace("{sack_nation}", str(CSea.k("SACK_TURNS", 3))).replace("{sack_free}", str(CSea.k("SACK_TURNS_FREE", 8)))
+	return t
 
 
 static func lesson(n: int) -> Dictionary:

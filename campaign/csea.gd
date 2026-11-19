@@ -112,6 +112,19 @@ static func extra_recruits(st: Dictionary, r: int) -> int:
 	return mini(infamy(st, o) / maxi(k("HAVEN_RECRUIT_INFAMY", 30), 1), 2) + legend
 
 
+## Companies a haven region r raises a turn at least, whatever its level (0 outside a haven): a haven recruits like
+## a town. CRules.recruits_per_turn takes the larger of this and the level's own number.
+static func haven_recruits(st: Dictionary, r: int) -> int:
+	return k("HAVEN_RECRUITS", 2) if haven(st, r) else 0
+
+
+## Faction f's haven r may raise building line c to level `nxt` though the site is too small for it (a village's
+## Barracks and Range lines, up to HAVEN_BUILD_MAX). One rule: CRules.build_info and so every building panel.
+static func haven_builds(st: Dictionary, f: int, r: int, c: int, nxt: int) -> bool:
+	return haven(st, r) and CState.owner(st, r) == f and (c == CData.BARRACKS or c == CData.RANGE) \
+		and nxt <= k("HAVEN_BUILD_MAX", 2)
+
+
 ## % of plunder pirate faction p takes from `victim` (a letter of marque
 ## from a nation at war with the victim adds MARQUE_BONUS_PCT).
 static func plunder_pct(st: Dictionary, p: int, victim: int) -> int:
@@ -771,8 +784,8 @@ static func sack_choice(st: Dictionary, b: Dictionary, outcome: Dictionary, f: i
 ## What a sack of region r by f would take now: [gold from the town, from
 ## the owner's treasury].
 static func sack_gold(st: Dictionary, r: int) -> Array:
-	var town := int(_rules()._base_income(st, r)) * k("SACK_TURNS", 3)
 	var o := CState.owner(st, r)
+	var town := int(_rules()._base_income(st, r)) * (k("SACK_TURNS_FREE", 8) if o < 0 else k("SACK_TURNS", 3))
 	var tre := 0
 	if o >= 0:
 		tre = mini(maxi(int(st["factions"][o]["treasury"]), 0) * k("SACK_TREASURY_PCT", 15) / 100, k("SACK_TREASURY_MAX", 1000))

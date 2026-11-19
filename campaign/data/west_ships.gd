@@ -211,6 +211,10 @@ const PIRATE_ESCAPE_PCT := 50
 ## last SACK_COOLDOWN turns yields a quarter (and the AI leaves it alone).
 const PIRATE_HOLD := 2
 const SACK_TURNS := 3
+## (2026-11-19, owner: the Brethren have no income to raise a raiding army) A town with no owner (independent or
+## rebel-held) pays SACK_TURNS_FREE turns of its income, 8/3 = 2.67 times the 3 turns above (the nearest whole
+## number not under 2.5 times); a nation's town keeps SACK_TURNS and the share of its owner's purse.
+const SACK_TURNS_FREE := 8
 const SACK_TREASURY_PCT := 15
 const SACK_TREASURY_MAX := 1000
 const SACK_COOLDOWN := 8
@@ -224,6 +228,11 @@ const HAVEN_PCT := 20
 const HAVEN_MAX_PCT := 45
 const HAVEN_RECRUIT_INFAMY := 30
 const HAVEN_REPAIR := 10
+## (2026-11-19) A haven recruits and builds like a town: HAVEN_RECRUITS companies a turn at a village (a level that
+## already allows more is unchanged; the infamy recruits come on top), and the Barracks and Range lines may be
+## raised to HAVEN_BUILD_MAX there though a level-0 site "needs a town" (CSea.haven_builds, CRules.build_info).
+const HAVEN_RECRUITS := 2
+const HAVEN_BUILD_MAX := 2
 
 ## Infamy (pirates, 0..INFAMY_MAX): + INFAMY_SACK a sack, + INFAMY_PRIZE a
 ## ship taken (+ INFAMY_TREASURE a treasure galleon), + 1 a port blockaded a

@@ -311,8 +311,9 @@ func _sea_notes(box: VBoxContainer, r: int) -> void:
 		box.add_child(gl)
 	if CSea.haven(ps, r):
 		var hp := CSea.haven_off(ps, o, r, "buccaneers")
-		var ht := "Pirate haven: buccaneers and cutlass men %d%% cheaper, %d more recruit%s a turn; pirate ships refit here (+%d)." % [
-			hp, CSea.extra_recruits(ps, r), "" if CSea.extra_recruits(ps, r) == 1 else "s", CSea.k("HAVEN_REPAIR", 10)]
+		var ht := "Pirate haven: buccaneers and cutlass men %d%% cheaper, %d more recruit%s a turn; pirate ships refit here (+%d). It raises %d companies a turn and builds a Barracks and a Range to level %d." % [
+			hp, CSea.extra_recruits(ps, r), "" if CSea.extra_recruits(ps, r) == 1 else "s", CSea.k("HAVEN_REPAIR", 10),
+			CRules.recruits_per_turn(ps, r), CSea.k("HAVEN_BUILD_MAX", 2)]
 		var hl := Kit.label(ht, Kit.FONT_SMALL, Kit.COL_GOLD, true)
 		hl.name = "haven_note"
 		Kit.label_icon(hl, "crown")

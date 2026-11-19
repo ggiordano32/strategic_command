@@ -21,7 +21,7 @@ const BRIEFS := {
 		"lines": [
 			["coin", "You live by plunder. Your havens earn {income} a turn and your crews cost {upkeep}.", ""],
 			["assault", "Win a port and you choose: Sack it for gold and sail, or Hold it and draw {hold_pct}% of its income.", ""],
-			["barracks", "Losses mend in a haven: dock at your own port or {patron}'s, and crews fill {refill}% a turn.", ""],
+			["barracks", "Losses mend in a haven: dock at your own port or {patron}'s, and crews fill {refill}% a turn. A haven raises {haven_recruits} companies a turn.", ""],
 			["peace", "{patron} gave you a letter of marque: its foes pay you {bonus}% more. War on {patron} voids it. It ends in {until}.", ""],
 			["war", "{patron} is at war with {foes}. Take their towns: a sack also takes {purse}% of the owner's purse, so the rich ones pay most.", ""],
 			["trade", "Trade treaties with {partners} pay about {trade} gold a turn each. Open Diplomacy.", "diplomacy"],
@@ -96,6 +96,7 @@ static func values(st: Dictionary, f: int) -> Dictionary:
 	v["income"] = str(int(CRules.income(st, f)["total"]))
 	v["upkeep"] = str(CRules.upkeep(st, f))
 	v["hold_pct"] = str(CSea.k("PIRATE_LAND_PCT", 75))
+	v["haven_recruits"] = str(CSea.k("HAVEN_RECRUITS", 2))
 	v["refill"] = str(CData.REPLENISH_BASE)
 	v["bonus"] = str(CSea.k("MARQUE_BONUS_PCT", 50))
 	v["purse"] = str(CSea.k("SACK_TREASURY_PCT", 15))

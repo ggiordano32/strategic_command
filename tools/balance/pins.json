@@ -1,6 +1,6 @@
 {
  "_note": "the pins in force; docs/STATUS.md 'Verification pins' is the source of truth, keep this file equal to it",
- "_moved": "2026-11-19: hurricanes (campaign/cstorm.gd, data/west_ships.gd: one storm a season year at most, on the map for its summer turn only, a fixed track and an exact forecast): every west and west10 seed; rome and rome10 unchanged. Before that: 2026-11-16: France starts at war with Spain (campaign/data/west.gd START_WARS; the Brethren's marque pays against Spain): every west and west10 seed; rome and rome10 unchanged. Before that: 2026-11-15: Rome's stall under the walls (campaign/cai.gd, cai_profile.gd: WALL_APPROACH, SIEGE_PEACE; docs/AI.md 89): every seed of rome, rome10 moved, west seeds 1, 4, 5, 6 and west10 seeds 1, 5, 6 (and the format 8 rows in STATUS)",
+ "_moved": "2026-11-19: the sack of an independent town pays 8 turns and a pirate haven recruits 2 a turn and builds Barracks / Range to level 2 (campaign/csea.gd, crules.gd, data/west_ships.gd): west and west10 (the AI pirate recruits and builds more); rome, rome10 unchanged. Before that: 2026-11-19: hurricanes (campaign/cstorm.gd, data/west_ships.gd: one storm a season year at most, on the map for its summer turn only, a fixed track and an exact forecast): every west and west10 seed; rome and rome10 unchanged. Before that: 2026-11-16: France starts at war with Spain (campaign/data/west.gd START_WARS; the Brethren's marque pays against Spain): every west and west10 seed; rome and rome10 unchanged. Before that: 2026-11-15: Rome's stall under the walls (campaign/cai.gd, cai_profile.gd: WALL_APPROACH, SIEGE_PEACE; docs/AI.md 89): every seed of rome, rome10 moved, west seeds 1, 4, 5, 6 and west10 seeds 1, 5, 6 (and the format 8 rows in STATUS)",
  "rome": [
   "d913cbb2",
   "a0db98e5",
@@ -10,12 +10,12 @@
   "34dd428d"
  ],
  "west": [
-  "3bb40632",
-  "0bf8aafd",
-  "54d5a1cc",
-  "f295e12f",
-  "3efb2062",
-  "f9f4bff8"
+  "19f143cf",
+  "f04d447a",
+  "658c5184",
+  "4b883e25",
+  "5b5e6bb4",
+  "3a1aa3f2"
  ],
  "rome10": [
   "3885101e",
@@ -26,11 +26,11 @@
   "549be81e"
  ],
  "west10": [
-  "f670182d",
-  "a31d3ea8",
-  "06571031",
-  "8670a861",
-  "6bcf569c",
-  "3bee6d94"
+  "ef69ac2b",
+  "daf63b4d",
+  "d93b77de",
+  "ce251c0a",
+  "f7c4fca9",
+  "b03e75ea"
  ]
 }

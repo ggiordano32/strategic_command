@@ -36,6 +36,8 @@ func _init() -> void:
 	_sack_hold(st0, B)
 	_refill(st0, B)
 	_brief(st0, B, FR)
+	_sack_free(st0, B, FR)
+	_haven(st0, B, FR)
 	print("RESULT: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(0 if failures == 0 else 1)
 
@@ -81,7 +83,7 @@ func _sack_hold(st0: Dictionary, B: int) -> void:
 	var bt := CState.battle(s, bid)
 	var due := CSea.sack_choice(s, bt, oc, B)
 	_check(not due.is_empty() and int(due["r"]) == r, "the human Brethren are asked after winning the port")
-	_check(int(due.get("gold", 0)) == (int(CSea._rules()._base_income(s, r)) * CSea.k("SACK_TURNS", 3)) * CSea.plunder_pct(s, B, CState.owner(s, r)) / 100,
+	_check(int(due.get("gold", 0)) == (int(CSea._rules()._base_income(s, r)) * (CSea.k("SACK_TURNS_FREE", 8) if CState.owner(s, r) < 0 else CSea.k("SACK_TURNS", 3))) * CSea.plunder_pct(s, B, CState.owner(s, r)) / 100,
 		"the question shows the sack's gold now (%s)" % str(due.get("gold")))
 	_check(int(due.get("income", 0)) == int(CSea._rules()._base_income(s, r)) * CSea.k("PIRATE_LAND_PCT", 75) / 100, "and what holding pays a turn (%s)" % str(due.get("income")))
 	var g0 := int(s["factions"][B]["treasury"])
@@ -201,6 +203,7 @@ func _brief(st: Dictionary, B: int, FR: int) -> void:
 		_check(not str(row[1]).contains("{"), "no token left: " + str(row[1]).substr(0, 40))
 	_check(ok_len, "every line is short")
 	var all := "\n".join(ln.map(func(r): return str(r[1])))
+	_check(all.contains("A haven raises %d companies a turn" % CSea.k("HAVEN_RECRUITS", 2)), "the haven's recruiting is on the sheet, read from the rules")
 	var inc := int(CRules.income(st, B)["total"])
 	_check(all.contains("earn %d a turn" % inc) and all.contains("cost %d" % CRules.upkeep(st, B)), "income %d and upkeep %d are the rules' own" % [inc, CRules.upkeep(st, B)])
 	_check(all.contains("%d%% of its income" % CSea.k("PIRATE_LAND_PCT", 75)) and all.contains("fill %d%%" % CData.REPLENISH_BASE), "hold and refill percentages from the data")
@@ -236,3 +239,103 @@ func _brief(st: Dictionary, B: int, FR: int) -> void:
 	late["turn"] = 6
 	_check(Brief.trade_hint(late, B) == "", "none after turn 5")
 	Tips.reset()
+
+
+## (2026-11-19) An independent town's sack pays SACK_TURNS_FREE turns (8/3 of the old 3, at least 2.5 times); a nation's
+## town keeps its formula; the marque still multiplies.
+func _sack_free(st0: Dictionary, B: int, FR: int) -> void:
+	print("the sack of an independent town")
+	var s := CState.copy(st0)
+	var r := CData.region_index("santiago_caballeros")
+	var base := int(CSea._rules()._base_income(s, r))
+	s["regions"][r]["owner"] = FR
+	var owned := CSea.sack_gold(s, r)
+	var pur := int(owned[1])
+	_check(pur == mini(int(s["factions"][FR]["treasury"]) * CSea.k("SACK_TREASURY_PCT", 15) / 100, CSea.k("SACK_TREASURY_MAX", 1000)), "a nation's town also takes its share of the purse (%d)" % pur)
+	_check(int(owned[0]) == base * CSea.k("SACK_TURNS", 3), "a nation's town pays %d turns of income as before (%d)" % [CSea.k("SACK_TURNS", 3), int(owned[0])])
+	s["regions"][r]["owner"] = -1
+	var free := CSea.sack_gold(s, r)
+	_check(int(free[0]) == base * CSea.k("SACK_TURNS_FREE", 8) and int(free[1]) == 0, "an independent town pays %d turns of income, no purse (%d)" % [CSea.k("SACK_TURNS_FREE", 8), int(free[0])])
+	_check(int(free[0]) * 3 == int(owned[0]) * CSea.k("SACK_TURNS_FREE", 8) and int(free[0]) * 2 >= int(owned[0]) * 5,
+		"exactly 8/3 of the old lump and not under 2.5 times (%d vs %d)" % [int(free[0]), int(owned[0])])
+	_check(CSea.k("SACK_TURNS_FREE", 8) * 2 >= CSea.k("SACK_TURNS", 3) * 5 and (CSea.k("SACK_TURNS_FREE", 8) - 1) * 2 < CSea.k("SACK_TURNS", 3) * 5,
+		"8 is the smallest whole number of turns not under 2.5 times 3")
+	_check(CSea.plunder_pct(s, B, -1) == 100, "no marque bonus against no one")
+	var sp := CData.faction_index("new_spain")
+	_check(CSea.plunder_pct(st0, B, sp) == 150, "the marque's +50 %% still multiplies a nation's town (%d)" % CSea.plunder_pct(st0, B, sp))
+	var Howto := load("res://game/campaign/howto.gd")
+	_check(Howto.text("ways_2").contains("%d turns of an independent" % CSea.k("SACK_TURNS_FREE", 8)) and not Howto.text("ways_2").contains("{"), "the how-to reads the sack's turns from the rules")
+
+
+## (2026-11-19) A haven recruits and builds like a town.
+func _haven(st0: Dictionary, B: int, FR: int) -> void:
+	print("a haven recruits and builds like a town")
+	var s := CState.copy(st0)
+	var hv := -1
+	var inland := -1
+	var fr_site := -1
+	for r in CData.region_count():
+		if hv < 0 and CState.owner(s, r) == B and CFleet.harbour(r) >= 0:
+			hv = r
+		if inland < 0 and CState.owner(s, r) != B and CFleet.harbour(r) < 0 and CState.owner(s, r) >= 0 and int(s["regions"][r]["level"]) == 0 and CState.owner(s, r) != B:
+			inland = r
+		if fr_site < 0 and CState.owner(s, r) == FR and CFleet.harbour(r) >= 0:
+			fr_site = r
+	_check(hv >= 0 and inland >= 0 and fr_site >= 0, "found a haven (%d), an inland site (%d) and a French village (%d)" % [hv, inland, fr_site])
+	if hv < 0 or inland < 0 or fr_site < 0:
+		return
+	s["regions"][fr_site]["level"] = 0  # (a French port made a village: a nation's level-0 site)
+	s["factions"][B]["treasury"] = 5000
+	s["factions"][FR]["treasury"] = 5000
+	s["regions"][hv]["level"] = 0
+	s["regions"][hv]["slots"] = []
+	s["regions"][hv]["build"] = []
+	s["regions"][hv]["queue"] = []
+	_check(CSea.haven(s, hv) and CRules.recruits_per_turn(s, hv) >= 2, "a level-0 haven raises at least 2 a turn (%d)" % CRules.recruits_per_turn(s, hv))
+	_check(int(CData.RECRUITS_PER_TURN[0]) == 1, "(a level-0 site allows 1)")
+	s["regions"][fr_site]["slots"] = []
+	s["regions"][fr_site]["build"] = []
+	_check(CRules.recruits_per_turn(s, fr_site) == 1, "a nation's level-0 site raises 1 (%d)" % CRules.recruits_per_turn(s, fr_site))
+	s["regions"][hv]["level"] = 1
+	_check(CRules.recruits_per_turn(s, hv) == int(CData.RECRUITS_PER_TURN[1]) + CSea.extra_recruits(s, hv), "a town-level haven is unchanged (%d)" % CRules.recruits_per_turn(s, hv))
+	s["regions"][hv]["level"] = 0
+	# an inland / non-port region of the Brethren
+	var si := CState.copy(s)
+	si["regions"][inland]["owner"] = B
+	si["regions"][inland]["slots"] = []
+	si["regions"][inland]["build"] = []
+	_check(not CSea.haven(si, inland) and CRules.recruits_per_turn(si, inland) == 1, "an inland pirate region raises 1 (%d)" % CRules.recruits_per_turn(si, inland))
+	for c in [CData.BARRACKS, CData.RANGE]:
+		si["regions"][inland]["slots"] = [[c, 1]]
+		var bi := CRules.build_info(si, B, inland, c)
+		_check(str(bi.get("why", "")) == "needs a town", "an inland pirate region's line %d level 2 needs a town (%s)" % [c, str(bi.get("why", "ok"))])
+	# the haven: levels 1 and 2 of both lines at normal prices, others as normal
+	for c in [CData.BARRACKS, CData.RANGE]:
+		var sh := CState.copy(s)
+		var b1 := CRules.build_info(sh, B, hv, c)
+		_check(not b1.has("why") and int(b1["level"]) == 1, "haven line %d level 1 is offered (%s)" % [c, str(b1.get("why", "ok"))])
+		_check(int(b1.get("cost", -1)) == int(CData.CHAINS[c]["cost"][0]), "... at the normal price (%d)" % int(b1.get("cost", -1)))
+		sh["regions"][hv]["slots"].append([c, 1])
+		var b2 := CRules.build_info(sh, B, hv, c)
+		_check(not b2.has("why") and int(b2["level"]) == 2 and int(b2["cost"]) == int(CData.CHAINS[c]["cost"][1]) and int(b2["turns"]) == int(CData.CHAINS[c]["turns"][1]),
+			"haven line %d level 2 is offered at its normal price and time (%s)" % [c, str(b2.get("why", "ok"))])
+		var fr := CState.copy(s)
+		fr["regions"][fr_site]["slots"].append([c, 1])
+		var f2 := CRules.build_info(fr, FR, fr_site, c)
+		_check(str(f2.get("why", "")) == "needs a town", "a nation's village: line %d level 2 needs a town (%s)" % [c, str(f2.get("why", "ok"))])
+		_check(CSea.haven_builds(sh, B, hv, c, 3) == false, "level 3 is not a haven's")
+	var sm := CState.copy(s)
+	sm["regions"][hv]["slots"].append([CData.MARKET, 1])
+	var m3 := CRules.build_info(sm, B, hv, CData.MARKET)
+	_check(str(m3.get("why", "")) == "needs a town", "the Market line keeps its normal level rules (%s)" % str(m3.get("why", "ok")))
+	# two clients, one turn: a haven building and a haven recruit
+	var orders: Array = [{"t": "build", "r": hv, "chain": CData.BARRACKS}, {"t": "recruit", "r": hv, "unit": "buccaneers", "new": 1}]
+	s["regions"][hv]["slots"].append([CData.RANGE, 1])
+	var o := CRules.apply_order(CState.copy(s), B, orders[0])
+	_check(o == "", "the haven's Barracks order is accepted (%s)" % o)
+	var o2 := CRules.apply_order(CState.copy(s), B, orders[1])
+	_check(o2 == "", "a haven recruit order is accepted (%s)" % o2)
+	var ra := CTurn.resolve_turn(CState.copy(s), [CTurn.submission(s, B, orders)])
+	var rb := CTurn.resolve_turn(CState.copy(s), [CTurn.submission(s, B, orders)])
+	_check(CState.state_hash(ra) == CState.state_hash(rb) and CState.building(ra, hv, CData.BARRACKS) + (ra["regions"][hv]["build"] as Array).size() > 0,
+		"two clients with the same submissions reach one state hash over a turn with a haven building and recruit")
