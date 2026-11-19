@@ -684,3 +684,28 @@ in the rules (the audit's `HELD` exceptions, `tools/grid_audit.gd` unchanged); o
   step costs (a crossing as one edge between the landings), `CRules.plan_path` / `_can_move6` (a destination on a water cell refused), zone of control (nothing
   aboard), the AI's reach (`CAI`, `csight`) and `CRules.fix_positions` (armies already aboard in old saves): it moves every campaign pin, the rules hash and probably needs `CState.VERSION` for saved armies on water cells.
 - Open: the ferry is dark against deep water at map zoom; stage huts take the region owner's colour, grey for independent land; no phone check.
+
+### The mini map (as built, 2026-11-19, view only)
+
+The owner: "We also need a mini map". `game/campaign/mini_map.gd`, one Control made by `campaign_screen._build_ui` (`mini_map`, in `ui`).
+- **Place**: the top right, just under the top bar (`TOP_H + 6`, 8 px from the edge). The bottom corners hold the map key, the hint and End turn (and the
+  command bar), the top left the lesson card and the story strip, the right edge the side panel. When the side panel opens the chart moves left of it; it is
+  tried at the right, then at the left, and hidden when neither spot is clear of the side panel, command bar, End turn row, key panel, selection capsule, toast,
+  hint, lesson card and story strip (so a phone portrait with a wide lesson card or panel loses it for that moment), and while a dialog, the hand-over cover or a
+  replay is up. Lessons do not hide the interface, so the same rule covers them; story mode and both packs use the same screen.
+- **Size**: the chart's long edge is 22 % of the shorter side on a phone (shorter side under 600; 96 px at least), 28 % clamped to 180-220 on a tablet or desktop;
+  a 4 px wood frame with a brass line, the fold tab (44 x 24) hangs below its right corner.
+- **Shows**: sea and land in two inked tones, each territory tinted by `FogView.shown_owner` (never seen: plain parchment; independent: grey wash), the coast and
+  the borders in ink; armies (squares) and fleets (sails) only where `FogView.army_seen` / `fleet_seen` say so (ours and our team's with a parchment edge),
+  a pending battle (`battle_seen`) as a red cross, a hurricane's disc and its forecast band (`CStorm`), the selected army / fleet (and the set) ringed, and the
+  main view's rectangle (the screen under the top bar, above the command bar, left of the side panel) as an outlined box.
+- **Input**: a tap centres the main map on the point (no easing); a drag pans it continuously with the box under the finger; wheel and pinch do nothing; the
+  control stops the mouse and touch events it takes, so nothing falls through, and a touch that began on the map never reaches it (Godot keeps it with the
+  control it began on).
+- **Fold**: the tab folds it to a small tab and back; stored in `user://settings.cfg` `[ui] mini_map` (1 shown, 0 folded; no value: shown, folded on a phone in
+  portrait).
+- **Cost**: the land texture is painted once into a SubViewport (`UPDATE_ONCE`) from the main map's own cached meshes (`MapView.land_meshes` with the main map's
+  own size key: another key rebuilds, and frees, the main map's meshes) and again only when an owner as shown, the size class (128 / 256 / 512 px) or the pack
+  changes (`rebuilds`); the owners are checked every fourth frame. Marks are rebuilt every sixth frame, the box every frame it moves; a redraw is a few dozen
+  primitives. Hidden or folded it paints nothing.
+- **Test**: `tests/mini_map_test.gd` (a window, `--shots=DIR`).

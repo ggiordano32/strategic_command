@@ -71,6 +71,7 @@ const CSea := preload("res://campaign/csea.gd")
 const FactionBrief := preload("res://game/campaign/faction_brief.gd")
 const CChars := preload("res://campaign/cchars.gd")
 const MapKey := preload("res://game/campaign/map_key.gd")
+const MiniMap := preload("res://game/campaign/mini_map.gd")
 const UiScale := preload("res://game/ui_scale.gd")
 const StoryView := preload("res://game/campaign/story_view.gd")
 const AutoCard := preload("res://game/campaign/auto_card.gd")
@@ -153,6 +154,7 @@ var hint: Label
 var _hint_plate: Panel = null
 var _hint_key := ""
 var map_key: MapKey            # the map key (bottom left)
+var mini_map: MiniMap          # the chart of the whole map (top right, mini_map.gd)
 var dialog: PanelContainer
 var dialog_box: VBoxContainer
 var dialog_title: Label
@@ -1544,6 +1546,8 @@ func _build_ui() -> void:
 	map_key = MapKey.new()
 	ui.add_child(map_key)
 	map_key.set_expanded(MapKey.load_pref())
+	mini_map = MiniMap.new(self)
+	ui.add_child(mini_map)
 	# Bottom right, one row: Deselect, Undo (bare icons), End turn; hidden
 	# ones leave no gap and a longer End turn text pushes the others left.
 	bottom_bar = Kit.hbox(8)
