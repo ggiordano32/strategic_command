@@ -20,6 +20,7 @@ const FallenCard := preload("res://game/campaign/fallen_card.gd")
 const Kit := preload("res://game/campaign/ui_kit.gd")
 const Tips := preload("res://game/campaign/tips.gd")
 const FactionBrief := preload("res://game/campaign/faction_brief.gd")
+const RegardNotice := preload("res://game/campaign/regard_notice.gd")
 const Traits := preload("res://game/unit_traits.gd")
 const UiIcons := preload("res://game/ui_icons.gd")
 const Saves := preload("res://game/campaign/saves.gd")
@@ -43,6 +44,8 @@ var s  # the campaign screen
 var _fold: Dictionary = {}
 ## The diplomacy screen: factions whose block is open (a tap on the header); dip_open_all opens every block (tests).
 var _dip_open: Dictionary = {}
+var _dip_after: Callable = Callable()  # what Close does after the Diplomacy screen opened from the summary notice
+var _notice: Dictionary = {}  # (2026-11-19) the turn summary's standing-lost notice: {"key", "res", "all"} (built once a turn)
 static var dip_open_all := false
 var _split_sel: Dictionary = {}  # army id -> Array of selected unit indices
 ## The exchange panel's pending trade: {a (this army), b (the other), out
@@ -2451,7 +2454,7 @@ func _realm_n2b(box: VBoxContainer, f: int) -> void:
 
 # ------------------------------------------------------------ diplomacy ---
 
-func show_diplomacy(focus: int = -1) -> void:
+func show_diplomacy(focus: int = -1, after: Callable = Callable()) -> void:
 	var ps: Dictionary = s.ps
 	var f: int = s.f
 	if f < 0:
@@ -2478,7 +2481,15 @@ func show_diplomacy(focus: int = -1) -> void:
 		box.add_child(card)
 		if g == focus:
 			focus_row = card.get_child(0)
-	s.show_dialog("Diplomacy", box, [["Close", Callable()]], 700)
+	if after.is_valid():
+		_dip_after = after  # (opened from the summary's notice: Close goes on with the summary; a redraw keeps it)
+	s.show_dialog("Diplomacy", box, [["Close", func():
+		var a := _dip_after
+		_dip_after = Callable()
+		if a.is_valid():
+			a.call()
+		else:
+			s.close_dialog()]], 700)
 	if focus_row != null:
 		# Bring the faction asked about into view and mark it.
 		var hl := StyleBoxFlat.new()
@@ -2659,7 +2670,7 @@ func _dip_card(ps: Dictionary, f: int, g: int) -> Control:
 		th.add_child(rgl)
 		th.add_child(_trust_bar(rg, "dip_bar_%s" % gk))
 		var rpv := CDip.repute(ps, g)
-		var rpl := Kit.label("Repute %+d" % rpv, Kit.FONT_SMALL, _trust_col(rpv))
+		var rpl := Kit.label("Their own repute %+d" % rpv, Kit.FONT_SMALL, _trust_col(rpv))
 		rpl.name = "dip_repute_%s" % gk
 		th.add_child(rpl)
 		tv.add_child(th)
@@ -2703,6 +2714,9 @@ func _dip_detail(ps: Dictionary, f: int, g: int, d: int, team: bool) -> Control:
 			var nl := Kit.label("Nothing has moved their regard of you lately.", Kit.FONT_SMALL, Kit.COL_DIM, true)
 			nl.name = "dip_log_none_%s" % gk
 			box.add_child(nl)
+		var fn := Kit.label("Their regard also fades 1 a turn toward 0 (not logged).", Kit.FONT_SMALL, Kit.COL_DIM, true)
+		fn.name = "dip_log_fade_%s" % gk
+		box.add_child(fn)
 	if team:
 		if CRules.gift_partner_check(ps, f, g) == "":
 			_ally_deals(box, g)
@@ -3195,6 +3209,9 @@ func show_summary(seen: int, then: Callable = Callable()) -> void:
 	var f: int = s.f
 	var box := Kit.vbox(8)
 	box.add_child(Kit.label("%s. Treasury %s." % [CData.date_text(int(st["turn"])), Kit.money(int(st["factions"][f]["treasury"]))], Kit.FONT, Kit.COL_GOLD))
+	var notice := _standing_notice(seen, then)
+	if notice != null:
+		box.add_child(notice)
 	var ch := _chronicle_box(seen)
 	if ch.get_child_count() == 0:
 		ch.add_child(Kit.label("A quiet season for you.", Kit.FONT, Color.WHITE))
@@ -3220,6 +3237,36 @@ func show_summary(seen: int, then: Callable = Callable()) -> void:
 				then.call()
 			raid_toast(rl)
 	s.show_dialog("Since you last played: %s" % CData.faction_name(f), box, [["Continue", cont]], 640)
+
+
+## (2026-11-19) The notice of what fell in others' regard of the player and in the player's repute (regard_notice.gd).
+## Built once a turn per seat (the snapshot of regards it compares with is kept in the session, with "seen"); a story
+## campaign and a campaign without regard (older formats) show nothing. The Diplomacy button opens the screen on the
+## faction; its Close comes back to what the summary would do next (`then`).
+func _standing_notice(seen: int, then: Callable) -> Control:
+	var st: Dictionary = s.st
+	var f: int = s.f
+	if f < 0 or CStory.on(st) or not CDip.on(s.ps):
+		return null
+	var key := "%d:%d" % [f, int(st["turn"])]
+	if str(_notice.get("key", "")) != key:
+		var ses: Dictionary = s.data["session"] if s.get("data") != null and (s.data as Dictionary).has("session") else {}
+		var hs: Dictionary = ses.get_or_add("regard_hist", {})
+		var hist: Array = hs.get(str(f), [])
+		var res := RegardNotice.build(s.ps, f, seen, hist)
+		hist.append({"reg": RegardNotice.snapshot(s.ps, f), "turn": int(st["turn"])})
+		while hist.size() > RegardNotice.HIST_MAX:
+			hist.remove_at(0)
+		hs[str(f)] = hist
+		_notice = {"key": key, "res": res, "all": false}
+	return RegardNotice.make(_notice["res"], _regard_why, _repute_why, func(g: int):
+		show_diplomacy(g, func():
+			if then.is_valid():
+				then.call()
+			else:
+				s.close_dialog()), bool(_notice["all"]), func():
+		_notice["all"] = true
+		show_summary(seen, then))
 
 
 ## Enemy armies raiding faction f's regions (version 6: an army at war with
