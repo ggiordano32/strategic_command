@@ -5469,3 +5469,74 @@ below.
 - *Built 2026-11-13 (the owner's choice), not result-changing, the card's frame:* the card is a 10 fps card: `AutoResolve.TARGET_FRAME_MS` 50 -> 100 and `SLICE_MAX_MS` 44 -> 90 (the slice is still the frame's budget less its other costs, so a click, Skip or Fight it myself, waits one frame, about 100 ms), and `AutoCard.refresh` updates the bars, labels and ticker at most every `CARD_MS` 100 ms, with one forced update when the run finishes (`campaign_screen._on_auto_done`). The sim is stepped exactly as before (no thread, no Engine setting: the web export runs the same path). The frame cap or vsync was what held the old frame (50 ms budget, a 60 Hz vsync wait and the card's own cost every frame); the runner's own per-frame budget is the lever. Probe with `--frame=6`, wall seconds before -> after: rome_field_1 (602 men) 3.35 -> 2.82 (-16 %), rome_field_2 (2,024, field) 14.8 -> 11.8 (-20 %), west_town_2 (1,830) 19.4 -> 15.5 (-20 %); outcome hash, winner, campaign state hash, stop tick and the sim's final `state_hash()` equal in all three (the probe now prints `simhash=`).
 - *Not result-changing, outside this pass's files:* `BattleAI` / `SiegeAI` take the sim untyped (`sim.x` is a dynamic
   lookup each time); typing it would cut the AI's 3-6 % share by perhaps a third (care with the preload cycle).
+
+### The town module: march, take position, fight (plan, 2026-11-19)
+
+The owner, after a battle in Santiago de los Caballeros and a look at the result: "The units are way to rigin to their
+group movement. They get stuck bouncing back and forth trying to get through buildings. When they change directions,
+they completely reorganize ... The units should be able to flow through the streets before shaping up at their
+formation ... We need to find some balance of masses movement through cities that isn't a strict march, or the march
+needs to be way more flexible while keeping a "front" before it gets to its final location to stand and fight. Then we
+need to add an attack move too." Then, on how to fix it: "should something be written from scratch with our cover
+system and flow of movement included in it? Id really like these units to feel like they try to fight from cover and
+protect themselves and get better positioning on the enemy", and to the plan below: "I agree with the rework you
+proposed."
+
+**Measured on main (2026-11-19, the main session; probes `tests/street_probe.gd`, `street_probe2.gd`,
+`street_probe3.gd`; a 100-man musket line, the West open town of `gap_probe`, 214 m of street, no enemy).** On a flat
+field a turn costs nothing (ahead, 90 and 180 degrees: all 67 s for 80 m against 59 s at the walk). In the town: a
+man's place moves 0.431 m a tick on average where a man walks 0.137 (every change of the unit's heading swings every
+place about its anchor); the files change 61 times in 179 s and each change sends every man back to the rank and file
+he held; the anchor walks 290 m for the 214 m (the shift to the middle of the street, the regroup); the men walk 342 m
+on average, 407 m the worst. A prototype of four changes in the existing code (men take the places nearest them when
+the shape changes; a column only narrows on the go; the column laid on its anchor's track every tick inside the
+street's measured width; no shift to the middle; `~/.cache/sc_street/battle_sim.v5.gd`, not merged) cut the changes of
+files to 9 (1 on a reversal, 2 on an about-face in a street), the anchor's backward steps from 9 to 0 and the places'
+speed to 0.200 m a tick, but the men still walked 334 m, and over `gap_probe --town` (45 rows) it was mixed: the fort
+town's gate slower for every arm (musket line 164 -> 217 s), lancers stopping in a street never settled, crowding at
+openings up. Why patching fails: where a man stands in a town is decided by a stack of rules laid one over another
+(the rectangle, `_squeeze`, the filing column, `_flow_slots`, `_project_slots`, `_clr_places`, `_cover_places`, the
+Hold-street stance), each written against one complaint; two of them laid the same column up to 9 m apart and took
+turns every second.
+
+**Decision.** The battle sim stays (combat, morale, missiles, orders, the street graph and its planner, lockstep, the
+AI's estimates; on open ground the formation model stands). In settlement battles one new module owns the question
+"where does each man go" for a ground unit that is not in a building, on a wall or a stair, carrying a siege piece or
+a battery: `sim/town_move.gd` (static functions on the sim's arrays, as `sim/siege_ai.gd` and `sim/plays.gd`; its
+state declared in `sim/battle_sim.gd`, hashed once used, snapshot-covered). Behind a switch (scenario key
+`town_move`, default on for settlement battles once a stage is accepted; off: the stack above, untouched) so both can
+be measured side by side. No slot identity in its scope: a man takes the place that suits where he stands.
+
+A unit in its scope is in one of three states:
+1. **March** (a move or an attack still closing, out of contact). The men stream along the unit's way: its planned
+   route ahead of the head and its walked track behind it; each man a place by his distance back along that way and a
+   place across within the street's measured room; the column as wide as the street allows (never forced wider),
+   steady from start to end; a head of formed ranks behind the anchor so there is a front. A reversal makes the tail
+   the head (nobody walks through his own column). A wide rank does not pivot at a bend: it bends with the way.
+2. **Take position** (it arrived, it halted, or a threat came in reach on an attack-move). The men take spots within
+   the unit's post, scored by cover against the threat's bearing (the existing `cover_rating`), a line of fire to it
+   (the existing line-of-fire test), nearness and room; the unit's post itself is the best such ground near where it
+   was sent (a corner that sees the target and covers from it before the middle of the street). With no threat known
+   it faces as ordered and takes the spots that look down the streets.
+3. **Fight.** By the unit's doctrine (CLAUDE.md's rule for unit rows): troops that fight formed close up shoulder to
+   shoulder across the street when charged, in a melee or on Hold; loose troops fight on from their spots.
+
+**Doctrine in towns (proposed by the main session, agreed with the rework).** Musket-armed line infantry in a town
+firefight break ranks to shoot from cover, and form across the street when charged, in a melee or ordered to hold;
+pikes and other melee foot always stand formed across the street. The doctrine table gains an "in streets" column at
+stage 2, and no unit row is finished without it.
+
+**Attack-move** (a new order beside Move and Attack): march; when an enemy comes within its weapon's reach with a
+line of fire (missile troops), or within its charge distance (melee troops), it takes position or engages as its
+doctrine says; when nothing is in reach it marches on to its point.
+
+**Stages, each measured before the next starts** (the three probes, `tests/gap_probe.gd --town`,
+`tests/town_path_probe.gd`, the siege and town cells of `tools/balance`; goldens regenerated for settlement battles
+only; field battles byte-identical at every stage):
+1. March. Accepted when, over the probes' towns and every arm but batteries: a place moves no faster than 1.2 x the
+   walk on average; the men's mean walk is within 1.2 x the route; no more than 3 changes of the column's width a
+   march; no more than 1 man in 20 held up at once; arrival no slower than main on any row (the fort town's gate
+   above all); a reversal in a street costs no more than the walk back.
+2. Take position with cover and line of fire (and the doctrine column).
+3. Attack-move (the order, the HUD's button, the preview).
+4. The AI: posts chosen for an angle on the enemy, side streets used to reach them.
