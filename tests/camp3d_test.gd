@@ -20,6 +20,8 @@ const MapGen := preload("res://sim/mapgen.gd")
 const UiScale := preload("res://game/ui_scale.gd")
 
 const TRI_BUDGET := 62000
+const WORK_BUDGET_HIGH := 25000   # (2026-11-20) the whole breastwork's triangles, every theme, this battle (seed 9)
+const WORK_BUDGET_LOW := 9000
 const THEMES := {"rome": "rome", "macedon": "hellene", "carthage": "punic", "gauls": "tribal", "england": "euro", "brethren": "pirate",
 	"itza": "native"}
 
@@ -339,13 +341,24 @@ func _worn_checks(c, fk: String) -> void:
 func _tris(c, skip_work: bool) -> int:
 	var n := 0
 	for k in c.mmis:
-		if skip_work and (k == c.theme["work"] or k == "work_burnt"):
+		if skip_work and k.begins_with("work_"):
 			continue
 		var mm: MultiMesh = (c.mmis[k] as MultiMeshInstance3D).multimesh
 		var cnt: int = mm.visible_instance_count if mm.visible_instance_count >= 0 else mm.instance_count
 		n += int((Camp3D._info[k] as Array)[1]) * cnt
 	n += c.worn.tris if c.worn != null else 0
 	n += c.ditch.tris if c.ditch != null else 0
+	return n
+
+
+## The breastwork's triangles on show: the work and burnt pieces' triangles times their visible instances.
+func _work_tris(c) -> int:
+	var n := 0
+	for k in c.mmis:
+		if k.begins_with("work_"):
+			var mm: MultiMesh = (c.mmis[k] as MultiMeshInstance3D).multimesh
+			var cnt: int = mm.visible_instance_count if mm.visible_instance_count >= 0 else mm.instance_count
+			n += int((Camp3D._info[k] as Array)[1]) * cnt
 	return n
 
 
@@ -401,6 +414,16 @@ func _run() -> void:
 		_gate_checks(c, fk)
 		_gate_parts_checks(c, fk)
 		_worn_checks(c, fk)
+		var wl := Camp3D.new()
+		battle.view3d.add_child(wl)
+		wl.setup(battle.view3d, str(THEMES[fk]), 1)
+		var w_hi := _work_tris(c)
+		var w_lo := _work_tris(wl)
+		_check(w_hi <= WORK_BUDGET_HIGH, "%s High: the breastwork is %d triangles (limit %d)" % [fk, w_hi, WORK_BUDGET_HIGH])
+		_check(w_lo <= WORK_BUDGET_LOW, "%s Low: the breastwork is %d triangles (limit %d)" % [fk, w_lo, WORK_BUDGET_LOW])
+		_check(wl.work_piece().ends_with("_lo") and wl.mmis.has(wl.work_piece()) and not wl.mmis.has(str(c.theme["work"])) and not c.work_piece().ends_with("_lo")
+			and Camp3D._info[wl.work_piece()][1] < Camp3D._info[c.work_piece()][1], "%s: Low draws the lighter breastwork piece (%s)" % [fk, wl.work_piece()])
+		wl.queue_free()
 		var old_t: int = int(_nofill_counts(0)["tent"])
 		_check(nt >= int(ceil(float(old_t) * 1.5)), "%s: the tent count rose (%d against %d before this pass)" % [fk, nt, old_t])
 		if fk in ["rome", "england", "gauls"]:

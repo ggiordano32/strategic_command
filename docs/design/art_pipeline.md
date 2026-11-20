@@ -2836,6 +2836,34 @@ corner can overlap a neighbour's); the scale 1.4 is by eye; smoke is two puffs a
   camp: none found (the flat layer's bank and palisade were already hidden; the stakes and caltrop fields are real works pieces and stay flat). `tests/camp3d_test.gd` checks the
   pieces drawn against the sim's in number, centre, length, width and the mesh's extent.
 
+**The breastwork cut to a fifth (as built, 2026-11-20).** The owner's phone draws a full camp at 108,000 to 160,000 triangles on High, and the breastwork was most of
+it. View and art only (`tools/battlekit/export_camp.py`, `game/camp3d.gd`, `assets/battlekit_ob/camp3d.res`; nothing under `sim/`, `campaign/` or `game/net/`; the module's
+5 m length, footprint, height and the way `camp3d.gd` scales it along its section are as they were). **Where the triangles were:** a camp has 111 modules at seed 9 (the
+sections' lengths over 5 m), so every triangle of a module is spent 111 times: rome 918 (11 stakes of 40 triangles with caps at both ends and a second
+cone, 8 crossed pila of the same, 10 turf boxes, a bank in two repeats), euro 928 (five gabions with hoops, 10 chevaux stakes), native 736 (15 five-sided
+logs with caps and a cone), pirate 480, wattle 348, burnt 236. **What was cut:** posts are three-sided (four for the native logs and the wattle stakes), no bases (they stand in
+the bank or the ground), the point a true cone (`post`, `M.spike`; `bar(..., caps=False)`); the bank is one quad a profile segment with no repeat cuts (`bank2`), its
+turf courses as bands of the profile (rome: pale and turf) in place of boxes; gabions six-sided with a dome; fascines and rails four- or three-sided without caps;
+casks five-sided (`cask_lo`); the pirate chest without bands; the native module's firing step drawn once (it was the same bar three times). Per module (High): rome 918 ->
+209, wattle 348 -> 126, euro 928 -> 200, pirate 480 -> 194, native 736 -> 212, burnt 236 -> 78. **Low** draws a `_lo` twin per piece (`work_*_lo`, `work_burnt_lo`; `Camp3D.work_piece`
+/ `burnt_piece`): the bank and one card of pointed stakes both ways (`teeth`: 2 + n triangles a side) for rome (34), wattle (26), native (38) and the burnt (24), the bank with
+four-sided gabions and a fascine for euro (72), a handful of casks and boxes for pirate (62). **Measured** (`tests/campv_cost.gd`, seed 9, breastwork / whole camp, before -> after):
+
+| Theme | High breastwork | High camp | Low breastwork | Low camp |
+|---|---|---|---|---|
+| rome | 101,898 -> 23,199 | 150,811 -> 72,112 | 101,898 -> 3,774 | 117,997 -> 19,873 |
+| euro | 103,008 -> 22,200 | 159,421 -> 78,613 | 103,008 -> 7,992 | 122,833 -> 27,817 |
+| pirate | 53,280 -> 21,534 | 108,043 -> 76,297 | 53,280 -> 6,882 | 69,705 -> 23,307 |
+| native | 81,696 -> 23,532 | 135,956 -> 77,792 | 81,696 -> 4,218 | 104,423 -> 26,945 |
+| tribal (wattle) | 38,628 -> 13,986 | 98,740 -> 74,098 | 38,628 -> 2,886 | 56,228 -> 20,486 |
+| punic (wattle) | 38,628 -> 13,986 | 88,277 -> 63,635 | 38,628 -> 2,886 | 53,591 -> 17,849 |
+
+`tests/camp3d_test.gd` gains the two bounds (25,000 High, 9,000 Low, every theme) and that Low draws the `_lo` piece. **Three kit defects fixed:** `gate_wreck`'s black hairlines were the
+0.11 m char bars of `rubble` (a thin dark bar is a hairline from a high camera): char bars there are 0.3 m (`char_min`); `gate_flames`' ember domes were six-sided and the ember
+swatch has dark patches, so they read as dark hexagons: now flat eight-sided fans in the flame swatch's orange (`ember_disc`, also under the burnt module's fire), 8 triangles each;
+`fire_discs` for the ring layouts uses `ring - 1.0` on purpose, not a loose fit: the worn mark's core is `r + 1.6` (camp_worn.gd), so the pad is full to `ring + 0.6`
+(0.6 m past the tents' centres, under their doors) and fades out near the tents' outer edges; `ring - 1.6` would stop it at the tent centres, so it stays.
+
 
 ## The river bridge (as built, 2026-11-20)
 

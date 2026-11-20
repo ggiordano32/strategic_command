@@ -136,7 +136,7 @@ class M:
         self.face([b[2], b[1], t[1], t[2]], reg, mask, out=ctr)
         self.face([b[0], b[3], t[3], t[0]], reg, mask, out=ctr)
 
-    def bar(self, p0, p1, w, reg="wood_dk", mask=MASK_NONE, sides=5, w1=None):
+    def bar(self, p0, p1, w, reg="wood_dk", mask=MASK_NONE, sides=5, w1=None, caps=True):
         a, b = Vector(p0), Vector(p1)
         d = (b - a)
         if d.length < 1e-6:
@@ -155,11 +155,30 @@ class M:
         ib = [self.v(r[1], reg, k / sides, 1.0, mask) for k, r in enumerate(ring)] + [self.v(ring[0][1], reg, 1.0, 1.0, mask)]
         for k in range(sides):
             self.quad(ia[k + 1], ia[k], ib[k], ib[k + 1])
+        if not caps:
+            return
         ca = self.v(a, reg, 0.5, 0.5, mask)
         cb = self.v(b, reg, 0.5, 0.5, mask)
         for k in range(sides):
             self.tri(ca, ia[k], ia[k + 1])
             self.tri(cb, ib[k + 1], ib[k])
+
+    def spike(self, p0, p1, w, reg="pale", mask=MASK_NONE, sides=4):
+        """A cone from a ring of width w at p0 to a point at p1, no base: `sides` triangles."""
+        a, b = Vector(p0), Vector(p1)
+        d = b - a
+        if d.length < 1e-6:
+            return
+        d.normalize()
+        up = Vector((0, 1, 0)) if abs(d.y) < 0.9 else Vector((1, 0, 0))
+        s = d.cross(up).normalized()
+        t = d.cross(s).normalized()
+        ring = [self.v(a + (s * math.cos(2 * math.pi * k / sides) + t * math.sin(2 * math.pi * k / sides)) * w / 2, reg, k / sides, 0.0, mask)
+                for k in range(sides)]
+        ring.append(self.v(a + s * w / 2, reg, 1.0, 0.0, mask))
+        apex = self.v(b, reg, 0.5, 1.0, mask)
+        for k in range(sides):
+            self.tri(ring[k + 1], ring[k], apex)
 
     def chain(self, pts, w, reg="wood_dk", mask=MASK_NONE, sides=5, w1=None):
         """Bars along a polyline, tapering from w to w1."""
@@ -480,6 +499,49 @@ def stake(m, a, b, w=0.12, reg="wood", point=0.3):
     m.bar(b, b + d * point, w, "pale", sides=5, w1=0.015)
 
 
+def post(m, a, b, w=0.12, reg="wood", point=0.3, sides=3, tip="pale"):
+    """A sharpened post for the breastwork: `sides` flat sides up to b, a pointed top, no base (it stands in the bank). 3 sides = 3 x 3 triangles."""
+    a, b = Vector(a), Vector(b)
+    d = (b - a).normalized()
+    m.bar(a, b, w, reg, sides=sides, caps=False)
+    m.spike(b, b + d * point, w, tip, sides=sides)
+
+
+def bank2(m, L, prof, regs, ends=True):
+    """An earth bank along x in one quad a profile segment (`regs` the swatch of each), no seam cuts; the ends only where `ends`."""
+    ns = len(prof) - 1
+    for j in range(ns):
+        (z0, y0), (z1, y1) = prof[j], prof[j + 1]
+        quad(m, [(-L / 2, y0, z0), (-L / 2, y1, z1), (L / 2, y1, z1), (L / 2, y0, z0)], regs[j % len(regs)],
+             uvs=[(0, j / ns), (0, (j + 1) / ns), (1, (j + 1) / ns), (1, j / ns)])
+    if ends:
+        for e in (1, -1):
+            x = e * L / 2
+            c = (x, 0.0, (prof[0][0] + prof[-1][0]) / 2)
+            for j in range(ns):
+                p = [c, (x, prof[j][1], prof[j][0]), (x, prof[j + 1][1], prof[j + 1][0])]
+                tri(m, p if e < 0 else p[::-1], regs[j % len(regs)])
+
+
+def teeth(m, L, y0, y1, n, z, reg, both=True, jit=None, mask=N_):
+    """A palisade card: a strip from y0 to y1 along x with a pointed top for each of n posts (the Low pieces' stakes), 2 + n triangles a side."""
+    sx = L / n
+    quad(m, [(-L / 2, y0, z), (L / 2, y0, z), (L / 2, y1, z), (-L / 2, y1, z)], reg, both=both, uvs=[(0, 0), (1, 0), (1, 0.7), (0, 0.7)])
+    for k in range(n):
+        x = -L / 2 + sx * (k + 0.5)
+        hh = (jit[k] if jit else 0.0)
+        tri(m, [(x - sx / 2, y1, z), (x + sx / 2, y1, z), (x, y1 + 0.34 + hh, z)], reg, both=both, uvs=[(0, 0.7), (1, 0.7), (0.5, 1)])
+
+
+def ember_disc(m, at, r, n=8):
+    """A glowing patch of embers: a flat fan in the flame swatch's orange (the ember swatch's dark patches read as hexagons), n triangles."""
+    x, y, z = at
+    ctr = m.v((x, y + 0.03, z), "flame", 0.5, 0.3, FIRE)
+    ring = [m.v((x + r * math.cos(2 * math.pi * k / n), y, z + r * math.sin(2 * math.pi * k / n)), "flame", 0.5, 0.15, FIRE) for k in range(n)]
+    for k in range(n):
+        m.tri(ctr, ring[(k + 1) % n], ring[k])
+
+
 def bank(m, L, prof, reg, top=None, rep=2.0, ends=True):
     """An earth bank along x: `prof` (z, y) pairs from the inner toe over the crest to the outer toe."""
     for j in range(len(prof) - 1):
@@ -500,75 +562,128 @@ def bank(m, L, prof, reg, top=None, rep=2.0, ends=True):
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 # breastworks (along x, LEN_WORK long, the enemy on +z)
-def b_work_rome(m):
+def cask_lo(m, at, r, h, sides=5, lying=False, yaw=0.0, top=True, belly=True):
+    """A cask for the breastwork: two tapered halves (a belly), `sides` sided, flat shaded, one lid; no bottom."""
+    x, y, z = at
+    if not belly:   # one tapered bar
+        a, b = (x, y, z), (x, y + h, z)
+        if lying:
+            c, s_ = math.cos(yaw), math.sin(yaw)
+            a, b = (x - c * h / 2, y + r, z - s_ * h / 2), (x + c * h / 2, y + r, z + s_ * h / 2)
+        m.bar(a, b, r * 2.0, "cask", sides=sides, w1=r * 1.7, caps=False)
+        if top and not lying:
+            lathe(m, (x, y, z), [(r * 0.85, h), (0.0, h - 0.02)], sides, "wood")
+        return
+    if not lying:
+        mid = (x, y + h * 0.5, z)
+        m.bar((x, y, z), mid, r * 1.64, "cask", sides=sides, w1=r * 2.0, caps=False)
+        m.bar(mid, (x, y + h, z), r * 2.0, "cask", sides=sides, w1=r * 1.64, caps=False)
+        if top:
+            lathe(m, (x, y, z), [(r * 0.82, h), (0.0, h - 0.02)], sides, "wood")
+        return
+    c, s_ = math.cos(yaw), math.sin(yaw)
+    a, b = V3(x - c * h / 2, y + r, z - s_ * h / 2), V3(x + c * h / 2, y + r, z + s_ * h / 2)
+    mid = (a + b) / 2
+    m.bar(a, mid, r * 1.64, "cask", sides=sides, w1=r * 2.0, caps=False)
+    m.bar(mid, b, r * 2.0, "cask", sides=sides, w1=r * 1.64, caps=False)
+
+
+def b_work_rome(m):     # (2026-11-20: 918 -> 209 triangles: three-sided posts without bases, the turf courses banded into the bank's profile)
     L = LEN_WORK
-    bank(m, L, [(-1.1, 0), (-0.75, 0.55), (-0.35, 0.6), (-0.3, 1.0), (0.3, 1.0), (0.55, 0.62), (0.9, 0.3), (1.3, 0)], "turf", "earth")
+    bank2(m, L, [(-1.1, 0), (-0.55, 0.58), (-0.3, 1.0), (0.3, 1.0), (0.52, 0.72), (0.62, 0.58), (0.9, 0.34), (1.0, 0.2), (1.3, 0)],
+          ["turf", "turf", "earth", "turf", "pale", "turf", "pale", "turf"])
     rng = np.random.default_rng(21)
-    # the cut turves of the outer face: pale courses, so the bank reads as built and not as a dark strip
-    for j, (y, z) in enumerate(((0.36, 0.86), (0.66, 0.53))):
-        for k in range(5):
-            x = -L / 2 + L * (k + 0.5 + 0.5 * (j % 2)) / 5.5
-            m.box((x, y, z), (0.78, 0.13, 0.2), "pale")
     n = 11
     for k in range(n):
         x = -L / 2 + L * (k + 0.5) / n + rng.uniform(-0.05, 0.05)
-        stake(m, (x, 0.75, 0.05), (x + rng.uniform(-0.05, 0.05), 2.05 + rng.uniform(-0.1, 0.12), 0.32 + rng.uniform(-0.04, 0.06)), 0.15, "pale", 0.34)
-    m.bar((-L / 2, 1.5, 0.22), (L / 2, 1.5, 0.22), 0.09, "wood", sides=4)
+        post(m, (x, 0.75, 0.05), (x + rng.uniform(-0.05, 0.05), 2.05 + rng.uniform(-0.1, 0.12), 0.32 + rng.uniform(-0.04, 0.06)), 0.17, "pale", 0.34)
+    m.bar((-L / 2, 1.5, 0.22), (L / 2, 1.5, 0.22), 0.1, "wood", sides=3, caps=False)
     for k in range(4):   # the pila muralia lashed in crosses on the outer slope
         x = -L / 2 + L * (k + 0.5) / 4
-        stake(m, (x - 0.35, 0.4, 0.75), (x + 0.3, 1.15, 1.25), 0.08, "wood", 0.22)
-        stake(m, (x + 0.35, 0.4, 0.75), (x - 0.3, 1.15, 1.25), 0.08, "wood", 0.22)
+        post(m, (x - 0.35, 0.4, 0.75), (x + 0.3, 1.15, 1.25), 0.12, "wood", 0.22)
+        post(m, (x + 0.35, 0.4, 0.75), (x - 0.3, 1.15, 1.25), 0.12, "wood", 0.22)
+
+
+def b_work_rome_lo(m):  # Low: the bank and one card of pointed stakes
+    L = LEN_WORK
+    bank2(m, L, [(-1.1, 0), (-0.3, 1.0), (0.3, 1.0), (0.95, 0.3), (1.3, 0)], ["turf", "earth", "turf", "pale"], ends=False)
+    teeth(m, L, 0.95, 2.0, 11, 0.2, "pale")
 
 
 def b_work_wattle(m):
     L = LEN_WORK
-    bank(m, L, [(-1.0, 0), (-0.55, 0.6), (0.25, 0.7), (0.7, 0.35), (1.2, 0)], "earth")
+    bank2(m, L, [(-1.0, 0), (-0.55, 0.6), (0.25, 0.7), (0.7, 0.35), (1.2, 0)], ["earth"])
     rng = np.random.default_rng(22)
     n = 8
     for k in range(n):
         x = -L / 2 + L * (k + 0.5) / n
-        stake(m, (x, 0.5, 0.1), (x + rng.uniform(-0.04, 0.04), 1.75 + rng.uniform(-0.08, 0.1), 0.1), 0.1, "bark", 0.2)
-    quad(m, [(-L / 2, 0.68, 0.17), (L / 2, 0.68, 0.17), (L / 2, 1.55, 0.17), (-L / 2, 1.55, 0.17)], "wicker", both=True, uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+        post(m, (x, 0.5, 0.1), (x + rng.uniform(-0.04, 0.04), 1.75 + rng.uniform(-0.08, 0.1), 0.1), 0.13, "bark", 0.26, sides=4, tip="pale")
+    for y0, y1, z in ((0.68, 1.1, 0.19), (1.1, 1.55, 0.16)):   # the weave in two bands, one proud of the other
+        quad(m, [(-L / 2, y0, z), (L / 2, y0, z), (L / 2, y1, z), (-L / 2, y1, z)], "wicker", both=True, uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    m.bar((-L / 2, 1.12, 0.2), (L / 2, 1.12, 0.2), 0.05, "rope", sides=3, caps=False)
+
+
+def b_work_wattle_lo(m):
+    L = LEN_WORK
+    bank2(m, L, [(-1.0, 0), (-0.55, 0.6), (0.7, 0.7), (1.2, 0)], ["earth"], ends=False)
+    teeth(m, L, 0.7, 1.5, 8, 0.12, "wicker")
 
 
 def b_work_euro(m):
     L = LEN_WORK
-    bank(m, L, [(-0.9, 0), (-0.5, 0.5), (0.5, 0.55), (1.0, 0.25), (1.5, 0)], "earth")
+    bank2(m, L, [(-0.9, 0), (-0.5, 0.5), (0.5, 0.55), (1.0, 0.25), (1.5, 0)], ["earth"])
     n = 5
     rng = np.random.default_rng(23)
     for k in range(n):   # gabions: wicker baskets filled with earth
         x = -L / 2 + L * (k + 0.5) / n
         h = 0.95 + rng.uniform(-0.05, 0.08)
-        lathe(m, (x, 0.5, 0.05), [(0.46, 0), (0.47, h)], 8, "wicker", rep=2)
-        lathe(m, (x, 0.5 + h, 0.05), [(0.47, 0), (0.25, 0.1), (0.0, 0.12)], 8, "earth")
-        for q in range(4):
-            t = math.pi / 4 + math.pi / 2 * q
-            m.bar((x + 0.46 * math.cos(t), 0.5, 0.05 + 0.46 * math.sin(t)), (x + 0.46 * math.cos(t), 0.5 + h + 0.18, 0.05 + 0.46 * math.sin(t)), 0.04, "wood", sides=3)
+        lathe(m, (x, 0.5, 0.05), [(0.46, 0), (0.47, h)], 6, "wicker", rep=2)
+        lathe(m, (x, 0.5 + h, 0.05), [(0.47, 0), (0.0, 0.14)], 6, "earth")
     for k in range(2):   # fascines on the outer slope
-        m.bar((-L / 2 + 0.05, 0.42 - k * 0.2, 0.75 + k * 0.32), (L / 2 - 0.05, 0.42 - k * 0.2, 0.75 + k * 0.32), 0.3, "thatch", sides=6)
-    for k in range(5):   # chevaux de frise before it
+        m.bar((-L / 2 + 0.05, 0.42 - k * 0.2, 0.75 + k * 0.32), (L / 2 - 0.05, 0.42 - k * 0.2, 0.75 + k * 0.32), 0.3, "thatch", sides=4, caps=False)
+    for k in range(4):   # chevaux de frise before it
+        x = -L / 2 + L * (k + 0.5) / 4
+        post(m, (x, 0.0, 1.55), (x + 0.1, 0.75, 2.2), 0.08, "wood_dk", 0.2)
+        post(m, (x + 0.3, 0.0, 2.15), (x + 0.2, 0.75, 1.5), 0.08, "wood_dk", 0.2)
+    m.bar((-L / 2, 0.36, 1.85), (L / 2, 0.36, 1.85), 0.13, "wood_dk", sides=3, caps=False)
+
+
+def b_work_euro_lo(m):
+    L = LEN_WORK
+    bank2(m, L, [(-0.9, 0), (-0.45, 0.52), (0.5, 0.55), (1.5, 0)], ["earth"], ends=False)
+    for k in range(5):
         x = -L / 2 + L * (k + 0.5) / 5
-        stake(m, (x, 0.0, 1.55), (x + 0.1, 0.75, 2.2), 0.07, "wood_dk", 0.2)
-        stake(m, (x + 0.3, 0.0, 2.15), (x + 0.2, 0.75, 1.5), 0.07, "wood_dk", 0.2)
-    m.bar((-L / 2, 0.36, 1.85), (L / 2, 0.36, 1.85), 0.13, "wood_dk", sides=4)
+        lathe(m, (x, 0.5, 0.05), [(0.46, 0), (0.47, 0.98)], 4, "wicker", a0=math.pi / 4)
+        lathe(m, (x, 1.48, 0.05), [(0.47, 0), (0.0, 0.14)], 4, "earth", a0=math.pi / 4)
+    m.bar((-L / 2 + 0.05, 0.4, 0.9), (L / 2 - 0.05, 0.4, 0.9), 0.3, "thatch", sides=3, caps=False)
 
 
 def b_work_pirate(m):
     L = LEN_WORK
-    cask(m, (-2.05, 0, 0.1), 0.38, 0.95)
-    cask(m, (-1.3, 0, 0.0), 0.38, 0.95)
-    cask(m, (-1.68, 0.95, 0.05), 0.34, 0.85)
-    chest(m, (-0.35, 0, 0.1), (1.1, 0.7, 0.6))
-    m.box((-0.35, 1.0, 0.1), (0.8, 0.55, 0.7), "wood")
+    cask_lo(m, (-2.05, 0, 0.1), 0.38, 0.95)
+    cask_lo(m, (-1.3, 0, 0.0), 0.38, 0.95)
+    cask_lo(m, (-1.68, 0.95, 0.05), 0.34, 0.85)
+    m.box((-0.35, 0.25, 0.1), (1.1, 0.5, 0.6), "wood_dk")
+    m.box((-0.35, 0.78, 0.1), (0.9, 0.55, 0.65), "wood")
     m.box((0.75, 0.42, 0.05), (0.85, 0.85, 0.8), "wood")
-    cask(m, (1.75, 0, 0.1), 0.42, 1.05, lying=True, yaw=0.15)
-    cask(m, (1.75, 0.8, 0.05), 0.34, 0.9, lying=True, yaw=-0.1)
-    m.bar((-2.5, 1.35, 0.42), (2.5, 1.15, 0.5), 0.17, "wood_dk", sides=6)     # a spar lashed across
+    cask_lo(m, (1.75, 0, 0.1), 0.42, 1.05, lying=True, yaw=0.15)
+    cask_lo(m, (1.75, 0.8, 0.05), 0.34, 0.9, lying=True, yaw=-0.1)
+    m.bar((-2.5, 1.35, 0.42), (2.5, 1.15, 0.5), 0.17, "wood_dk", sides=4, caps=False)     # a spar lashed across
     quad(m, [(-2.4, 0.05, 0.56), (0.3, 0.05, 0.6), (0.3, 1.2, 0.47), (-2.4, 1.3, 0.45)], "sail", both=True)   # a sail hung on it
     for k in range(3):
         x = 0.8 + k * 0.6
-        stake(m, (x, 0, 0.75), (x + 0.1, 1.25, 1.15), 0.09, "wood", 0.22)
-    lathe(m, (2.25, 0, 0.25), [(0.3, 0), (0.34, 0.25), (0.2, 0.5)], 6, "sail")   # a sack
+        post(m, (x, 0, 0.75), (x + 0.1, 1.25, 1.15), 0.1, "wood", 0.22)
+    lathe(m, (2.25, 0, 0.25), [(0.3, 0), (0.2, 0.5)], 5, "sail")   # a sack
+
+
+def b_work_pirate_lo(m):
+    cask_lo(m, (-2.0, 0, 0.1), 0.38, 0.95, sides=4, belly=False)
+    cask_lo(m, (-1.3, 0, 0.0), 0.38, 0.95, sides=4, belly=False)
+    m.box((-0.35, 0.5, 0.1), (1.1, 1.0, 0.6), "wood_dk")
+    m.box((0.75, 0.42, 0.05), (0.85, 0.85, 0.8), "wood")
+    cask_lo(m, (1.75, 0, 0.1), 0.42, 1.05, sides=4, lying=True, yaw=0.15, belly=False)
+    m.bar((-2.5, 1.35, 0.42), (2.5, 1.15, 0.5), 0.17, "wood_dk", sides=3, caps=False)
+    quad(m, [(-2.4, 0.05, 0.56), (0.3, 0.05, 0.6), (0.3, 1.2, 0.47), (-2.4, 1.3, 0.45)], "sail", both=True)
 
 
 def b_work_native(m):
@@ -578,24 +693,37 @@ def b_work_native(m):
     for k in range(n):
         x = -L / 2 + L * (k + 0.5) / n
         h = 2.25 + rng.uniform(-0.25, 0.3)
-        stake(m, (x, 0, rng.uniform(-0.04, 0.04)), (x + rng.uniform(-0.04, 0.04), h, rng.uniform(-0.03, 0.05)), 0.3, "bark", 0.34)
+        post(m, (x, 0, rng.uniform(-0.04, 0.04)), (x + rng.uniform(-0.04, 0.04), h, rng.uniform(-0.03, 0.05)), 0.34, "bark", 0.34, sides=4)
     for y in (0.7, 1.6):
-        m.bar((-L / 2, y, 0.17), (L / 2, y, 0.17), 0.1, "rope", sides=4)
-        m.bar((-L / 2, y, -0.17), (L / 2, y, -0.17), 0.09, "wood_dk", sides=4)
-    for k in range(3):   # a firing step of logs behind
-        m.bar((-L / 2 + 0.1, 0.18, -0.55 - k * 0.0), (L / 2 - 0.1, 0.18, -0.55), 0.34, "bark", sides=6)
+        m.bar((-L / 2, y, 0.19), (L / 2, y, 0.19), 0.1, "rope", sides=3, caps=False)
+        m.bar((-L / 2, y, -0.19), (L / 2, y, -0.19), 0.09, "wood_dk", sides=3, caps=False)
+    m.bar((-L / 2 + 0.1, 0.18, -0.55), (L / 2 - 0.1, 0.18, -0.55), 0.34, "bark", sides=4, caps=False)   # a firing step of logs behind
+
+
+def b_work_native_lo(m):
+    L = LEN_WORK
+    rng = np.random.default_rng(25)
+    teeth(m, L, 0.0, 2.1, 15, 0.0, "bark", jit=[rng.uniform(-0.2, 0.25) for _ in range(15)])
+    quad(m, [(-L / 2, 0.65, 0.01), (L / 2, 0.65, 0.01), (L / 2, 0.78, 0.01), (-L / 2, 0.78, 0.01)], "rope", both=True)
 
 
 def b_work_burnt(m):
     L = LEN_WORK
-    bank(m, L, [(-1.0, 0), (-0.5, 0.3), (0.4, 0.32), (1.1, 0)], "ash")
+    bank2(m, L, [(-1.0, 0), (-0.5, 0.3), (0.4, 0.32), (1.1, 0)], ["ash"])
     rng = np.random.default_rng(26)
     for k in range(9):
         x = -L / 2 + L * (k + 0.5) / 9 + rng.uniform(-0.1, 0.1)
         h = rng.uniform(0.35, 1.1)
-        m.bar((x, 0.2, 0.1), (x + rng.uniform(-0.2, 0.2), 0.2 + h, 0.1 + rng.uniform(-0.2, 0.2)), 0.13, "char", sides=5, w1=0.04)
-    m.bar((-1.6, 0.36, 0.5), (0.4, 0.3, 0.9), 0.13, "char", sides=5)
-    lathe(m, (0.9, 0.3, 0.0), [(0.3, 0.0), (0.12, 0.05), (0.0, 0.06)], 6, "ember", FIRE)
+        m.bar((x, 0.2, 0.1), (x + rng.uniform(-0.2, 0.2), 0.2 + h, 0.1 + rng.uniform(-0.2, 0.2)), 0.16, "char", sides=3, w1=0.05, caps=False)
+    m.bar((-1.6, 0.36, 0.5), (0.4, 0.3, 0.9), 0.16, "char", sides=3, caps=False)
+    ember_disc(m, (0.9, 0.3, 0.0), 0.3, 6)
+
+
+def b_work_burnt_lo(m):
+    L = LEN_WORK
+    bank2(m, L, [(-1.0, 0), (-0.5, 0.3), (0.4, 0.32), (1.1, 0)], ["ash"], ends=False)
+    rng = np.random.default_rng(26)
+    teeth(m, L, 0.2, 0.5, 7, 0.1, "char", jit=[rng.uniform(-0.15, 0.5) for _ in range(7)])
 
 
 # posts at an opening (one stands each side of a gap; the fire toward the opening is the view's to mirror)
@@ -1173,7 +1301,7 @@ def pole(m, L, y=0.1):
         m.bar((x - 0.05, y, 0), (x + 0.05, y, 0), 0.24, "rope", sides=6)
 
 
-def rubble(m, rng, n, hx, hz, regs=("char", "wood_dk", "char"), lo=0.6, hi=2.2, w=0.16, lift=0.5):
+def rubble(m, rng, n, hx, hz, regs=("char", "wood_dk", "char"), lo=0.6, hi=2.2, w=0.16, lift=0.5, char_min=0.0):
     """Broken, burnt timbers thrown in a heap within +-hx, +-hz: n lying and leaning lengths."""
     for k in range(n):
         x, z = rng.uniform(-hx, hx), rng.uniform(-hz, hz)
@@ -1182,10 +1310,12 @@ def rubble(m, rng, n, hx, hz, regs=("char", "wood_dk", "char"), lo=0.6, hi=2.2, 
         t = rng.uniform(0.0, lift)
         p0 = (x - math.cos(a) * L / 2, 0.06, z - math.sin(a) * L / 2)
         p1 = (x + math.cos(a) * L / 2, 0.06 + t, z + math.sin(a) * L / 2)
+        rg = regs[k % len(regs)]
+        ww = max(w, char_min) if rg == "char" else w   # (a thin char bar is a black hairline from the camera)
         if k % 3 == 0:
-            slab(m, p0, p1, (-math.sin(a), 0, math.cos(a)), w * 2.2, w * 0.45, regs[k % len(regs)])
+            slab(m, p0, p1, (-math.sin(a), 0, math.cos(a)), ww * 2.2, ww * 0.45, rg)
         else:
-            m.bar(p0, p1, w, regs[k % len(regs)], sides=4, w1=w * 0.8)
+            m.bar(p0, p1, ww, rg, sides=4, w1=ww * 0.8)
 
 
 def _mantlet(m, seed, dressed):
@@ -1662,7 +1792,7 @@ def b_gate_wreck(m):            # the opening's wreck: splintered stumps at the 
             h = rng.uniform(0.5, 1.5)
             m.bar((x, 0.0, rng.uniform(-0.1, 0.1)), (x + rng.uniform(-0.1, 0.1), h, 0.0), 0.2, "wood_dk", sides=5, w1=0.12)
             m.cone((x, h, 0.0), (x + 0.05, h + 0.35, 0.05), 0.08, "pale", sides=4)
-    rubble(m, rng, 15, 3.8, 1.0, regs=("wood", "wood_dk", "char"), lo=0.8, hi=2.4, w=0.14, lift=0.3)
+    rubble(m, rng, 15, 3.8, 1.0, regs=("wood", "wood_dk", "char"), lo=0.8, hi=2.4, w=0.14, lift=0.3, char_min=0.3)
     for k in range(5):
         lathe(m, (rng.uniform(-4, 4), 0.02, rng.uniform(-0.9, 0.9)), [(0.0, 0.0), (rng.uniform(0.5, 0.9), 0.0), (0.0, 0.03)], 7, "ash")
 
@@ -1672,8 +1802,9 @@ def b_gate_flames(m):           # a gate burning: tongues all across the opening
     for k in range(9):
         x = -4.0 + 8.0 * k / 8
         h = rng.uniform(1.4, 2.4)
-        lathe(m, (x, 0.02, rng.uniform(-0.2, 0.2)), [(0.5, 0.0), (0.35, 0.08), (0.0, 0.12)], 6, "ember", FIRE)
-        flame(m, (x, 0.1, rng.uniform(-0.2, 0.2)), h, 0.5, 3)
+        zz = rng.uniform(-0.2, 0.2)
+        ember_disc(m, (x, 0.02, zz), 0.36, 8)   # (was a dark-patched ember dome: six-sided and dark read as hexagons)
+        flame(m, (x, 0.1, zz), h, 0.5, 3)
 
 
 def _lintel_beam(m, y=3.05, reg="wood_dk", t=0.34):
@@ -1851,6 +1982,8 @@ SIEGE = {
 PIECES = {
     "work_rome": b_work_rome, "work_wattle": b_work_wattle, "work_euro": b_work_euro, "work_pirate": b_work_pirate,
     "work_native": b_work_native, "work_burnt": b_work_burnt,
+    "work_rome_lo": b_work_rome_lo, "work_wattle_lo": b_work_wattle_lo, "work_euro_lo": b_work_euro_lo, "work_pirate_lo": b_work_pirate_lo,
+    "work_native_lo": b_work_native_lo, "work_burnt_lo": b_work_burnt_lo,
     "gate_rome": b_gate_rome, "gate_wattle": b_gate_wattle, "gate_euro": b_gate_euro, "gate_pirate": b_gate_pirate, "gate_native": b_gate_native,
     "tent_papilio": b_tent_papilio, "tent_praetorium": b_tent_praetorium, "tent_hellene": b_tent_hellene, "tent_hellene_big": b_tent_hellene_big,
     "tent_punic": b_tent_punic, "tent_punic_big": b_tent_punic_big, "tent_tribal": b_tent_tribal, "tent_tribal_big": b_tent_tribal_big,

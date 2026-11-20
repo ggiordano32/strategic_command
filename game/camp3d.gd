@@ -3,7 +3,7 @@ extends Node3D
 ## View only: it reads the sim's field works (the rampart sections, BattleSim q_*), the units' boxes and the map, and draws the
 ## pieces of assets/battlekit_ob/camp3d.res (tools/battlekit/export_camp.py) by the defending army's theme:
 ## - a breastwork module (work_*) along every rampart section, the enemy side out, scaled along the section to fill it, on the
-##   board's ground; a section burnt down shows work_burnt (the sim's q_state, checked every frame);
+##   board's ground; a section burnt down shows work_burnt (the sim's q_state, checked every frame); Low draws the `_lo` twins;
 ## - a gate post (gate_*) each side of every opening between the sections of a face, its fire toward the opening;
 ## - the openings framed (lights, the standard, on High a guard group; `_gate_dress`), a ring scatter and a lane of lights;
 ## - the free ground: tents in rows along the faces (doors to the middle), fires in front of their doors, the big tent and the
@@ -438,9 +438,20 @@ func _layout() -> void:
 		_dress()
 
 
+## The breastwork module this camp draws: the theme's, its `_lo` twin (a card of stakes on a bank, about a tenth of the triangles) on Low.
+func work_piece() -> String:
+	var wk: String = theme["work"]
+	return wk + "_lo" if low and has_piece(wk + "_lo") else wk
+
+
+## The burnt module (the same rule).
+func burnt_piece() -> String:
+	return "work_burnt_lo" if low and has_piece("work_burnt_lo") else "work_burnt"
+
+
 ## The breastwork: modules along each section, the enemy (+z of the piece) on the section's outward side.
 func _work_layout() -> void:
-	var wk: String = theme["work"]
+	var wk: String = work_piece()
 	var lw: float = float(_src.get_meta("len_work"))
 	_work_n = 0
 	for i in secs.size():
@@ -804,9 +815,10 @@ func _build() -> void:
 		for j in n:
 			mm.set_instance_transform(j, items[lst[j]]["xf"])
 	# The burnt module (the same count as the breastwork, none showing).
-	if has_piece("work_burnt"):
-		_make_mmi("work_burnt", _work_n)
-		(mmis["work_burnt"] as MultiMeshInstance3D).multimesh.visible_instance_count = 0
+	var bk := burnt_piece()
+	if has_piece(bk):
+		_make_mmi(bk, _work_n)
+		(mmis[bk] as MultiMeshInstance3D).multimesh.visible_instance_count = 0
 	smoke_pts.clear()
 	for it in items:
 		if it["kind"] == "fire":
@@ -840,11 +852,11 @@ func _sections_check() -> void:
 		return
 	_sig = h
 	rebuilds += 1
-	var wk: String = theme["work"]
+	var wk: String = work_piece()
 	var work_mm: MultiMesh = (mmis[wk] as MultiMeshInstance3D).multimesh
 	var burnt_mm: MultiMesh = null
-	if mmis.has("work_burnt"):
-		burnt_mm = (mmis["work_burnt"] as MultiMeshInstance3D).multimesh
+	if mmis.has(burnt_piece()):
+		burnt_mm = (mmis[burnt_piece()] as MultiMeshInstance3D).multimesh
 	var wi := 0
 	var bi := 0
 	var wl: Array = lists[wk]

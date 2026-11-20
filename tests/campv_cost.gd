@@ -19,7 +19,7 @@ func _tris(c, skip_work: bool, parts: bool) -> Array:
 	var n := 0
 	var dr := 0
 	for k in c.mmis:
-		if skip_work and (k == c.theme["work"] or k == "work_burnt"):
+		if skip_work and k.begins_with("work_"):
 			continue
 		var mm: MultiMesh = (c.mmis[k] as MultiMeshInstance3D).multimesh
 		var cnt: int = mm.visible_instance_count if mm.visible_instance_count >= 0 else mm.instance_count
@@ -33,6 +33,19 @@ func _tris(c, skip_work: bool, parts: bool) -> Array:
 		n += c.worn.tris
 		dr += 1
 	return [n, dr]
+## The breastwork's triangles (2026-11-20): the work and burnt pieces' triangles times their visible instances, and the instances.
+func _bw(c) -> Array:
+	var n := 0
+	var inst := 0
+	for k in c.mmis:
+		if k.begins_with("work_"):
+			var mm: MultiMesh = (c.mmis[k] as MultiMeshInstance3D).multimesh
+			var cnt: int = mm.visible_instance_count if mm.visible_instance_count >= 0 else mm.instance_count
+			n += int((Camp3D._info[k] as Array)[1]) * cnt
+			inst += cnt
+	return [n, inst]
+
+
 func _run() -> void:
 	for th in [["rome", "rome"], ["west", "euro"], ["west", "pirate"], ["west", "native"], ["rome", "tribal"], ["rome", "punic"]]:
 		CData.use_pack(th[0])
@@ -69,6 +82,8 @@ func _run() -> void:
 			c.setup(v, th[1], lv)
 			var ta := _tris(c, false, true)
 			var taw := _tris(c, true, true)
+			var bw := _bw(c)
+			print("BREASTWORK %s %s: %d triangles in %d modules (%s, %d each), the camp %d" % [th[1], "Low" if lv == 1 else "High", bw[0], bw[1], c.work_piece(), int((Camp3D._info[c.work_piece()] as Array)[1]), ta[0]])
 			print("COST %s %s before: %d tris (%d without works), %d draws (+%d gate panels), %d pieces | after: %d tris (%d without works), %d draws, %d pieces" % [th[1], "Low" if lv == 1 else "High", tb[0] + 12 * ng, tbw[0] + 12 * ng, tb[1], ng, nb, ta[0], taw[0], ta[1], c.items.size()])
 			c.queue_free()
 		battle.queue_free()
