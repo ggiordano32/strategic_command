@@ -133,6 +133,7 @@ const STAIR_HW := 2                     # ... this wide either side
 const DITCH_GAP := 10                   # ditch starts this far beyond the towers' reach
 const DITCH_W := 6                      # ditch width
 const CAUSEWAY_HW := 4                  # causeway half width beyond a gate's opening
+const CASTRUM_WIDEN := 2                # castrum insula streets this much wider (insulae this much smaller)
 const CIT_N := 6                        # citadel wall: corners
 
 ## River crossings (scenario "river": {id, kind, seed, bank}; field maps
@@ -1608,6 +1609,11 @@ static func plan_outline(p: Dictionary, kind: int, w_m: int, land: int = 1) -> D
 			blk_l = blk_w
 			blk_s = 4 + _r(rng, 2)
 			built_extra = 6
+			# (Street widths 2026-11-20: the streets between the insulae 2 m wider (6-7 m, 8-9 m clear of the houses);
+			# the period is kept, so the insulae are 2 m smaller with the same lots, built closer (_houses_grid).)
+			blk_w -= CASTRUM_WIDEN
+			blk_l = blk_w
+			blk_s += CASTRUM_WIDEN
 		PLAN_POLIS:
 			var nv := 8 + _r(rng, 4)
 			for k in nv:
@@ -2534,15 +2540,20 @@ static func _houses_grid(hb: Dictionary, rng: PackedInt32Array, px: int, py: int
 			if cxs >= 0 and cys >= 0 and cxs / 2 < ow and cys / 2 < oh and inside[(cys / 2) * ow + cxs / 2] != 0:
 				extra.append(cxs)
 				extra.append(cys)
-			var nxl := maxi((x1 - x0 + 3) / 10, 1)
-			var nyl := maxi((y1 - y0 + 3) / 10, 1)
+			# (Lots of about 10 m, counted on the insula as it was before its streets were widened (2026-11-20), so an
+			# insula keeps its lots, each a little narrower.)
+			var ow0 := sw - CASTRUM_WIDEN
+			var nxl := maxi((per - (msw if ii == 0 else ow0 / 2) - (msw if ii == -1 else ow0 / 2) + 3) / 10, 1)
+			var nyl := maxi((per - (msw if jj == 0 else ow0 / 2) - (msw if jj == -1 else ow0 / 2) + 3) / 10, 1)
 			for ly in nyl:
 				for lx in nxl:
 					var roll := _r(rng, 100)
-					var lx0 := x0 + (x1 - x0) * lx / nxl + 1
+					# (A metre off the street; inside an insula (2026-11-20: was 2 m all round) a metre between the houses
+					# across x and none across y: rows of houses back to back, the insula's cover kept with its streets wider.)
+					var lx0 := x0 + (x1 - x0) * lx / nxl + (1 if lx == 0 else 0)
 					var lx1 := x0 + (x1 - x0) * (lx + 1) / nxl - 1
-					var ly0 := y0 + (y1 - y0) * ly / nyl + 1
-					var ly1 := y0 + (y1 - y0) * (ly + 1) / nyl - 1
+					var ly0 := y0 + (y1 - y0) * ly / nyl + (1 if ly == 0 else 0)
+					var ly1 := y0 + (y1 - y0) * (ly + 1) / nyl - (1 if ly == nyl - 1 else 0)
 					if roll >= pct or lx1 - lx0 < 4 or ly1 - ly0 < 4:
 						continue
 					if not _built_ok(hb, (lx0 + lx1) / 2, (ly0 + ly1) / 2):

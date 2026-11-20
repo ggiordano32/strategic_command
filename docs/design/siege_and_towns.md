@@ -343,7 +343,8 @@ radius 60 / 85 / 115 m as before):
   from the wall; the walkway runs past them), gates at the ends of the two
   main streets (cardo and decumanus) that cross at the forum in the middle:
   3-4 gates (2 for a village; none on the sea side), regular square insulae
-  (20-26 m, streets 4-5 m), built 6 % denser.
+  (18-24 m, streets 6-7 m since 2026-11-20, were 20-26 m and 4-5 m: "Street
+  widths" below), built 6 % denser.
 - *Polis*: an irregular outline (8-11 corners, radius 82-114 %), the agora
   15-28 % of the radius off the centre toward the front, two street grids
   at 25-45 degrees to each other meeting on a seam through the agora
@@ -3584,3 +3585,38 @@ maps. determinism_test's gate-hacking runs (reach, cit_ops: foot hack a walls-1 
 the citadel) now play a West palisade (the city params "west" and a native founder, which change no map), the reach run
 6,000 ticks (was 3,000) and cit_ops 4,800 (was 3,200) with the attack and the march on the citadel ordered again at
 3,000 / 3,600; `--only=reach` and `--run=KEY` run them alone. Its goldens are unmoved.
+
+### Street widths (as built, 2026-11-20)
+
+The owner: "one thing maybe to widen the streets in some of these towns too". A survey of every town kind
+(`tests/street_width_probe.gd`: the width a column's squeeze reads, a metre at a time along every street-graph edge;
+31 maps) found the castrum the one kind whose streets were narrow for the units that fight in them: under 6 m on
+17 % of its street metres, under 10 m on 43 % (insula streets 4-5 m, 6-7 m clear of the houses: a 100-man line
+filed to 5 files, 20 deep). The West towns, Santiago included, were already wide in practice (under 8 m on 0-5 %;
+their lots are sparse and set back); punic, polis, ring, oppidum, the native and wring villages are left as they
+were.
+
+- **Castrum** (`plan_outline`, `_houses_grid`): the streets between the insulae 2 m wider (`CASTRUM_WIDEN` 2:
+  `blk_s` 6-7 m, 8-9 m clear), the insulae 2 m smaller (`blk_w` 18-24 m) so the grid's period, its insulae and the
+  walls, gates, forum and landmarks stay where they were. Each insula keeps its lots (counted on the insula as it was
+  before), each a little narrower; to keep the cover, its houses stand a metre apart across x and back to back across
+  y (were 2 m apart all round). Houses on three castrum seeds 345 -> 349 (+1 %), built area -3 %; Latium's campaign
+  town 90 -> 86 houses (-4 %), area +1 %. Street metres under 6 m 17 -> 2 %, median width 10 -> 11 m. The main
+  streets (cardo, decumanus: 10 m between the houses at levels 1-2) are unchanged: widening them cost Latium 9 % of its
+  houses for a route width already set by the forum's landmarks.
+- **Tried and not taken** (measured 2026-11-20): the West with no street under 8 m (lanes 6, back and cross streets
+  7, plan streets and the plan's ring road 7 -> 8 m) sped pure movement in Santiago 6-12 % and the West town's A -> B
+  street run 34-41 %, but Santiago's live battle had fewer group arrivals (10 -> 6 of 24); the polis (main streets
+  +2 m, block lattice +1 m) cost 10 % of its houses and its acropolis set piece (determinism_test "shut inner gate")
+  failed on 6 of 7 seeds (the defenders shut the acropolis much sooner, the attackers press it longer). A wider trial
+  (every class +2 m) moved the open-town attacker win 83 -> 96 %. The town module (battle_sim.md) is the answer to
+  the jams in the West towns; the street widths are not.
+- Measured: tools/balance rome_cp (Latium, Attica, Syracusae, Massalia, walls 1-3, 16 seeds): Latium 33 -> 40 %
+  (walls 3: 0 -> 19 %), the Greek towns unchanged, pooled 23 -> 25 %, no cell beyond its interval;
+  `gap_probe --town --only=castrum` (a castrum town, new; the cases are picked from the layout, so the ways differ):
+  the foot and horse arrive in the street and stop cases as before (time against the way at march speed 1.09-1.29
+  -> 1.12-1.18), the bolt throwers no longer reach the stop case's point (4/4 -> 0/4; neither run's bolts finish the
+  street case), the across case finds no pair of open spots on the new layout; sim cost a tick unchanged; campaign
+  pins unchanged. Moves the map (and so the battle hash) of every
+  castrum settlement; no golden digest (the flat-map goldens) moves.
+

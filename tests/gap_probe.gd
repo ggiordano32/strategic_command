@@ -458,10 +458,10 @@ func _shot(sim, op: Dictionary, path: String) -> void:
 
 
 # ------------------------------------------------------------------ towns ---
-## --town (the owner: "the narrow filing is also affecting ability to walk around the cities"): on three town maps
+## --town (the owner: "the narrow filing is also affecting ability to walk around the cities"): on four town maps
 ## (`wtown` a West open town (west_town 12, level 1, walls 0), `polis` a Rome walled polis (siege_test 11, level 2,
 ## walls 1, plan polis), `ftown` the West port at walls 1 (its harbour fort's gate open): from its town square into
-## the fort) one unit of side 0 in its default formation, no AI, the only enemy far off, is ordered:
+## the fort), `castrum` a Rome walled castrum (siege_test 11, level 2, walls 1; street widths 2026-11-20) one unit of side 0 in its default formation, no AI, the only enemy far off, is ordered:
 ##   across: from the open spot (8 m clear) nearest 100 m west of the town's middle to the one nearest 100 m east;
 ##   street: from the square nearest the town's middle (the widest clear spot) to the open spot (8 m clear) 50-140 m off whose
 ##     way has the most waypoints (at least 3: two corners) and a gap narrower than 12 m on it;
@@ -472,7 +472,7 @@ func _shot(sim, op: Dictionary, path: String) -> void:
 ## time against the way's length at march speed, the men more than 20 m from their places at 120 s (left behind),
 ## the ball (the most men within 10 m of a waypoint the anchor is 20 m past, at once; the mean at 60 s), and at the
 ## end the files it stands in by seed (its ordered files where the goal's ground allows: re-formed).
-const TOWN_MAPS := ["wtown", "polis", "ftown"]
+const TOWN_MAPS := ["wtown", "polis", "ftown", "castrum"]
 const TLIMIT := 2400
 
 
@@ -480,6 +480,8 @@ func _town_sc(mp: String) -> Dictionary:
 	match mp:
 		"wtown":
 			return Scenarios.west_town(12, 1, 0, 0, Terrain.K_FLAT, MapGen.PAL_GREEN, MapGen.CUL_LATIN)
+		"castrum":
+			return Scenarios.siege_test(11, 2, 1, MapGen.PAL_DRY, Terrain.K_FLAT, 1, -1, MapGen.PLAN_CASTRUM)
 		"polis":
 			return Scenarios.siege_test(11, 2, 1, MapGen.PAL_DRY, Terrain.K_FLAT, 1, -1, MapGen.PLAN_POLIS)
 		"ftown":
@@ -500,7 +502,7 @@ func _town_main(only: String, type_only: String, seeds: int, md: String, check: 
 		var g := BattleSim.new()
 		g.setup(sc.duplicate(true), 1)
 		var cases := _town_cases(g, mp)
-		var pack: String = "west" if mp != "polis" else "rome"
+		var pack: String = "rome" if mp == "polis" or mp == "castrum" else "west"
 		for cs in cases:
 			for ty in TYPES[pack]:
 				if type_only != "" and type_only != ty[0]:
@@ -697,7 +699,7 @@ func _town_run(sc0: Dictionary, cs: Dictionary, ty: Array, sd: int, mp: String) 
 	var foe_x := 15 if a.x / M > w_m / 2 else w_m - 15
 	var foe_y := 15 if a.y / M > h_m / 2 else h_m - 15
 	sc["units"] = [Scenarios.unit(0, t, cnt, a.x / M, a.y / M, int(cs["face"])),
-		Scenarios.unit(1, UT.index_of("javelin" if mp == "polis" else "buccaneers"), 10, foe_x, foe_y, 0)]
+		Scenarios.unit(1, UT.index_of("javelin" if mp == "polis" or mp == "castrum" else "buccaneers"), 10, foe_x, foe_y, 0)]
 	var sim := BattleSim.new()
 	sim.setup(sc, sd)
 	if mp == "ftown" and sim.n_gates > 0 and sim.g_state[0] != BattleSim.GATE_OPEN:
