@@ -253,7 +253,13 @@ func _guns() -> void:
 				cx += float(sim.e_x[e])
 				cy += float(sim.e_y[e])
 				n += 1
-		_look_at(Vector2(cx, cy) / float(n) / 1024.0, 6.5)
+		if n == 0:      # (a unit with no engines, e.g. --guns=elephant: its men's centre)
+			for i in sim.n:
+				if sim.unit_of[i] == u:
+					cx += float(sim.pos_x[i])
+					cy += float(sim.pos_y[i])
+					n += 1
+		_look_at(Vector2(cx, cy) / float(maxi(n, 1)) / 1024.0, 6.5)
 		var set_state := func(what: String) -> void:
 			sim.u_ftarget[u] = 0 if what in ["fire", "loaded"] else -1
 			for e in sim.n_eng:
