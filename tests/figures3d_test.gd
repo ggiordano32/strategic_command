@@ -22,7 +22,7 @@ const SideView := preload("res://game/side_view.gd")
 const Quality := preload("res://game/quality.gd")
 const Figures3D := preload("res://game/figures3d.gd")
 ## Triangle bounds by unit key: [hero min, hero max, mid min, mid max, far max]; a unit without a line here takes the kit's.
-const TRI_DEFAULT := [900, 1400, 300, 700, 180]
+const TRI_DEFAULT := [600, 1400, 300, 700, 180]   # (a lightly clad figure needs fewer)
 const TRI_BOUNDS := {}
 
 var b

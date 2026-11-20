@@ -3231,4 +3231,21 @@ own slots in `OWN_SLOTS`, its pick kind in `KIND`, its melee guard in `GUARD`; e
   (`V_ALT`): the shader shows one of the three by the man's index (variety off: the first). 1,109 / 557 / 150.
 - **coureurs**: a fur cap with the tail behind, a fringed hide coat to the knee, the faction's sash, hide leggings and moccasins, a trade musket with a 1.4 m barrel (the musketeer's drill). 963 / 473 / 130.
 - Kit parts added: `round_hat` (crown, brim, band, droop), `soft_cap` (a knitted cap or a fur cap with a tail), `mitre`, `grenade_part`.
+- **The natives** share `_native` (a bare body in the fixed tone `skin_n`, black hair, clean shaven, a breechclout in the faction's colour, two bands of body paint, an armband) and differ by
+  headdress (`feathers`: a ring or a fan, count, height) and arms: **native_warriors** (nine tall feathers, a round woven shield, a macuahuitl with obsidian teeth: 960 / 563 / 180),
+  **native_bowmen** (a quiver, a long bow and string in the left fist, the rig's draw; kind 2: 878 / 549 / 142), **canoe_raiders** (a short ring of feathers, a javelin in the hand, two on the
+  back: 822 / 489 / 148), **atlatl** (the thrower with a dart laid in it, a bundle of darts: 833 / 510 / 160), **w_slingers** (one feather, a sling, a net bag: 780 / 463 / 136),
+  **torch_raiders** (a trade axe, a burning torch, two clay fire pots: 836 / 512 / 165), **shaman** (a tall fan, a bone necklace, a cape, a staff with rattles, a gourd: 908 / 563 / 148).
+- **holcan**: quilted cotton armour and skirt with the faction's bands, a cotton cap under a tall fan of feathers, a long macuahuitl in the right fist with the left arm solved to its haft
+  (`pose_holcan`: the rig's two-handed swing). 928 / 491 / 156.
+- **maroons**: the fixed tone `skin_m`, a head cloth, cut-off canvas breeches, a rope belt, a machete; **one man in three wears a torn shirt and one in three has a captured musket slung**
+  (variety groups 4 and 5, the third alternative empty). 913 / 477 / 132.
+- **w_crew** (the gunner): bandana, shirtsleeves, a leather apron (bib and skirt in front), a pouch, no weapon. 801 / 408 / 124.
+- **boarding_grenadiers**: the cutlass men's body with a crossbelt and pouch, the cutlass in the right fist and a grenade in the left (own slot, gone while it flies). 1,057 / 514 / 132.
+- **sea_captain**: a broad hat with two plumes, the long coat with big cuffs, sash, crossbelt, two pistols, tall boots, a drawn cutlass. 1,049 / 528 / 128.
+- **privateer**: a cocked hat with a cockade (no plume), coat, a neck scarf and sash in the facing colour, boots, a knife in the right hand and a pistol in the left. 1,035 / 532 / 130.
+- **missionary**: a brown habit to the ankle with a cowl thrown back and a rope cord, a tonsured head, a tall cross in the right hand, a book in the left. 710 / 409 / 132.
+- Kit parts added: `remap`, `head_of` (other tones, shaven, tonsured), `feathers`, `loincloth`, `paint_band`, `armband`, `bar_part` (any straight piece in a fist, with teeth), `bow_part`,
+  `on_back` (quiver, javelins, darts, a slung musket), `cape`, `hood`, `_body`. **All 23 foot sets of the West pack are figures** (`assets/figures3d/west.res`, 1.75 MB); open: the four mounted
+  sets and their horse, the guns and their limbers, the Rome pack.
 
