@@ -1,7 +1,7 @@
 extends SceneTree
 ## The 3D figures' shots (docs/design/art_pipeline.md "3D figures: the pilot"; needs a window): the same scene with the cards and with the models.
 ##   godot --path . --resolution 1280x720 -s tests/figures3d_shot.gd -- --out=DIR --tag=sprite|model [--soldiers=model] [--battle-look=diorama --quality=high]
-##     [--size=1280x720] [--only=close,normal,wide,yaw,mixed,states,seq,guns] [--unit=N] [--step=N]
+##     [--size=1280x720] [--only=close,normal,wide,yaw,mixed,states,seq,guns] [--unit=N] [--step=N] [--guns=key,key]
 ##   guns   (alone, a different scene: a field gun battery and a mortar battery with their crews, about 100 px a man) DIR/<tag>_guns_<battery>_<state>.png:
 ##          standing, firing (the frame with the blast), hauled (walking), wrecked
 ## A real 3D battle on 80 x 60 m of rolling ground (never stepped: the view's clock only): two musketeer units facing each other (side 0 faces
@@ -21,6 +21,7 @@ var out := "user://"
 var tag := "sprite"
 var size := Vector2i(1280, 720)
 var only: Array = []
+var gun_keys: Array = []
 var b
 var step := -118
 var U := 1   # the unit the shots look at: side 1's musketeers, who face north, toward the camera
@@ -34,6 +35,8 @@ func _initialize() -> void:
 			tag = a.get_slice("=", 1)
 		elif a.begins_with("--only="):
 			only = Array(a.get_slice("=", 1).split(","))
+		elif a.begins_with("--guns="):
+			gun_keys = Array(a.get_slice("=", 1).split(","))   # the batteries' unit keys (default light_gun,mortar)
 		elif a.begins_with("--unit="):
 			U = int(a.get_slice("=", 1))      # (3: the lancers)
 		elif a.begins_with("--step="):
@@ -212,12 +215,15 @@ func _seq() -> void:
 
 ## The batteries: field guns (light guns) and mortars, crews with them, a clean scene of their own.
 func _guns() -> void:
-	var tys := [UT.index_of("light_gun"), UT.index_of("mortar")]
+	var names: Array = gun_keys if not gun_keys.is_empty() else ["light_gun", "mortar"]
+	var tys: Array = []
+	for nm in names:
+		tys.append(UT.index_of(nm))
 	var units: Array = []
-	for c in 2:
+	for c in tys.size():
 		units.append(Scenarios.unit(0, tys[c], UT.size_of(tys[c]), 30 + c * 30, 30, Scenarios.FACE_DOWN))
 	b = Battle.new()
-	b.custom_scenario = {"width_m": 100, "height_m": 60, "ai_sides": [], "units": units, "orders": [], "terrain": {"kind": Terrain.K_ROLLING, "relief_m": 1}}
+	b.custom_scenario = {"width_m": 40 + 30 * tys.size(), "height_m": 60, "ai_sides": [], "units": units, "orders": [], "terrain": {"kind": Terrain.K_ROLLING, "relief_m": 1}}
 	b.seed_value = 1
 	b.dive = false
 	root.add_child(b)
@@ -237,8 +243,7 @@ func _guns() -> void:
 	sim.tick = 1000
 	await _tick(20)
 	print("SHOT path=%s figures=%s" % [b.view3d.path_name(), str(b.view3d.get("figures") != null)])
-	var names := ["fieldgun", "mortar"]
-	for u in 2:
+	for u in tys.size():
 		var need: int = UT.stat(sim.u_type[u], "m_reload") * UT.stat(sim.u_type[u], "crew")
 		var cx := 0.0
 		var cy := 0.0

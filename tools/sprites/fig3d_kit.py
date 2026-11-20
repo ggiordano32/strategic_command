@@ -18,7 +18,7 @@ COL = {
     # (fixed tones, not varied by the man: a people's own)
     "skin_n": (0.74, 0.5, 0.33), "skin_m": (0.45, 0.31, 0.21), "hair_b": (0.11, 0.09, 0.08), "obsidian": (0.1, 0.1, 0.13), "quill": (0.94, 0.93, 0.88),
     "habit": (0.42, 0.3, 0.2), "rope": (0.8, 0.72, 0.52), "boot": (0.22, 0.17, 0.14), "ember": (0.98, 0.5, 0.1), "flame": (1.0, 0.85, 0.35), "cotton": (0.9, 0.87, 0.78),
-    "mail": (0.5, 0.52, 0.56), "crest": (0.5, 0.1, 0.08),
+    "mail": (0.5, 0.52, 0.56), "crest": (0.5, 0.1, 0.08), "stone": (0.64, 0.62, 0.57), "camel": (0.78, 0.62, 0.42), "hide_e": (0.5, 0.47, 0.45),
     "bone": (0.93, 0.9, 0.8), "bronze": (0.66, 0.45, 0.2), "clay": (0.62, 0.36, 0.24), "book": (0.27, 0.12, 0.1), "gun": (0.36, 0.36, 0.4), "brass": (0.82, 0.64, 0.26), "eye": (0.14, 0.1, 0.09), "scab": (0.24, 0.18, 0.14),
 }
 METAL = ("steel", "gun", "brass", "bronze", "mail")
@@ -1969,6 +1969,384 @@ def naval_gun(d):
     return _done(parts)
 
 
+# ---------------------------------------------------------------- the camel (the Rome pack's desert riders)
+C_SEAT = (-0.12, 0.0, 1.33)         # (build.py riders_of: the camel rig's seat, on the hump)
+C_BARREL = [(-0.88, 1.55, 0.1, 0.15), (-0.78, 1.5, 0.23, 0.3), (-0.5, 1.46, 0.3, 0.39), (-0.2, 1.43, 0.33, 0.43), (0.1, 1.42, 0.33, 0.43),
+            (0.4, 1.45, 0.3, 0.4), (0.62, 1.5, 0.23, 0.32), (0.78, 1.55, 0.11, 0.19)]
+C_FEET = {"L": (0.42, 0.34, 1.52), "R": (0.42, -0.34, 1.52)}    # the rider's feet forward of the hump, on the camel's shoulders
+C_BIT = (1.4, 0.0, 1.9)             # the halter's ring under the jaw (the camel's rest space, on its head)
+C_REINS = (0.2, 0.05, 2.36)         # the rein hand before the saddle
+
+
+def camel(parts, d, coat="camel", points="hide", cloth="primary", trim="secondary"):
+    """The dromedary: a deep barrel on long legs, one hump under a saddle cloth in the faction's colour with a pad saddle on top, a
+    long neck carried up and forward, a small head with a rope halter, a thin tufted tail, broad padded feet. Own slot: "reins"."""
+    def P(slot):
+        return parts.setdefault(slot, Mesh())
+    n = sides(d, 10, 8, 6)
+    rows = [C_BARREL, [C_BARREL[i] for i in (0, 1, 3, 5, 6, 7)], [C_BARREL[i] for i in (0, 2, 4, 6, 7)]][d]
+    b = P("body")
+    tube(b, [ring((x, 0.0, zc), ry, rz, n, 0.0, (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)) for x, zc, ry, rz in rows], coat, "barrel",
+         sh=[0.8] + [1.0] * (len(rows) - 2) + [0.9], cap0=True, cap1=True)
+    hn = sides(d, 8, 6, 5)
+    ha, hb = (-0.1, 0.0, 1.68), (-0.14, 0.0, 2.17)
+    hump = [(0.0, 0.26, 0.5), (0.4, 0.23, 0.4), (0.75, 0.16, 0.26), (1.0, 0.0)]
+    if d < 2:
+        limb(b, ha, hb, hump, hn, coat, "hump", up=(1.0, 0.0, 0.0))
+    # the cloth over the hump (its hem in the trim), the pad saddle with its two horns
+    cl = [(0.3, 0.27, 0.46), (0.42, 0.25, 0.42), (0.76, 0.18, 0.28), (1.02, 0.0)]
+    limb(b, ha, hb, cl if d < 2 else [(0.0, 0.27, 0.5), cl[2], cl[3]], hn, (lambda i, j: trim if i == 0 and d < 2 else cloth), "cloth", up=(1.0, 0.0, 0.0))
+    if d < 2:
+        box(b, (-0.13, 0.0, 2.2), 0.46, 0.36, 0.09, "leather", None, top=(0.4, 0.3))
+        for x in (0.12, -0.38):
+            limb(b, (x, 0.0, 2.18), (x + (0.04 if x > 0 else -0.04), 0.0, 2.4), [(0.0, 0.035), (0.8, 0.03), (1.0, 0.0)], 4, "wood", "horn")
+    if d == 0:
+        tube(b, [ring((x, 0.0, barrel_c(x)[0]), barrel_c(x)[1] + 0.015, barrel_c(x)[2] + 0.015, n, 0.0, (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)) for x in (0.02, 0.1)], "rope", "girth")
+    # the neck and the head
+    nn = sides(d, 8, 6, 4)
+    # (the neck leaves the chest low, dips and climbs: two lengths on the one bone)
+    nk = P("neck")
+    if d < 2:
+        limb(nk, (0.52, 0.0, 1.5), (0.95, 0.0, 1.5), [(0.0, 0.17, 0.25), (0.6, 0.13, 0.18), (1.0, 0.11, 0.14)], nn, coat, "neck0", ph=math.pi / nn)
+    na, nb = ((0.88, 0.0, 1.47), (1.14, 0.0, 2.06)) if d < 2 else ((0.6, 0.0, 1.5), (1.14, 0.0, 2.06))
+    nprof = [(-0.04, 0.11, 0.15) if d < 2 else (-0.04, 0.16, 0.22), (0.3, 0.1, 0.135), (0.7, 0.088, 0.115), (1.0, 0.085, 0.11)]
+    limb(nk, na, nb, [nprof, [nprof[0], nprof[2], nprof[3]], [nprof[0], nprof[3]]][d], nn, coat, "neck", ph=math.pi / nn, cap0=True)
+    hd = P("head")
+    h0, h1 = (1.06, 0.0, 2.04), (1.56, 0.0, 1.9)
+    hprof = [(-0.1, 0.07, 0.09), (0.14, 0.115, 0.145), (0.5, 0.1, 0.125), (0.85, 0.082, 0.1), (1.0, 0.07, 0.08)]
+    limb(hd, h0, h1, [hprof, [hprof[0], hprof[1], hprof[3], hprof[4]], [hprof[1], hprof[4]]][d], nn, coat, "hhead", ph=math.pi / nn,
+         sh=[[1.0, 1.0, 1.0, 0.85, 0.65], [1.0, 1.0, 0.85, 0.65], [1.0, 0.7]][d], cap0=True, cap1=True)
+    if d < 2:
+        for sg in (1.0, -1.0):
+            limb(hd, (1.1, sg * 0.07, 2.12), (1.06, sg * 0.11, 2.2), [(0.0, 0.03, 0.022), (1.0, 0.0)], 3, coat, None, sh=[0.85, 0.7])
+        limb(hd, h0, h1, [(0.6, 0.1, 0.122), (0.66, 0.097, 0.118)], nn, "rope", None, ph=math.pi / nn)
+    if d == 0:
+        t, u, v = frame(h0, h1)
+        for sg in (1.0, -1.0):
+            e = add(add(lerp(h0, h1, 0.3), mul(u, sg * 0.109)), mul(v, 0.05))
+            hd.quad(add(e, mul(t, -0.02)), add(e, mul(t, 0.02)), add(add(e, mul(t, 0.02)), mul(v, 0.03)), add(add(e, mul(t, -0.02)), mul(v, 0.03)), "eye", None, face=(0.0, sg, 0.0))
+    tl = P("tail")
+    limb(tl, (-0.82, 0.0, 1.66), (-0.96, 0.0, 1.08), [(0.0, 0.04), (0.7, 0.028), (0.82, 0.05), (1.0, 0.0)] if d < 2 else [(0.0, 0.045), (1.0, 0.0)], sides(d, 4, 3, 3),
+         (lambda i, j: points if i >= 2 else coat), "tail")
+    ln = sides(d, 6, 4, 3)
+    for nm in ("FL", "FR", "BL", "BR"):
+        y = 0.2 if nm[1] == "L" else -0.2
+        if nm[0] == "F":
+            a, k, f = (0.5, y, 1.3), (0.52, y, 0.7), (0.5, y, 0.06)
+            up = [(-0.3, 0.12, 0.2), (0.0, 0.115, 0.18), (0.55, 0.08, 0.105), (1.0, 0.064, 0.078)]
+        else:
+            a, k, f = (-0.52, y, 1.32), (-0.55, y, 0.7), (-0.52, y, 0.06)
+            up = [(-0.3, 0.13, 0.25), (0.0, 0.13, 0.24), (0.5, 0.092, 0.14), (1.0, 0.064, 0.08)]
+        lg, sn = P("leg." + nm), P("shin." + nm)
+        limb(lg, a, k, up if d == 0 else [up[0], up[2], up[3]] if d == 1 else [up[0], up[3]], ln, coat, "leg", up=(1.0, 0.0, 0.0))
+        if d == 2:
+            limb(sn, k, f, [(0.0, 0.064, 0.078), (1.1, 0.066, 0.078)], ln, coat, "cannon", up=(1.0, 0.0, 0.0), sh=[1.0, 0.55])
+            continue
+        limb(sn, k, f, [(0.0, 0.064, 0.078), (0.2, 0.052, 0.062), (0.85, 0.048, 0.056)], ln, coat, "cannon", up=(1.0, 0.0, 0.0), sh=[0.9, 1.0, 0.9])
+        limb(sn, (f[0], y, 0.14), (f[0] + 0.03, y, 0.0), [(0.0, 0.052, 0.058), (1.0, 0.095, 0.11)], ln, points, "pad", up=(1.0, 0.0, 0.0), cap1=True, sh=[0.9, 0.7])
+    if d < 2:
+        rn = P("reins")
+        limb(rn, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), [(0.0, 0.011), (1.0, 0.011)], 3, "rope", None)
+    return parts
+
+
+def barrel_c(x):
+    for i in range(len(C_BARREL) - 1):
+        a, b = C_BARREL[i], C_BARREL[i + 1]
+        if x <= b[0] or i == len(C_BARREL) - 2:
+            t = min(max((x - a[0]) / (b[0] - a[0]), 0.0), 1.0)
+            return mix(a[1], b[1], t), mix(a[2], b[2], t), mix(a[3], b[3], t)
+
+
+def turban(m, d, mat="secondary"):
+    """A wound head cloth with its tail down the neck."""
+    n = sides(d, 8, 6, 4)
+    m.var = V_HAT
+    limb(m, (0.0, 0.0, 1.69), (-0.01, 0.0, 1.9), [(0.0, 0.15, 0.14), (0.35, 0.175, 0.165), (0.75, 0.14, 0.13), (1.0, 0.0)] if d < 2 else [(0.0, 0.16, 0.15), (0.5, 0.17, 0.16), (1.0, 0.0)],
+         n, mat, "turban")
+    if d < 2:
+        box(m, (-0.15, 0.0, 1.6), 0.05, 0.16, 0.24, mat, None, 0.85)
+    m.var = 0
+
+
+def camel_riders(d):
+    """The desert camel rider: a long tunic in the faction's colour, a turban, a small round shield on the rein arm, a sword in the
+    fist. Own slot: "reins"."""
+    parts = {}
+    camel(parts, d)
+    parts, P = _ancient(d, sleeve="primary", shaven=False, mount=parts)
+    belt(P("hips"), d)
+    turban(P("head"), d)
+    rodela(P("forearm.L"), d, 0.72, "bronze")
+    sword_part(P("forearm.R"), d)
+    return _done(parts)
+
+
+def camel_archer(d):
+    """The camel archer: a tunic in the faction's colour, a cap in the facing colour, a quiver on the back, the bow in the left fist.
+    Own slot: "reins"."""
+    parts = {}
+    camel(parts, d)
+    parts, P = _ancient(d, sleeve="primary", shaven=False, mount=parts)
+    belt(P("hips"), d)
+    soft_cap(P("head"), d, mat="secondary")
+    on_back(P("spine"), d, "quiver")
+    bow_part(P("forearm.L"), d)
+    return _done(parts)
+
+
+# ---------------------------------------------------------------- the war elephant (the Rome pack)
+E_BARREL = [(-1.32, 1.8, 0.2, 0.3), (-1.16, 1.72, 0.5, 0.6), (-0.75, 1.7, 0.66, 0.73), (-0.2, 1.7, 0.72, 0.76), (0.4, 1.72, 0.7, 0.74),
+            (0.85, 1.8, 0.6, 0.66), (1.12, 1.92, 0.42, 0.5), (1.26, 2.02, 0.2, 0.3)]
+E_SEATS = {"d.": (0.95, 0.0, 1.62), "j0.": (-0.3, 0.27, 2.55), "j1.": (-0.3, -0.27, 2.55)}     # (build.py riders_of: the elephant's crew)
+E_KNEES = {"L": (1.3, 0.5, 1.72), "R": (1.3, -0.5, 1.72)}      # the driver's ankles behind the ears (the elephant's rest space, on its body)
+
+
+def table_at(tb, x):
+    for i in range(len(tb) - 1):
+        a, b = tb[i], tb[i + 1]
+        if x <= b[0] or i == len(tb) - 2:
+            t = min(max((x - a[0]) / (b[0] - a[0]), 0.0), 1.0)
+            return mix(a[1], b[1], t), mix(a[2], b[2], t), mix(a[3], b[3], t)
+
+
+def _over_t(tb, x, n, grow):
+    zc, ry, rz = table_at(tb, x)
+    return ring((x, 0.0, zc), ry + grow, rz + grow, n, 0.0, (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+
+
+def elephant_body(parts, d, coat="hide_e", cloth="primary", trim="secondary"):
+    """The forest elephant: a barrel on four pillars, a domed head with a frontlet in the facing colour, the trunk in three lengths,
+    two tusks, big ears, a thin tail; a caparison in the faction's colour over its back (trimmed hems) and on it the howdah: a timber
+    box with a rim in the trim and shields hung on its sides."""
+    def P(slot):
+        return parts.setdefault(slot, Mesh())
+    n = sides(d, 12, 8, 6)
+    rows = [E_BARREL, [E_BARREL[i] for i in (0, 1, 3, 5, 6, 7)], [E_BARREL[i] for i in (0, 2, 4, 6, 7)]][d]
+    b = P("body")
+    tube(b, [ring((x, 0.0, zc), ry, rz, n, 0.0, (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)) for x, zc, ry, rz in rows], coat, "barrel",
+         sh=[0.8] + [1.0] * (len(rows) - 2) + [0.9], cap0=True, cap1=True)
+    # the caparison: over the back and down the flanks to below the middle
+    xs = [-0.95, -0.87, -0.75, -0.2, 0.4, 0.52, 0.6] if d < 2 else [-0.92, -0.75, -0.2, 0.4, 0.56]
+    last = len(xs) - 2
+    tube(b, [_over_t(E_BARREL, x, n, 0.03) for x in xs], (lambda i, j: trim if i in (0, last) and d < 2 else cloth), "cloth",
+         skip=lambda i, j: math.sin(2.0 * math.pi * (j + 0.5) / n) < -0.45)
+    # the howdah
+    hx, hz = -0.35, 2.47
+    box(b, (hx, 0.0, hz), 1.04, 1.04, 0.1, "wood", None, 0.8)
+    for cx, cy, sx, sy in ((hx + 0.48, 0.0, 0.08, 1.04), (hx - 0.48, 0.0, 0.08, 1.04), (hx, 0.48, 1.04, 0.08), (hx, -0.48, 1.04, 0.08)):
+        box(b, (cx, cy, hz + 0.3), sx, sy, 0.52, "wood", None, 0.92)
+        if d < 2:
+            box(b, (cx, cy, hz + 0.585), sx + 0.04, sy + 0.04, 0.06, trim)
+    if d < 2:
+        for sg in (1.0, -1.0):
+            for x in (hx + 0.24, hx - 0.24):
+                cyl(b, (x, sg * 0.52, hz + 0.3), (x, sg * 0.56, hz + 0.3), 0.2, sides(d, 8, 6, 5), cloth, "hshield")
+                if d == 0:
+                    cyl(b, (x, sg * 0.56, hz + 0.3), (x, sg * 0.6, hz + 0.3), 0.06, 5, "bronze", "boss")
+    # the head, the frontlet, the tusks
+    hn = sides(d, 10, 7, 5)
+    h0, h1 = (1.0, 0.0, 2.34), (1.86, 0.0, 2.0)
+    hprof = [(-0.12, 0.3, 0.34), (0.2, 0.45, 0.54), (0.55, 0.43, 0.52), (0.85, 0.3, 0.34), (1.0, 0.21, 0.23)]
+    hd = P("head")
+    limb(hd, h0, h1, [hprof, [hprof[0], hprof[1], hprof[3], hprof[4]], [hprof[1], hprof[4]]][d], hn, coat, "ehead", cap0=True, cap1=True)
+    if d < 2:
+        limb(hd, h0, h1, [(0.3, 0.34, 0.555), (0.62, 0.32, 0.525)], hn, "accent", "frontlet", skip=lambda i, j: math.sin(2.0 * math.pi * (j + 0.5) / hn) < 0.3)
+    for sg in (1.0, -1.0):
+        limb(hd, (1.72, sg * 0.2, 1.82), (2.3, sg * 0.27, 1.62), [(0.0, 0.075), (0.6, 0.055), (1.0, 0.0)] if d < 2 else [(0.0, 0.07), (1.0, 0.0)], sides(d, 5, 4, 3), "bone", "tusk")
+        if d == 0:
+            e = (1.55, sg * 0.39, 2.22)
+            hd.quad((e[0] - 0.03, e[1], e[2] - 0.03), (e[0] + 0.03, e[1], e[2] - 0.03), (e[0] + 0.03, e[1], e[2] + 0.03), (e[0] - 0.03, e[1], e[2] + 0.03), "eye", None, face=(0.0, sg, 0.0))
+    tn = sides(d, 7, 5, 4)
+    tr = [((1.78, 0.0, 2.0), (2.25, 0.0, 1.55), 0.2, 0.165), ((2.25, 0.0, 1.55), (2.55, 0.0, 1.1), 0.165, 0.125), ((2.55, 0.0, 1.1), (2.7, 0.0, 0.6), 0.125, 0.075)]
+    for k, (a, c, r0, r1) in enumerate(tr):
+        limb(P("trunk%d" % (k + 1)), a, c, [(-0.08, r0), (1.0, r1)], tn, coat, "trunk", up=(0.0, 1.0, 0.0), cap1=k == 2, sh=[1.0, 0.92])
+    # the ears: thin sheets hung from the head
+    for sl, sg in (("L", 1.0), ("R", -1.0)):
+        limb(P("ear." + sl), (1.32, sg * 0.4, 2.2), (0.95, sg * 1.08, 1.85), [(0.0, 0.04, 0.34), (0.45, 0.035, 0.6), (0.85, 0.03, 0.5), (1.0, 0.02, 0.24)] if d < 2 else
+             [(0.0, 0.04, 0.34), (0.6, 0.03, 0.56), (1.0, 0.02, 0.24)], 4, coat, "ear", sh=[0.95, 0.85, 0.8, 0.75] if d < 2 else [0.95, 0.85, 0.75], cap1=True)
+    tl = P("tail")
+    limb(tl, (-1.28, 0.0, 2.0), (-1.5, 0.0, 1.1), [(0.0, 0.07), (0.75, 0.035), (0.86, 0.06), (1.0, 0.0)] if d < 2 else [(0.0, 0.07), (1.0, 0.0)], sides(d, 4, 3, 3),
+         (lambda i, j: "hair_b" if i >= 2 else coat), "tail")
+    ln = sides(d, 8, 6, 4)
+    for nm in ("FL", "FR", "BL", "BR"):
+        y = 0.42 if nm[1] == "L" else -0.42
+        x = 0.72 if nm[0] == "F" else -0.75
+        lg, sn = P("leg." + nm), P("shin." + nm)
+        limb(lg, (x, y, 1.55), (x, y, 0.72), [(0.0, 0.27, 0.3), (1.0, 0.21, 0.22)], ln, coat, "leg", up=(1.0, 0.0, 0.0))
+        limb(sn, (x, y, 0.76), (x, y, 0.0), [(0.0, 0.21, 0.22), (0.8, 0.19, 0.2), (1.0, 0.22, 0.24)] if d < 2 else [(0.0, 0.21, 0.22), (1.0, 0.21, 0.23)], ln, coat, "foot",
+             up=(1.0, 0.0, 0.0), cap1=True, sh=[1.0, 0.9, 0.7] if d < 2 else [1.0, 0.7])
+        if d == 0:
+            for k in (-1, 0, 1):
+                box(sn, (x + 0.2, y + k * 0.1, 0.05), 0.06, 0.07, 0.09, "bone")
+    return parts
+
+
+def elephant(d):
+    """The war elephant and its crew: the driver astride the neck in a cap with his goad; two javelin men standing in the howdah,
+    crested helmets, a javelin in the throwing hand."""
+    parts = {}
+    elephant_body(parts, d)
+    _, P = _ancient(d, sleeve="primary", mount=parts, pre="d.")
+    soft_cap(P("head"), d, mat="secondary")
+    bar_part(P("forearm.R"), d, (0.02, 0.0, 0.0), (0.62, 0.0, 0.2), (0.016, 0.016), 0.016, "wood", n=3)
+    if d < 2:
+        w = WRIST["R"]
+        box(P("forearm.R"), add(w, (0.6, 0.0, 0.16)), 0.1, 0.04, 0.04, "steel")
+    for pre in ("j0.", "j1."):
+        _, P = _ancient(d, trunk="linen", sleeve="primary", rows=TUNIC, mount=parts, pre=pre)
+        belt(P("hips"), d)
+        helmet(P("head"), d, kind="roman", crest="fore", crest_mat="accent")
+        bar_part(P("forearm.R"), d, (-0.8, 0.0, -0.04), (0.6, 0.0, 0.03), (0.015, 0.015), 0.015, "wood", n=3)
+        bar_part(P("forearm.R"), d, (0.6, 0.0, 0.03), (0.86, 0.0, 0.045), (0.03, 0.002), 0.008, "steel", cap=False)
+    return _done(parts)
+
+
+# ---------------------------------------------------------------- the torsion engines (the Rome pack)
+def cyl(m, a, b, r, n, mat, g=None, cap=True):
+    limb(m, a, b, [(0.0, r), (1.0, r)], n, mat, g, cap0=cap, cap1=cap)
+
+
+def cord_local(r=0.02, mat="linen"):
+    """A metre of cord along +X (an own slot stretched between two points by `span_m`)."""
+    m = Mesh()
+    limb(m, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), [(0.0, r), (1.0, r)], 3, mat, "cord")
+    return m
+
+
+BT_TIP = (0.15, 0.95, 1.0)      # a bolt thrower's arm tip and its claw (the bolt engine rig's rest space; the scorpion's through `_bt`)
+BT_CLAW = (-0.52, 0.0, 1.135)
+
+
+def _bt(s, zf):
+    """The bolt engine's frame space at scale s, its stock at height zf: (point map, thickness factor)."""
+    return (lambda p: (p[0] * s, p[1] * s, zf + (p[2] - 1.0) * s)), max(s, 0.72)
+
+
+def _torsion(d, s, zf, zs, carried):
+    """A two-armed torsion bolt thrower: a tripod, a stock with a slide and a claw, the spring frame (two rope skeins between capped
+    beams, bronze washers, the top beam in the faction's paint), two arms, a winch with handspikes. Own slots: "bolt", "string.L",
+    "string.R" (and, carried: "tripod", "poles")."""
+    parts = {}
+
+    def P(slot):
+        return parts.setdefault(slot, Mesh())
+    T, k = _bt(s, zf)
+    st = P("tripod" if carried else "stand")
+    beam(st, (0.0, 0.0, 0.0), (0.0, 0.0, 0.94 * zs), 0.06 * k, 0.06 * k, "wood", up=(1.0, 0.0, 0.0), sh=0.85)
+    for fx, fy in ((-0.55, 0.55), (-0.55, -0.55), (0.62, 0.0)):
+        beam(st, (0.0, 0.0, 0.7 * zs), (fx * s, fy * s, 0.0), 0.045 * k, 0.045 * k, "wood", sh=0.75, up=(0.0, 0.0, 1.0) if fy == 0.0 else (1.0, 0.0, 0.0))
+    f = P("frame")
+    beam(f, T((-0.74, 0.0, 0.97)), T((1.0, 0.0, 0.97)), 0.1 * k, 0.085 * k, "wood", end=(0.085 * k, 0.07 * k))
+    for sg in ((1.0, -1.0) if d < 2 else ()):
+        beam(f, T((-0.98, sg * 0.14, 0.99)), T((-0.6, sg * 0.14, 0.97)), 0.03 * k, 0.11 * k, "wood", sh=0.8)
+    box(f, T((0.5, 0.0, 1.29)), 0.2 * s, 0.94 * s, 0.09 * k, "primary")
+    if d < 2:
+        box(f, T((0.5, 0.0, 0.71)), 0.2 * s, 0.94 * s, 0.09 * k, "wood", None, 0.8)
+    for y in ((0.44, -0.44) if d == 2 else (0.44, 0.13, -0.13, -0.44)):
+        box(f, T((0.5, y, 1.0)), 0.15 * s, 0.065 * k, 0.5 * s, "wood", None, 0.9)
+    n = sides(d, 7, 5, 4)
+    for sg in (1.0, -1.0):
+        cyl(f, T((0.5, sg * 0.29, 0.75)), T((0.5, sg * 0.29, 1.25)), 0.1 * s, n, "rope", "skein", cap=False)
+        if d < 2:
+            cyl(f, T((0.5, sg * 0.29, 1.335)), T((0.5, sg * 0.29, 1.39)), 0.13 * s, n, "bronze", "washer")
+            cyl(f, T((0.5, sg * 0.29, 0.665)), T((0.5, sg * 0.29, 0.61)), 0.13 * s, n, "bronze", "washer")
+        if d == 0:
+            beam(f, T((0.5, sg * 0.29 - 0.15, 1.41)), T((0.5, sg * 0.29 + 0.15, 1.41)), 0.022 * k, 0.022 * k, "gun")
+    cyl(f, T((-0.84, -0.33, 1.0)), T((-0.84, 0.33, 1.0)), 0.075 * k, sides(d, 6, 5, 4), "wood", "drum")
+    if d < 2:
+        for sg in (1.0, -1.0):
+            beam(f, T((-0.84, sg * 0.3, 0.8)), T((-0.84, sg * 0.3, 1.2)), 0.022 * k, 0.022 * k, "scab", up=(1.0, 0.0, 0.0))
+            if d == 0:
+                beam(f, T((-1.04, sg * 0.3, 1.0)), T((-0.64, sg * 0.3, 1.0)), 0.022 * k, 0.022 * k, "scab")
+    for sl, sg in (("L", 1.0), ("R", -1.0)):
+        a = P("arm." + sl)
+        beam(a, T((0.5, sg * 0.3, 1.0)), T((BT_TIP[0], sg * BT_TIP[1], BT_TIP[2])), 0.05 * k, 0.055 * k, "ash", end=(0.034 * k, 0.04 * k))
+        if d < 2:
+            box(a, T((BT_TIP[0], sg * BT_TIP[1], BT_TIP[2])), 0.09 * k, 0.09 * k, 0.1 * k, "gun")
+    sl = P("slide")
+    beam(sl, T((-0.55, 0.0, 1.075)), T((0.9, 0.0, 1.075)), 0.055 * k, 0.03 * k, "scab", end=(0.045 * k, 0.025 * k))
+    box(sl, T((BT_CLAW[0], 0.0, BT_CLAW[2])), 0.13 * k, 0.14 * k, 0.07 * k, "gun")
+    b = parts.setdefault("bolt", Mesh())
+    zb = 1.135
+    limb(b, T((-0.45, 0.0, zb)), T((0.95, 0.0, zb)), [(0.0, 0.024), (1.0, 0.022)], 4 if d < 2 else 3, "ash", "bolt", cap0=True)
+    limb(b, T((0.92, 0.0, zb)), T((1.24, 0.0, zb)), [(0.0, 0.055), (1.0, 0.0)], 4 if d < 2 else 3, "steel", "bolt")
+    if d < 2:
+        c = T((-0.36, 0.0, zb))
+        box(b, c, 0.17 * k, 0.15 * k, 0.012, "linen")
+        box(b, (c[0], c[1], c[2] + 0.035 * k), 0.17 * k, 0.012, 0.07 * k, "linen")
+    parts.setdefault("string.L", Mesh()).take(cord_local())
+    parts.setdefault("string.R", Mesh()).take(cord_local())
+    if carried:
+        po = parts.setdefault("poles", Mesh())
+        for sg in (1.0, -1.0):
+            beam(po, (-1.15, sg * 0.3, zf - 0.05), (1.1, sg * 0.3, zf - 0.05), 0.03, 0.03, "ash")
+            if d < 2:
+                beam(po, (0.0, sg * 0.08, zf - 0.12), (-0.5, sg * 0.12, zf - 0.14), 0.035, 0.035, "wood", sh=0.75)
+        for x in ((-0.45, 0.42) if d < 2 else ()):
+            beam(po, (x, -0.33, zf - 0.09), (x, 0.33, zf - 0.09), 0.025, 0.025, "rope")
+    return _done(parts)
+
+
+def bolt_thrower(d):
+    return _torsion(d, 1.0, 1.0, 1.0, False)
+
+
+def scorpion(d):
+    """The bolt thrower at three fifths: set up on its tripod; on the move carried on two poles, the tripod folded under it."""
+    return _torsion(d, 0.6, 0.82, 0.82, True)
+
+
+ON_WINCH = (-1.25, 0.0, 0.67)   # the stone thrower's haul rope: from the drum's top (the frame's space) to the arm
+ON_ARM = (-0.85, 0.0, 0.78)
+
+
+def stone_thrower(d):
+    """The onager: a low frame of two long beams on four solid wheels, the skein across it with bronze washers, one arm lying back
+    with its sling, two braced uprights carrying the buffer beam (its cushion in the faction's paint), a winch with handspikes.
+    Own slots: "stone", "rope"."""
+    parts = {}
+
+    def P(slot):
+        return parts.setdefault(slot, Mesh())
+    f = P("frame")
+    n = sides(d, 10, 7, 5)
+    for sg in (1.0, -1.0):
+        beam(f, (-1.5, sg * 0.55, 0.36), (1.5, sg * 0.55, 0.36), 0.1, 0.12, "wood")
+        beam(f, (0.85, sg * 0.55, 0.4), (0.85, sg * 0.55, 1.66), 0.085, 0.085, "wood", up=(1.0, 0.0, 0.0), sh=0.9)
+        beam(f, (1.44, sg * 0.55, 0.44), (0.92, sg * 0.55, 1.45), 0.06, 0.06, "wood", sh=0.8)
+        for x in (-1.1, 1.1):
+            cyl(f, (x, sg * 0.67, 0.28), (x, sg * 0.78, 0.28), 0.28, n, "scab", "wheel")
+            if d == 0:
+                cyl(f, (x, sg * 0.78, 0.28), (x, sg * 0.82, 0.28), 0.07, 5, "gun", "hub")
+        if d < 2:
+            cyl(f, (0.3, sg * 0.655, 0.5), (0.3, sg * 0.73, 0.5), 0.24, sides(d, 8, 6, 5), "bronze", "washer")
+    for x in (-1.4, 1.36):
+        beam(f, (x, -0.66, 0.37), (x, 0.66, 0.37), 0.09, 0.085, "wood", sh=0.85)
+    cyl(f, (0.3, -0.5, 0.5), (0.3, 0.5, 0.5), 0.19, sides(d, 8, 6, 4), "rope", "skein", cap=False)
+    beam(f, (0.85, -0.68, 1.64), (0.85, 0.68, 1.64), 0.12, 0.11, "wood", sh=0.9)
+    box(f, (0.69, 0.0, 1.6), 0.24, 0.86, 0.36, "primary")
+    a = P("arm")
+    beam(a, (0.36, 0.0, 0.54), (-1.2, 0.0, 0.78), 0.085, 0.09, "ash", end=(0.06, 0.065))
+    if d < 2:
+        for fr in (0.45, 0.8):
+            c = (0.3 - 1.5 * fr, 0.0, 0.55 + 0.23 * fr)
+            box(a, c, 0.08, 0.2, 0.21, "gun")
+        limb(a, (-1.2, 0.0, 0.78), (-1.5, 0.0, 0.66), [(0.0, 0.025), (1.0, 0.025)], 3, "rope", None)
+    box(a, (-1.52, 0.0, 0.63), 0.26, 0.24, 0.07, "leather")
+    st = parts.setdefault("stone", Mesh())
+    limb(st, (-1.52, 0.0, 0.62), (-1.52, 0.0, 0.92), [(0.0, 0.0), (0.22, 0.12), (0.55, 0.155), (0.85, 0.1), (1.0, 0.0)] if d < 2 else [(0.0, 0.0), (0.5, 0.15), (1.0, 0.0)],
+         sides(d, 6, 5, 4), "stone", "shot")
+    w = P("winch")
+    cyl(w, (-1.25, -0.46, 0.55), (-1.25, 0.46, 0.55), 0.11, sides(d, 7, 5, 4), "wood", "drum")
+    if d < 2:
+        for sg in (1.0, -1.0):
+            beam(w, (-1.25, sg * 0.4, 0.2), (-1.25, sg * 0.4, 0.9), 0.028, 0.028, "scab", up=(1.0, 0.0, 0.0))
+            beam(w, (-1.6, sg * 0.4, 0.55), (-0.9, sg * 0.4, 0.55), 0.028, 0.028, "scab")
+    parts.setdefault("rope", Mesh()).take(cord_local(0.02, "rope"))
+    return _done(parts)
+
+
 # ---------------------------------------------------------------- the ancients (the Rome pack's foot)
 TUNIC = [(1.02, 0.135, 0.19, 0.0), (0.82, 0.19, 0.245, -0.008), (0.62, 0.22, 0.275, -0.014)]
 SHIELD_C = (0.44, 0.27, 1.12)       # a shield's centre on the left forearm (rest space), its face to +X
@@ -2080,14 +2458,14 @@ def spear_local(d, length=2.5, pilum=False):
     return m
 
 
-def _ancient(d, trunk="primary", skirt="primary", sleeve=None, shin="skin", foot="leather", shaven=True, rows=None, mount=None):
+def _ancient(d, trunk="primary", skirt="primary", sleeve=None, shin="skin", foot="leather", shaven=True, rows=None, mount=None, pre="r."):
     """The body of a man of the ancient world: a trunk (a tunic, mail, a cuirass), a short skirt, bare arms under a short sleeve or a
     shoulder plate, bare legs (shin: a greave's paint), sandals. mount: the parts of his horse (he is its rider: "r." slots, the
     skirt cut for the saddle)."""
     parts = {} if mount is None else mount
 
     def P(slot):
-        return parts.setdefault(("r." if mount is not None else "") + slot, Mesh())
+        return parts.setdefault((pre if mount is not None else "") + slot, Mesh())
     if mount is not None and rows is None:
         rows = SEAT_R
     coat_trunk(P("spine"), d, mat=trunk, collar=None, buttons=False)
@@ -2252,9 +2630,10 @@ def gastraphetes(d):
 
 
 def crew(d):
-    """An engine's crewman: an undyed working tunic with a belt and a cap band in the faction's colour, a tool pouch; no weapon."""
-    parts, P = _ancient(d, trunk="canvas", skirt="canvas", sleeve="canvas")
-    belt(P("hips"), d, "primary")
+    """An engine's crewman: a working tunic in the faction's colour with undyed sleeves, a leather belt, a cap with the faction's
+    band, a tool pouch; no weapon."""
+    parts, P = _ancient(d, sleeve="canvas")
+    belt(P("hips"), d)
     leather_cap(P("head"), d, band="primary")
     pouch(P("hips"), d)
     return _done(parts)
@@ -2268,18 +2647,21 @@ FIGURES = {"musketeers": musketeers, "w_pikemen": w_pikemen, "buccaneers": bucca
            "mounted_arquebusiers": mounted_arquebusiers, "cannon": cannon, "mortar": mortar, "naval_gun": naval_gun,
            "heavy_swords": heavy_swords, "legionaries": legionaries, "triarii": triarii, "spearmen": spearmen, "hoplites": hoplites, "pikemen": pikemen,
            "archers": archers, "javelinmen": javelinmen, "slingers": slingers, "gastraphetes": gastraphetes, "crew": crew,
-           "shock_cavalry": shock_cavalry, "equites": equites}
+           "shock_cavalry": shock_cavalry, "equites": equites,
+           "camel": camel_riders, "camel_archer": camel_archer, "elephant": elephant, "bolt_thrower": bolt_thrower, "scorpion": scorpion, "stone_thrower": stone_thrower}
 OWN_SLOTS = {"musketeers": ["musket", "bayonet"], "w_pikemen": ["pike", "sword"], "buccaneers": ["musket"], "marines": ["musket", "cutlass"],
              "grenadiers": ["grenade", "sword"], "colonial_militia": ["musket"], "coureurs": ["musket"], "boarding_grenadiers": ["grenade"], "lancers": ["lance", "reins"],
              "pistoleers": ["pistol", "sword", "reins"], "dragoons": ["musket", "reins"], "mounted_arquebusiers": ["musket", "reins"],
              "cannon": ["blast"], "mortar": ["blast"], "naval_gun": ["blast"],
              "legionaries": ["spear"], "triarii": ["spear"], "spearmen": ["spear"], "hoplites": ["spear"], "pikemen": ["pike", "sword"],
-             "shock_cavalry": ["lance", "reins"], "equites": ["lance", "reins"]}
+             "shock_cavalry": ["lance", "reins"], "equites": ["lance", "reins"],
+             "bolt_thrower": ["bolt", "string.L", "string.R"], "scorpion": ["bolt", "string.L", "string.R", "tripod", "poles"],
+             "stone_thrower": ["stone", "rope"], "camel": ["reins"], "camel_archer": ["reins"]}
 # The unit's melee twin (figures_v2.json variants): exported as variant 1 of the same mesh and slots.
 TWIN = {"musketeers": "musketeers_bay", "w_pikemen": "w_pikemen_side", "marines": "marines_side", "grenadiers": "grenadiers_side",
         "colonial_militia": "colonial_militia_club", "pistoleers": "pistoleers_side", "pikemen": "pikemen_side"}
 # The set's kind for the shader's pick rules (soldiers3d.gdshaderinc ob_pilot: 1 a musket's fire and load cycle, 2 a bow's, 0 other).
-KIND = {"musketeers": 1, "buccaneers": 1, "marines": 1, "colonial_militia": 1, "coureurs": 1, "native_bowmen": 2, "archers": 2}
+KIND = {"musketeers": 1, "buccaneers": 1, "marines": 1, "colonial_militia": 1, "coureurs": 1, "native_bowmen": 2, "archers": 2, "camel_archer": 2}
 # 1: between a melee's strikes the figure holds its attack's first frame, not its rest (a pike is upright at rest).
 GUARD = {"w_pikemen": 1, "lancers": 1, "pikemen": 1, "legionaries": 1, "triarii": 1, "spearmen": 1, "hoplites": 1, "shock_cavalry": 1, "equites": 1}
 
@@ -2522,15 +2904,15 @@ def pose_boarders(variant, act, i, n, d):
 
 
 # ---- the mounted drill
-def _mount(d):
+def _mount(d, seat=H_SEAT, pre="r."):
     """The rider's bones as a foot figure's: {bone: the foot figure's rest space -> posed} (the seat folded in)."""
-    T = _M().Matrix.Translation(H_SEAT)
-    return {k[2:]: d[k] @ T for k in list(d) if k.startswith("r.")}
+    T = _M().Matrix.Translation(seat)
+    return {k[len(pre):]: d[k] @ T for k in list(d) if k.startswith(pre)}
 
 
-def _dismount(d, r):
+def _dismount(d, r, pre="r."):
     for k, m in r.items():
-        d["r." + k] = m
+        d[pre + k] = m
 
 
 def set_leg(d, s, T, pole):
@@ -2548,28 +2930,29 @@ BIT = (1.37, 0.0, 1.585)            # between the bit's rings (the horse's rest 
 REINS = (0.36, 0.04, 1.66)          # the bridle hand over the withers (the horse's rest space, on its body)
 
 
-def _seat(d, act, i):
+def _seat(d, act, i, seat=H_SEAT, feet=STIRRUP, reins=REINS, knees=0.6, hand=True):
     """The rider sat down in his saddle: the feet in the stirrups, the knees out round the barrel; the bridle hand to the reins. Returns
     his bones (foot figure spaces) and whether he sits (False while he is thrown: the rig's fall, his bones as they are)."""
     mu = _M()
-    r = _mount(d)
+    r = _mount(d, seat)
     if act == "death" and i > 0:
         _dismount(d, r)
         return r, False
     for s, sg in (("L", 1.0), ("R", -1.0)):
-        set_leg(r, s, d["body"] @ mu.Vector(STIRRUP[s]), (1.0, sg * 0.6, 0.4))
-    set_arm(r, "L", d["body"] @ mu.Vector(REINS), (-0.4, 0.6, -1.0))
+        set_leg(r, s, d["body"] @ mu.Vector(feet[s]), (1.0, sg * knees, 0.4))
+    if hand:
+        set_arm(r, "L", d["body"] @ mu.Vector(reins), (-0.4, 0.6, -1.0))
     return r, True
 
 
-def _reins(d, r, dropped=False):
+def _reins(d, r, dropped=False, bit=BIT, rest=(0.5, 0.0, 1.6)):
     """The reins' own slot: a metre of strap from the bit (on the horse's head) stretched to the bridle hand (dropped: to the withers,
     while both hands are on the piece)."""
     mu = _M()
-    bit = d["head"] @ mu.Vector(BIT)
+    bit = d["head"] @ mu.Vector(bit)
     hand = r["forearm.L"] @ mu.Vector((WRIST["L"][0] + 0.07, WRIST["L"][1], WRIST["L"][2]))
     if dropped:
-        hand = d["body"] @ mu.Vector((0.5, 0.0, 1.6))
+        hand = d["body"] @ mu.Vector(rest)
     Mr = place_m(bit, hand - bit, d["head"].to_3x3() @ mu.Vector((0.0, 0.0, 1.0)))
     ln = (hand - bit).length
     for k in range(3):
@@ -2705,10 +3088,72 @@ def pose_gun(variant, act, i, n, d):
     return {"blast": d["barrel"] if act == "attack" and i == 1 else None}
 
 
+def pose_camel(archer):
+    """The camel's rider: sat on the hump, his feet forward on its shoulders; the rein hand before the saddle (the archer's two hands
+    are the rig's: his rein lies on the camel's neck while he shoots)."""
+    def fn(variant, act, i, n, d):
+        r, sat = _seat(d, act, i, seat=C_SEAT, feet=C_FEET, reins=C_REINS, knees=0.9, hand=not archer)
+        if not sat:
+            return {"reins": None}
+        out = {"reins": _reins(d, r, dropped=archer, bit=C_BIT, rest=(0.3, 0.0, 2.05))}
+        _dismount(d, r)
+        return out
+    return fn
+
+
+def pose_elephant(variant, act, i, n, d):
+    """The elephant's crew on its bones: each man's seat folded in; the driver's legs astride the neck (while he rides)."""
+    mu = _M()
+    for pre in ("d.", "j0.", "j1."):
+        r = _mount(d, E_SEATS[pre], pre)
+        if pre == "d." and not (act == "death" and i > 0):
+            for s, sg in (("L", 1.0), ("R", -1.0)):
+                set_leg(r, s, d["body"] @ mu.Vector(E_KNEES[s]), (1.0, sg * 1.2, 0.3))
+        _dismount(d, r, pre)
+    return {}
+
+
+def span_m(a, b, up=(0.0, 0.0, 1.0)):
+    """A metre-long piece along +X stretched from a to b."""
+    M = place_m(a, b - a, up)
+    ln = (b - a).length
+    for k in range(3):
+        M[k][0] *= ln
+    return M
+
+
+def pose_torsion(s, zf, carried):
+    T, _k = _bt(s, zf)
+
+    def fn(variant, act, i, n, d):
+        mu = _M()
+        tl = d["arm.L"] @ mu.Vector(T(BT_TIP))
+        tr = d["arm.R"] @ mu.Vector(T((BT_TIP[0], -BT_TIP[1], BT_TIP[2])))
+        drawn = act == "idle" or (act == "attack" and i != 1)
+        c = d["slide"] @ mu.Vector(T(BT_CLAW)) if drawn else (tl + tr) / 2
+        gone = act == "death" and i > 0
+        out = {"bolt": d["slide"] if act == "idle" or (act == "attack" and i == 0) else None,
+               "string.L": None if gone else span_m(tl, c), "string.R": None if gone else span_m(tr, c)}
+        if carried:
+            out["tripod"] = None if act == "walk" else d["stand"]
+            out["poles"] = d["frame"] if act == "walk" else None
+        return out
+    return fn
+
+
+def pose_onager(variant, act, i, n, d):
+    mu = _M()
+    hauled = act in ("idle", "walk") or (act == "attack" and i != 1)
+    return {"stone": d["arm"] if act == "idle" or (act == "attack" and i in (0, 3)) else None,
+            "rope": span_m(d["frame"] @ mu.Vector(ON_WINCH), d["arm"] @ mu.Vector(ON_ARM)) if hauled else None}
+
+
 POSES = {"musketeers": pose_musketeers, "w_pikemen": pose_w_pikemen, "buccaneers": pose_musketeers, "marines": pose_marines, "grenadiers": pose_grenadiers,
          "colonial_militia": pose_musketeers, "coureurs": pose_musketeers, "holcan": pose_holcan, "boarding_grenadiers": pose_boarders, "lancers": pose_lancers, "pistoleers": pose_pistoleers,
          "dragoons": pose_dragoons, "mounted_arquebusiers": pose_dragoons,
          "cannon": pose_gun, "mortar": pose_gun, "naval_gun": pose_gun,
+         "camel": pose_camel(False), "camel_archer": pose_camel(True), "elephant": pose_elephant,
+         "bolt_thrower": pose_torsion(1.0, 1.0, False), "scorpion": pose_torsion(0.6, 0.82, True), "stone_thrower": pose_onager,
          "legionaries": pose_spear("legionaries"), "triarii": pose_spear("triarii"), "spearmen": pose_spear("spearmen"), "hoplites": pose_spear("hoplites"),
          "pikemen": pose_w_pikemen, "gastraphetes": pose_gastraphetes, "shock_cavalry": pose_lancers, "equites": pose_lancers}
 

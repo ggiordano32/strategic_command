@@ -24,7 +24,9 @@ const Figures3D := preload("res://game/figures3d.gd")
 ## Triangle bounds by unit key: [hero min, hero max, mid min, mid max, far max]; a unit without a line here takes the kit's.
 const TRI_DEFAULT := [600, 1400, 300, 700, 210]   # (a lightly clad figure needs fewer)
 const TRI_MOUNTED := [1500, 2600, 800, 1400, 340]   # (a horse and its rider)
-const TRI_BOUNDS := {"lancers": TRI_MOUNTED, "pistoleers": TRI_MOUNTED, "dragoons": TRI_MOUNTED, "mounted_arquebusiers": TRI_MOUNTED, "shock_cavalry": TRI_MOUNTED, "equites": TRI_MOUNTED,
+const TRI_BOUNDS := {"lancers": TRI_MOUNTED, "pistoleers": TRI_MOUNTED, "dragoons": TRI_MOUNTED, "mounted_arquebusiers": TRI_MOUNTED, "shock_cavalry": TRI_MOUNTED, "equites": TRI_MOUNTED, "camel": TRI_MOUNTED, "camel_archer": TRI_MOUNTED,
+	"bolt_thrower": [400, 1000, 300, 700, 300], "scorpion": [400, 1000, 300, 800, 320], "stone_thrower": [400, 1000, 300, 700, 340],
+	"elephant": [2500, 4500, 1500, 2600, 800],   # (the beast, its howdah and three men)
 	"cannon": [400, 1200, 200, 700, 200], "mortar": [150, 600, 100, 400, 120], "naval_gun": [300, 900, 150, 500, 220],
 	"legionaries": [600, 1400, 300, 700, 210], "triarii": [600, 1400, 300, 700, 210]}   # (the guns: engines' figures)
 
