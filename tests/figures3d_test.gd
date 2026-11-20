@@ -22,8 +22,8 @@ const SideView := preload("res://game/side_view.gd")
 const Quality := preload("res://game/quality.gd")
 const Figures3D := preload("res://game/figures3d.gd")
 ## Triangle bounds by unit key: [hero min, hero max, mid min, mid max, far max]; a unit without a line here takes the kit's.
-const TRI_DEFAULT := [900, 1400, 300, 600, 130]
-const TRI_BOUNDS := {"w_pikemen": [900, 1400, 300, 650, 160]}   # (the 5 m pike and the breeches under a short coat)
+const TRI_DEFAULT := [900, 1400, 300, 700, 180]
+const TRI_BOUNDS := {}
 
 var b
 var _ok := true
@@ -230,7 +230,9 @@ func _hide_bit(hv, s: int) -> bool:
 func _hidden_ok(v) -> bool:
 	var ids := []
 	for k in v.figures.sets:
-		ids.append_array(v.figures.sets[k])
+		for sid in v.figures.sets[k]:
+			if int(sid) > 0:      # (a unit with no melee twin holds 0 or -1 there: no set)
+				ids.append(int(sid))
 	var ok: bool = not ids.is_empty()
 	for k in Figures3D.unit_keys():
 		var info: Dictionary = Figures3D.info(k)

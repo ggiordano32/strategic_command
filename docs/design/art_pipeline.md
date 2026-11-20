@@ -3213,4 +3213,13 @@ own slots in `OWN_SLOTS`, its pick kind in `KIND`, its melee guard in `GUARD`; e
   upright on the march, **levelled at the shoulder in both hands to fight** (the trunk turned, the thrust along the shaft), braced low against horse when kneeling; `GUARD` 1 so a
   melee's guard is the levelled pike, not the rest. The melee set: the pike gone (its slot zero), a short sword in the right fist (own slot on the forearm), the rig's cut.
   1,100 / 604 / 146 triangles.
+- **buccaneers**: a knotted head cloth (the faction's colour), a rawhide vest over a short-sleeved shirt, bare forearms, crossed belts, a sash, a machete, canvas breeches,
+  bare shins and hide shoes, a fusil with a 1.45 m barrel (own slot; the musketeer's drill: port, the shouldered aim, loading; kind 1). 1,133 / 553 / 142.
+- **rodeleros**: comb morion, a steel breast, gorget and pauldrons over a buff coat, the faction's sleeves and breeches, the round rodela (the faction's face, a rim and ring of
+  the facing colour, a steel boss) on the left forearm and a long sword in the right fist; both ride the rig's bones, so its guard, cut and shield punch are the rig's (no drill). 1,153 / 680 / 178.
+- **cutlass** (the boarding party): a head cloth, an open waistcoat in the faction's colour over a bare chest, a wide sash with two pistols, canvas breeches, bare legs and feet, a
+  broad curved cutlass in the right fist and a boarding axe in the left (the rig's bones, no drill). 996 / 493 / 148.
+- Kit parts added for these: `bandana`, `vest`, `pistols`, `blade_part` (any blade from a centre line and half widths), `axe_part`, `rodela`; `arm_upper(cap=)` (a pauldron, a short
+  sleeve), `arm_fore(cuff=None)` (a bare arm), `leg_lower(hose=, shoe=)` (bare legs, bare feet, plain shoes), `bandolier(flip=)`, `musket_local(muzzle=)`, `SEAT` (the breeches' seat
+  for a figure without a coat's skirt). A figure with no entry in `POSES` keeps the rig's poses.
 
