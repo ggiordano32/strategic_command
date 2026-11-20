@@ -1807,15 +1807,156 @@ def mounted_arquebusiers(d):
     return _done(parts)
 
 
+# ---------------------------------------------------------------- the guns
+# An engine is a figure too, on its own rig (spec.json cannon_engine / mortar_engine: frame, barrel, wheel.L, wheel.R): the rig's poses
+# stand (the recoil, the hauling's bob, the wreck); the muzzle's blast is an own slot shown on the attack's frame 1, as the cards'.
+R2 = math.sqrt(2.0)
+
+
+def beam(m, a, b, hw, hh, mat, sh=1.0, up=(0.0, 0.0, 1.0), end=None, cap=True):
+    """A squared timber from a to b: half width hw (across), half height hh (toward `up`); end: (hw, hh) at b (a taper)."""
+    e = end or (hw, hh)
+    limb(m, a, b, [(0.0, hw * R2, hh * R2), (1.0, e[0] * R2, e[1] * R2)], 4, mat, None, up=up, ph=math.pi / 4, sh=[sh, sh], cap0=cap, cap1=cap)
+
+
+def gun_barrel(m, d, x0, x1, z, r, mat="bronze", ring="brass"):
+    """A muzzle-loader along +X from the breech's face x0 to the muzzle x1 at height z, r its radius at the breech: cascabel, base ring,
+    two reinforces, the chase, the muzzle's swell; trunnions a third of the way along."""
+    n = sides(d, 10, 7, 5)
+    a, b = (x0, 0.0, z), (x1, 0.0, z)
+    if d == 2:
+        limb(m, a, b, [(0.0, r), (1.0, r * 0.74)], n, mat, "tube", cap0=True, cap1="eye")
+        return
+    prof = [(-0.085, 0.0), (-0.06, r * 0.36), (-0.03, r * 0.3), (0.0, r * 0.88), (0.015, r * 1.1), (0.05, r * 1.1), (0.06, r), (0.4, r * 0.87), (0.41, r * 0.97), (0.45, r * 0.97),
+            (0.46, r * 0.83), (0.9, r * 0.66), (0.93, r * 0.88), (0.985, r * 0.88), (1.0, r * 0.76)]
+    rings = (4, 8, 12)
+    if d == 1:
+        prof = [prof[i] for i in (1, 3, 4, 5, 7, 11, 12, 14)]
+        rings = (2, 6)
+    limb(m, a, b, prof, n, lambda i, j: ring if i in rings else mat, "tube", cap1="eye")
+    xt = x0 + (x1 - x0) * 0.36
+    limb(m, (xt, -r - 0.1, z - 0.03), (xt, r + 0.1, z - 0.03), [(0.0, 0.045), (1.0, 0.045)], sides(d, 6, 4, 3), mat, "trun", cap0=True, cap1=True)
+
+
+def wheel_part(m, d, c, r=0.45, w=0.08, spokes=8):
+    """A spoked wheel about the Y axis at c: an iron tyre on wooden felloes, spokes, a hub."""
+    def pt(ang, rad, y):
+        return (c[0] + rad * math.cos(ang), c[1] + y, c[2] + rad * math.sin(ang))
+    n = sides(d, 12, 8, 6)
+    ri = r - 0.08
+    for k in range(n):
+        a0, a1 = 2.0 * math.pi * k / n, 2.0 * math.pi * (k + 1) / n
+        am = (a0 + a1) / 2
+        m.quad(pt(a0, r, -w / 2), pt(a1, r, -w / 2), pt(a1, r, w / 2), pt(a0, r, w / 2), "gun", "tyre", inside=c)
+        if d == 2:
+            for sy in (-1.0, 1.0):
+                m.tri(pt(0.0, 0.0, sy * w / 2), pt(a0, r, sy * w / 2), pt(a1, r, sy * w / 2), "wood", None, 0.6, face=(0.0, sy, 0.0))
+            continue
+        for sy in (-1.0, 1.0):
+            m.quad(pt(a0, ri, sy * w / 2), pt(a1, ri, sy * w / 2), pt(a1, r, sy * w / 2), pt(a0, r, sy * w / 2), "wood", None, 0.9, face=(0.0, sy, 0.0))
+        m.quad(pt(a0, ri, -w / 2), pt(a1, ri, -w / 2), pt(a1, ri, w / 2), pt(a0, ri, w / 2), "wood", None, 0.65, face=(-math.cos(am), 0.0, -math.sin(am)))
+    if d == 2:
+        return
+    ns = spokes if d == 0 else spokes // 2
+    for k in range(ns):
+        ang = 2.0 * math.pi * (k + 0.5) / ns
+        limb(m, pt(ang, 0.06, 0.0), pt(ang, ri + 0.01, 0.0), [(0.0, 0.03, 0.036), (1.0, 0.024, 0.03)], 4 if d == 0 else 3, "wood", None, up=(0.0, 1.0, 0.0), sh=[0.8, 0.95])
+    limb(m, (c[0], c[1] - 0.12, c[2]), (c[0], c[1] + 0.12, c[2]), [(0.0, 0.055), (0.25, 0.095), (0.75, 0.095), (1.0, 0.055)], 6, lambda i, j: "wood" if i == 1 else "gun", "hub",
+         cap0=True, cap1=True)
+
+
+def blast_local(a, b, r):
+    """The muzzle's flash from a toward b."""
+    m = Mesh()
+    limb(m, a, b, [(0.0, r * 0.3), (0.3, r), (0.7, r * 0.75), (1.0, 0.0)], 6, lambda i, j: "flame" if i == 0 else "ember", "blast")
+    return m
+
+
+def cannon(d):
+    """The field gun: a bronze barrel on a carriage in the faction's paint (two cheeks, a long trail with an iron shoe, a transom), an
+    axle and two spoked wheels with iron tyres. Own slot: "blast"."""
+    parts = {}
+
+    def P(slot):
+        return parts.setdefault(slot, Mesh())
+    f = P("frame")
+    for sg in (1.0, -1.0):
+        beam(f, (-0.38, sg * 0.25, 0.6), (0.78, sg * 0.25, 0.75), 0.05, 0.13, "primary", end=(0.05, 0.1))
+        if d == 0:
+            box(f, (0.23, sg * 0.25, 0.9), 0.2, 0.11, 0.03, "gun")
+    beam(f, (-0.3, 0.0, 0.57), (-1.66, 0.0, 0.12), 0.12, 0.09, "primary", sh=0.92, end=(0.09, 0.07))
+    if d < 2:
+        beam(f, (-1.6, 0.0, 0.14), (-1.74, 0.0, 0.09), 0.1, 0.08, "gun")
+        beam(f, (-0.34, 0.0, 0.62), (0.55, 0.0, 0.67), 0.2, 0.04, "wood", sh=0.85)
+    beam(f, (0.2, -0.62, 0.45), (0.2, 0.62, 0.45), 0.055, 0.055, "wood", sh=0.8)
+    gun_barrel(P("barrel"), d, -0.42, 1.4, 0.9, 0.15)
+    for s, sg in (("L", 1.0), ("R", -1.0)):
+        wheel_part(P("wheel." + s), d, (0.2, sg * 0.685, 0.45))
+    parts.setdefault("blast", Mesh()).take(blast_local((1.42, 0.0, 0.9), (2.35, 0.0, 0.92), 0.3))
+    return _done(parts)
+
+
+def mortar(d):
+    """The siege mortar: a short fat bronze piece steeply elevated on a timber bed with the faction's rails and iron-banded ends. Own
+    slot: "blast"."""
+    parts = {}
+
+    def P(slot):
+        return parts.setdefault(slot, Mesh())
+    f = P("frame")
+    beam(f, (-0.85, 0.0, 0.17), (0.85, 0.0, 0.17), 0.34, 0.15, "wood", sh=0.85)
+    for sg in (1.0, -1.0):
+        beam(f, (-0.92, sg * 0.38, 0.22), (0.92, sg * 0.38, 0.22), 0.055, 0.2, "primary")
+    if d < 2:
+        for x in (-0.8, 0.8):
+            beam(f, (x, -0.45, 0.2), (x, 0.45, 0.2), 0.04, 0.215, "gun")
+    b = P("barrel")
+    n = sides(d, 10, 7, 5)
+    a0, a1 = (0.12, 0.0, 0.46), (0.5, 0.0, 1.06)
+    prof = [(-0.06, 0.0), (0.0, 0.2), (0.1, 0.235), (0.2, 0.205), (0.86, 0.195), (0.9, 0.235), (1.0, 0.22)]
+    limb(b, a0, a1, prof if d == 0 else [prof[i] for i in (1, 2, 4, 5, 6)] if d == 1 else [prof[1], prof[6]], n, lambda i, j: "brass" if d < 2 and prof[i][1] > 0.22 else "bronze",
+         "tube", cap0=d > 0, cap1="eye")
+    if d < 2:
+        limb(b, (0.2, -0.33, 0.56), (0.2, 0.33, 0.56), [(0.0, 0.05), (1.0, 0.05)], sides(d, 6, 4, 3), "bronze", "trun", cap0=True, cap1=True)
+    parts.setdefault("blast", Mesh()).take(blast_local((0.52, 0.0, 1.09), (0.95, 0.0, 1.77), 0.36))
+    return _done(parts)
+
+
+def naval_gun(d):
+    """A ship's demi-cannon landed: a long iron gun on a low timber sledge (two runners, cross pieces and cheeks in the faction's
+    paint), a rope breeching, a few shot beside it. Own slot: "blast"."""
+    parts = {}
+
+    def P(slot):
+        return parts.setdefault(slot, Mesh())
+    f = P("frame")
+    for sg in (1.0, -1.0):
+        beam(f, (-1.3, sg * 0.36, 0.1), (0.9, sg * 0.36, 0.1), 0.07, 0.1, "wood", sh=0.85)
+        beam(f, (0.9, sg * 0.36, 0.1), (1.16, sg * 0.36, 0.2), 0.07, 0.1, "wood", sh=0.85, end=(0.07, 0.05))
+        beam(f, (-0.55, sg * 0.26, 0.55), (0.62, sg * 0.26, 0.62), 0.05, 0.19, "primary", end=(0.05, 0.15))
+        if d < 2:
+            limb(f, (-0.82, sg * 0.1, 0.86), (-0.2, sg * 0.42, 0.26), [(0.0, 0.028), (1.0, 0.028)], 4, "rope", None)
+    for x in (-0.95, 0.6):
+        beam(f, (x, -0.44, 0.25), (x, 0.44, 0.25), 0.07, 0.05, "primary")
+    beam(f, (-0.8, 0.0, 0.34), (0.72, 0.0, 0.38), 0.27, 0.05, "wood", sh=0.8)
+    if d == 0:
+        for x, y in ((-0.3, 0.72), (-0.1, 0.78), (-0.22, 0.9)):
+            limb(f, (x, y, 0.0), (x, y, 0.17), [(0.0, 0.0), (0.5, 0.085), (1.0, 0.0)], 6, "gun", "shot")
+    gun_barrel(P("barrel"), d, -0.78, 1.78, 0.88, 0.175, mat="gun", ring="gun")
+    parts.setdefault("blast", Mesh()).take(blast_local((1.8, 0.0, 0.88), (2.85, 0.0, 0.9), 0.34))
+    return _done(parts)
+
+
 FIGURES = {"musketeers": musketeers, "w_pikemen": w_pikemen, "buccaneers": buccaneers, "rodeleros": rodeleros, "cutlass": cutlass, "marines": marines,
            "grenadiers": grenadiers, "colonial_militia": colonial_militia, "coureurs": coureurs, "native_warriors": native_warriors,
            "native_bowmen": native_bowmen, "canoe_raiders": canoe_raiders, "atlatl": atlatl, "w_slingers": w_slingers, "torch_raiders": torch_raiders,
            "holcan": holcan, "shaman": shaman, "maroons": maroons, "w_crew": w_crew, "boarding_grenadiers": boarding_grenadiers, "sea_captain": sea_captain,
            "privateer": privateer, "missionary": missionary, "lancers": lancers, "pistoleers": pistoleers, "dragoons": dragoons,
-           "mounted_arquebusiers": mounted_arquebusiers}
+           "mounted_arquebusiers": mounted_arquebusiers, "cannon": cannon, "mortar": mortar, "naval_gun": naval_gun}
 OWN_SLOTS = {"musketeers": ["musket", "bayonet"], "w_pikemen": ["pike", "sword"], "buccaneers": ["musket"], "marines": ["musket", "cutlass"],
              "grenadiers": ["grenade", "sword"], "colonial_militia": ["musket"], "coureurs": ["musket"], "boarding_grenadiers": ["grenade"], "lancers": ["lance", "reins"],
-             "pistoleers": ["pistol", "sword", "reins"], "dragoons": ["musket", "reins"], "mounted_arquebusiers": ["musket", "reins"]}
+             "pistoleers": ["pistol", "sword", "reins"], "dragoons": ["musket", "reins"], "mounted_arquebusiers": ["musket", "reins"],
+             "cannon": ["blast"], "mortar": ["blast"], "naval_gun": ["blast"]}
 # The unit's melee twin (figures_v2.json variants): exported as variant 1 of the same mesh and slots.
 TWIN = {"musketeers": "musketeers_bay", "w_pikemen": "w_pikemen_side", "marines": "marines_side", "grenadiers": "grenadiers_side",
         "colonial_militia": "colonial_militia_club", "pistoleers": "pistoleers_side"}
@@ -2209,9 +2350,14 @@ def pose_dragoons(variant, act, i, n, d):
     return out
 
 
+def pose_gun(variant, act, i, n, d):
+    return {"blast": d["barrel"] if act == "attack" and i == 1 else None}
+
+
 POSES = {"musketeers": pose_musketeers, "w_pikemen": pose_w_pikemen, "buccaneers": pose_musketeers, "marines": pose_marines, "grenadiers": pose_grenadiers,
          "colonial_militia": pose_musketeers, "coureurs": pose_musketeers, "holcan": pose_holcan, "boarding_grenadiers": pose_boarders, "lancers": pose_lancers, "pistoleers": pose_pistoleers,
-         "dragoons": pose_dragoons, "mounted_arquebusiers": pose_dragoons}
+         "dragoons": pose_dragoons, "mounted_arquebusiers": pose_dragoons,
+         "cannon": pose_gun, "mortar": pose_gun, "naval_gun": pose_gun}
 
 
 def pose(uid, variant, act, i, n, d):

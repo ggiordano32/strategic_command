@@ -3267,6 +3267,12 @@ own slots in `OWN_SLOTS`, its pick kind in `KIND`, its melee guard in `GUARD`; e
 - **dragoons**: round hat with a plume, the faction's coat with turnbacks and a crossbelt, a short musket across the saddle bow under the right hand (`D_ACROSS`); the attack brings it to
   the shoulder with both hands and fires over the horse's near ear (`D_AIM`), the reins dropped on the neck. 2,022 / 1,069 / 297.
 - **mounted_arquebusiers**: comb morion, buff coat with a sash, the faction's breeches, a full-length arquebus; the dragoons' drill. 2,054 / 1,105 / 299.
+- **The guns (2026-11-20, modelled and packed; the view does not draw an engine's figure yet).** An engine is a figure on its own rig (`cannon_engine`, `mortar_engine`: `frame`, `barrel`,
+  `wheel.L`, `wheel.R`); the rig's poses stand (the recoil, the hauling's bob, the wreck with the barrel thrown off and a wheel down) and the muzzle's blast is an own slot shown on the
+  attack's frame 1, as the cards' (`pose_gun`). Parts: `beam` (a squared timber), `gun_barrel` (cascabel, base ring, two reinforces, chase, muzzle swell, trunnions, a dark bore),
+  `wheel_part` (iron tyre, felloes, spokes, hub), `blast_local`. **cannon**: a bronze barrel on a carriage in the faction's paint (cheeks, a long trail with an iron shoe, a transom, an
+  axle, two spoked wheels), 878 / 519 / 162. **mortar**: a short fat bronze piece on a timber bed with the faction's rails and iron bands, 254 / 196 / 98. **naval_gun**: a long iron gun
+  on a timber sledge with the faction's cheeks and cross pieces, a rope breeching, shot beside it, 530 / 311 / 194.
 - **All 27 sets of the West pack's men and horse are figures** (`west.res`, 2.4 MB). Open: the guns, limbers and carts, the Rome pack (its horse can reuse `horse()`), shadows, and the
   ground mark under a horse (still a man's size).
 
