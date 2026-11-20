@@ -3149,3 +3149,42 @@ and the cost. View and art only; nothing under `sim/`, `campaign/` or `game/net/
   and the cloth check. The slot count is the limit (the texture's width, 3 x slots): a horse with rider is about 40 slots. Every unit's set id rides in the buffer, so the MultiMesh per unit type is the whole mechanism.
 - **Not done.** The 2,000-men far case at 1280 x 720, a phone-class device, the Low-graphics setting (the figures also draw at Low, unmeasured), shadows measured, the 20 px lower
   bound of the near tier tuned against the look.
+
+## 3D figures: the kit (as built, 2026-11-19)
+
+The owner, after the pilot: "I like the model direction. I want to go completely for it. Approved on reworking the musketeers". The pilot's figure was the
+sprite's parts cut down (a flat triangle for a hat, a ball for a head, hands that only came near the musket). The kit is the figure made for the model path, and
+the pattern every other unit follows. The main session's work (models are the main session's); view and art only, nothing under `sim/`, `campaign/` or `game/net/`,
+no hash, golden or pin moved; still behind `--soldiers=model` / `?soldiers=model`.
+
+- **`tools/sprites/fig3d_kit.py`** (new). Geometry half, plain Python (no Blender): a small mesh builder (`Mesh.tri / quad` with a paint, a smoothing group and
+  a per-corner shade; `ring`, `tube`, `limb`, `box`, `place`; the winding fixed by an inside point or a facing direction), the rig's rest joints, and the parts of a
+  coated foot soldier of 1650, each written at three details (0 hero, 1 mid, 2 far): the coat's trunk with a linen falling band and brass buttons, the bandolier
+  round the trunk with its wooden charges, the flared coat skirt with the front corners turned back on the facing colour, the sash with knot and tails, a hanger
+  in its scabbard, a pouch, sleeves with big turned-back cuffs and fists, breeches, stockings with a calf, buckled shoes, a head with a long face, nose, eyes,
+  moustache, pointed beard and hair to the collar, the cocked hat (a low crown, the brim turned up on three sides by `u = (1 - cos 3θ) / 2`, laced at the edge, both
+  faces) with a swept plume, the matchlock (butt, wrist, fore-end, barrel, lock and serpentine) and the plug bayonet. **Normals are smooth across a form and hard at
+  an edge** (summed per smoothing group at a point): the pilot's flat facets are gone. Paints are the kit's `COL` (skin, hair, felt, buff, hose, linen, leather, wood, gun,
+  steel, brass ...) or a class (primary: the coat; secondary: cuffs, turn-backs, sash, hat lace; accent: the plume). **A shade per corner is the painter's wash** (under the
+  skirt 0.4, the jaw, the cuff's inside); the shader now multiplies the faction's colour by the vertex colour so a class part carries it too.
+- **The drill (the pose half, mathutils).** The rig's keyframes were drawn for a 40 px card: the piece hangs on the trunk and the hands only come near it. The figure
+  states where its piece is each frame and where each hand holds it, and the arms are solved (two bones and a pole for the elbow, `ik2`, `set_arm`); the legs, the walk, the
+  kneel and the falls stay the rig's. The musket and the bayonet are **slots of the figure's own** (a slot is only a 3 x 4 a frame; the bayonet's is zero in the base set).
+  Musketeers: port arms standing, walking and kneeling (the piece across the body, muzzle over the left shoulder); firing with the trunk turned 42 degrees, the butt at the
+  right shoulder, the piece levelled, the head down to the stock, the left arm out under the fore-end, a kick on the shot's frame; loading with the butt grounded by the left
+  foot, the right hand to a charge, up over the muzzle and down (the rammer's stroke), then back to the port; the melee set at the charge (levelled at the hip, both hands on
+  it), the thrust along the barrel, the butt stroke with the trunk's swing; the dead man's piece comes to lie flat beside him. The frame counts and what each frame means
+  are the sprites' (attack 1 is the shot), so the shader's pick rules are unchanged.
+- **Three details.** `export_fig3d.py` (`export_kit`, for a unit in `K.FIGURES`; other units keep the pilot's cut-down path) writes three LODs; `figures3d_res.gd` packs
+  `<unit>/near`, `/mid`, `/far` and `meta.lods`; `game/figures3d.gd` shows the hero figure over `HERO_PX` 56 px a man, the far one under `FAR_PX` 26, the mid one between
+  (hysteresis 8 %). Musketeers: **1,299 / 559 / 124 triangles**, 13 slots (11 bones, musket, bayonet), 60 frame rows, `west.res` 95 KB.
+- **The modelling sheet.** `tests/figures3d_model_shot.gd` (needs a window): reads the exporter's JSON before packing, poses it on the CPU by its slot matrices and draws
+  rows of turned copies (a frame each) with the game's figure light approximated; export + sheet is about 3 s, which is the loop the figure was modelled in.
+- **Cost** (this desktop, RTX 3070, 1280 x 720, High, 1,731 musketeers marching and firing; sprites / models): 30 px a man (mid): 5.69 / 5.63 ms a frame, GPU 1.11 / 1.77 ms,
+  1.22 M triangles; 67 px (hero, every man of the type drawn: the MultiMesh is not culled per man): 5.49 / 5.59 ms, GPU 1.03 / 2.81 ms, 2.68 M; 10 px (far): 5.73 / 5.65 ms,
+  GPU 1.20 / 1.46 ms, 0.36 M. The frame is still CPU bound here. **Not measured: a phone or the Intel HD laptop**, where the hero tier with a whole army in the buffer is
+  the number to watch (a cap on the tier by quality is the lever).
+- **Open.** Other units (the kit's parts are written to be reused: 43 foot sets share the rig; mounted men, engines and flags are their own work); the rammer as a part;
+  blending between a fixed pick's frames (the firing and loading poses snap); per-man variety (hair, a hat's tilt); the figures' shadows (`--figures-shadow=1`, off); the
+  ghost behind walls; an outline or a darker rim at the far tier (the cards' black line is what makes them pop at 15 px).
+

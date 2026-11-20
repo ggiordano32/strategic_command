@@ -16,7 +16,11 @@ Writes DIR/<unit>.json, read by tools/sprites/figures3d_res.gd (-> assets/figure
   frames  one row per action frame: nslots x 12 floats, the slot's rest-to-posed 3 x 4 (3 rows of m0 m1 m2 t), sampled from the same
           keyframed actions the sprites are rendered from (build.py keyframe_actions; frame_set + update_dynamic).
 
-Dropped: cords (a bow's string) and a part under MIN_M across (near) is merged away; the cloth check (`pattern`) and the paint's
+A unit of the kit (fig3d_kit.py FIGURES; the musketeers since 2026-11-19, "3D figures: the kit") is not cut down from the sprite's parts: its meshes
+are the kit's own at three details (lods: hero, mid, far; smooth normals, a painted shade in c), its slots the rig's bones it uses plus its own (the
+musket, the bayonet), and each sampled frame goes through the kit's drill (K.pose: the piece's place, the arms solved to hold it) before it is written.
+
+Dropped (the cut-down path): cords (a bow's string) and a part under MIN_M across (near) is merged away; the cloth check (`pattern`) and the paint's
 black-lining / edge highlights are not geometry. Deterministic: no random.
 """
 import json
@@ -30,6 +34,7 @@ import bpy      # noqa: E402
 import bmesh    # noqa: E402
 from mathutils import Matrix, Vector   # noqa: E402
 import build as B   # noqa: E402
+import fig3d_kit as K   # noqa: E402
 
 MIN_M = 0.02          # near: a part smaller than this in its longest side is dropped
 FAR_TRIS = 100
@@ -338,10 +343,58 @@ def export_unit(uid, bay, out):
         print("   %-18s %3d tris  ext %.3f  %s" % (p["name"], len(p["tris"]), p["ext"], p["bone"]))
 
 
+def export_kit(uid, bay, out):
+    """A figure of the kit (fig3d_kit.py): its own meshes at three details, the rig's sampled actions with the kit's drill over them."""
+    exs = [extract(uid, "far")] + ([extract(bay, "far")] if bay else [])
+    builds = [K.build(uid, dd) for dd in (0, 1, 2)]
+    bones = exs[0]["bones"]
+    used = set(sl for b in builds for sl in b)
+    own = [sl for sl in K.OWN_SLOTS.get(uid, []) if sl in used]
+    slots = [bn for bn in bones if bn in used] + own
+    frames = []
+    acts = []
+    for vi, ex in enumerate(exs):
+        base = len(frames)
+        for a in ex["acts"]:
+            acts.append({"variant": vi, "act": a["act"], "first": base + a["first"], "count": a["count"], "fps": a["fps"], "loop": a["loop"]})
+            for i in range(a["count"]):
+                d = {k: m.copy() for k, m in ex["rows"][a["first"] + i][0].items()}
+                extra = K.pose(uid, vi, a["act"], i, a["count"], d)
+                row = []
+                for sname in slots:
+                    M = extra.get(sname) if sname in own else d[sname]
+                    row.extend(mat12(M) if M is not None else [0.0] * 12)
+                frames.append(row)
+    lods = []
+    for b in builds:
+        v, n, c, s, k, m = [], [], [], [], [], []
+        for sname in slots:
+            if sname not in b:
+                continue
+            for p, nr, mat, sh in b[sname].verts():
+                cls = K.CLASS.get(mat, 0)
+                rgb = (1.0, 1.0, 1.0) if cls else K.COL[mat]
+                v.extend([round(x, 4) for x in p])
+                n.extend([round(x, 3) for x in nr])
+                c.extend([round(x * sh, 3) for x in rgb])
+                s.append(slots.index(sname))
+                k.append(cls)
+                m.append(1 if mat in K.METAL else 0)
+        lods.append({"tris": len(s) // 3, "v": v, "n": n, "c": c, "s": s, "k": k, "m": m})
+    ymax = max(lods[0]["v"][2::3])
+    meta = {"unit": uid, "bay": bay or "", "slots": slots, "lods": lods, "acts": acts, "frames": frames, "height": round(ymax, 3), "kit": 1}
+    os.makedirs(out, exist_ok=True)
+    json.dump(meta, open(os.path.join(out, uid + ".json"), "w"), separators=(",", ":"))
+    print("export_fig3d: %s (kit): %s triangles, %d slots, %d frame rows, height %.2f m" % (uid, " / ".join(str(l["tris"]) for l in lods), len(slots), len(frames), ymax))
+
+
 def main():
     a = args()
     for uid in a["units"]:
-        export_unit(uid, a["bay"].get(uid, ""), a["out"])
+        if uid in K.FIGURES:
+            export_kit(uid, a["bay"].get(uid, ""), a["out"])
+        else:
+            export_unit(uid, a["bay"].get(uid, ""), a["out"])
 
 
 main()

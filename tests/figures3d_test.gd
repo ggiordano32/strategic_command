@@ -221,7 +221,7 @@ func _run() -> void:
 	_check(Figures3D.pack_ok() and "musketeers" in Figures3D.unit_keys(), "the pack has the musketeers")
 	var inf: Dictionary = Figures3D.info("musketeers")
 	var trs: Array = inf.get("tris", [0, 0])
-	_check(int(trs[0]) >= 250 and int(trs[0]) <= 560 and int(trs[1]) <= 100, "triangles: near %d (250 to 560), far %d (at most 100)" % [trs[0], trs[1]])
+	_check(trs.size() == 3 and int(trs[0]) >= 900 and int(trs[0]) <= 1400 and int(trs[1]) >= 300 and int(trs[1]) <= 600 and int(trs[2]) <= 130, "triangles: hero %d (900 to 1400), mid %d (300 to 600), far %d (at most 130)" % [trs[0], trs[1], trs[2]])
 	var tex: ImageTexture = inf["tex"]
 	_check(tex.get_image().get_format() == Image.FORMAT_RGBAH, "the bone texture is RGBAH %s" % str(tex.get_size()))
 	var af: PackedFloat32Array = inf["acts"]
@@ -246,7 +246,7 @@ func _run() -> void:
 	_check(hidden.is_empty(), "no card of the musketeers draws (%s)" % str(hidden))
 	v.figures.set_zoom(v.cam_size, 720.0)
 	for k in v.figures.mmis:
-		(v.figures.mmis[k][1 if v.figures.far else 0] as MultiMeshInstance3D).visible = true
+		(v.figures.mmis[k][v.figures.tier] as MultiMeshInstance3D).visible = true
 	await _f(3)
 	var shown: Dictionary = _picks(_shot())
 	_check(not shown.is_empty(), "the figures draw there (%d picks)" % shown.size())
@@ -289,10 +289,13 @@ func _run() -> void:
 	await _setup(true)
 	v = b.view3d
 	v.figures.set_zoom(300.0, 720.0)   # (checked at once: the view's own sync_camera sets the real zoom every frame)
-	_check(v.figures.far and (v.figures.mmis["musketeers"][1] as MultiMeshInstance3D).visible and not (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).visible, "far zoom: the far figure")
-	_check(v.figures.tris_drawn() == 12 * 100, "far: %d triangles drawn for 12 men" % v.figures.tris_drawn())
-	v.figures.set_zoom(20.0, 720.0)
-	_check(not v.figures.far and (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).visible, "near zoom: the full figure (%d triangles for 12 men)" % v.figures.tris_drawn())
+	var ftr: Array = Figures3D.info("musketeers").get("tris", [0, 0, 0])
+	_check(v.figures.far and (v.figures.mmis["musketeers"][2] as MultiMeshInstance3D).visible and not (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).visible, "far zoom: the far figure")
+	_check(v.figures.tris_drawn() == 12 * int(ftr[2]), "far: %d triangles drawn for 12 men" % v.figures.tris_drawn())
+	v.figures.set_zoom(36.0, 720.0)    # (a man 30 px tall: the game's normal zoom)
+	_check(v.figures.tier == 1 and (v.figures.mmis["musketeers"][1] as MultiMeshInstance3D).visible and v.figures.tris_drawn() == 12 * int(ftr[1]), "normal zoom: the mid figure (%d triangles for 12 men)" % v.figures.tris_drawn())
+	v.figures.set_zoom(12.0, 720.0)
+	_check(v.figures.tier == 0 and (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).visible, "near zoom: the hero figure (%d triangles for 12 men)" % v.figures.tris_drawn())
 	# 6. off
 	await _setup(false)
 	var fh = b.view3d.men_mat.get_shader_parameter("fig_hide")

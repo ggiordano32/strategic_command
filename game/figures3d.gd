@@ -8,8 +8,8 @@ extends Node3D
 ## where the vertex stage reads a texture (vtf_ok: the compatible path keeps the cards). The units
 ## whose sprite set the pack holds (today: the musketeers set, sim rows with `sprite_set` 16) draw as models, every other man keeps his card;
 ## the cards of the models' sets are hidden by `fig_hide` in the card shader (soldiers3d.gdshaderinc), the ghost too.
-## LOD by the zoom as the plants (set_zoom from View3D.sync_camera): the full figure (about 400 triangles) near, the far one (100) when a
-## man is under FAR_PX pixels tall on screen.
+## LOD by the zoom as the plants (set_zoom from View3D.sync_camera): the hero figure when a man is over HERO_PX pixels tall on screen, the
+## far one under FAR_PX, the mid one between (the kit's figures, tools/sprites/fig3d_kit.py: about 1,300 / 550 / 120 triangles).
 ## Shadows: off by default (`--figures-shadow=1`, or `shadow_on`): the lamp's shadow of a card is the card's, not the model's, so the model men
 ## cast none unless asked.
 
@@ -22,6 +22,8 @@ const PATH := "res://assets/figures3d/west.res"
 
 ## A man's height on screen (px) under which the far figure draws, and the band either side that holds the tier (no flicker).
 const FAR_PX := 26.0
+## ... and (a pack with three details: the kit's figures) over which the hero figure draws, the mid one between.
+const HERO_PX := 56.0
 const HYST := 0.08
 ## A standing man is this tall (m of ground across the screen's height units: the figure is 1.97 m, seen at the 40 degree elevation).
 const MAN_SCREEN_M := 1.5
@@ -36,11 +38,15 @@ static var _meta := {}
 var view
 var sl
 var mats: Dictionary = {}         # unit key -> ShaderMaterial
-var mmis: Dictionary = {}         # unit key -> [near MultiMeshInstance3D, far MultiMeshInstance3D]
+var mmis: Dictionary = {}         # unit key -> [MultiMeshInstance3D of each detail, near to far]
 var runs: Dictionary = {}         # unit key -> PackedInt32Array [first man, count, ...]
 var counts: Dictionary = {}       # unit key -> instances
 var sets: Dictionary = {}         # unit key -> [base set id, melee set id]
-var far := false                  # the far tier showing
+var tier := 0                     # the detail showing (0 the nearest)
+var tiers := 2                    # details in the pack (2: near, far; 3: hero, mid, far)
+var far: bool:                    # the farthest tier showing
+	get:
+		return tier == tiers - 1
 var men := 0                      # instances in all (one tier draws them)
 var fill_us := 0                  # microseconds the last update took (benchmarks)
 var shadow_on := false
@@ -136,9 +142,11 @@ func setup(p_view, p_sl) -> bool:
 		mat.set_shader_parameter("anim_on", 1.0 if sl.animate else 0.0)
 		mats[key] = mat
 		var pair: Array = []
-		for lod in 2:
+		var surf: Array = e.get("lods", [e["near"], e["far"]])
+		tiers = surf.size()
+		for lod in surf.size():
 			var am := ArrayMesh.new()
-			var sf := int(e["far" if lod == 1 else "near"])
+			var sf := int(surf[lod])
 			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _pack.surface_get_arrays(sf), [], {}, (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT))
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -149,8 +157,8 @@ func setup(p_view, p_sl) -> bool:
 			mi.multimesh = mm
 			mi.material_override = mat
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.name = "fig3d_%s_%s" % [key, "far" if lod == 1 else "near"]
-			mi.visible = lod == 0
+			mi.name = "fig3d_%s_%s" % [key, "far" if lod == surf.size() - 1 else ("near" if lod == 0 else "mid")]
+			mi.visible = lod == tier
 			add_child(mi)
 			pair.append(mi)
 		mmis[key] = pair
@@ -185,7 +193,7 @@ func update(buf: PackedFloat32Array) -> void:
 			for q in range(0, rr.size(), 2):
 				out.append_array(buf.slice(rr[q] * 12, (rr[q] + rr[q + 1]) * 12))
 		_last[key] = out
-		((mmis[key] as Array)[1 if far else 0] as MultiMeshInstance3D).multimesh.buffer = out
+		((mmis[key] as Array)[tier] as MultiMeshInstance3D).multimesh.buffer = out
 	fill_us = Time.get_ticks_usec() - t0
 
 
@@ -194,19 +202,20 @@ func set_zoom(cam_size: float, vp_h: float) -> void:
 	_cam_size = cam_size
 	_vp_h = vp_h
 	var mpx := MAN_SCREEN_M * vp_h / maxf(cam_size, 0.001)
-	var want := far
-	if far and mpx > FAR_PX * (1.0 + HYST):
-		want = false
-	elif not far and mpx < FAR_PX * (1.0 - HYST):
-		want = true
-	if want != far:
-		far = want
+	var th: Array = [HERO_PX, FAR_PX] if tiers == 3 else [FAR_PX]
+	var want := tier
+	while want < tiers - 1 and mpx < float(th[want]) * (1.0 - HYST):
+		want += 1
+	while want > 0 and mpx > float(th[want - 1]) * (1.0 + HYST):
+		want -= 1
+	if want != tier:
+		tier = want
 		for key in mmis:
-			var pair: Array = mmis[key]
-			(pair[0] as MultiMeshInstance3D).visible = not far
-			(pair[1] as MultiMeshInstance3D).visible = far
+			var row: Array = mmis[key]
+			for q in row.size():
+				(row[q] as MultiMeshInstance3D).visible = q == tier
 			if _last.has(key):
-				(pair[1 if far else 0] as MultiMeshInstance3D).multimesh.buffer = _last[key]
+				(row[tier] as MultiMeshInstance3D).multimesh.buffer = _last[key]
 
 
 ## The view's self-check draws the men in a small offscreen viewport (View3D._probe): the figures on that visibility layer meanwhile.
@@ -235,7 +244,7 @@ func set_shadows(on: bool) -> void:
 func tris_drawn() -> int:
 	var t := 0
 	for key in counts:
-		t += int(counts[key]) * int((_meta[key]["tris"] as Array)[1 if far else 0])
+		t += int(counts[key]) * int((_meta[key]["tris"] as Array)[tier])
 	return t
 
 

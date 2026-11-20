@@ -36,6 +36,9 @@ godot --path . --resolution 1280x720 -s tests/anim_pilot_shot.gd -- --out=DIR [-
 # 3D figures, the pilot (2026-11-19; art_pipeline.md "3D figures: the pilot"): the unit as a low-poly rigid-bone model for the game's MultiMesh path
 ~/.local/bin/blender -b --factory-startup -P tools/sprites/export_fig3d.py -- --units musketeers --out DIR   # DIR/<unit>.json (mesh, slots, bone matrices per action frame)
 godot --headless --path . --script res://tools/sprites/figures3d_res.gd -- --frames=DIR   # -> assets/figures3d/west.res ; the game: --soldiers=model
+# 3D figures, the kit (art_pipeline.md "3D figures: the kit"): fig3d_kit.py holds the hand-modelled figures (geometry at three details + the drill: where the piece is, where the hands hold it);
+#   a unit in its FIGURES is exported from it by the same export_fig3d.py call. The modelling sheet (a window; rows of frames, turned copies):
+godot --path . --resolution 1800x1000 -s tests/figures3d_model_shot.gd -- --json=DIR/musketeers.json --out=sheet.png [--lod=0] [--pal=england] [--frames=idle:0,attack:1,1/attack:1] [--yaws=8] [--pitch=35]
 godot --headless --import                # re-import the atlas after a change
 godot --path . --resolution 2400x1350 res://tools/sprites/preview/preview.tscn
 #   -- --shot=/tmp/top.png [--scroll=520]   screenshot and quit

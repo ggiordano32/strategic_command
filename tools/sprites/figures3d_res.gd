@@ -4,7 +4,7 @@ extends SceneTree
 ## position, face normal, COLOR (the part's fixed colour, white for the team classes), CUSTOM0 (x slot, y class 0 fixed / 1 primary /
 ## 2 secondary / 3 accent, z metal), CUSTOM1 (the rest-space position again) and UV / UV2.x (the normal again: the card shader's `world_vertex_coords`
 ## leaves no model-space VERTEX / NORMAL), not indexed; and the metadata
-##   units  unit -> {"near": surface, "far": surface, "tris": [near, far], "slots": n, "acts": PackedFloat32Array(2 variants x 12 actions x 4:
+##   units  unit -> {"lods": [surface, near to far] (two: near, far; three: near, mid, far; "near" / "mid" / "far" name them too), "tris": [a count each], "slots": n, "acts": PackedFloat32Array(2 variants x 12 actions x 4:
 ##          first row, count, fps, loop), "bay": the melee twin's key or "", "height": m, "tex": the unit's bone texture}
 ## Each unit's texture is one small RGBAH image (game/figures3d.gd reads it with texelFetch): x = slot * 3 + row of the slot's 3 x 4 matrix,
 ## y = the action frame's row; each texel (m0 m1 m2 t) of that matrix row.
@@ -35,7 +35,10 @@ func _initialize() -> void:
 			push_error("figures3d: cannot read " + n)
 			continue
 		var e := {"tris": [], "slots": (d["slots"] as Array).size(), "bay": str(d["bay"]), "height": float(d["height"])}
-		for li in 2:
+		var nl: int = (d["lods"] as Array).size()
+		var lod_names: Array = ["near", "far"] if nl == 2 else ["near", "mid", "far"]
+		e["lods"] = []
+		for li in nl:
 			var l: Dictionary = (d["lods"] as Array)[li]
 			var nv: int = (l["s"] as Array).size()
 			var v := PackedVector3Array()
@@ -82,8 +85,9 @@ func _initialize() -> void:
 			arr[Mesh.ARRAY_TEX_UV2] = uv2
 			var s := mesh.get_surface_count()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT))
-			mesh.surface_set_name(s, "%s/%s" % [n, "near" if li == 0 else "far"])
-			e["near" if li == 0 else "far"] = s
+			mesh.surface_set_name(s, "%s/%s" % [n, lod_names[li]])
+			e[lod_names[li]] = s
+			(e["lods"] as Array).append(s)
 			(e["tris"] as Array).append(int(l["tris"]))
 		var acts := PackedFloat32Array()
 		acts.resize(2 * NACT * 4)
@@ -108,7 +112,7 @@ func _initialize() -> void:
 		img.convert(Image.FORMAT_RGBAH)
 		e["tex"] = ImageTexture.create_from_image(img)
 		units[n] = e
-		print("figures3d: %s near %d far %d triangles, %d slots, %d frame rows, texture %dx%d RGBAH" % [n, e["tris"][0], e["tris"][1], ns, rows.size(), ns * 3, rows.size()])
+		print("figures3d: %s %s triangles (near to far), %d slots, %d frame rows, texture %dx%d RGBAH" % [n, str(e["tris"]), ns, rows.size(), ns * 3, rows.size()])
 	mesh.set_meta("units", units)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://assets/figures3d"))
 	var err := ResourceSaver.save(mesh, "res://assets/figures3d/%s.res" % pack, ResourceSaver.FLAG_COMPRESS)

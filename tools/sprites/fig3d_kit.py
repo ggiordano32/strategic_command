@@ -1,0 +1,748 @@
+"""The 3D figures' kit (2026-11-19; docs/design/art_pipeline.md "3D figures: the kit"): hand-modelled low-poly miniatures for the game's
+rigid-bone MultiMesh path, written as geometry in the armature's rest space (+X forward, +Y left, Z up, feet at 0, metres), a part per
+slot (a bone of the humanoid rig, or a slot of the figure's own: the musket, the bayonet). No Blender in the geometry half of this file
+(plain tuples and math); the pose half (`pose`) uses mathutils and is called by export_fig3d.py with the rig's sampled bone matrices.
+
+A figure is built at three details: 0 the hero (seen close), 1 the mid (the game's normal zoom), 2 the far (a whole line).
+Every vertex carries a normal (smooth across a form, hard at an edge: the `g` smoothing group), a paint (a fixed colour of COL, or a
+class: primary / secondary / accent, the faction's) and a shade (the painter's wash: a multiplier on the paint, 1 = none).
+Deterministic: no random.
+"""
+import math
+
+COL = {
+    "skin": (0.93, 0.7, 0.52), "hair": (0.33, 0.2, 0.11), "felt": (0.17, 0.14, 0.13), "buff": (0.7, 0.58, 0.4), "hose": (0.86, 0.84, 0.78),
+    "shoe": (0.2, 0.16, 0.14), "linen": (0.95, 0.93, 0.86), "leather": (0.5, 0.33, 0.19), "wood": (0.46, 0.3, 0.17), "flask": (0.68, 0.5, 0.28),
+    "steel": (0.66, 0.68, 0.72), "gun": (0.36, 0.36, 0.4), "brass": (0.82, 0.64, 0.26), "eye": (0.14, 0.1, 0.09), "scab": (0.24, 0.18, 0.14),
+}
+METAL = ("steel", "gun", "brass")
+CLASS = {"primary": 1, "secondary": 2, "accent": 3}
+
+
+# ---------------------------------------------------------------- vectors
+
+def add(a, b):
+    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def mul(a, s):
+    return (a[0] * s, a[1] * s, a[2] * s)
+
+
+def dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def length(a):
+    return math.sqrt(dot(a, a))
+
+
+def norm(a):
+    l = length(a)
+    return (a[0] / l, a[1] / l, a[2] / l) if l > 1e-12 else (0.0, 0.0, 1.0)
+
+
+def lerp(a, b, t):
+    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
+
+
+def mix(x, y, t):
+    return x + (y - x) * t
+
+
+def centroid(ps):
+    n = float(len(ps))
+    return (sum(p[0] for p in ps) / n, sum(p[1] for p in ps) / n, sum(p[2] for p in ps) / n)
+
+
+# ---------------------------------------------------------------- the mesh
+
+class Mesh:
+    """Triangles with a paint, a smoothing group and a shade per corner. `inside`: a point the face must look away from;
+    `face`: a direction it must look along (either fixes the winding, counter-clockwise from outside)."""
+
+    def __init__(self):
+        self.f = []
+
+    def tri(self, a, b, c, mat, g=None, sh=1.0, inside=None, face=None):
+        n = cross(sub(b, a), sub(c, a))
+        if dot(n, n) < 1e-16:
+            return
+        s = sh if isinstance(sh, (tuple, list)) else (sh, sh, sh)
+        flip = False
+        if inside is not None:
+            flip = dot(n, sub(centroid((a, b, c)), inside)) < 0.0
+        elif face is not None:
+            flip = dot(n, face) < 0.0
+        if flip:
+            self.f.append([a, c, b, mat, g, (s[0], s[2], s[1])])
+        else:
+            self.f.append([a, b, c, mat, g, tuple(s)])
+
+    def quad(self, a, b, c, d, mat, g=None, sh=1.0, inside=None, face=None):
+        s = sh if isinstance(sh, (tuple, list)) else (sh, sh, sh, sh)
+        self.tri(a, b, c, mat, g, (s[0], s[1], s[2]), inside, face)
+        self.tri(a, c, d, mat, g, (s[0], s[2], s[3]), inside, face)
+
+    def take(self, other, fn=None):
+        """Append another mesh, its points through fn (a placement)."""
+        for a, b, c, mat, g, s in other.f:
+            if fn:
+                a, b, c = fn(a), fn(b), fn(c)
+            self.f.append([a, b, c, mat, g, s])
+
+    def verts(self):
+        """[(p, n, mat, shade)] three a triangle; normals summed over a smoothing group's faces at a point (area weighted)."""
+        acc = {}
+        fn = []
+        for a, b, c, mat, g, s in self.f:
+            n = cross(sub(b, a), sub(c, a))
+            fn.append(n)
+            if g is not None:
+                for p in (a, b, c):
+                    k = (g, round(p[0], 4), round(p[1], 4), round(p[2], 4))
+                    acc[k] = add(acc.get(k, (0.0, 0.0, 0.0)), n)
+        out = []
+        for i, (a, b, c, mat, g, s) in enumerate(self.f):
+            for j, p in enumerate((a, b, c)):
+                if g is None:
+                    n = norm(fn[i])
+                else:
+                    n = norm(acc[(g, round(p[0], 4), round(p[1], 4), round(p[2], 4))])
+                out.append((p, n, mat, s[j]))
+        return out
+
+
+def ring(c, rx, ry, n, ph=0.0, u=(1.0, 0.0, 0.0), v=(0.0, 1.0, 0.0)):
+    return [add(c, add(mul(u, rx * math.cos(ph + 2.0 * math.pi * k / n)), mul(v, ry * math.sin(ph + 2.0 * math.pi * k / n)))) for k in range(n)]
+
+
+def tube(m, rings, mat, g, sh=None, skip=None, cap0=False, cap1=False):
+    """Quads between consecutive rings (all the same count). mat: a paint, or f(section, side) -> paint; sh: a shade per ring;
+    skip: f(section, side) -> True leaves the face out; cap0 / cap1: a flat fan closing the first / last ring."""
+    n = len(rings[0])
+    for i in range(len(rings) - 1):
+        r0, r1 = rings[i], rings[i + 1]
+        mid = centroid(r0 + r1)
+        s0 = sh[i] if sh else 1.0
+        s1 = sh[i + 1] if sh else 1.0
+        for j in range(n):
+            if skip and skip(i, j):
+                continue
+            mt = mat(i, j) if callable(mat) else mat
+            m.quad(r0[j], r0[(j + 1) % n], r1[(j + 1) % n], r1[j], mt, g, (s0, s0, s1, s1), inside=mid)
+    for cap, r, other, s, sec in ((cap0, rings[0], rings[1], sh[0] if sh else 1.0, 0), (cap1, rings[-1], rings[-2], sh[-1] if sh else 1.0, len(rings) - 2)):
+        if cap:
+            c = centroid(r)
+            mt = cap if isinstance(cap, str) else (mat(sec, 0) if callable(mat) else mat)
+            for j in range(n):
+                m.tri(c, r[j], r[(j + 1) % n], mt, None, s, inside=centroid(other))
+
+
+def frame(a, b, up=(0.0, 0.0, 1.0)):
+    t = norm(sub(b, a))
+    u = cross(up, t)
+    if dot(u, u) < 1e-8:
+        u = cross((1.0, 0.0, 0.0), t)
+    u = norm(u)
+    return t, u, cross(t, u)
+
+
+def limb(m, a, b, prof, n, mat, g, up=(0.0, 0.0, 1.0), ph=0.0, sh=None, skip=None, cap0=False, cap1=False):
+    """A tube along a -> b: prof rows (f, r) or (f, ru, rv): a ring at a + f (b - a); r 0 is a pole (a rounded end)."""
+    t, u, v = frame(a, b, up)
+    rings = []
+    for row in prof:
+        ru = row[1]
+        rv = row[2] if len(row) > 2 else row[1]
+        rings.append(ring(lerp(a, b, row[0]), ru, rv, n, ph, u, v))
+    tube(m, rings, mat, g, sh, skip, cap0, cap1)
+
+
+def box(m, c, sx, sy, sz, mat, g=None, sh=1.0, top=None):
+    """An axis box about c; top: (sx, sy) of its top face (a taper)."""
+    tx, ty = top if top else (sx, sy)
+    lo = [(c[0] - sx / 2, c[1] - sy / 2, c[2] - sz / 2), (c[0] + sx / 2, c[1] - sy / 2, c[2] - sz / 2),
+          (c[0] + sx / 2, c[1] + sy / 2, c[2] - sz / 2), (c[0] - sx / 2, c[1] + sy / 2, c[2] - sz / 2)]
+    hi = [(c[0] - tx / 2, c[1] - ty / 2, c[2] + sz / 2), (c[0] + tx / 2, c[1] - ty / 2, c[2] + sz / 2),
+          (c[0] + tx / 2, c[1] + ty / 2, c[2] + sz / 2), (c[0] - tx / 2, c[1] + ty / 2, c[2] + sz / 2)]
+    tube(m, [lo, hi], mat, g, [sh, sh], cap0=True, cap1=True)
+
+
+def place(origin, xdir, up=(0.0, 0.0, 1.0)):
+    """A placement: local +X along xdir, local +Z as near `up` as it can be, the local origin at `origin`."""
+    x = norm(xdir)
+    y = cross(up, x)
+    if dot(y, y) < 1e-8:
+        y = cross((0.0, 1.0, 0.0), x)
+    y = norm(y)
+    z = cross(x, y)
+    return lambda p: add(origin, add(mul(x, p[0]), add(mul(y, p[1]), mul(z, p[2]))))
+
+
+# ---------------------------------------------------------------- the rig's rest joints (spec.json rigs.humanoid)
+
+SHOULDER = {"L": (0.0, 0.27, 1.42), "R": (0.0, -0.27, 1.42)}
+ELBOW = {"L": (0.1, 0.31, 1.14), "R": (0.06, -0.31, 1.14)}
+WRIST = {"L": (0.38, 0.28, 1.12), "R": (0.34, -0.29, 1.08)}
+HIP = {"L": (0.0, 0.11, 0.92), "R": (0.0, -0.11, 0.92)}
+KNEE = {"L": (0.02, 0.12, 0.5), "R": (0.02, -0.12, 0.5)}
+ANKLE = {"L": (0.0, 0.12, 0.08), "R": (0.0, -0.12, 0.08)}
+SPINE_BASE = (0.0, 0.0, 1.05)
+NECK = (0.0, 0.0, 1.5)
+
+# the coat's trunk: z, half depth, half width, forward shift
+TORSO = [(1.0, 0.125, 0.18, 0.0), (1.18, 0.14, 0.2, 0.0), (1.34, 0.155, 0.215, 0.012), (1.44, 0.125, 0.225, 0.0), (1.5, 0.07, 0.09, 0.0)]
+
+
+def torso_at(z):
+    for i in range(len(TORSO) - 1):
+        a, b = TORSO[i], TORSO[i + 1]
+        if z <= b[0] or i == len(TORSO) - 2:
+            t = min(max((z - a[0]) / (b[0] - a[0]), 0.0), 1.0)
+            return mix(a[1], b[1], t), mix(a[2], b[2], t), mix(a[3], b[3], t)
+    return TORSO[-1][1:]
+
+
+def sides(d, hero, mid, far):
+    return (hero, mid, far)[d]
+
+
+# ---------------------------------------------------------------- the parts of a coated foot soldier of 1650
+
+def coat_trunk(m, d):
+    n = sides(d, 8, 6, 4)
+    ph = math.pi / n
+    rows = [TORSO, [TORSO[0], TORSO[2], TORSO[3], TORSO[4]], [TORSO[0], TORSO[3], TORSO[4]]][d]
+    rings = [ring((r[3], 0.0, r[0]), r[1], r[2], n, ph) for r in rows]
+    tube(m, rings, "primary", "trunk", sh=[0.88] + [1.0] * (len(rows) - 1), cap1=d == 1)
+    if d < 2:
+        # the falling band: a broad linen collar over the shoulders
+        cr = [ring((0.0, 0.0, 1.452), 0.128, 0.2, n, ph), ring((0.0, 0.0, 1.492), 0.092, 0.125, n, ph), ring((0.0, 0.0, 1.515), 0.07, 0.085, n, ph)]
+        if d == 1:
+            cr = [cr[0], cr[2]]
+        tube(m, cr, "linen", "collar", sh=[0.95, 1.0, 0.9][:len(cr)])
+    if d == 0:
+        # the coat's buttons
+        for z in (1.1, 1.19, 1.28, 1.37):
+            rx, ry, xo = torso_at(z)
+            x = xo + rx * math.cos(math.pi / n) + 0.004
+            m.quad((x, 0.014, z - 0.014), (x, -0.014, z - 0.014), (x, -0.014, z + 0.014), (x, 0.014, z + 0.014), "brass", None, face=(1.0, 0.0, 0.0))
+
+
+def bandolier(m, d):
+    """The belt from the left shoulder to the right hip, round the trunk, and (hero) the wooden charges hung from it in front."""
+    if d == 2:
+        return
+    ns = sides(d, 12, 8, 0)
+    k = 0.44 / 0.36
+    z0 = 1.47 - k * 0.17
+    loop = []
+    for i in range(ns):
+        phi = 2.0 * math.pi * i / ns
+        z = 1.25
+        for _ in range(5):
+            rx, ry, xo = torso_at(z)
+            z = min(max(z0 + k * ry * math.sin(phi), 1.0), 1.47)
+        rx, ry, xo = torso_at(z)
+        p = (xo + rx * math.cos(phi), ry * math.sin(phi), z)
+        nrm = norm((math.cos(phi) / max(rx, 0.01), math.sin(phi) / max(ry, 0.01), 0.25 if z > 1.4 else 0.0))
+        loop.append((p, nrm))
+    w = 0.032
+    edge = []
+    for i in range(ns):
+        p, nrm = loop[i]
+        t = norm(sub(loop[(i + 1) % ns][0], loop[(i - 1) % ns][0]))
+        s = norm(cross(t, nrm))
+        o = add(p, mul(nrm, 0.014))
+        edge.append((add(o, mul(s, w)), add(o, mul(s, -w)), nrm, s))
+    for i in range(ns):
+        a, b = edge[i], edge[(i + 1) % ns]
+        m.quad(a[0], b[0], b[1], a[1], "leather", "band", face=add(a[2], b[2]))
+    if d == 0:
+        for phi_deg in (52, 26, 0, -26, -52):
+            phi = math.radians(phi_deg)
+            z = 1.25
+            for _ in range(5):
+                rx, ry, xo = torso_at(z)
+                z = z0 + k * ry * math.sin(phi)
+            rx, ry, xo = torso_at(z)
+            top = (xo + (rx + 0.03) * math.cos(phi), (ry + 0.03) * math.sin(phi), z - 0.03)
+            limb(m, top, add(top, (0.004, 0.0, -0.1)), [(0.0, 0.024), (1.0, 0.024)], 3, "flask", "chg", up=(1.0, 0.0, 0.0), cap0=True, cap1=True)
+
+
+def coat_skirt(m, d):
+    n = sides(d, 8, 6, 4)
+    ph = math.pi / n
+    rows = [(1.02, 0.13, 0.185, 0.0), (0.86, 0.185, 0.25, -0.012), (0.58, 0.24, 0.305, -0.03)]
+    if d > 0:
+        rows = [rows[0], rows[2]]
+    rings = [ring((r[3], 0.0, r[0]), r[1], r[2], n, ph) for r in rows]
+    last = len(rows) - 2
+    turn = (0, n - 2) if d < 2 else ()
+    tube(m, rings, "primary", "skirt", sh=[1.0] * (len(rows) - 1) + [0.9], skip=lambda i, j: i == last and j in turn)
+    r0, r1 = rings[-2], rings[-1]
+    mid = centroid(r0 + r1)
+    for j in turn:
+        # the coat's front corners turned back on the lining: a triangle of the facing colour at each
+        f, bk = (j, j + 1) if j == 0 else (n - 1, n - 2)
+        m.tri(r0[f], r1[f], r1[bk], "secondary", "skirt", (1.0, 0.9, 0.9), inside=mid)
+        m.tri(r0[f], r1[bk], r0[bk], "primary", "skirt", (1.0, 0.9, 1.0), inside=mid)
+    if d < 2:
+        c = centroid(r1)
+        for j in range(n):
+            m.tri(c, r1[j], r1[(j + 1) % n], "primary", None, 0.4, face=(0.0, 0.0, -1.0))
+
+
+def sash(m, d):
+    if d == 2:
+        return
+    n = sides(d, 8, 6, 4)
+    ph = math.pi / n
+    rs = [ring((0.0, 0.0, 0.975), 0.142, 0.198, n, ph), ring((0.0, 0.0, 1.008), 0.152, 0.208, n, ph), ring((0.0, 0.0, 1.045), 0.142, 0.198, n, ph)]
+    if d == 1:
+        rs = [ring((0.0, 0.0, 0.975), 0.15, 0.206, n, ph), ring((0.0, 0.0, 1.045), 0.148, 0.204, n, ph)]
+    tube(m, rs, "secondary", "sash")
+    if d == 0:
+        # the knot on the left hip and its two tails
+        box(m, (0.02, 0.22, 1.0), 0.07, 0.05, 0.07, "secondary", "knot", top=(0.05, 0.03))
+        for dx, ln in ((0.05, 0.27), (-0.03, 0.21)):
+            a = (0.02 + dx * 0.3, 0.235, 0.98)
+            b = (0.02 + dx, 0.29, 0.98 - ln)
+            limb(m, a, b, [(0.0, 0.022, 0.01), (1.0, 0.036, 0.012)], 4, "secondary", None, up=(0.0, 1.0, 0.0), sh=[0.9, 1.0], cap1=True)
+
+
+def sword(m, d):
+    """The hanger on the left hip: the scabbard slanting down and back, a brass guard, a dark grip."""
+    if d == 2:
+        return
+    hilt = (0.07, 0.25, 1.0)
+    tip = (-0.3, 0.335, 0.5)
+    t, u, v = frame(hilt, tip)
+    limb(m, hilt, tip, [(0.0, 0.03, 0.014), (0.88, 0.022, 0.011), (1.0, 0.0)] if d == 0 else [(0.0, 0.03, 0.014), (1.0, 0.012, 0.008)], 4, "scab", None, cap0=True)
+    g0 = add(hilt, mul(t, -0.02))
+    if d == 0:
+        limb(m, g0, add(g0, mul(t, -0.016)), [(0.0, 0.065, 0.04), (1.0, 0.065, 0.04)], 4, "brass", None, ph=math.pi / 4, cap0=True, cap1=True)
+        limb(m, g0, add(g0, mul(t, -0.15)), [(0.0, 0.018), (0.78, 0.018), (0.8, 0.03), (1.0, 0.02)], 4, "felt", "grip", cap1=True)
+    else:
+        limb(m, g0, add(g0, mul(t, -0.14)), [(0.0, 0.05, 0.03), (1.0, 0.02)], 4, "brass", None, cap0=True, cap1=True)
+
+
+def pouch(m, d):
+    if d > 0:
+        return
+    box(m, (-0.01, -0.24, 0.92), 0.13, 0.06, 0.12, "leather", None, top=(0.12, 0.05))
+    box(m, (-0.01, -0.262, 0.955), 0.135, 0.02, 0.06, "leather", None, sh=0.8)
+
+
+def arm_upper(m, d, s):
+    n = sides(d, 6, 5, 3)
+    a, b = SHOULDER[s], ELBOW[s]
+    if d == 2:
+        limb(m, a, b, [(-0.08, 0.08), (1.02, 0.07)], n, "primary", "arm", up=(1.0, 0.0, 0.0))
+    elif d == 1:
+        limb(m, a, b, [(-0.14, 0.0), (0.0, 0.09), (1.05, 0.078)], n, "primary", "arm", up=(1.0, 0.0, 0.0), cap1=True)
+    else:
+        limb(m, a, b, [(-0.16, 0.0), (-0.08, 0.062), (0.1, 0.094), (1.0, 0.08), (1.1, 0.0)], n, "primary", "arm", up=(1.0, 0.0, 0.0))
+
+
+def arm_fore(m, d, s):
+    n = sides(d, 6, 5, 3)
+    a, b = ELBOW[s], WRIST[s]
+    if d == 2:
+        limb(m, a, b, [(0.0, 0.07), (0.8, 0.062), (1.14, 0.045)], n, lambda i, j: "skin" if i == 1 else "primary", None)
+        return
+    if d == 1:
+        limb(m, a, b, [(-0.06, 0.07), (0.52, 0.07), (0.52, 0.094), (0.8, 0.098)], n, lambda i, j: "secondary" if i >= 1 else "primary", None, cap1=True)
+        limb(m, a, b, [(0.8, 0.045), (0.98, 0.054), (1.16, 0.034)], 4, "skin", "hand", cap1=True)
+        return
+    # the sleeve, then the big turned-back cuff standing proud of it
+    limb(m, a, b, [(-0.1, 0.0), (0.0, 0.078), (0.52, 0.07), (0.52, 0.094), (0.8, 0.1), (0.8, 0.045)], n, lambda i, j: "secondary" if i >= 2 else "primary", "farm",
+         sh=[1.0, 1.0, 0.92, 0.95, 1.0, 0.7])
+    # the fist
+    limb(m, a, b, [(0.8, 0.04), (0.9, 0.054), (1.06, 0.054), (1.16, 0.03)], 5, "skin", "hand", cap1=True)
+
+
+def leg_upper(m, d, s):
+    if d == 2:
+        return
+    n = sides(d, 6, 5, 3)
+    top = (HIP[s][0], HIP[s][1], 0.94)
+    if d == 1:
+        limb(m, top, KNEE[s], [(0.35, 0.105), (1.0, 0.07)], n, "buff", "thigh", up=(1.0, 0.0, 0.0), sh=[0.85, 0.95])
+    else:
+        limb(m, top, KNEE[s], [(0.2, 0.105), (0.86, 0.094), (1.0, 0.066)], n, "buff", "thigh", up=(1.0, 0.0, 0.0), sh=[0.8, 1.0, 0.85])
+
+
+def leg_lower(m, d, s):
+    n = sides(d, 6, 5, 3)
+    a, b = KNEE[s], ANKLE[s]
+    y = a[1]
+    if d == 2:
+        limb(m, a, b, [(-0.3, 0.07), (1.0, 0.05)], n, "hose", "shin", up=(1.0, 0.0, 0.0))
+        tube(m, [[(-0.08, y, 0.09), (-0.08, y + 0.06, 0.0), (-0.08, y - 0.06, 0.0)], [(0.2, y, 0.04), (0.2, y + 0.05, 0.0), (0.2, y - 0.05, 0.0)]], "shoe", None)
+        return
+    if d == 1:
+        limb(m, a, b, [(-0.06, 0.07), (0.3, 0.082), (1.0, 0.052)], n, "hose", "shin", up=(1.0, 0.0, 0.0))
+        box(m, (0.06, y, 0.05), 0.3, 0.12, 0.1, "shoe", None, top=(0.2, 0.09))
+        return
+    limb(m, a, b, [(-0.08, 0.0), (0.0, 0.07), (0.3, 0.084), (0.8, 0.056), (1.0, 0.052)], n, "hose", "shin", up=(1.0, 0.0, 0.0), sh=[1.0, 1.0, 1.0, 0.95, 0.85])
+    rs = []
+    for x, hw, top in ((-0.09, 0.048, 0.085), (0.03, 0.062, 0.115), (0.13, 0.06, 0.07), (0.215, 0.048, 0.045)):
+        rs.append([(x, y + hw, 0.0), (x, y - hw, 0.0), (x, y - hw * 0.8, top), (x, y + hw * 0.8, top)])
+    tube(m, rs, "shoe", "shoe", cap0=True, cap1=True)
+    m.quad((0.075, y + 0.034, 0.098), (0.075, y - 0.034, 0.098), (0.12, y - 0.034, 0.08), (0.12, y + 0.034, 0.08), "brass", None, face=(0.3, 0.0, 1.0))
+
+
+def head(m, d):
+    """The head of a man of 1650: a long face, a nose, a moustache and a pointed beard, the hair to the collar."""
+    if d == 2:
+        tube(m, [ring((0.015, 0.0, 1.5), 0.07, 0.07, 4, math.pi / 4), ring((0.02, 0.0, 1.62), 0.11, 0.1, 4, math.pi / 4), ring((0.01, 0.0, 1.78), 0.1, 0.095, 4, math.pi / 4)],
+             lambda i, j: "skin" if j == 3 else "hair", "head")
+        return
+    n = sides(d, 8, 6, 4)
+    if d == 0:
+        limb(m, (0.0, 0.0, 1.46), (0.005, 0.0, 1.58), [(0.0, 0.06), (1.0, 0.058)], 6, "skin", "neck", up=(1.0, 0.0, 0.0), sh=[0.75, 0.8])
+    rows = [(1.535, 0.03, 0.028, 0.068), (1.585, 0.086, 0.074, 0.03), (1.655, 0.108, 0.096, 0.014), (1.73, 0.106, 0.096, 0.008), (1.795, 0.085, 0.08, 0.0)]
+    hrows = [(1.8, 0.1, 0.095, -0.005), (1.71, 0.125, 0.115, -0.006), (1.6, 0.13, 0.128, -0.022), (1.49, 0.112, 0.135, -0.045)]
+    shs = [0.82, 0.95, 1.0, 0.9, 0.9]
+    hsh = [1.0, 1.0, 0.92, 0.8]
+    if d == 1:
+        rows = [(1.52, 0.045, 0.04, 0.05), rows[1], rows[2], rows[3]]
+        shs = [0.82, 0.95, 1.0, 0.9]
+        hrows = [hrows[0], hrows[2], hrows[3]]
+        hsh = [1.0, 0.95, 0.8]
+    rings = [ring((r[3], 0.0, r[0]), r[1], r[2], n) for r in rows]
+    tube(m, rings, "skin", "head", sh=shs, cap0=True)
+    # the hair: a shell round the back and the sides, open at the face, down to the collar
+    hr = [ring((r[3], 0.0, r[0]), r[1], r[2], n) for r in hrows]
+    front = (0, n - 1)
+    tube(m, hr, "hair", "hair", sh=hsh, skip=lambda i, j: j in front)
+    if d == 0:
+        ins = (0.09, 0.0, 1.67)
+        # the nose
+        tip, top, bl, br, un = (0.158, 0.0, 1.652), (0.118, 0.0, 1.72), (0.116, 0.026, 1.642), (0.116, -0.026, 1.642), (0.12, 0.0, 1.634)
+        m.tri(top, bl, tip, "skin", None, 1.0, inside=ins)
+        m.tri(top, tip, br, "skin", None, 0.94, inside=ins)
+        m.tri(bl, un, tip, "skin", None, 0.72, inside=ins)
+        m.tri(un, br, tip, "skin", None, 0.72, inside=ins)
+        # the eyes: two dark strokes under the brow
+        for sg in (1.0, -1.0):
+            m.quad((0.1185, sg * 0.03, 1.692), (0.109, sg * 0.056, 1.692), (0.108, sg * 0.056, 1.703), (0.1175, sg * 0.03, 1.703), "eye", None, face=(1.0, sg * 0.3, 0.0))
+        # the moustache and the pointed beard
+        m.quad((0.106, 0.052, 1.612), (0.124, 0.0, 1.616), (0.128, 0.0, 1.634), (0.108, 0.05, 1.628), "hair", None, face=(1.0, 0.3, 0.0))
+        m.quad((0.106, -0.052, 1.612), (0.124, 0.0, 1.616), (0.128, 0.0, 1.634), (0.108, -0.05, 1.628), "hair", None, face=(1.0, -0.3, 0.0))
+        bt = (0.112, 0.0, 1.49)
+        for a, b in (((0.105, 0.026, 1.552), (0.105, -0.026, 1.552)), ((0.105, -0.026, 1.552), (0.066, 0.0, 1.535)), ((0.066, 0.0, 1.535), (0.105, 0.026, 1.552))):
+            m.tri(a, b, bt, "hair", None, 0.95, inside=(0.09, 0.0, 1.54))
+    else:
+        m.tri((0.15, 0.0, 1.65), (0.112, 0.034, 1.7), (0.112, -0.034, 1.7), "skin", None, 1.0, face=(1.0, 0.0, 0.4))
+        m.tri((0.15, 0.0, 1.65), (0.112, -0.034, 1.62), (0.112, 0.034, 1.62), "hair", None, 0.9, face=(0.5, 0.0, -1.0))
+
+
+def tricorne(m, d):
+    """The cocked hat: a low round crown, the broad brim turned up on three sides to three points (one to the front), bound with
+    lace, a plume swept back from the left cock."""
+    zc = 1.782
+    cx = -0.01
+    if d == 2:
+        pts = []
+        for k in range(6):
+            th = math.pi * k / 3.0
+            u = (1.0 - math.cos(3.0 * th)) / 2.0
+            r = mix(0.4, 0.17, u)
+            pts.append((cx + r * math.cos(th), r * math.sin(th), mix(1.775, 1.9, u)))
+        top = (cx, 0.0, 1.9)
+        for k in range(6):
+            m.tri(top, pts[k], pts[(k + 1) % 6], "felt", None, 1.0 if k in (0, 5) else 0.85, face=(0.0, 0.0, 1.0))
+        return
+    n = sides(d, 8, 6, 4)
+    # the crown, its band in the facing colour
+    crown = [ring((cx, 0.0, zc), 0.122, 0.118, n), ring((cx, 0.0, zc + 0.03), 0.12, 0.116, n), ring((cx, 0.0, zc + 0.09), 0.108, 0.104, n),
+             ring((cx, 0.0, zc + 0.122), 0.06, 0.058, n)]
+    if d == 1:
+        crown = [crown[0], crown[2], crown[3]]
+        tube(m, crown, "felt", "crown", cap1=True)
+    else:
+        tube(m, crown, lambda i, j: "secondary" if i == 0 else "felt", "crown", cap1=True)
+    N = 12 if d == 0 else 6
+    inner, midr, pre, edge = [], [], [], []
+    for k in range(N):
+        th = 2.0 * math.pi * k / N
+        u = (1.0 - math.cos(3.0 * th)) / 2.0
+        c, s = math.cos(th), math.sin(th)
+        inner.append((cx + 0.118 * c, 0.118 * s, zc + 0.004))
+        rm = mix(0.27, 0.205, u)
+        pm = (cx + rm * c, rm * s, zc - 0.006 + 0.02 * u)
+        re = mix(0.41, 0.18, u)
+        pe = (cx + re * c, re * s, mix(zc - 0.012, zc + 0.125, u))
+        midr.append(pm)
+        edge.append(pe)
+        pre.append(lerp(pm, pe, 0.74))
+    for k in range(N):
+        j = (k + 1) % N
+        # the upper side (the gutter and the inside of the cocks), the lace along its edge
+        m.quad(inner[k], midr[k], midr[j], inner[j], "felt", "brim_t", 0.8)
+        m.quad(midr[k], pre[k], pre[j], midr[j], "felt", "brim_t", (0.8, 1.0, 1.0, 0.8))
+        m.quad(pre[k], edge[k], edge[j], pre[j], "secondary", "brim_t")
+        # the under side (the outside of the cocks)
+        if d == 0:
+            m.quad(midr[j], pre[j], pre[k], midr[k], "felt", "brim_u", 0.9)
+            m.quad(pre[j], edge[j], edge[k], pre[k], "secondary", "brim_u")
+        else:
+            m.quad(midr[j], edge[j], edge[k], midr[k], "felt", "brim_u", 0.9)
+    # the plume: from the left cock, up and back over the crown, the tip drooping
+    pp = [(0.07, 0.15, zc + 0.05), (-0.05, 0.175, zc + 0.19), (-0.2, 0.18, zc + 0.23), (-0.33, 0.165, zc + 0.17), (-0.41, 0.15, zc + 0.07)]
+    wd = [0.03, 0.06, 0.068, 0.055, 0.02]
+    if d == 1:
+        pp = [pp[0], pp[2], pp[4]]
+        wd = [0.035, 0.068, 0.025]
+    rs = []
+    for i, p in enumerate(pp):
+        t = norm(sub(pp[min(i + 1, len(pp) - 1)], pp[max(i - 1, 0)]))
+        side = norm(cross(t, (0.0, 0.0, 1.0)))
+        upv = cross(side, t)
+        w = wd[i]
+        rs.append([add(p, mul(side, w)), add(p, mul(upv, w * 0.45)), add(p, mul(side, -w)), add(p, mul(upv, -w * 0.3))])
+    tube(m, rs, "accent", "plume", sh=[0.85] + [1.0] * (len(pp) - 1), cap1=d == 0)
+
+
+def musket_local(d):
+    """The matchlock in its own frame: the lock at the origin, +X to the muzzle, +Z the barrel's top. Butt at -0.42, muzzle at 1.06."""
+    m = Mesh()
+    if d == 2:
+        tube(m, [[(-0.42, 0.0, -0.13), (-0.42, 0.03, 0.01), (-0.42, -0.03, 0.01)], [(0.0, 0.0, -0.04), (0.0, 0.03, 0.035), (0.0, -0.03, 0.035)],
+                 [(1.06, 0.0, -0.005), (1.06, 0.022, 0.035), (1.06, -0.022, 0.035)]], lambda i, j: "wood" if i == 0 else "gun", None, cap0=True, cap1=True)
+        return m
+
+    def sec(x, zlo, zhi, w):
+        return [(x, w, zlo), (x, -w, zlo), (x, -w, zhi), (x, w, zhi)]
+    # the stock: the butt, the wrist, the fore-end under the barrel
+    st = [sec(-0.42, -0.145, 0.005, 0.025), sec(-0.3, -0.1, 0.012, 0.027), sec(-0.1, -0.04, 0.015, 0.025), sec(0.06, -0.047, 0.012, 0.027), sec(0.72, -0.03, 0.008, 0.021)]
+    if d == 1:
+        st = [st[0], st[2], st[4]]
+    tube(m, st, "wood", "stock", cap0=True, cap1=d == 0)
+    # the barrel
+    nb = 6 if d == 0 else 3
+    limb(m, (-0.08, 0.0, 0.03), (1.06, 0.0, 0.024), [(0.0, 0.025), (1.0, 0.018)], nb, "gun", "barrel", ph=math.pi / 2 if d else 0.0, cap0=d == 0, cap1=True)
+    if d == 0:
+        # the lock plate and the serpentine on the right side, the trigger guard beneath
+        box(m, (0.0, -0.032, -0.005), 0.12, 0.014, 0.05, "steel")
+        m.tri((0.02, -0.04, 0.02), (-0.05, -0.04, 0.08), (-0.035, -0.04, 0.02), "steel", None, face=(0.0, -1.0, 0.0))
+        m.tri((0.02, -0.04, 0.02), (-0.05, -0.04, 0.08), (-0.035, -0.04, 0.02), "steel", None, face=(0.0, 1.0, 0.0))
+    return m
+
+
+def bayonet_local(d):
+    """The plug bayonet in the musket's frame: a wooden grip in the muzzle, a long blade."""
+    m = Mesh()
+    if d == 2:
+        return m
+    if d == 0:
+        limb(m, (1.03, 0.0, 0.024), (1.16, 0.0, 0.024), [(0.0, 0.021), (1.0, 0.026)], 4, "wood", None, cap1=True)
+    limb(m, (1.16 if d == 0 else 1.04, 0.0, 0.024), (1.6, 0.0, 0.026), [(0.0, 0.03, 0.009), (0.75, 0.022, 0.007), (1.0, 0.0)] if d == 0 else [(0.0, 0.03, 0.012), (1.0, 0.0)],
+         4 if d == 0 else 3, "steel", None, up=(0.0, 0.0, 1.0), cap0=True)
+    return m
+
+
+# ---------------------------------------------------------------- the figures
+
+def musketeers(d):
+    """{slot: mesh}: the slot a bone of the rig, or the figure's own ("musket", "bayonet": pose() says where they are each frame)."""
+    parts = {}
+
+    def P(slot):
+        return parts.setdefault(slot, Mesh())
+    coat_trunk(P("spine"), d)
+    bandolier(P("spine"), d)
+    coat_skirt(P("hips"), d)
+    sash(P("hips"), d)
+    sword(P("hips"), d)
+    pouch(P("hips"), d)
+    head(P("head"), d)
+    tricorne(P("head"), d)
+    for s in ("L", "R"):
+        arm_upper(P("upper_arm." + s), d, s)
+        arm_fore(P("forearm." + s), d, s)
+        leg_upper(P("thigh." + s), d, s)
+        leg_lower(P("shin." + s), d, s)
+    P("musket").take(musket_local(d))
+    P("bayonet").take(bayonet_local(d))
+    return {k: v for k, v in parts.items() if v.f}
+
+
+FIGURES = {"musketeers": musketeers}
+OWN_SLOTS = {"musketeers": ["musket", "bayonet"]}
+
+
+def build(uid, d):
+    return FIGURES[uid](d)
+
+
+# ---------------------------------------------------------------- the pose half (mathutils; called by export_fig3d.py)
+# The rig's keyframed actions (build.py) were drawn for a 40 px card: the piece hangs on the trunk and the hands only come near it.
+# A model seen close needs the hands ON the piece, so the figure states its drill here: where the piece is each frame (in the posed
+# trunk's space, the hips' or between two of those), where each hand holds it, and (for the firing and the loading) the trunk's and the
+# head's own turn; the arms are then solved (two bones, a pole for the elbow) and the legs, the walk and the falls stay the rig's.
+
+def _M():
+    import mathutils
+    return mathutils
+
+
+def rot_about(pivot, eul):
+    mu = _M()
+    R = mu.Euler([math.radians(x) for x in eul], "XYZ").to_matrix().to_4x4()
+    return mu.Matrix.Translation(pivot) @ R @ mu.Matrix.Translation([-x for x in pivot])
+
+
+def place_m(origin, xdir, up):
+    mu = _M()
+    x = mu.Vector(xdir).normalized()
+    y = mu.Vector(up).cross(x)
+    if y.length < 1e-4:
+        y = mu.Vector((0.0, 1.0, 0.0)).cross(x)
+    y.normalize()
+    z = x.cross(y)
+    M = mu.Matrix.Identity(4)
+    for r in range(3):
+        M[r][0], M[r][1], M[r][2], M[r][3] = x[r], y[r], z[r], origin[r]
+    return M
+
+
+def ik2(S, T, l1, l2, pole):
+    """Two bones from S toward T: the elbow and the wrist (the wrist short of T if it is out of reach)."""
+    dv = T - S
+    dist = min(max(dv.length, abs(l1 - l2) + 1e-3), (l1 + l2) * 0.999)
+    dn = dv.normalized()
+    a = (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)
+    h = math.sqrt(max(l1 * l1 - a * a, 0.0))
+    p = pole - dn * pole.dot(dn)
+    if p.length < 1e-5:
+        p = _M().Vector((0.0, 0.0, -1.0))
+    p.normalize()
+    E = S + dn * a + p * h
+    W = E + (S + dn * dist - E).normalized() * l2
+    return E, W
+
+
+def bone_m(rest_head, rest_tail, head, tail, base):
+    """The rest-to-posed matrix of a bone drawn from rest_head -> rest_tail now lying head -> tail; `base` (3x3) is the turn it
+    starts from (its parent's), so its roll follows the parent."""
+    mu = _M()
+    r0 = (base @ (mu.Vector(rest_tail) - mu.Vector(rest_head))).normalized()
+    r1 = (tail - head).normalized()
+    R = (r0.rotation_difference(r1).to_matrix() @ base)
+    return mu.Matrix.Translation(head) @ R.to_4x4() @ mu.Matrix.Translation(-mu.Vector(rest_head)), R
+
+
+def set_trunk(d, eul, head_eul=None):
+    """The trunk turned by `eul` from the hips (the rig's own trunk keys dropped); the head carried with it, or given its own turn."""
+    old = d["spine"].copy()
+    d["spine"] = d["hips"] @ rot_about(SPINE_BASE, eul)
+    if head_eul is None:
+        d["head"] = d["spine"] @ old.inverted() @ d["head"]
+    else:
+        d["head"] = d["spine"] @ rot_about(NECK, head_eul)
+
+
+def set_arm(d, s, T, pole):
+    mu = _M()
+    base = d["spine"].to_3x3()
+    S = d["spine"] @ mu.Vector(SHOULDER[s])
+    l1 = (mu.Vector(ELBOW[s]) - mu.Vector(SHOULDER[s])).length
+    l2 = (mu.Vector(WRIST[s]) - mu.Vector(ELBOW[s])).length
+    E, W = ik2(S, T, l1, l2, base @ mu.Vector(pole))
+    d["upper_arm." + s], R = bone_m(SHOULDER[s], ELBOW[s], S, E, base)
+    d["forearm." + s], _ = bone_m(ELBOW[s], WRIST[s], E, W, R)
+    if "weapon." + s in d:
+        d["weapon." + s] = d["forearm." + s]
+
+
+# the musketeer's drill: (space, lock's point, the barrel's direction, the lock's up)
+M_PORT = ("spine", (0.2, -0.1, 1.1), (0.16, 0.52, 0.84), (1.0, 0.0, 0.0))
+M_AIM = ("hips", (0.37, -0.135, 1.495), (1.0, 0.03, 0.0), (0.0, 0.0, 1.0))
+M_LOAD = ("hips", (0.21, 0.165, 0.47), (0.2, -0.09, 1.0), (1.0, 0.0, 0.0))
+M_CHARGE = ("spine", (0.22, -0.17, 1.06), (1.0, 0.14, 0.1), (0.0, 0.0, 1.0))
+HOLD_R = (-0.09, 0.0, -0.03)
+HOLD_L = (0.36, 0.0, -0.02)
+POLE = {"L": (-0.3, 0.5, -1.0), "R": (-0.3, -0.5, -1.0)}
+
+
+def _gun(d, spec, back=0.0, lift=0.0, mixto=None, t=0.0):
+    mu = _M()
+
+    def world(sp):
+        S = d[sp[0]]
+        return S @ mu.Vector(sp[1]), (S.to_3x3() @ mu.Vector(sp[2])).normalized(), (S.to_3x3() @ mu.Vector(sp[3])).normalized()
+    G, D, U = world(spec)
+    if mixto:
+        G2, D2, U2 = world(mixto)
+        G, D, U = G.lerp(G2, t), D.lerp(D2, t).normalized(), U.lerp(U2, t).normalized()
+    D = (D + mu.Vector((0.0, 0.0, lift))).normalized()
+    return place_m(G - D * back, D, U)
+
+
+def pose_musketeers(variant, act, i, n, d):
+    mu = _M()
+    V = mu.Vector
+    out = {"musket": None, "bayonet": None}
+    falling = act in ("death", "fall")
+    hands = {"L": HOLD_L, "R": HOLD_R}
+    poles = dict(POLE)
+    free_r = None
+    if variant == 1:
+        back = [0.12, -0.2, -0.26, -0.04][i] if act == "attack" else 0.0
+        Mg = _gun(d, M_CHARGE, back=back)
+        hands["L"] = (0.3, 0.0, -0.03)
+    elif act == "attack":
+        set_trunk(d, [(0, 4, -42), (0, -3, -42), (0, 0, -42), (0, 3, -42)][i], [(9, 5, 38), (7, -2, 38), (8, 2, 38), (9, 4, 38)][i])
+        Mg = _gun(d, M_AIM, back=[0.0, 0.06, 0.03, 0.0][i], lift=[0.0, 0.1, 0.05, -0.01][i])
+        hands["L"] = (0.3, 0.0, -0.035)
+        poles["R"] = (-0.2, -1.0, -0.25)
+        poles["L"] = (0.0, 0.25, -1.0)
+    elif act == "attack2":
+        set_trunk(d, [(0, 8, 6), (0, 4, 12), (0, 12, 12), (0, 5, -4)][i], [(0, 16, 6), (0, 4, 0), (0, 14, 0), (0, 8, 8)][i])
+        Mg = _gun(d, M_LOAD, mixto=M_PORT, t=[0.0, 0.0, 0.0, 0.55][i])
+        hands["L"] = (0.58, 0.0, 0.0)
+        if i == 0:
+            free_r = d["spine"] @ V((0.19, -0.03, 1.27))        # the hand to a charge on the bandolier
+        elif i == 1:
+            free_r = Mg @ V((1.3, 0.0, 0.03))                   # the rammer drawn, over the muzzle
+        elif i == 2:
+            free_r = Mg @ V((1.1, 0.0, 0.03))                    # driven down
+    else:
+        Mg = _gun(d, M_PORT)
+    if falling:
+        # the piece goes down with the man and comes to lie flat
+        t = i / max(n - 1, 1)
+        G = Mg.to_translation()
+        D = (Mg.to_3x3() @ V((1.0, 0.0, 0.0)))
+        D = V((D.x, D.y, D.z * (1.0 - t))).normalized()
+        G = V((G.x, G.y, G.z * (1.0 - t) + 0.05 * t))
+        Mg = place_m(G, D, (0.0, 0.0, 1.0))
+    else:
+        for s in ("L", "R"):
+            T = Mg @ V(hands[s])
+            if s == "R" and free_r is not None:
+                T = free_r
+            set_arm(d, s, T, poles[s])
+    out["musket"] = Mg
+    out["bayonet"] = Mg if variant == 1 else None
+    return out
+
+
+POSES = {"musketeers": pose_musketeers}
+
+
+def pose(uid, variant, act, i, n, d):
+    """d: {bone: 4x4 rest-to-posed} (changed in place); returns {own slot: 4x4, or None while it does not show}."""
+    return POSES[uid](variant, act, i, n, d)

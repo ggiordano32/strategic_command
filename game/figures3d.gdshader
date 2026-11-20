@@ -344,7 +344,7 @@ void fragment() {
 	vec3 col = v_albedo;
 	int ci = int(v_cls + 0.5);
 	if (ci > 0) {
-		col = texelFetch(pal_tex, ivec2(ci - 1, int(v_pal + 0.5)), 0).rgb;
+		col = texelFetch(pal_tex, ivec2(ci - 1, int(v_pal + 0.5)), 0).rgb * v_albedo;   // (the vertex colour of a class part is its painted shade)
 	}
 	col = col * v_tint.a + v_tint.rgb;
 	vec3 N = normalize(w_nrm);
