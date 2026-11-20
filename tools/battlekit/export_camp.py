@@ -306,7 +306,6 @@ def ridge_tent(m, L, W, H, wall, reg, trim=None, trim_mask=N_, door="dark", guy=
         for e in (1, -1):
             for s in (1, -1):
                 m.bar((e * hl, wall, s * hw), (e * (hl + 0.25), 0.0, s * (hw + 0.9)), 0.025, "rope", sides=3)
-                m.bar((e * (hl + 0.25), 0, s * (hw + 0.9)), (e * (hl + 0.25), 0.22, s * (hw + 0.95)), 0.05, "wood", sides=3)
             m.bar((e * hl, H, 0), (e * (hl + 1.3), 0, 0), 0.025, "rope", sides=3)
 
 
@@ -321,7 +320,7 @@ def round_tent(m, R, wall, H, reg, n=10, trim=None, trim_mask=N_, top="gold", st
     a = math.pi / n
     quad(m, [(R * math.cos(a) + 0.02, 0, R * math.sin(a) * 0.7), (R * math.cos(a) + 0.02, 0, -R * math.sin(a) * 0.7),
              (R * math.cos(a) + 0.02, wall * 0.95, -R * math.sin(a) * 0.5), (R * math.cos(a) + 0.02, wall * 0.95, R * math.sin(a) * 0.5)], "dark")
-    for k in range(n):
+    for k in range(0, n, 2):
         t = 2 * math.pi * (k + 0.5) / n
         m.bar((R * math.cos(t), wall, R * math.sin(t)), ((R + 1.0) * math.cos(t), 0, (R + 1.0) * math.sin(t)), 0.025, "rope", sides=3)
 
@@ -368,7 +367,7 @@ def cask(m, at, r, h, lying=False, yaw=0.0):
     m.bar(mid, b, r * 2.0, "cask", sides=8, w1=r * 1.64)
 
 
-def firepit(m, at=(0, 0, 0), r=0.55, fh=0.9, stones=9):
+def firepit(m, at=(0, 0, 0), r=0.55, fh=0.9, stones=7):
     x, y, z = at
     lathe(m, (x, y + 0.01, z), [(r * 1.5, 0.0), (r * 0.9, 0.02), (0.0, 0.03)], 10, "ash")
     rng = np.random.default_rng(5)
@@ -812,7 +811,7 @@ def b_lantern_post(m):
 def b_woodpile(m):
     for r in range(3):
         for k in range(4 - r):
-            m.bar((-0.8, 0.13 + r * 0.24, -0.45 + (k + r * 0.5) * 0.3), (0.8, 0.13 + r * 0.24, -0.45 + (k + r * 0.5) * 0.3), 0.26, "bark", sides=6)
+            m.bar((-0.8, 0.13 + r * 0.24, -0.45 + (k + r * 0.5) * 0.3), (0.8, 0.13 + r * 0.24, -0.45 + (k + r * 0.5) * 0.3), 0.26, "bark", sides=4)
     m.bar((1.15, 0, 0.3), (1.2, 0.5, 0.3), 0.4, "bark", sides=6)   # the chopping block and the axe
     m.bar((1.2, 0.5, 0.3), (1.45, 1.1, 0.1), 0.045, "wood", sides=3)
     m.box((1.25, 0.56, 0.28), (0.2, 0.1, 0.05), "iron")
@@ -1509,6 +1508,334 @@ def b_siege_horse(m):           # a draught horse in its collar, standing at the
     m.bar((0.56, 1.36, 0), (0.6, 1.4, 0), 0.8, "gold", sides=8)
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# gates, their lintels and the lived-in dressing (2026-11-20; docs/design/art_pipeline.md "The lived-in camp"). A gate leaf is modelled once:
+# its hinge at the origin, the leaf along +x (LEAF_L), y up, the outer face +z; the view places two, turns them about their hinges
+# (shut, swung inward, fallen) and scales x to the opening. A lintel / watch platform spans the opening (LEN_GATE along x, its outer face +z).
+LEAF_L = 5.0
+LEAF_H = 2.4
+LEN_GATE = 10.0
+
+
+def _boards(m, regs, n, L=LEAF_L, H=LEAF_H, t=0.14, seed=31, tx=1.0, jit=0.1, y0=0.04):
+    """Upright planks side by side across the leaf, each a little taller or shorter than the next."""
+    rng = np.random.default_rng(seed)
+    for k in range(n):
+        w = L / n - 0.03
+        h = H + rng.uniform(-jit, jit * 0.5)
+        m.box((L * (k + 0.5) / n, y0 + h / 2, 0), (w, h, t), regs[k % len(regs)], tx=tx)
+
+
+def _studs(m, xs, ys, z, reg="iron", r=0.07):
+    for x in xs:
+        for y in ys:
+            lathe(m, (x, y, z), [(r, 0.0), (r * 0.9, 0.03), (0.0, 0.06)], 5, reg)
+
+
+def b_leaf_rome(m):             # planked, braced, strapped with iron: the legion's gate
+    _boards(m, ["wood", "wood"], 9, tx=0.55, seed=31)
+    for y in (0.55, 1.85):
+        m.box((LEAF_L / 2, y, 0.11), (LEAF_L, 0.24, 0.09), "wood_dk")
+        m.box((LEAF_L / 2, y, -0.11), (LEAF_L, 0.2, 0.08), "wood_dk")
+        m.box((1.0, y + 0.0, 0.165), (2.0, 0.12, 0.04), "iron", taper=0.8, tx=0.9)       # the hinge strap, tapering
+        _studs(m, (0.35, 1.7, 3.1, 4.5), (y,), 0.185)
+    m.bar((0.2, 0.55, 0.17), (LEAF_L - 0.2, 1.85, 0.17), 0.13, "wood_dk", sides=4)
+    m.bar((0.2, 0.55, -0.17), (LEAF_L - 0.2, 1.85, -0.17), 0.12, "wood_dk", sides=4)
+    lathe(m, (LEAF_L - 0.45, 1.2, 0.17), [(0.12, 0), (0.15, 0.04), (0.0, 0.1)], 6, "gold")   # a bronze boss at the meeting stile
+    lathe(m, (LEAF_L - 0.6, 0.95, 0.16), [(0.06, 0), (0.1, 0.06), (0.0, 0.1)], 5, "iron")
+
+
+def _leaf_painted(m, seed, punic):
+    _boards(m, ["wood", "wood"], 8, tx=0.6, seed=seed)
+    for y in (0.5, 1.9):
+        m.box((LEAF_L / 2, y, 0.11), (LEAF_L, 0.2, 0.09), "wood_dk")
+        m.box((LEAF_L / 2, y, -0.11), (LEAF_L, 0.18, 0.08), "wood_dk")
+    m.box((LEAF_L / 2, 1.2, 0.095), (LEAF_L - 0.1, 0.46, 0.05), "mask", F)                 # the painted band in the army's colour
+    m.box((LEAF_L / 2, 1.2 + 0.31, 0.1), (LEAF_L - 0.1, 0.05, 0.04), "gold")
+    m.box((LEAF_L / 2, 1.2 - 0.31, 0.1), (LEAF_L - 0.1, 0.05, 0.04), "gold")
+    m.bar((0.25, 0.5, 0.15), (LEAF_L - 0.25, 1.9, 0.15), 0.12, "wood_dk", sides=4)
+    if punic:
+        for k in (0.3, 0.7):   # two bronze discs and a studded rim
+            lathe(m, (LEAF_L * k, 1.2, 0.13), [(0.0, 0.0), (0.3, 0.02), (0.34, 0.07), (0.0, 0.1)], 8, "gold")
+        _studs(m, (0.5, 1.3, 2.5, 3.7, 4.5), (0.5, 1.9), 0.17, "gold", 0.06)
+    else:
+        for k in (0.5,):
+            lathe(m, (LEAF_L * k, 1.2, 0.13), [(0.0, 0.0), (0.36, 0.02), (0.4, 0.07), (0.0, 0.12)], 8, "shield", F)
+        _studs(m, (0.5, 4.5), (0.5, 1.9), 0.17, "iron", 0.06)
+
+
+def b_leaf_hellene(m):          # planked, a painted band across both leaves, a round boss
+    _leaf_painted(m, 32, False)
+
+
+def b_leaf_punic(m):            # the same, with two bronze discs and gilt studs
+    _leaf_painted(m, 33, True)
+
+
+def b_leaf_tribal(m):           # a wattle hurdle on a frame of poles, lashed
+    for x in (0.12, LEAF_L / 2, LEAF_L - 0.12):
+        m.bar((x, 0.0, 0), (x, LEAF_H + 0.15, 0), 0.2, "bark", sides=5, w1=0.15)
+    for y in (0.2, 1.2, 2.2):
+        m.bar((0.0, y, 0.0), (LEAF_L, y, 0.0), 0.12, "bark", sides=4)
+    for y0, y1 in ((0.2, 1.2), (1.2, 2.2)):
+        quad(m, [(0.1, y0, 0.06), (LEAF_L - 0.1, y0, 0.06), (LEAF_L - 0.1, y1, 0.06), (0.1, y1, 0.06)], "wicker", both=True,
+             uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    m.bar((0.2, 0.25, 0.1), (LEAF_L - 0.2, 2.15, 0.1), 0.1, "bark", sides=4)
+    for x in (0.12, LEAF_L / 2, LEAF_L - 0.12):
+        for y in (0.2, 1.2, 2.2):
+            lathe(m, (x, y, 0), [(0.15, -0.06), (0.17, 0.0), (0.15, 0.06)], 5, "rope")
+    stake(m, (LEAF_L - 0.12, LEAF_H + 0.1, 0), (LEAF_L - 0.12, LEAF_H + 0.55, 0), 0.1, "bark", 0.3)
+    lathe(m, (LEAF_L * 0.5, 2.5, 0.0), [(0.0, -0.1), (0.14, 0.0), (0.13, 0.12), (0.0, 0.22)], 6, "bone")   # a skull on the middle pole
+    m.box((LEAF_L * 0.5 + 0.06, 2.55, 0.1), (0.04, 0.05, 0.04), "dark")
+    m.box((LEAF_L * 0.5 - 0.06, 2.55, 0.1), (0.04, 0.05, 0.04), "dark")
+
+
+def b_leaf_euro(m):             # a barred field gate with a chevaux-de-frise look: pointed stakes angled out from the top beam
+    for y in (0.35, 1.2, 2.05):
+        m.box((LEAF_L / 2, y, 0.0), (LEAF_L, 0.2, 0.16), "wood")
+    for k in range(13):
+        x = 0.12 + (LEAF_L - 0.24) * k / 12
+        m.box((x, 1.2, 0.0), (0.13, 2.0, 0.12), "wood" if k % 4 else "wood_dk")
+    m.bar((0.1, 0.35, 0.1), (LEAF_L - 0.1, 2.05, 0.1), 0.13, "wood_dk", sides=4)
+    m.bar((0.1, 2.05, -0.1), (LEAF_L - 0.1, 0.35, -0.1), 0.11, "wood_dk", sides=4)
+    for k in range(7):     # the stakes through the top rail, pointing out and up
+        x = 0.25 + (LEAF_L - 0.5) * k / 6
+        stake(m, (x, 1.85, -0.2), (x + 0.05, 2.7, 0.55), 0.09, "wood_dk", 0.3)
+    m.box((LEAF_L / 2, 2.05, 0.1), (LEAF_L, 0.07, 0.03), "mask", F)
+    for y in (0.35, 2.05):   # iron hinge straps
+        m.box((0.7, y, 0.1), (1.4, 0.1, 0.04), "iron", taper=0.8, tx=0.9)
+    lathe(m, (LEAF_L - 0.1, 1.2, 0.12), [(0.05, 0), (0.07, 0.15), (0.0, 0.18)], 5, "iron")   # the latch
+
+
+def b_leaf_pirate(m):           # ship's timbers lashed across spars, a chain and a hook
+    rng = np.random.default_rng(34)
+    for k in range(6):
+        y = 0.2 + k * 0.4
+        x0 = rng.uniform(0.0, 0.25)
+        x1 = LEAF_L - rng.uniform(0.0, 0.25)
+        m.box(((x0 + x1) / 2, y, 0.0), (x1 - x0, 0.37, 0.14), "wood_dk" if k % 2 else "wood")
+    for x in (0.35, LEAF_L - 0.35):
+        m.bar((x, 0.0, 0.14), (x + 0.05, LEAF_H + 0.12, 0.14), 0.2, "wood_dk", sides=5, w1=0.15)
+    m.bar((0.3, 0.3, 0.2), (LEAF_L - 0.3, 2.1, 0.2), 0.14, "wood_dk", sides=4)
+    for y in (0.5, 1.8):
+        m.bar((0.0, y, 0.25), (LEAF_L, y + 0.05, 0.25), 0.05, "iron", sides=3)
+    _studs(m, (0.35, LEAF_L - 0.35), (0.5, 1.2, 1.9), 0.27, "iron", 0.07)
+    m.chain([(LEAF_L - 0.6, 1.9, 0.25), (LEAF_L - 0.55, 1.55, 0.27), (LEAF_L - 0.62, 1.2, 0.25), (LEAF_L - 0.5, 0.95, 0.27)], 0.07, "iron", sides=3)
+    lathe(m, (LEAF_L * 0.5, 1.2, 0.22), [(0.0, 0.0), (0.2, 0.0), (0.2, 0.05), (0.0, 0.07)], 7, "black")      # a painted blot, the mark of the brethren
+    lathe(m, (LEAF_L * 0.5, 1.2, 0.27), [(0.0, 0.0), (0.12, 0.0), (0.12, 0.02), (0.0, 0.03)], 7, "bone")
+
+
+def b_leaf_native(m):           # lashed poles side by side, ringed in red and white, two rope bindings
+    rng = np.random.default_rng(35)
+    n = 11
+    for k in range(n):
+        x = LEAF_L * (k + 0.5) / n
+        h = LEAF_H + rng.uniform(-0.2, 0.25)
+        stake(m, (x, 0, rng.uniform(-0.03, 0.03)), (x + rng.uniform(-0.03, 0.03), h, rng.uniform(-0.03, 0.03)), 0.34, "bark", 0.34)
+    for y in (0.6, 1.6):
+        m.bar((0.0, y, 0.2), (LEAF_L, y, 0.2), 0.1, "rope", sides=4)
+        m.bar((0.0, y, -0.2), (LEAF_L, y, -0.2), 0.09, "wood_dk", sides=4)
+    for k, reg in ((3, "red"), (5, "white"), (7, "red")):
+        x = LEAF_L * (k + 0.5) / n
+        lathe(m, (x, 1.15, 0), [(0.19, 0), (0.2, 0.18)], 7, reg)
+    m.bar((0.1, 0.5, 0.26), (LEAF_L - 0.1, 1.9, 0.26), 0.1, "bark", sides=4)
+
+
+def b_leaf_burnt(m):            # a gate leaf burnt: charred boards, most of them short, one tall stump
+    rng = np.random.default_rng(36)
+    n = 9
+    for k in range(n):
+        w = LEAF_L / n - 0.03
+        h = rng.uniform(0.3, 1.6) if k % 3 else rng.uniform(1.8, 2.3)
+        m.box((LEAF_L * (k + 0.5) / n, 0.04 + h / 2, 0), (w, h, 0.13), "char", tx=0.5)
+    m.box((LEAF_L / 2, 0.45, 0.1), (LEAF_L, 0.2, 0.08), "char")
+    for k in range(5):
+        x = rng.uniform(0.4, LEAF_L - 0.4)
+        lathe(m, (x, 0.02, rng.uniform(-0.5, 0.5)), [(0.0, 0.0), (rng.uniform(0.3, 0.5), 0.0), (0.0, 0.03)], 6, "ash")
+
+
+def b_gate_wreck(m):            # the opening's wreck: splintered stumps at the posts, planks and chars lying across, ash
+    rng = np.random.default_rng(37)
+    for s in (1, -1):
+        for k in range(3):
+            x = s * (LEN_GATE / 2 - 0.35 - k * 0.38)
+            h = rng.uniform(0.5, 1.5)
+            m.bar((x, 0.0, rng.uniform(-0.1, 0.1)), (x + rng.uniform(-0.1, 0.1), h, 0.0), 0.2, "wood_dk", sides=5, w1=0.12)
+            m.cone((x, h, 0.0), (x + 0.05, h + 0.35, 0.05), 0.08, "pale", sides=4)
+    rubble(m, rng, 15, 3.8, 1.0, regs=("wood", "wood_dk", "char"), lo=0.8, hi=2.4, w=0.14, lift=0.3)
+    for k in range(5):
+        lathe(m, (rng.uniform(-4, 4), 0.02, rng.uniform(-0.9, 0.9)), [(0.0, 0.0), (rng.uniform(0.5, 0.9), 0.0), (0.0, 0.03)], 7, "ash")
+
+
+def b_gate_flames(m):           # a gate burning: tongues all across the opening, embers at their feet (the camp's fire class)
+    rng = np.random.default_rng(38)
+    for k in range(9):
+        x = -4.0 + 8.0 * k / 8
+        h = rng.uniform(1.4, 2.4)
+        lathe(m, (x, 0.02, rng.uniform(-0.2, 0.2)), [(0.5, 0.0), (0.35, 0.08), (0.0, 0.12)], 6, "ember", FIRE)
+        flame(m, (x, 0.1, rng.uniform(-0.2, 0.2)), h, 0.5, 3)
+
+
+def _lintel_beam(m, y=3.05, reg="wood_dk", t=0.34):
+    m.box((0, y, 0), (LEN_GATE + 0.6, t, t), reg)
+
+
+def _supports(m, y, reg="wood_dk", w=0.16):
+    for e in (-1, 1):
+        m.bar((e * LEN_GATE / 2, 0.0, 0.0), (e * LEN_GATE / 2, y, 0.0), w, reg, sides=5)
+
+
+def b_top_rome(m):              # a lintel carrying a watch platform: planks, a rail, shields hung on it, a roof of nothing
+    _lintel_beam(m)
+    m.box((0, 2.75, 0), (LEN_GATE + 0.4, 0.2, 0.5), "wood_dk")
+    deck(m, -LEN_GATE / 2 - 0.2, LEN_GATE / 2 + 0.2, -1.0, 0.9, 3.28, "wood", rep=8)
+    m.bar((-LEN_GATE / 2 - 0.2, 4.1, 0.9), (LEN_GATE / 2 + 0.2, 4.1, 0.9), 0.1, "wood", sides=4)
+    for k in range(10):
+        x = -LEN_GATE / 2 + 0.2 + (LEN_GATE - 0.4) * k / 9
+        m.bar((x, 3.28, 0.9), (x, 4.1, 0.9), 0.1, "wood_dk", sides=4)
+    for k in range(9):
+        x = -LEN_GATE / 2 + 0.6 + (LEN_GATE - 1.2) * k / 8
+        m.box((x, 3.62, 0.98), (0.78, 0.62, 0.05), "shield", F)
+    for e in (-1, 1):
+        m.bar((e * (LEN_GATE / 2 - 0.1), 3.28, -1.0), (e * (LEN_GATE / 2 - 0.1), 4.4, -1.0), 0.1, "wood_dk", sides=4)
+        m.bar((e * (LEN_GATE / 2 - 0.1), 4.1, -1.0), (e * (LEN_GATE / 2 - 0.1), 4.1, 0.9), 0.08, "wood", sides=4)
+    m.box((0, 2.9, 0.25), (3.0, 0.35, 0.05), "mask", F)                 # the colour of the cohort over the way in
+
+
+def b_top_euro(m):              # a lintel, a board in the army's colours, pointed stakes angled out along the top
+    _supports(m, 3.0)
+    _lintel_beam(m, 3.0, "wood")
+    m.box((0, 3.45, 0.0), (LEN_GATE + 0.4, 0.5, 0.18), "wood_dk")
+    m.box((0, 3.45, 0.11), (LEN_GATE - 0.6, 0.34, 0.05), "mask", F)
+    for k in range(8):
+        x = -LEN_GATE / 2 + 0.1 + (LEN_GATE - 0.2) * k / 7
+        stake(m, (x, 3.6, -0.05), (x, 4.25, 0.5), 0.09, "wood_dk", 0.28)
+    for e in (-1, 1):
+        lantern(m, (e * 2.2, 2.35, 0.0), 0.2)
+        m.bar((e * 2.2, 3.0, 0), (e * 2.2, 2.65, 0), 0.04, "iron", sides=3)
+    lathe(m, (0, 3.45, 0.18), [(0.0, 0.0), (0.4, 0.0), (0.42, 0.05), (0.0, 0.09)], 8, "gold")
+
+
+def b_top_band(m):              # hellene and punic: a painted lintel, a ridge cap, gilt rounds at the ends
+    _supports(m, 3.0)
+    _lintel_beam(m, 3.0, "wood")
+    m.box((0, 3.0, 0.19), (LEN_GATE - 0.4, 0.3, 0.05), "mask", F)
+    m.box((0, 3.24, 0.0), (LEN_GATE + 0.7, 0.14, 0.5), "wood_dk")
+    for e in (-1, 1):
+        lathe(m, (e * (LEN_GATE / 2 + 0.3), 3.0, 0.0), [(0.0, -0.1), (0.3, -0.05), (0.3, 0.05), (0.0, 0.1)], 8, "gold")
+        m.bar((e * (LEN_GATE / 2 - 0.4), 2.75, 0.0), (e * (LEN_GATE / 2 - 1.0), 3.0, 0.0), 0.12, "wood_dk", sides=4)
+    for k in range(7):
+        x = -LEN_GATE / 2 + 0.7 + (LEN_GATE - 1.4) * k / 6
+        m.bar((x, 3.2, 0.0), (x, 3.45, 0.0), 0.1, "gold", sides=4, w1=0.03)
+
+
+def b_top_tribal(m):            # a lashed pole across the way, trophies hung from it: skulls, torcs, a horse tail
+    _supports(m, 3.1, "bark", 0.2)
+    m.bar((-LEN_GATE / 2 - 0.3, 3.1, 0), (LEN_GATE / 2 + 0.3, 3.1, 0), 0.3, "bark", sides=6, w1=0.26)
+    for e in (-1, 1):
+        m.bar((e * (LEN_GATE / 2 - 0.2), 2.8, 0.0), (e * (LEN_GATE / 2 - 1.1), 3.1, 0.0), 0.14, "bark", sides=4)
+    rng = np.random.default_rng(39)
+    for k in range(8):
+        x = -LEN_GATE / 2 + 0.8 + (LEN_GATE - 1.6) * k / 7
+        m.bar((x, 3.0, 0.0), (x, 2.5 + rng.uniform(-0.1, 0.2), 0.0), 0.03, "rope", sides=3)
+        if k % 3 == 0:
+            lathe(m, (x, 2.4, 0.0), [(0.0, -0.1), (0.14, 0.0), (0.13, 0.12), (0.0, 0.22)], 6, "bone")
+        elif k % 3 == 1:
+            lathe(m, (x, 2.5, 0.0), [(0.0, 0.0), (0.2, 0.0), (0.22, 0.04), (0.0, 0.06)], 8, "gold")
+        else:
+            m.bar((x, 2.7, 0.0), (x + 0.05, 2.2, 0.03), 0.16, "hide", sides=5, w1=0.06)
+    m.bar((-LEN_GATE / 2 - 0.3, 3.18, 0.1), (LEN_GATE / 2 + 0.3, 3.18, 0.1), 0.07, "rope", sides=3)
+
+
+def b_top_pirate(m):            # a spar across, the black flag hung from it, a lantern, a skull above the middle
+    _supports(m, 3.2)
+    m.bar((-LEN_GATE / 2 - 0.4, 3.2, 0), (LEN_GATE / 2 + 0.4, 3.25, 0), 0.26, "wood_dk", sides=6, w1=0.18)
+    for e in (-1, 1):
+        m.bar((e * (LEN_GATE / 2 - 0.2), 2.8, 0.0), (e * (LEN_GATE / 2 - 1.2), 3.2, 0.0), 0.14, "wood_dk", sides=4)
+    quad(m, [(-1.6, 3.15, 0.1), (1.6, 3.15, 0.1), (1.6, 1.9, 0.1), (-1.6, 1.9, 0.1)], "black", both=True)       # the flag
+    lathe(m, (0, 2.8, 0.14), [(0.0, 0.0), (0.4, 0.0), (0.42, 0.04), (0.0, 0.07)], 8, "bone")
+    lathe(m, (0, 3.9, 0.0), [(0.0, -0.16), (0.16, -0.02), (0.15, 0.1), (0.0, 0.2)], 6, "bone")
+    m.bar((0, 3.2, 0.0), (0, 3.75, 0.0), 0.07, "wood_dk", sides=4)
+    lantern(m, (3.0, 2.35, 0.0), 0.19)
+    m.bar((3.0, 3.2, 0.0), (3.0, 2.7, 0.0), 0.03, "iron", sides=3)
+    m.bar((-LEN_GATE / 2 - 0.4, 3.0, 0.0), (-LEN_GATE / 2 - 0.4, 2.0, 0.0), 0.05, "rope", sides=3)
+
+
+def b_top_native(m):            # a lashed pole with feather strings and red and white rings
+    _supports(m, 3.15, "bark", 0.2)
+    m.bar((-LEN_GATE / 2 - 0.3, 3.15, 0), (LEN_GATE / 2 + 0.3, 3.15, 0), 0.3, "bark", sides=6)
+    for x, r in ((-3.6, "red"), (-1.8, "white"), (0.0, "red"), (1.8, "white"), (3.6, "red")):
+        lathe(m, (x, 3.15 - 0.0, 0), [(0.0, -0.1), (0.17, -0.1), (0.17, 0.1), (0.0, 0.1)], 7, r)
+    for k in range(9):
+        x = -LEN_GATE / 2 + 0.6 + (LEN_GATE - 1.2) * k / 8
+        m.bar((x, 3.05, 0.0), (x, 2.5, 0.02), 0.03, "rope", sides=3)
+        for j in range(3):
+            tri(m, [(x - 0.1, 2.5 + j * 0.1, 0.03), (x + 0.1, 2.5 + j * 0.1, 0.03), (x, 2.0 + j * 0.1, 0.05)], "feather", both=True)
+    for e in (-1, 1):
+        m.bar((e * (LEN_GATE / 2 - 0.1), 2.8, 0.0), (e * (LEN_GATE / 2 - 1.0), 3.15, 0.0), 0.14, "bark", sides=4)
+
+
+# the firing step along the inside of the palisade (a module like the work: along x LEN_WORK, +z toward the enemy, the step on the inner side)
+def b_step_plank(m):
+    L = LEN_WORK
+    for x in (-L * 0.4, 0.0, L * 0.4):
+        m.box((x, 0.17, -1.5), (0.2, 0.34, 1.1), "wood_dk", top=None)
+    m.box((0, 0.37, -1.5), (L, 0.07, 1.0), "wood_dk")
+    m.box((0, 0.2, -2.02), (L, 0.4, 0.05), "wood_dk")
+
+
+def b_step_earth(m):            # an earth step faced with wattle and stakes
+    L = LEN_WORK
+    m.box((0, 0.2, -1.5), (L, 0.4, 1.0), "earth", taper=0.8)
+    quad(m, [(-L / 2, 0.0, -2.08), (L / 2, 0.0, -2.08), (L / 2, 0.55, -2.08), (-L / 2, 0.55, -2.08)], "wicker", both=True,
+         uvs=[(0, 0), (1, 0), (1, 0.4), (0, 0.4)])
+    for k in range(4):
+        x = -L / 2 + L * (k + 0.5) / 4
+        m.bar((x, 0.0, -2.1), (x, 0.7, -2.1), 0.08, "bark", sides=3)
+
+
+def b_ladder_in(m):             # a ladder leaned on the palisade's inner face: its top 0.95 toward -x of the origin (the view stands it 0.33 m inside
+    # the line, so the top meets the palisade), its foot at +0.3
+    for s_ in (1, -1):
+        m.bar((-0.95, 2.1, s_ * 0.3), (0.3, 0.0, s_ * 0.3), 0.1, "wood", sides=4, w1=0.08)
+    for k in range(6):
+        t = (k + 0.7) / 6.6
+        m.bar((-0.95 + 1.25 * t, 2.1 * (1 - t), -0.3), (-0.95 + 1.25 * t, 2.1 * (1 - t), 0.3), 0.06, "pale", sides=3)
+
+
+def b_stakes_bundle(m):         # a sheaf of sharpened stakes tied and leaned: for the next ditch, the next palisade
+    rng = np.random.default_rng(41)
+    for k in range(6):
+        a = 2 * math.pi * k / 6
+        r = rng.uniform(0.0, 0.22)
+        x, z = r * math.cos(a), r * math.sin(a)
+        stake(m, (x + 0.5, 0.0, z), (x + 0.1 + rng.uniform(-0.05, 0.05), 2.0 + rng.uniform(-0.1, 0.15), z * 0.4), 0.13, "wood", 0.3)
+    for y in (0.5, 1.2):
+        m.bar((0.5 - y * 0.2 - 0.3, y, -0.3), (0.5 - y * 0.2 + 0.3, y, 0.3), 0.04, "rope", sides=3)
+        lathe(m, (0.5 - y * 0.2, y, 0.0), [(0.3, -0.04), (0.32, 0.0), (0.3, 0.04)], 7, "rope")
+
+
+def b_butt(m):                  # a water butt on a stand, a bucket and a dipper by it
+    lathe(m, (0, 0.0, 0), [(0.3, 0.3), (0.5, 0.3), (0.6, 0.7), (0.5, 1.1), (0.3, 1.1)], 9, "cask", rep=3)
+    lathe(m, (0, 1.1, 0), [(0.5, 0), (0.0, 0.0)], 9, "dark")
+    for y in (0.5, 0.95):
+        lathe(m, (0, y, 0), [(0.57 if y < 0.8 else 0.52, 0), (0.58 if y < 0.8 else 0.53, 0.06)], 9, "iron")
+    for s in (1, -1):
+        m.box((0.0, 0.15, s * 0.42), (1.0, 0.3, 0.12), "wood_dk")
+    lathe(m, (0.85, 0.0, 0.3), [(0.18, 0), (0.22, 0.28), (0.2, 0.3)], 7, "wood_dk")
+    m.bar((0.85, 0.28, 0.3), (1.05, 0.5, 0.45), 0.03, "iron", sides=3)
+
+
+LIVED = {
+    "leaf_rome": b_leaf_rome, "leaf_hellene": b_leaf_hellene, "leaf_punic": b_leaf_punic, "leaf_tribal": b_leaf_tribal,
+    "leaf_euro": b_leaf_euro, "leaf_pirate": b_leaf_pirate, "leaf_native": b_leaf_native, "leaf_burnt": b_leaf_burnt,
+    "gate_wreck": b_gate_wreck, "gate_flames": b_gate_flames,
+    "top_rome": b_top_rome, "top_euro": b_top_euro, "top_band": b_top_band, "top_tribal": b_top_tribal, "top_pirate": b_top_pirate,
+    "top_native": b_top_native,
+    "step_plank": b_step_plank, "step_earth": b_step_earth, "ladder_in": b_ladder_in, "stakes_bundle": b_stakes_bundle, "butt": b_butt,
+}
+
+
 SIEGE = {
     "siege_mantlet": b_siege_mantlet, "siege_mantlet_b": b_siege_mantlet_b, "siege_mantlet_wreck": b_siege_mantlet_wreck,
     "siege_ladder": b_siege_ladder, "siege_ladder_long": b_siege_ladder_long, "siege_ladders": b_siege_ladders,
@@ -1538,6 +1865,7 @@ PIECES = {
     "drying_rack": b_drying_rack, "supplies": b_supplies, "cart": b_cart,
 }
 PIECES.update(SIEGE)
+PIECES.update(LIVED)
 # theme -> role -> pieces (the view's table: game/camp3d.gd reads it from the mesh's metadata)
 THEMES = {
     "rome": {"work": "work_rome", "gate": "gate_rome", "tent": ["tent_papilio"], "big": "tent_praetorium", "std": "std_rome",
@@ -1555,6 +1883,13 @@ THEMES = {
     "native": {"work": "work_native", "gate": "gate_native", "tent": ["shelter_thatch"], "big": "hut_chief", "std": "std_native",
                "fire": ["firepit", "drying_rack"], "light": "torch", "gear": ["rack_native", "canoe", "drying_rack", "supplies"]},
 }
+# (2026-11-20) the gate's leaves and lintel, the firing step, the lived-in dressing: per theme
+for _k, (_leaf, _top, _step) in {"rome": ("leaf_rome", "top_rome", "step_plank"), "hellene": ("leaf_hellene", "top_band", "step_earth"),
+                                 "punic": ("leaf_punic", "top_band", "step_earth"), "tribal": ("leaf_tribal", "top_tribal", "step_earth"),
+                                 "euro": ("leaf_euro", "top_euro", "step_plank"), "pirate": ("leaf_pirate", "top_pirate", "step_plank"),
+                                 "native": ("leaf_native", "top_native", "")}.items():
+    THEMES[_k].update({"leaf": _leaf, "top": _top, "step": _step, "leaf_burnt": "leaf_burnt", "wreck": "gate_wreck", "flames": "gate_flames",
+                       "ladder": "ladder_in", "bundle": "stakes_bundle", "butt": "butt"})
 FACTIONS = {"rome": "rome", "carthage": "punic", "macedon": "hellene", "epirus": "hellene", "greeks": "hellene", "syracuse": "hellene",
             "iberians": "tribal", "gauls": "tribal", "new_spain": "euro", "tierra_firme": "euro", "england": "euro", "france": "euro",
             "dutch": "euro", "brethren": "pirate", "itza": "native", "miskito": "native"}
@@ -1626,8 +1961,8 @@ def paint_atlas(path):
     put("wood", planks((0.66, 0.47, 0.26), n=6, joint=1))
     put("wood_dk", planks((0.33, 0.22, 0.13), n=5))
     put("bark", planks((0.36, 0.27, 0.18), vert=True, n=10, jitter=0.18, seam=0.6, hi=0.2))
-    put("earth", mottle((0.44, 0.33, 0.22), 0.16, 8))
-    tf = mottle((0.36, 0.42, 0.20), 0.2, 8)
+    put("earth", mottle((0.34, 0.28, 0.20), 0.16, 8))
+    tf = mottle((0.31, 0.37, 0.20), 0.2, 8)
     for k in range(0, S, S // 4):                                              # cut turves, laid like bricks
         tf[k:k + 2] = tf[k:k + 2] * 0.55 + np.array((0.2, 0.14, 0.09)) * 0.45
     put("turf", tf)
@@ -1730,7 +2065,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     paint_atlas(os.path.join(out, "camp3d_albedo.png"))
     with open(os.path.join(out, "_themes.txt"), "w") as f:
-        json.dump({"themes": THEMES, "factions": FACTIONS, "len_work": LEN_WORK}, f)
+        json.dump({"themes": THEMES, "factions": FACTIONS, "len_work": LEN_WORK, "leaf_l": LEAF_L, "len_gate": LEN_GATE}, f)
     tot = 0
     for k in only:
         info = export(k, out)

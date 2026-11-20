@@ -26,6 +26,11 @@ const CORNERS: Array[Vector2i] = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1)
 const COL_FLOOR := Color(0.21, 0.15, 0.09)
 const COL_SLOPE := Color(0.37, 0.28, 0.17)
 const COL_LIP := Color(0.47, 0.38, 0.25)
+## The earth's colours follow the ground's own (`soil`, game/camp3d.gd `_soil_colour`: darker and cooler than the grass, so the ditch sits in
+## the field and is not outlined): floor, slope and lip are shades of it.
+var col_floor := COL_FLOOR
+var col_slope := COL_SLOPE
+var col_lip := COL_LIP
 
 var view
 var sim:
@@ -44,9 +49,13 @@ var _g := {}                # grid vertex key -> ground height (m)
 var _d := {}                # grid vertex key -> its data [alpha, colour, lip height]
 
 
-func setup(p_view, p_low := false) -> void:
+func setup(p_view, p_low := false, p_soil := Color(0, 0, 0, 0)) -> void:
 	view = p_view
 	low = p_low
+	if p_soil.a > 0.0:
+		col_floor = p_soil.darkened(0.6)
+		col_slope = p_soil.darkened(0.3)
+		col_lip = p_soil.darkened(0.05)
 	_cell = 2.0 if low else 1.0
 	refresh()
 
@@ -185,7 +194,7 @@ func _data(i: int, j: int) -> Array:
 	# the trench: a dark damp floor, its slope shading up to turned earth at the (uneven, crumbling) edge
 	var pit := 1.0 - smoothstep(1.5, 2.1, de)
 	var floor_k := 1.0 - smoothstep(0.5, 1.5, de)
-	var col := COL_SLOPE.lerp(COL_FLOOR, floor_k)
+	var col := col_slope.lerp(col_floor, floor_k)
 	var al := 0.88 * pit
 	# a crumbled rim of lighter earth along the edge, both sides; the spoil lip on the camp's side, higher and wider
 	var rim_u := (de - 2.15) / 0.3
@@ -196,7 +205,7 @@ func _data(i: int, j: int) -> Array:
 		lip = exp(-u * u) * (0.7 + 0.6 * n2)
 	var la := minf(maxf(rim * 0.22, lip * 1.4), 0.95)
 	if la > 0.02:
-		var lc := COL_LIP.lightened((n3 - 0.5) * 0.3)
+		var lc := col_lip.lightened((n3 - 0.5) * 0.3)
 		var tot := al + la
 		col = (col * al + lc * la) / tot
 		al = maxf(al, la)

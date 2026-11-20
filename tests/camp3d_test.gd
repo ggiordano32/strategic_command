@@ -19,6 +19,7 @@ const Camp3D := preload("res://game/camp3d.gd")
 const MapGen := preload("res://sim/mapgen.gd")
 const UiScale := preload("res://game/ui_scale.gd")
 
+const TRI_BUDGET := 62000
 const THEMES := {"rome": "rome", "macedon": "hellene", "carthage": "punic", "gauls": "tribal", "england": "euro", "brethren": "pirate",
 	"itza": "native"}
 
@@ -97,7 +98,7 @@ func _violations(c) -> Array:
 	var bad: Array = []
 	var sim = battle.sim
 	for it in c.items:
-		if it["kind"] == "work" or it["kind"] == "gate":
+		if it["kind"] == "work" or it["kind"] == "gate" or it["kind"] == "step":
 			continue
 		var p: Vector2 = it["p"]
 		var r: float = it["r"]
@@ -118,11 +119,11 @@ func _violations(c) -> Array:
 	var n: int = c.items.size()
 	for i in n:
 		var a: Dictionary = c.items[i]
-		if a["kind"] == "work" or a["kind"] == "gate":
+		if a["kind"] == "work" or a["kind"] == "gate" or a["kind"] == "step":
 			continue
 		for j in range(i + 1, n):
 			var b: Dictionary = c.items[j]
-			if b["kind"] == "work" or b["kind"] == "gate":
+			if b["kind"] == "work" or b["kind"] == "gate" or b["kind"] == "step":
 				continue
 			if (a["p"] as Vector2).distance_to(b["p"]) < float(a["r"]) + float(b["r"]) - 0.001:
 				bad.append("%s overlaps %s" % [a["piece"], b["piece"]])
@@ -184,7 +185,7 @@ func _gate_checks(c, fk: String) -> void:
 		var std := 0
 		for it in c.items:
 			var p: Vector2 = it["p"]
-			if it["kind"] in ["work", "gate"]:
+			if it["kind"] in ["work", "gate", "step"]:
 				continue
 			var d := Camp3D._seg_dist(p, mid, end)
 			if d < Camp3D.LANE_HALF + float(it["r"]) - 0.001:
@@ -213,13 +214,147 @@ func _gate_checks(c, fk: String) -> void:
 	_check(n_fire >= (ng + 1) / 2, "%s: a guard fire at the openings (%d of %d)" % [fk, n_fire, ng])
 
 
-## The layout's piece count when the gate dressing is left out (`fill` false), the budget's reference.
-func _count_nofill(lv: int) -> int:
+## The gate leaves (2026-11-20): two in every opening, hinged at the posts and meeting in the middle of the sim's opening, a lintel over it;
+## their swing follows the sim's gate state (shut, open for its own side, broken, burning, burnt out).
+func _leaf_xf(c, g_i: int, k: int) -> Transform3D:
+	return (c.gates[g_i]["tf"] as Dictionary)["leaf%d" % k]
+
+
+## True when the gate's part `key` ("leaf0", "burnt1", "wreck", "flames", "top") is drawn (a hidden one is a point-sized instance).
+func _shown(c, i: int, key: String) -> bool:
+	return ((c.gates[i]["tf"] as Dictionary)[key] as Transform3D).basis.x.length() > 0.05
+
+
+func _gate_parts_checks(c, fk: String) -> void:
+	var sim = battle.sim
+	_check(c.gates.size() == c.gaps.size() and c.gates.size() >= 2, "%s: a gate in every opening (%d gates, %d openings)" % [fk, c.gates.size(), c.gaps.size()])
+	var bad := 0
+	var sw_bad := 0
+	for i in c.gates.size():
+		var gt: Dictionary = c.gates[i]
+		var g: int = gt["g"]
+		var gc := Vector2(sim.g_x[g], sim.g_y[g]) / 1024.0
+		var f := Vector2.from_angle(float(sim.g_dir[g]) * TAU / 1024.0)
+		var a := Vector2(-f.y, f.x)
+		var hw := float(sim.g_hw[g])
+		sim.g_state[g] = BattleSim.GATE_CLOSED
+		sim.g_burn[g] = 0
+		c.gates_settle()
+		var reach := 0.0
+		for k in 2:
+			var xf := _leaf_xf(c, i, k)
+			var o := Vector2(xf.origin.x, xf.origin.z)
+			var tip := o + Vector2(xf.basis.x.x, xf.basis.x.z) * 5.0
+			# the hinge stands at a post (the sim's half width, give or take the post), the tip meets the middle, both on the gate's line
+			var lat_h := (o - gc).dot(a)
+			var lat_t := (tip - gc).dot(a)
+			var dep_h := (o - gc).dot(f)
+			var dep_t := (tip - gc).dot(f)
+			if absf(absf(lat_h) - hw) > 0.8 or absf(lat_t) > 0.12 or absf(dep_h) > 0.05 or absf(dep_t) > 0.05 or (lat_h > 0.0) == (k == 0):
+				bad += 1
+			reach = maxf(reach, absf(lat_h))
+		# open for its own side: both leaves swung about 86 degrees inward, standing along the lane's edges, clear of the opening
+		sim.g_state[g] = BattleSim.GATE_OPEN
+		c.gates_settle()
+		for k in 2:
+			var xf := _leaf_xf(c, i, k)
+			var o := Vector2(xf.origin.x, xf.origin.z)
+			var tip := o + Vector2(xf.basis.x.x, xf.basis.x.z) * 5.0
+			var inward := (tip - o).normalized().dot(-f)
+			var lat_t := absf((tip - gc).dot(a))
+			if inward < 0.98 or lat_t < hw - 1.0:
+				sw_bad += 1
+		# back to shut
+		sim.g_state[g] = BattleSim.GATE_CLOSED
+		c.gates_settle()
+		var x0 := _leaf_xf(c, i, 0)
+		if absf(Vector2(x0.basis.x.x, x0.basis.x.z).normalized().dot(a)) < 0.99:
+			sw_bad += 1
+	_check(bad == 0, "%s: every gate's two leaves hinge at the posts and meet in the sim's opening (%d off)" % [fk, bad])
+	_check(sw_bad == 0, "%s: a leaf swings inward when its gate opens and closes again (%d off)" % [fk, sw_bad])
+	# the lintel stands over every opening
+	var tk := str(c.theme.get("top", ""))
+	_check(tk != "" and c.counts.get(tk, 0) == c.gates.size(), "%s: a lintel over every gate (%s x %d)" % [fk, tk, c.counts.get(tk, 0)])
+
+
+## Broken, burning and burnt out: one leaf flat and one askew with the wreck; flames while it burns; after the fire no standing leaf.
+func _gate_states_checks(c, fk: String) -> void:
+	var sim = battle.sim
+	var i := 0
+	var g: int = c.gates[i]["g"]
+	sim.g_state[g] = BattleSim.GATE_CLOSED
+	sim.g_burn[g] = 0
+	c.gates[i]["burnt"] = false
+	c.gates_settle()
+	_check(not _shown(c, i, "wreck") and not _shown(c, i, "flames") and _shown(c, i, "leaf0") and _shown(c, i, "leaf1"), "%s: a shut gate shows two leaves, no wreck, no flames" % fk)
+	sim.g_burn[g] = 300
+	c.gates_settle()
+	_check(_shown(c, i, "flames") and _shown(c, i, "leaf0") and not _shown(c, i, "wreck"), "%s: a burning gate shows flames across it, its leaves still standing" % fk)
+	sim.g_burn[g] = 0
+	sim.g_state[g] = BattleSim.GATE_BROKEN
+	c.gates[i]["burnt"] = false
+	c.gates_settle()
+	var fallen := _leaf_xf(c, i, 0)
+	var hung := _leaf_xf(c, i, 1)
+	var f := Vector2.from_angle(float(sim.g_dir[g]) * TAU / 1024.0)
+	var flat: bool = absf(fallen.basis.y.y) < 0.01 and fallen.basis.z.y > 1.0 and Vector2(fallen.basis.y.x, fallen.basis.y.z).normalized().dot(-f) > 0.99
+	var askew: bool = hung.basis.y.y < c.CAMP_SCALE * 0.95 and hung.basis.y.y > 0.5
+	_check(_shown(c, i, "wreck") and flat and askew and not _shown(c, i, "flames"), "%s: a broken gate: one leaf lies flat inward, one hangs askew, the wreck between the posts" % fk)
+	# burnt out: the flames went out, the gate is broken: no standing leaf, the charred one and the wreck
+	sim.g_state[g] = BattleSim.GATE_CLOSED
+	sim.g_burn[g] = 5
+	c.gates_settle()
+	sim.g_burn[g] = 0
+	sim.g_state[g] = BattleSim.GATE_BROKEN
+	c.gates_settle()
+	_check(not _shown(c, i, "leaf0") and not _shown(c, i, "leaf1") and _shown(c, i, "burnt0") and not _shown(c, i, "burnt1") and _shown(c, i, "wreck") and not _shown(c, i, "flames"),
+		"%s: a gate burnt out leaves no leaf standing, only the wreck and a charred leaf" % fk)
+	sim.g_state[g] = BattleSim.GATE_CLOSED
+	sim.g_burn[g] = 0
+	c.gates[i]["burnt"] = false
+	c.gates_settle()
+
+
+## The worn ground: a mesh inside the trace (every vertex that carries earth is inside the sim's trace and on dry ground).
+func _worn_checks(c, fk: String) -> void:
+	var w = c.worn
+	_check(w != null and w.tris > 0 and w.mi != null, "%s: a worn-ground layer (%d triangles)" % [fk, w.tris if w != null else 0])
+	if w == null or w.mi == null:
+		return
+	var arr: Array = w.mi.mesh.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	var out := 0
+	var marks := 0
+	var sim = battle.sim
+	for k in vs.size():
+		if cs[k].a > 0.05:
+			marks += 1
+			if not sim.camp_in(int(vs[k].x * 1024.0), int(vs[k].z * 1024.0)):
+				out += 1
+	_check(marks > 20 and out == 0, "%s: the worn earth lies inside the trace (%d marked vertices, %d outside)" % [fk, marks, out])
+
+
+## The camp's triangles on show: each piece's triangles times its visible instances (`skip_work` leaves the breastwork's out).
+func _tris(c, skip_work: bool) -> int:
+	var n := 0
+	for k in c.mmis:
+		if skip_work and (k == c.theme["work"] or k == "work_burnt"):
+			continue
+		var mm: MultiMesh = (c.mmis[k] as MultiMeshInstance3D).multimesh
+		var cnt: int = mm.visible_instance_count if mm.visible_instance_count >= 0 else mm.instance_count
+		n += int((Camp3D._info[k] as Array)[1]) * cnt
+	n += c.worn.tris if c.worn != null else 0
+	n += c.ditch.tris if c.ditch != null else 0
+	return n
+
+
+## The tents and the layout's counts as the camp was laid before the lived-in pass (`field` false: the old rows, the gate dressing kept).
+func _nofill_counts(lv: int) -> Dictionary:
 	var v = battle.view3d
 	var c := Camp3D.new()
 	v.add_child(c)
-	c.fill = false
-	# (setup reads the flag itself: lay it again by hand with the dressing off)
+	c.field = false
 	c.view = v
 	c.low = lv == 1
 	c._collect()
@@ -227,9 +362,12 @@ func _count_nofill(lv: int) -> int:
 	c._geometry()
 	c._rng.seed = (int(c.sim.seed_value) * 2654435761 + 0x5CA3F) & 0x7FFFFFFF
 	c._layout()
-	var n: int = c.items.size()
+	var out := {"all": c.items.size(), "tent": 0}
+	for it in c.items:
+		if it["kind"] == "tent":
+			out["tent"] += 1
 	c.free()
-	return n
+	return out
 
 
 func _run() -> void:
@@ -261,6 +399,12 @@ func _run() -> void:
 		_check(battle.works.hide_ramparts, "%s: the flat layer gives up its bank" % fk)
 		_ditch_checks(c, fk)
 		_gate_checks(c, fk)
+		_gate_parts_checks(c, fk)
+		_worn_checks(c, fk)
+		var old_t: int = int(_nofill_counts(0)["tent"])
+		_check(nt >= int(ceil(float(old_t) * 1.5)), "%s: the tent count rose (%d against %d before this pass)" % [fk, nt, old_t])
+		if fk in ["rome", "england", "gauls"]:
+			_gate_states_checks(c, fk)
 		layouts[fk] = _sig(c)
 		print("  %s: %d pieces, %d draws" % [fk, c.items.size(), c.mmis.size()])
 	# The same seed twice, another seed another.
@@ -306,19 +450,21 @@ func _run() -> void:
 	cl.setup(battle.view3d, "", 1)
 	_check(cl.items.size() < hi and cl.mmis.size() < hi_draws and not cl.counts.has(cl.theme["fire"][0]), "Low draws fewer (%d pieces, %d kinds against %d, %d)" % [cl.items.size(), cl.mmis.size(), hi, hi_draws])
 	cl.queue_free()
-	# The budget: the dressing adds at most a quarter on High, a light pair and a standard an opening (about four) on Low.
+	# The budget (2026-11-20, the lived-in pass: the old quarter-more limit no longer holds, the tents alone are two to three times): the camp's
+	# triangles bar the breastwork (the sim's section count sets that) stay within TRI_BUDGET on High; Low keeps the gates (leaves,
+	# lintels), the worn ground and every other tent, and has no fires, no step gear.
 	for th in ["rome", "england", "brethren", "itza"]:
 		await _open(th, 9)
 		var cb = battle.view3d.camp
-		var nh: int = cb.items.size()
-		var nb_hi := _count_nofill(0)
-		_check(nh <= int(ceil(float(nb_hi) * 1.25)), "%s High: %d pieces against %d before (limit %d)" % [th, nh, nb_hi, int(ceil(float(nb_hi) * 1.25))])
+		var t_hi := _tris(cb, true)
+		_check(t_hi <= TRI_BUDGET, "%s High: %d triangles without the breastwork (limit %d), %d with it, %d draws" % [th, t_hi, TRI_BUDGET, _tris(cb, false), cb.mmis.size()])
 		var cl2 := Camp3D.new()
 		battle.view3d.add_child(cl2)
 		cl2.setup(battle.view3d, "", 1)
-		var nb_lo := _count_nofill(1)
-		var lim: int = nb_lo + 4 * cl2.gaps.size()
-		_check(cl2.items.size() <= lim and not cl2.counts.has(cl2.theme["fire"][0]), "%s Low: %d pieces against %d before (limit %d), no fires" % [th, cl2.items.size(), nb_lo, lim])
+		var t_lo := _tris(cl2, true)
+		_check(t_lo < t_hi and cl2.items.size() < cb.items.size() and not cl2.counts.has(cl2.theme["fire"][0]) and not cl2.counts.has(str(cl2.theme["ladder"]))
+			and cl2.counts.get(str(cl2.theme["leaf"]), 0) == 2 * cl2.gaps.size() and cl2.worn != null and cl2.worn.tris > 0,
+			"%s Low: %d triangles against %d, no fires, no step gear, the gates' leaves and the worn ground kept" % [th, t_lo, t_hi])
 		cl2.queue_free()
 	await _open("england", 9)
 	# A tent men stand on drops flat.

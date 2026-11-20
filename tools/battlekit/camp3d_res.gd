@@ -69,6 +69,8 @@ func _initialize() -> void:
 		mesh.set_meta("themes", th["themes"])
 		mesh.set_meta("factions", th["factions"])
 		mesh.set_meta("len_work", float(th["len_work"]))
+		mesh.set_meta("leaf_l", float(th.get("leaf_l", 5.0)))
+		mesh.set_meta("len_gate", float(th.get("len_gate", 10.0)))
 	var err := ResourceSaver.save(mesh, OUT + "camp3d.res", ResourceSaver.FLAG_COMPRESS)
 	var img := Image.load_from_file(frames + "/camp3d_albedo.png")
 	var err2 := ERR_FILE_NOT_FOUND

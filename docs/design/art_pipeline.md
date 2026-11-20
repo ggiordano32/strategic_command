@@ -2786,6 +2786,42 @@ Tests: `camp3d_test` gains per theme the lane clear straight through, the guard 
 openings, and the budget. Open: the units' start boxes sit at the faces, so a gate beside a deployed line gets fewer pieces; the standard's
 banner is large against the breastwork; no device check.
 
+**The lived-in camp, gates and tone (as built, 2026-11-20).** The owner: "There are also no doors on the forts ... I want the fort to look more lived in for a small
+time, not just be a perfect empty rectangle." View only (`game/camp3d.gd`, `game/camp_worn.gd` (new), `game/ditch3d.gd`, `tools/battlekit/export_camp.py`; nothing under
+`sim/`, `campaign/` or `game/net/`), after the sim gave the camp real gates (siege_and_towns.md "The camp's gates and trace").
+
+- **Gates.** Per theme a leaf piece modelled once (hinge at the origin, 5 m along +x, 2.4 m high before the 1.4 scale): `leaf_rome` planked with iron straps and a bronze
+  boss, `leaf_hellene` / `leaf_punic` planked with a painted band in the army's colour (punic: bronze discs, gilt studs), `leaf_tribal` a wattle hurdle on a pole frame with
+  a skull, `leaf_euro` a barred field gate with pointed stakes angled out along the top beam, `leaf_pirate` ship's timbers across spars with a chain, `leaf_native` lashed
+  poles ringed red and white; `leaf_burnt` (charred boards, every theme), `gate_wreck` (stumps at the posts, planks, chars, ash), `gate_flames` (the camp's fire class,
+  out in rain). A lintel over the opening (`top_*`, 10 m scaled to the opening, with its own thin posts where the gate post is low): a watch platform with a rail and the
+  cohort's shields (rome), a board in the army's colours with angled stakes and two lanterns (euro), a painted beam with gilt ends (hellene, punic), a pole hung with
+  skulls, torcs and a horse tail (tribal), a spar with the black flag (pirate), a pole with feather strings (native). Each gate in an opening is matched to the sim's by
+  position (`g_x`, `g_y`); the hinge stands `HINGE_IN` 0.22 m inside the post, the leaf reaches to the middle (the two meet). States from `camp_gate_state`: shut across the
+  opening; open for its own side: both leaves 86 degrees inward (`OPEN_ANG`), along the lane's edges (the tip 0.35 m in from the post line), eased over half a second
+  (`DOOR_RATE`, a smoothstep; never snaps); broken: one leaf lies flat inward, one hangs askew (turned 0.55 rad and rolled 0.5 rad), the wreck between the posts; `g_burn`
+  above 0: flames across it, the leaves as they were; once it has burnt (the view remembers it saw the fire) a break leaves a charred leaf lying and the wreck, no standing or
+  hanging leaf. The lintel goes when a neighbouring section is burnt down, as the posts do. Parts are packed first in their MultiMesh (visible count), so a wreck nobody
+  sees costs nothing. The placeholder panel is gone. Fixed on the way: the breastwork modules were scaled in length by `CAMP_SCALE` as well as to the section (a 40 % overrun that
+  stood in the openings, 1 m each side); their length is now the section's share only.
+- **Tent lines by theme** (`STYLES`; tents are discs of `BODY` 0.74 of the piece's radius, the guy lines reach further): rome a strict grid of facing rows with 5.4 m streets,
+  a main cross street through the praetorium, cooking fires down each street and stacked arms at the street heads; euro wedge tents (a bell tent now and then) in double
+  rows back to back with the streets outside, a fire at every fourth door, the marquee on the main cross street; hellene and punic rows a little looser (turned a few
+  degrees, uneven pitch, a tent in twelve left out); tribal, pirate and native rings of 3-5 tents round a fire (doors to it, a woodpile by it) spread over the free ground.
+  Every existing rule holds (`is_free`: rim, start boxes, lanes, water, ditch, obstacles, laid pieces) and the disc must also lie inside the sim's trace (`camp_in`; the notched
+  corners were not respected before). The big tent is laid first, the standard in front of it; the baggage (carts, supplies, kegs, a gun, boats) is parked in a row each side
+  of the back gate's lane (the opening farthest to the rear); the same seeded RNG. Tents (seed 9, before -> after): rome 27 -> 82, hellene 20 -> 70, punic 28 -> 79, tribal 58 -> 122, euro 28 -> 119, pirate 47 -> 83, native 54 -> 115.
+- **The palisade's inside** (High): `step_plank` or `step_earth` along every standing section (a firing step; men standing on one flatten it as tents do; gone with a burnt
+  section), a ladder leaned on the palisade, a sheaf of stakes and a water butt every 12-18 m along each face.
+- **Worn ground** (`game/camp_worn.gd`): one soft-edged mesh 4 cm over the ground (`decal3d.gdshader`), 2 m cells (4 m on Low), stamped from the lanes (gate to the
+  middle), a patch inside every gate, the tent streets, a pad round each fire (under the ring of tents in the clusters), a doorstep per tent and a thin path round the inside of the
+  palisade; cut to the cells inside the trace and off water. Smoke: three puffs a lit fire, larger and thinner than before (`SMOKE_PUFFS`), none in rain or on Low.
+- **Tone.** `soil` is the ground palette's base pulled toward a brown (`_soil_colour`); the ditch's floor, slope and lip are darker shades of it, the worn ground a lighter one,
+  and the kit's `earth` and `turf` swatches are darker and cooler (0.44, 0.33, 0.22 -> 0.34, 0.28, 0.20) so the bank and ditch sit in the field and no longer outline it. The
+  firing step is dark wood.
+- **Cost** (`tests/campv_cost.gd`, seed 9, triangles of everything drawn, the ditch and worn ground included; before = the old layout with the three placeholder panels):
+  the history row has the table (High without the breastwork 27,000-33,000 -> 49,000-56,000 triangles, 13 -> 20 draw calls; Low 7,600-11,000 -> 15,000-22,700, 7 + 3 gate panels -> 10; the breastwork's 38,000-103,000 keeps the whole camp over 60,000). `tests/camp3d_test.gd` adds the gate, state, worn-ground and tent-count checks and a triangle budget in place of the old "a quarter more".
+
 **Open.** No device check (phone or Tab S7; the breastwork's triangles are the cost to watch there); the gates are dressed now (above); the mirrored gate post and the door side of the lean-to were judged from shots only; a tent's disc test is coarse (a lean-to's
 corner can overlap a neighbour's); the scale 1.4 is by eye; smoke is two puffs a fire, not a weather-driven plume; the burnt section's
 

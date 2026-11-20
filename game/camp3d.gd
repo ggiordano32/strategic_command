@@ -15,6 +15,13 @@ extends Node3D
 ## onto drops flat while they stand on it (a coarse count, four times a second). Fires go out in rain (uniform `fire`), glow more in
 ## dim weather; on High two of the flash pool's lights stand at the gates' fires. One MultiMesh per piece kind; on Low only the
 ## works, the gates, the big tent, the standard and every other tent.
+## 2026-11-20 (the owner: "no doors on the forts ... I want the fort to look more lived in"): every opening holds the sim's gate drawn as
+## two leaves of the theme's own build (shut across the opening, swung inward while the gate is open for its side, one fallen and one
+## askew once it is broken, the wreck and charred leaves after a fire, flames while it burns) under a lintel or watch platform; the
+## free ground is laid as that army would lay it (tent lines in company rows with streets for rome, euro, hellene and punic, clusters
+## round the fires for tribal, pirate and native), with fires and pots between the rows, arms at the street heads, the baggage in a row
+## by the back gate, woodpiles, a firing step along the palisade's inside with ladders, stake bundles and water butts, and worn earth
+## underfoot (game/camp_worn.gd).
 ## Nothing here is in the sim's hash or snapshot.
 
 const BattleSim := preload("res://sim/battle_sim.gd")
@@ -24,6 +31,8 @@ const CData := preload("res://campaign/cdata.gd")
 const MapGen := preload("res://sim/mapgen.gd")
 const SpriteAtlas := preload("res://game/sprite_atlas.gd")
 const Ditch3D := preload("res://game/ditch3d.gd")
+const Worn3D := preload("res://game/camp_worn.gd")
+const GroundPalette := preload("res://game/ground_palette.gd")
 
 const MODELS_PATH := "res://assets/battlekit_ob/camp3d.res"
 const TEX_PATH := "res://assets/battlekit_ob/camp3d_albedo.png"
@@ -42,7 +51,25 @@ const OCC_MEN := 3.0        # men on a footprint that drop it ...
 const OCC_BACK := 1.5       # ... and let it up again
 const OCC_MS := 250
 const LANE_STRAIGHT := 12.0   # the lane runs straight in from its opening this far (m) before it bends to the middle
+const SMOKE_PUFFS := 3      # a lit fire's smoke: this many puffs rising and thinning
 const LIGHT_RESERVE := 2    # lights of the flash pool the gates' fires keep (High)
+const BODY := 0.74          # a tent's footprint disc, as a share of its piece's radius (the guy lines reach further)
+const OPEN_ANG := 1.5     # a gate leaf swung open for its own side: this many radians inward (86 degrees)
+const DOOR_RATE := 2.0    # ... eased over half a second (1 / s)
+const HINGE_IN := 0.22    # a leaf's hinge stands this far inside the post's centre (m)
+const STEP_RIM := 0.4     # the firing step's gear may stand this near the rampart's line
+## The way each theme lays its tents: "grid" rows with streets (facing: doors toward a street between two rows; else back to back with
+## the streets outside), "cluster" rings round a fire. street / back / cross_w metres, `cross` tents between cross streets, `gap` between
+## tents, `jit` pitch and `rot` turn noise (loose lines), `skip` a share of tents left out, `anchor` a main cross street through the big tent.
+const STYLES := {
+	"rome": {"mode": "grid", "facing": true, "street": 5.4, "back": 1.0, "cross": 6, "cross_w": 5.4, "gap": 0.8, "jit": 0.0, "rot": 0.0, "skip": 0.0, "anchor": true, "fire": "street"},
+	"euro": {"mode": "grid", "facing": false, "street": 5.0, "back": 1.0, "cross": 7, "cross_w": 5.2, "gap": 1.3, "jit": 0.0, "rot": 0.0, "skip": 0.03, "anchor": true, "fire": "door"},
+	"hellene": {"mode": "grid", "facing": true, "street": 4.4, "back": 1.4, "cross": 7, "cross_w": 4.6, "gap": 0.8, "jit": 0.7, "rot": 0.10, "skip": 0.07, "anchor": false, "fire": "street"},
+	"punic": {"mode": "grid", "facing": true, "street": 4.8, "back": 1.6, "cross": 6, "cross_w": 4.8, "gap": 0.9, "jit": 0.8, "rot": 0.12, "skip": 0.08, "anchor": false, "fire": "street"},
+	"tribal": {"mode": "cluster", "space": 14.0, "n_lo": 3, "n_hi": 5},
+	"pirate": {"mode": "cluster", "space": 15.0, "n_lo": 3, "n_hi": 4},
+	"native": {"mode": "cluster", "space": 13.0, "n_lo": 3, "n_hi": 5},
+}
 
 static var _done := false
 static var _src: ArrayMesh = null
@@ -91,7 +118,15 @@ var counts: Dictionary = {}
 var rebuilds := 0
 ## False lays the camp as before the gate-dressing pass (the test's budget reference; `--camp-nofill`).
 var fill := true
+## False lays the free ground as before the lived-in pass (the old rows; the test's reference for the tent count; `--camp-oldfield`).
+var field := true
 var _gd := false                      # laying the gate dressing (its items carry "gd": the test checks their lane clearance)
+var streets: Array = []               # worn lines for the tent streets: {a, b, hw}
+var fire_discs: Array = []            # worn discs round the fires: {p, r}
+var worn: Node3D                      # the worn ground (game/camp_worn.gd)
+var soil := Color(0.30, 0.24, 0.17)   # bare earth, from the ground's own colour (ditch, worn ground)
+var gates: Array = []                 # per camp gate in an opening: see _gate_parts
+var _gate_clock := 0
 
 
 static func models_ok() -> bool:
@@ -165,6 +200,7 @@ func setup(p_view, theme_over := "", low_over := -1) -> bool:
 		elif str(a).begins_with("--camp-off="):
 			work_off = float(str(a).get_slice("=", 1))
 	fill = not ("--camp-nofill" in OS.get_cmdline_user_args())
+	field = not ("--camp-oldfield" in OS.get_cmdline_user_args())
 	_collect()
 	if secs.is_empty():
 		return false
@@ -172,13 +208,15 @@ func setup(p_view, theme_over := "", low_over := -1) -> bool:
 	if theme.is_empty():
 		return false
 	_geometry()
+	soil = _soil_colour()
 	_rng.seed = (int(sim.seed_value) * 2654435761 + 0x5CA3F) & 0x7FFFFFFF
 	_layout()
 	_build()
-	_gate_doors()
+	_gate_parts()
 	_weather()
 	_hide_flat(true)
 	_build_ditch()
+	_build_worn()
 	_ready_ok = true
 	print("camp3d: %s theme, %d pieces of %d kinds (%d sections, %d openings, rampart %s, %s)" % [theme_key, items.size(), mmis.size(), secs.size(), gaps.size(), str(rect), "low" if low else "high"])
 	return true
@@ -300,8 +338,10 @@ func _geometry() -> void:
 
 ## True when a disc of radius r at p (m) is clear: inside the rampart with the rim, off the units' boxes, out of the lanes, off
 ## water, obstacles and ditches, and off the pieces laid.
-func is_free(p: Vector2, r: float, laid := true) -> bool:
-	if not rect.grow(-(RIM + r)).has_point(p):
+func is_free(p: Vector2, r: float, laid := true, rim := RIM) -> bool:
+	if not rect.grow(-(rim + r)).has_point(p):
+		return false
+	if field and not _in_trace(p, r):
 		return false
 	for b in boxes:
 		var br: Rect2 = (b as Rect2).grow(BOX_PAD + r)
@@ -319,6 +359,17 @@ func is_free(p: Vector2, r: float, laid := true) -> bool:
 		for it in items:
 			if (it["p"] as Vector2).distance_to(p) < float(it["r"]) + r + 0.4:
 				return false
+	return true
+
+
+## True when the disc at p lies inside the sim's trace (its notched corners and jogs): the centre and four points on the rim.
+func _in_trace(p: Vector2, r: float) -> bool:
+	if sim.cg_on == 0:
+		return true
+	for e in [Vector2.ZERO, Vector2(r, 0), Vector2(-r, 0), Vector2(0, r), Vector2(0, -r)]:
+		var q: Vector2 = p + e
+		if not sim.camp_in(int(q.x * M), int(q.y * M)):
+			return false
 	return true
 
 
@@ -379,7 +430,9 @@ func _layout() -> void:
 	_gate_layout()
 	if fill:
 		_gate_dress()
-	if low:
+	if field:
+		_field()
+	elif low:
 		_dress_low()
 	else:
 		_dress()
@@ -407,12 +460,17 @@ func _work_layout() -> void:
 			var p_lo: Vector2 = base + a * (te - l * 0.5) + f * work_off   # (its +x end)
 			var slope := (_gh(p_lo) - _gh(p_hi)) / l
 			var xd := Vector3(-a.x, 0, -a.y)
-			var x := (xd + Vector3.UP * slope) * (sx * CAMP_SCALE)
+			# (the module's length is the section's share and nothing more: scaled by CAMP_SCALE it ran 40 % over and
+			# stood in the openings, 2026-11-20)
+			var x := (xd + Vector3.UP * slope) * sx
 			var y := Vector3.UP * CAMP_SCALE
 			var z := Vector3(f.x, 0, f.y) * CAMP_SCALE
 			var xf := Transform3D(Basis(x, y, z), Vector3(pm.x, (_gh(p_lo) + _gh(p_hi)) * 0.5, pm.y))
 			_add(wk, pm, xf, "work", 0.0, false, i)
 			_work_n += 1
+			if fill and not low and str(theme.get("step", "")) != "" and has_piece(str(theme["step"])):
+				var si := _add(str(theme["step"]), pm - f * 2.1, xf, "step", 0.0, true, i)
+				items[si]["or"] = 2.0   # (the footprint the men are counted on; it keeps nothing else off)
 
 
 func _gate_layout() -> void:
@@ -691,7 +749,7 @@ func _place_big() -> void:
 	_add(bk, best, _stand(bk, best, dir), "big", rb, true)
 	var lat := Vector2(-dir.y, dir.x)
 	var rs2 := _radius(sk)
-	for off in [lat * (rb + rs2 + 1.0), -lat * (rb + rs2 + 1.0), dir * (rb + rs2 + 1.0), -dir * (rb + rs2 + 1.0)]:
+	for off in [dir * (rb + rs2 + 1.0), lat * (rb + rs2 + 1.0), -lat * (rb + rs2 + 1.0), -dir * (rb + rs2 + 1.0)]:
 		var sp: Vector2 = best + off
 		if is_free(sp, rs2 + 0.3):
 			_add(sk, sp, _stand(sk, sp, dir), "std", rs2)
@@ -807,6 +865,18 @@ func _sections_check() -> void:
 		burnt_mm.visible_instance_count = bi
 	counts["work_shown"] = wi
 	counts["work_burnt"] = bi
+	var sk: String = str(theme.get("step", ""))
+	if sk != "" and lists.has(sk):
+		var smm: MultiMesh = (mmis[sk] as MultiMeshInstance3D).multimesh
+		var sl: Array = lists[sk]
+		for j in sl.size():
+			var it: Dictionary = items[sl[j]]
+			var sxf: Transform3D = it["xf"]
+			if _burnt[it["sec"]]:
+				sxf = _hidden(sxf.origin)
+			elif _down.has(sl[j]):
+				sxf = Transform3D(Basis(sxf.basis.x, sxf.basis.y * FLAT_Y, sxf.basis.z), sxf.origin)
+			smm.set_instance_transform(j, sxf)
 	var gk: String = theme["gate"]
 	if lists.has(gk):
 		var gmm: MultiMesh = (mmis[gk] as MultiMeshInstance3D).multimesh
@@ -827,17 +897,17 @@ func puffs(buf: PackedFloat32Array, k: int, kmax: int) -> int:
 		return k
 	var t := float(Time.get_ticks_msec()) * 0.001
 	for i in smoke_pts.size():
-		for j in 2:
+		for j in SMOKE_PUFFS:
 			if k >= kmax:
 				return k
-			var ph := fposmod(t / 6.0 + float(i) * 0.37 + float(j) * 0.5, 1.0)
-			var p := smoke_pts[i] + Vector3(sin(float(i) * 1.7 + ph * 3.0) * 0.5 * ph, 0.6 + ph * 5.0, cos(float(i) * 2.3 + ph * 2.0) * 0.4 * ph)
+			var ph := fposmod(t / 7.0 + float(i) * 0.37 + float(j) / float(SMOKE_PUFFS), 1.0)
+			var p := smoke_pts[i] + Vector3(sin(float(i) * 1.7 + ph * 3.0) * 0.7 * ph + ph * ph * 1.4, 0.6 + ph * 6.5, cos(float(i) * 2.3 + ph * 2.0) * 0.5 * ph)
 			var o := k * 16
 			buf[o + 3] = p.x
 			buf[o + 7] = p.y
 			buf[o + 11] = p.z
-			buf[o + 12] = 0.5 + ph * 1.3
-			buf[o + 13] = 0.2 * sin(ph * PI) * (1.0 - ph * 0.4)
+			buf[o + 12] = 0.8 + ph * 2.2
+			buf[o + 13] = 0.26 * sin(ph * PI) * (1.0 - ph * 0.35)
 			buf[o + 14] = float((i + j) % 4)
 			buf[o + 15] = 0.0
 			k += 1
@@ -863,7 +933,14 @@ func set_weather(rain: float, lamp_k: float) -> void:
 func _build_ditch() -> void:
 	ditch = Ditch3D.new()
 	add_child(ditch)
-	ditch.setup(view, low)
+	ditch.setup(view, low, soil)
+
+
+## The worn ground (game/camp_worn.gd): bare earth along the lanes, the streets, round the fires and inside the gates.
+func _build_worn() -> void:
+	worn = Worn3D.new()
+	add_child(worn)
+	worn.setup(self, low, soil)
 
 
 ## The flat 2D works layer keeps the stakes and the caltrops (and, in the 2D view, the ditch): its bank and palisade give way to the
@@ -911,7 +988,7 @@ func update() -> void:
 	_sections_check()
 	if ditch != null:
 		ditch.refresh()
-	_doors_check()
+	_gates_update()
 	var now := Time.get_ticks_msec()
 	if now - _occ_t >= OCC_MS:
 		_occ_t = now
@@ -949,7 +1026,7 @@ func _occupancy() -> void:
 			if not it["occ"]:
 				continue
 			var idx: int = lst[j]
-			var men := occupied(it["p"], it["r"])
+			var men := occupied(it["p"], float(it.get("or", it["r"])))
 			var was: bool = _down.has(idx)
 			if not was and men > OCC_MEN:
 				_down[idx] = true
@@ -957,7 +1034,8 @@ func _occupancy() -> void:
 				mm.set_instance_transform(j, Transform3D(Basis(b.x, b.y * FLAT_Y, b.z), (it["xf"] as Transform3D).origin))
 			elif was and men < OCC_BACK:
 				_down.erase(idx)
-				mm.set_instance_transform(j, it["xf"])
+				if not (it["kind"] == "step" and _burnt[it["sec"]]):
+					mm.set_instance_transform(j, it["xf"])
 
 
 ## For the tests: the number of pieces drawn now (the burnt ones in place of the sections', the flattened ones counted).
@@ -973,47 +1051,490 @@ func flat_count() -> int:
 	return _down.size()
 
 
-# ------------------------------------------------------------------------------------------------------------ gate doors
+# ---------------------------------------------------------------------------------------------------------- the lived-in field
 
-## A plain closed-gate placeholder in each opening that holds one of the sim's camp gates (2026-11-20, sim/battle_sim.gd "the
-## camp's gates": BattleSim.camp_gate_state), shown while the gate is shut, gone while it stands open for its side or once
-## it is broken. A stand-in until the gate is modelled.
-var doors: Array = []                 # {node, g}
+## The bare earth's colour from the ground's palette: darker and cooler than the ground, so the camp's ditch, bank and worn ground sit in
+## the field and do not outline it.
+func _soil_colour() -> Color:
+	var base: Color = GroundPalette.get_palette(int(sim.ter_info.get("palette", 0)))["base"]
+	return base.lerp(Color(0.42, 0.33, 0.22), 0.85)
 
 
-func _gate_doors() -> void:
-	doors.clear()
-	if sim.cg_on == 0:
+## A tent's footprint disc (the body, not the guy lines).
+func _body(k: String) -> float:
+	return _radius(k) * BODY
+
+
+## Lay one piece with its own rim from the rampart's line (the step's gear stands close in): true when laid.
+func _put_edge(k: String, p: Vector2, dir: Vector2, kind: String, r: float, rim: float, occ := true) -> bool:
+	if not is_free(p, r, true, rim):
+		return false
+	_add(k, p, _stand(k, p, dir), kind, r, occ)
+	return true
+
+
+func _field() -> void:
+	streets.clear()
+	fire_discs.clear()
+	_place_big()
+	var st: Dictionary = STYLES.get(theme_key, STYLES["rome"])
+	if not low:
+		_baggage()
+	var tents: Array = []
+	var big := _big_pos()
+	if str(st["mode"]) == "grid":
+		_tent_grid(st, tents, big)
+	else:
+		_tent_clusters(st, tents)
+	if low:
 		return
-	var mt := StandardMaterial3D.new()
-	mt.albedo_color = Color(0.36, 0.25, 0.15)
+	_woodpiles()
+	_step_gear()
+	_lane_lights()
+
+
+## The big tent's centre (INF when none was laid).
+func _big_pos() -> Vector2:
+	var bk: String = theme["big"]
+	for it in items:
+		if it["piece"] == bk:
+			return it["p"]
+	return Vector2.INF
+
+
+## The camp's long axis u and the one across it, v.
+func _axes() -> Array:
+	if rect.size.x >= rect.size.y:
+		return [Vector2(1, 0), Vector2(0, 1)]
+	return [Vector2(0, 1), Vector2(1, 0)]
+
+
+## Tent lines: company rows (doors to a street, or back to back with the streets outside), cross streets, a main cross street through the
+## big tent for the armies that kept one. The grid stays even where ground is missing (a lane, a start box): only free places take a tent.
+func _tent_grid(st: Dictionary, tents: Array, big: Vector2) -> void:
+	var tk: Array = theme["tent"]
+	var ax := _axes()
+	var ua: Vector2 = ax[0]
+	var va: Vector2 = ax[1]
+	var pu0: float = rect.position.dot(ua) if ua.x > 0.5 else rect.position.y
+	var pu1: float = rect.end.x if ua.x > 0.5 else rect.end.y
+	var pv0: float = rect.position.y if ua.x > 0.5 else rect.position.x
+	var pv1: float = rect.end.y if ua.x > 0.5 else rect.end.x
+	var k0: String = tk[0]
+	var r0 := _body(k0)
+	var facing: bool = st["facing"]
+	var street: float = st["street"]
+	var back: float = st["back"]
+	var d := (street * 0.5 + r0) if facing else (back * 0.5 + r0)
+	var period := (street + 4.0 * r0 + back) if facing else (back + 4.0 * r0 + street)
+	var cv := pv0 + RIM + r0 + 0.3 + d
+	var rows: Array = []
+	while cv - d < pv1 - RIM - r0:
+		if facing:
+			rows.append([cv - d, 1.0, cv])
+			rows.append([cv + d, -1.0, cv])
+		else:
+			rows.append([cv - d, -1.0, cv])
+			rows.append([cv + d, 1.0, cv])
+		cv += period
+	var anchor := INF
+	if bool(st["anchor"]) and big != Vector2.INF:
+		anchor = big.dot(ua) if ua.x > 0.5 else big.y
+	var gap: float = st["gap"]
+	var jit: float = st["jit"]
+	var rot: float = st["rot"]
+	var skip: float = st["skip"]
+	var cross_n: int = st["cross"]
+	var cross_w: float = st["cross_w"]
+	var n_all := 0
+	for row in rows:
+		var rv: float = row[0]
+		var sgn: float = row[1]
+		var sv: float = row[2]
+		# the u of each slot in the row, from the anchor (both ways) or from the camp's end
+		var us: Array = []
+		var dirs := [1.0, -1.0] if anchor != INF else [1.0]
+		for dd in dirs:
+			var cursor: float = (anchor + dd * cross_w * 0.5) if anchor != INF else (pu0 + RIM + 0.4)
+			var cnt := 0
+			while true:
+				if cnt > 0 and cnt % cross_n == 0:
+					cursor += dd * cross_w
+				var c: float = cursor + dd * r0
+				if c < pu0 + RIM + r0 or c > pu1 - RIM - r0:
+					break
+				us.append(c)
+				cursor = c + dd * (r0 + gap + (_rng.randf() * jit if jit > 0.0 else 0.0))
+				cnt += 1
+		us.sort()
+		var first_u := INF
+		var last_u := -INF
+		var n_row := 0
+		for uc in us:
+			n_all += 1
+			if skip > 0.0 and _rng.randf() < skip:
+				continue
+			var k := k0
+			if tk.size() > 1 and _rng.randf() < 0.13:
+				k = tk[1]
+			var r := _body(k)
+			var p: Vector2 = ua * float(uc) + va * rv
+			var ang := (_rng.randf() - 0.5) * 2.0 * rot if rot > 0.0 else 0.0
+			var dv: Vector2 = (va * sgn).rotated(ang)
+			var placed := false
+			for kk in ([k, k0] if k != k0 else [k0]):
+				var rr := _body(kk)
+				if is_free(p, rr) and not (low and n_all % 2 == 0):
+					_add(kk, p, _stand(kk, p, dv), "tent", rr, true)
+					tents.append(items.size() - 1)
+					placed = true
+					first_u = minf(first_u, float(uc))
+					last_u = maxf(last_u, float(uc))
+					n_row += 1
+					break
+			if placed and not low and bool(st["fire"] == "door") and n_row % 4 == 3:
+				var fk: String = (theme["fire"] as Array)[_rng.randi() % (theme["fire"] as Array).size()]
+				var fr := _radius(fk)
+				var fp: Vector2 = p + dv * (r + fr + 0.6)
+				if is_free(fp, fr):
+					_add(fk, fp, _stand(fk, fp, Vector2(1, 0)), "fire", fr, true)
+					fire_discs.append({"p": fp, "r": fr})
+		if first_u != INF:
+			var vs := rv + sgn * (r0 + street * 0.5)
+			streets.append({"a": ua * (first_u - r0) + va * vs, "b": ua * (last_u + r0) + va * vs, "hw": 1.9})
+		if first_u != INF and not low and str(st["fire"]) == "street" and facing and sgn > 0.0:
+			# cooking fires down the middle of the street between a pair of rows, every third tent's width
+			var step := 3.0 * (2.0 * r0 + gap)
+			var u := first_u + step * 0.5
+			var guard := 0
+			while u < last_u and guard < 40:
+				guard += 1
+				var fk2: String = (theme["fire"] as Array)[_rng.randi() % (theme["fire"] as Array).size()]
+				var fr2 := _radius(fk2)
+				var fp2: Vector2 = ua * u + va * sv
+				if is_free(fp2, fr2):
+					_add(fk2, fp2, _stand(fk2, fp2, Vector2(1, 0)), "fire", fr2, true)
+					fire_discs.append({"p": fp2, "r": fr2})
+				u += step
+		# the street's heads: arms stacked at each end of a row's street
+		if first_u != INF and not low and sgn > 0.0 and not (theme["gear"] as Array).is_empty():
+			var ak: String = (theme["gear"] as Array)[0]
+			var ra := _radius(ak)
+			for e in [first_u - r0 - ra - 0.6, last_u + r0 + ra + 0.6]:
+				var ap: Vector2 = ua * float(e) + va * (sv if facing else rv + sgn * (r0 + street * 0.5))
+				_put(ak, ap, va * sgn, "gear", ra)
+
+
+## Tents in rings round their fire (doors to it), a woodpile by it, in spaced groups over the free ground.
+func _tent_clusters(st: Dictionary, tents: Array) -> void:
+	var tk: Array = theme["tent"]
+	var fires: Array = theme["fire"]
+	var space: float = st["space"]
+	var cx := rect.position.x + RIM + 4.0
+	var n_c := 0
+	while cx <= rect.end.x - RIM - 4.0:
+		var cy := rect.position.y + RIM + 4.0
+		while cy <= rect.end.y - RIM - 4.0:
+			var c := Vector2(cx, cy) + Vector2(_rng.randf() - 0.5, _rng.randf() - 0.5) * (space * 0.45)
+			cy += space
+			var fk: String = fires[_rng.randi() % fires.size()]
+			var fr := _radius(fk)
+			if not is_free(c, fr + 0.5):
+				continue
+			var k0: String = tk[_rng.randi() % tk.size()]
+			var rt := _body(k0)
+			var ring := fr + rt + 1.0
+			var n := int(st["n_lo"]) + _rng.randi() % (int(st["n_hi"]) - int(st["n_lo"]) + 1)
+			var ang0 := _rng.randf() * TAU
+			var laid: Array = []
+			for q in n:
+				var ang := ang0 + TAU * float(q) / float(n) + (_rng.randf() - 0.5) * 0.3
+				var radial := Vector2(cos(ang), sin(ang))
+				n_c += 1
+				if low and n_c % 2 == 0:
+					continue
+				var p := c + radial * ring
+				if is_free(p, rt):
+					_add(k0, p, _stand(k0, p, -radial), "tent", rt, true)
+					tents.append(items.size() - 1)
+					laid.append(p)
+			if laid.is_empty():
+				continue
+			if not low:
+				_add(fk, c, _stand(fk, c, Vector2(1, 0)), "fire", fr, true)
+				fire_discs.append({"p": c, "r": ring - 1.0})   # (a worn pad that reaches under the ring of tents)
+		cx += space * 0.92
+
+
+## A woodpile beside every third fire.
+func _woodpiles() -> void:
+	if not has_piece("woodpile"):
+		return
+	var rw := _radius("woodpile")
+	var n := 0
+	for i in items.size():
+		var it: Dictionary = items[i]
+		if it["kind"] != "fire":
+			continue
+		n += 1
+		if n % 3 != 0:
+			continue
+		var p: Vector2 = it["p"]
+		var a0 := _rng.randf() * TAU
+		for q in 8:
+			var ang := a0 + TAU * float(q) / 8.0
+			var wp := p + Vector2(cos(ang), sin(ang)) * (float(it["r"]) + rw + 0.5)
+			if _put("woodpile", wp, Vector2(cos(ang + 1.5), sin(ang + 1.5)), "gear", rw):
+				break
+
+
+## The baggage parked in a row by the back gate (the opening farthest to the rear): carts, supplies, kegs, a gun, boats, in a line
+## along the face on each side of the lane.
+func _baggage() -> void:
+	if gaps.is_empty():
+		return
+	var rear := _rear()
+	var gi := 0
+	var best := -1e9
+	for i in gaps.size():
+		var sc: float = ((gaps[i]["mid"] as Vector2) - centre).dot(rear)
+		if sc > best:
+			best = sc
+			gi = i
+	var g: Dictionary = gaps[gi]
+	var a: Vector2 = g["a"]
+	var inward: Vector2 = -(g["f"] as Vector2)
+	var mid: Vector2 = g["mid"]
+	var pool: Array = []
+	for k in theme["gear"]:
+		if str(k) in ["cart", "supplies", "kegs", "gun", "boat", "canoe"]:
+			pool.append(str(k))
+	if pool.is_empty():
+		return
+	for sgn in [-1.0, 1.0]:
+		var off := LANE_HALF + 1.4
+		for q in 5:
+			var k: String = pool[(q + (0 if sgn < 0.0 else 2)) % pool.size()]
+			var rp := _radius(k)
+			var along := rp * 0.9 if k in ["cart", "boat", "canoe", "gun"] else rp
+			var p: Vector2 = mid + a * sgn * (off + along) + inward * (RIM + 1.2 + rp * 0.8)
+			var dir: Vector2 = a * sgn if k in ["cart", "boat", "canoe", "gun"] else Vector2(cos(float(q) * 2.1), sin(float(q) * 2.1))
+			_put(k, p, dir, "gear", rp)
+			off += 2.0 * along + 0.8
+
+
+## The palisade's inside: a ladder leaned on it, a sheaf of stakes, a water butt, every 12 to 18 m along each face.
+func _step_gear() -> void:
+	var cyc := ["ladder", "bundle", "butt", "ladder"]
+	var n := 0
+	for g in faces:
+		var f: Vector2 = g["f"]
+		var a: Vector2 = g["a"]
+		var base: Vector2 = g["base"]
+		var t: float = float(g["t0"]) + RIM + 2.0 + _rng.randf() * 7.0
+		while t <= float(g["t1"]) - RIM - 2.0:
+			var role: String = cyc[n % cyc.size()]
+			var k: String = str(theme[role])
+			if has_piece(k):
+				var r := _radius(k) * (0.6 if role == "ladder" else 1.0)
+				if role == "ladder":
+					_put_edge(k, base + a * t - f * 0.33, -f, "stepgear", 0.3, 0.0)
+				else:
+					_put_edge(k, base + a * t - f * (RIM - 0.4 + r), -f, "stepgear", r, STEP_RIM)
+			n += 1
+			t += 12.0 + _rng.randf() * 6.0
+
+
+# ------------------------------------------------------------------------------------------------------------ gates
+
+## The camp's gates (2026-11-20, sim/battle_sim.gd "the camp's gates"): in each opening between the sections of a face the sim holds a
+## gate (g_x, g_y, g_dir, g_hw; camp_gate_state: 0 shut, 1 open for its own side's passing, 2 broken; g_burn the ticks it burns on).
+## Two leaves of the theme's own build stand in it, each hinged at a post (hinge HINGE_IN inside the post's centre) and reaching to the
+## middle of the opening: shut they meet; open for its side both swing inward OPEN_ANG about their hinges, eased over about half a
+## second (they never snap), standing along the lane's edges; broken, one lies flat inward and the other hangs askew on its hinge, the
+## wreck's splinters between the posts; burning, flames all across it (the camp's fire class: out in rain), and after a fire the leaves
+## are charred and only one lies there. A lintel (a watch platform for rome, a board and stakes for euro) spans the posts.
+## One MultiMesh per piece kind, a slot per gate: a hidden part is a point-sized instance.
+
+func _gate_parts() -> void:
+	gates.clear()
+	if sim.cg_on == 0 or not theme.has("leaf") or not has_piece(str(theme["leaf"])):
+		return
 	for gp in gaps:
 		var mid: Vector2 = gp["mid"]
+		var f: Vector2 = gp["f"]
+		var a: Vector2 = gp["a"]
 		var best := -1
 		var bd := 4.0
 		for g in sim.n_gates:
-			var d := (Vector2(sim.g_x[g], sim.g_y[g]) / M).distance_to(mid)
+			var d := (Vector2(sim.g_x[g], sim.g_y[g]) / M).distance_to(mid + f * work_off)
 			if d < bd:
 				bd = d
 				best = g
 		if best < 0:
 			continue
-		var bm := BoxMesh.new()
-		bm.size = Vector3(float(gp["w"]), 1.6 * CAMP_SCALE, 0.25)
-		var mi := MeshInstance3D.new()
-		mi.mesh = bm
-		mi.material_override = mt
-		var f: Vector2 = gp["f"]
-		var a: Vector2 = gp["a"]
-		var p: Vector2 = mid + f * work_off
-		mi.transform = Transform3D(Basis(Vector3(a.x, 0, a.y), Vector3.UP, Vector3(f.x, 0, f.y)), _v3(p, 0.8 * CAMP_SCALE))
-		mi.name = "camp3d_door_%d" % best
-		add_child(mi)
-		doors.append({"node": mi, "g": best})
-	_doors_check()
+		var gc := Vector2(sim.g_x[best], sim.g_y[best]) / M
+		var half: float = float(gp["w"]) * 0.5 - HINGE_IN
+		var st: int = sim.camp_gate_state(best)
+		gates.append({"g": best, "gap": gp, "c": gc, "f": f, "a": a, "half": half, "len": half - 0.02,
+			"hinge": [gc - a * half, gc + a * half], "to": [a, -a], "t": 1.0 if st == 1 else 0.0, "burnt": false, "sig": -1, "tf": {}})
+	if gates.is_empty():
+		return
+	var n := gates.size()
+	var kinds: Array = [str(theme["leaf"]), str(theme["leaf_burnt"]), str(theme["wreck"]), str(theme["flames"])]
+	for k in kinds:
+		if not has_piece(k):
+			return
+	var tk: String = str(theme.get("top", ""))
+	if tk != "" and has_piece(tk):
+		kinds.append(tk)
+	for k in kinds:
+		var cnt := n * (2 if k == kinds[0] or k == kinds[1] else 1)
+		_make_mmi(k, cnt)
+		counts[k] = cnt
+		var mm: MultiMesh = (mmis[k] as MultiMeshInstance3D).multimesh
+		for j in cnt:
+			mm.set_instance_transform(j, _hidden(Vector3.ZERO))
+	_gates_update(true)
 
 
-## Each door shows while its gate is shut.
-func _doors_check() -> void:
-	for d in doors:
-		(d["node"] as Node3D).visible = sim.camp_gate_state(int(d["g"])) == 0
+static func _hidden(at: Vector3) -> Transform3D:
+	return Transform3D(Basis().scaled(Vector3.ONE * 0.001), at)
+
+
+## A leaf hinged at `h`, its length toward `c` (unit) turned `ang` inward (toward -f), rolled `roll` (its top falling inward), `lay` laid flat
+## inward: the transform of the leaf piece (length scaled to `len_`, the thickness and height by CAMP_SCALE).
+func _leaf_xf(h: Vector2, c: Vector2, f: Vector2, ang: float, roll: float, len_: float, lay := false) -> Transform3D:
+	var ll: float = float(_src.get_meta("leaf_l", 5.0))
+	var ca := cos(ang)
+	var sa := sin(ang)
+	var xd: Vector2 = c * ca - f * sa
+	var zd: Vector2 = f * ca + c * sa
+	var tip := h + xd * len_
+	var slope := (_gh(tip) - _gh(h)) / maxf(len_, 0.1)
+	var X := Vector3(xd.x, slope, xd.y) * (len_ / ll)
+	var Y: Vector3
+	var Z: Vector3
+	if lay:
+		# fallen on its back about its foot: its top toward the inside, its outer face up
+		Y = Vector3(-f.x, 0.0, -f.y) * CAMP_SCALE
+		Z = Vector3.UP * CAMP_SCALE
+		return Transform3D(Basis(X, Y, Z), _v3(h + (-f) * 0.2, 0.12))
+	var zh := Vector3(zd.x, 0, zd.y)
+	Y = (Vector3.UP * cos(roll) - zh * sin(roll)) * CAMP_SCALE
+	Z = (zh * cos(roll) + Vector3.UP * sin(roll)) * CAMP_SCALE
+	return Transform3D(Basis(X, Y, Z), _v3(h))
+
+
+## Every frame: each gate's pose follows the sim's state (eased while it opens or shuts); `settle` snaps the easing (the build, the tests).
+func _gates_update(settle := false) -> void:
+	if gates.is_empty():
+		return
+	var now := Time.get_ticks_msec()
+	var dt := clampf(float(now - _gate_clock) * 0.001, 0.0, 0.25)
+	_gate_clock = now
+	var changed := false
+	for i in gates.size():
+		var gt: Dictionary = gates[i]
+		var g: int = gt["g"]
+		var st: int = sim.camp_gate_state(g)
+		var burning: bool = sim.g_burn[g] > 0
+		if burning:
+			gt["burnt"] = true
+		var tgt := 1.0 if st == 1 else 0.0
+		gt["t"] = tgt if settle else move_toward(float(gt["t"]), tgt, dt * DOOR_RATE)
+		var gap: Dictionary = gt["gap"]
+		var top_gone: bool = _burnt[gap["sa"]] or _burnt[gap["sb"]]
+		var sig: int = st * 10000000 + int(round(float(gt["t"]) * 100.0)) * 10000 + (1 if burning else 0) * 100 + (1 if gt["burnt"] else 0) * 10 + (1 if top_gone else 0)
+		if sig == int(gt["sig"]):
+			continue
+		gt["sig"] = sig
+		_gate_pose(i, gt, st, burning, top_gone)
+		changed = true
+	if changed:
+		_gates_flush()
+
+
+## A part's pose is kept per gate (`tf`, also for the tests: the headless renderer does not hand a MultiMesh's transforms back); `_gates_flush`
+## then writes the parts that show, packed first, and sets each kind's visible count, so a wreck, flames or charred leaf nobody sees cost nothing.
+func _gset(gt: Dictionary, _mm: MultiMesh, key: String, _slot: int, xf: Transform3D) -> void:
+	(gt["tf"] as Dictionary)[key] = xf
+
+
+func _gates_flush() -> void:
+	var parts: Array = [[str(theme["leaf"]), ["leaf0", "leaf1"]], [str(theme["leaf_burnt"]), ["burnt0", "burnt1"]], [str(theme["wreck"]), ["wreck"]],
+		[str(theme["flames"]), ["flames"]]]
+	var tk: String = str(theme.get("top", ""))
+	if tk != "" and mmis.has(tk):
+		parts.append([tk, ["top"]])
+	for pt in parts:
+		var mm: MultiMesh = (mmis[pt[0]] as MultiMeshInstance3D).multimesh
+		var n := 0
+		for gt in gates:
+			for key in pt[1]:
+				var xf: Transform3D = (gt["tf"] as Dictionary).get(key, _hidden(Vector3.ZERO))
+				if xf.basis.x.length() > 0.05:
+					mm.set_instance_transform(n, xf)
+					n += 1
+		mm.visible_instance_count = n
+
+
+func _gate_pose(i: int, gt: Dictionary, st: int, burning: bool, top_gone: bool) -> void:
+	var leaf_mm: MultiMesh = (mmis[str(theme["leaf"])] as MultiMeshInstance3D).multimesh
+	var burnt_mm: MultiMesh = (mmis[str(theme["leaf_burnt"])] as MultiMeshInstance3D).multimesh
+	var wreck_mm: MultiMesh = (mmis[str(theme["wreck"])] as MultiMeshInstance3D).multimesh
+	var fl_mm: MultiMesh = (mmis[str(theme["flames"])] as MultiMeshInstance3D).multimesh
+	var c: Vector2 = gt["c"]
+	var f: Vector2 = gt["f"]
+	var a: Vector2 = gt["a"]
+	var len_: float = gt["len"]
+	var hid := _hidden(_v3(c))
+	_lintel_pose(i, top_gone)
+	for k in 2:
+		_gset(gt, leaf_mm, "leaf%d" % k, i * 2 + k, hid)
+		_gset(gt, burnt_mm, "burnt%d" % k, i * 2 + k, hid)
+	_gset(gt, wreck_mm, "wreck", i, hid)
+	_gset(gt, fl_mm, "flames", i, hid)
+	var lg: float = float(_src.get_meta("len_gate", 10.0))
+	var gap: Dictionary = gt["gap"]
+	var xw := Vector3(-a.x, 0, -a.y) * (float(gap["w"]) / lg)
+	var zw := Vector3(f.x, 0, f.y) * CAMP_SCALE
+	var wfx := Transform3D(Basis(xw, Vector3.UP * CAMP_SCALE, zw), _v3(c))
+	var hing: Array = gt["hinge"]
+	var tos: Array = gt["to"]
+	if st == 2:
+		_gset(gt, wreck_mm, "wreck", i, wfx)
+		var fx0 := _leaf_xf(hing[0], tos[0], f, 0.0, 0.0, len_, true)
+		if gt["burnt"]:
+			_gset(gt, burnt_mm, "burnt0", i * 2, fx0)
+		else:
+			_gset(gt, leaf_mm, "leaf0", i * 2, fx0)
+			_gset(gt, leaf_mm, "leaf1", i * 2 + 1, _leaf_xf(hing[1], tos[1], f, 0.55, 0.5, len_))
+		return
+	var t: float = gt["t"]
+	var e := t * t * (3.0 - 2.0 * t)
+	for k in 2:
+		_gset(gt, leaf_mm, "leaf%d" % k, i * 2 + k, _leaf_xf(hing[k], tos[k], f, OPEN_ANG * e, 0.0, len_))
+	if burning:
+		_gset(gt, fl_mm, "flames", i, wfx)   # (a gate that burns shows its leaves as they are until it breaks)
+
+
+func _lintel_pose(i: int, gone: bool) -> void:
+	var tk: String = str(theme.get("top", ""))
+	if tk == "" or not mmis.has(tk):
+		return
+	var mm: MultiMesh = (mmis[tk] as MultiMeshInstance3D).multimesh
+	var gt: Dictionary = gates[i]
+	var gap: Dictionary = gt["gap"]
+	var lg: float = float(_src.get_meta("len_gate", 10.0))
+	if gone:
+		_gset(gt, mm, "top", i, _hidden(_v3(gt["c"])))
+		return
+	var x := Vector3(-gt["a"].x, 0, -gt["a"].y) * (float(gap["w"]) / lg)
+	var z := Vector3(gt["f"].x, 0, gt["f"].y) * CAMP_SCALE
+	_gset(gt, mm, "top", i, Transform3D(Basis(x, Vector3.UP * CAMP_SCALE, z), _v3(gt["c"])))
+
+
+## For the tests: snap every gate's easing to its state now.
+func gates_settle() -> void:
+	_gates_update(true)
