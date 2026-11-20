@@ -3273,6 +3273,28 @@ own slots in `OWN_SLOTS`, its pick kind in `KIND`, its melee guard in `GUARD`; e
   `wheel_part` (iron tyre, felloes, spokes, hub), `blast_local`. **cannon**: a bronze barrel on a carriage in the faction's paint (cheeks, a long trail with an iron shoe, a transom, an
   axle, two spoked wheels), 878 / 519 / 162. **mortar**: a short fat bronze piece on a timber bed with the faction's rails and iron bands, 254 / 196 / 98. **naval_gun**: a long iron gun
   on a timber sledge with the faction's cheeks and cross pieces, a rope breeching, shot beside it, 530 / 311 / 194.
+- **The Rome pack's foot (2026-11-20; the same pack file).** `_ancient` is the body of a man of the ancient world (a trunk in a tunic, mail or a cuirass, a short skirt `TUNIC`, bare arms
+  under a short sleeve or a shoulder plate, bare legs or greaves, sandals). New parts: `helmet` ("roman": skull, neck guard, cheek pieces; "monte": the republic's taller skull;
+  "corinthian": the head closed in bronze but the eyes and a slit; crests "fore", "plume", "knob"; a helmet does not take the hat's tilt), `scutum` (a shield curved round the man, a curved
+  rectangle or an oval with a spine, a boss, a bare wood back), `spear_local` (the pike's shaft at a length, or the pilum with its iron shank), `leather_cap` (pale leather, a band of the
+  facing colour), `belt`. **A spear is an own slot with a drill** (`pose_spear`): grounded upright by the right foot at the halt (`S_ORDER`), carried upright on the march (`S_CARRY`), and
+  in the fight it rides the right forearm levelled (the rig's thrust); `GUARD` 1, so a spearman in a melee keeps it levelled between strikes.
+  - **heavy_swords**: steel helmet with a fore-and-aft crest, banded steel and plated shoulders over the faction's tunic, the curved rectangular shield, a short sword. 972 / 593 / 174.
+  - **legionaries**: bronze Montefortino with a knob, mail, the oval scutum, a pilum, the gladius at the hip. 1,097 / 624 / 202. **triarii**: the same with a tall black plume, greaves
+    and a 2.3 m hasta. 1,124 / 626 / 187.
+  - **spearmen**: Corinthian helmet with a crest in the accent colour, a linen corselet, the big round shield (the rodela at 1.25), a 2.5 m spear. 1,066 / 622 / 182. **hoplites**: a
+    bronze cuirass, a horsehair crest, greaves, the aspis, the dory. 1,050 / 610 / 182.
+  - **pikemen** (+ `pikemen_side`): the spearman's helmet and corselet, a smaller shield hung at the left shoulder (on the trunk, its face outward: both hands are on the pike), the
+    5.6 m sarissa with the tercio pikeman's drill (`pose_w_pikemen`), a short sword for the melee set. 1,174 / 698 / 182.
+  - **archers** (kind 2, the bow's cycle): tunic, a cap in the facing colour, quiver, bow. 892 / 553 / 142. **javelinmen**: leather cap, a small shield, a javelin in the fist and two
+    on the back. 980 / 593 / 180. **slingers**: leather cap, a sling, a stone bag. 846 / 503 / 136. **gastraphetes**: the stocked belly-bow on the trunk, both hands brought to it
+    (`pose_gastraphetes`). 906 / 567 / 158. **crew**: an undyed working tunic, the belt and the cap's band in the faction's colour, a pouch. 834 / 459 / 124.
+  - Open for Rome: the two horse sets (`horse()` serves), the elephant, the camels, the three engines.
+  - **shock_cavalry** and **equites** (2026-11-20): `_ancient(..., mount=parts)` builds the ancient body as the horse's rider; `horse(stirrups=False)`. The heavy horseman: a crested
+    bronze helmet, a bronze cuirass, greaves, a round shield on the bridle arm, a 3.6 m lance (1,925 / 1,130 / 329). The republic's horseman: Montefortino, mail, a small parma, a
+    2.4 m hasta, the sword at the hip (1,985 / 1,160 / 327). Both use the lancers' drill (`pose_lancers`) and `GUARD` 1. Still open for Rome: the elephant, the camels, the three engines.
+  - The same day, after the first shots of a battery in the view: the gunner (**w_crew**) wears an open waistcoat and breeches in the faction's colour (in white shirtsleeves he did not
+    read as his side's), and the field gun is sturdier for the game's high camera (wheels 13 cm wide with thicker spokes, broader cheeks and trail, a thicker barrel). The pack holds 43 units.
 - **All 27 sets of the West pack's men and horse are figures** (`west.res`, 2.4 MB). Open: the guns, limbers and carts, the Rome pack (its horse can reuse `horse()`), shadows, and the
   ground mark under a horse (still a man's size).
 

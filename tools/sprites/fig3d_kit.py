@@ -18,9 +18,10 @@ COL = {
     # (fixed tones, not varied by the man: a people's own)
     "skin_n": (0.74, 0.5, 0.33), "skin_m": (0.45, 0.31, 0.21), "hair_b": (0.11, 0.09, 0.08), "obsidian": (0.1, 0.1, 0.13), "quill": (0.94, 0.93, 0.88),
     "habit": (0.42, 0.3, 0.2), "rope": (0.8, 0.72, 0.52), "boot": (0.22, 0.17, 0.14), "ember": (0.98, 0.5, 0.1), "flame": (1.0, 0.85, 0.35), "cotton": (0.9, 0.87, 0.78),
-    "bone": (0.93, 0.9, 0.8), "bronze": (0.72, 0.5, 0.22), "clay": (0.62, 0.36, 0.24), "book": (0.27, 0.12, 0.1), "gun": (0.36, 0.36, 0.4), "brass": (0.82, 0.64, 0.26), "eye": (0.14, 0.1, 0.09), "scab": (0.24, 0.18, 0.14),
+    "mail": (0.5, 0.52, 0.56), "crest": (0.5, 0.1, 0.08),
+    "bone": (0.93, 0.9, 0.8), "bronze": (0.66, 0.45, 0.2), "clay": (0.62, 0.36, 0.24), "book": (0.27, 0.12, 0.1), "gun": (0.36, 0.36, 0.4), "brass": (0.82, 0.64, 0.26), "eye": (0.14, 0.1, 0.09), "scab": (0.24, 0.18, 0.14),
 }
-METAL = ("steel", "gun", "brass", "bronze")
+METAL = ("steel", "gun", "brass", "bronze", "mail")
 CLASS = {"primary": 1, "secondary": 2, "accent": 3}
 # Variety (a number per vertex, read by the game's shader with the man's index): the paint a man's own tone replaces (PAINT: 1 hair, 2 skin;
 # such a vertex is exported white x its shade), + 4 x a group only some men have (V_*), + 32 on the hat (each man's sits a little differently).
@@ -1421,9 +1422,11 @@ def maroons(d):
 
 
 def w_crew(d):
-    """The gunner: a knotted bandana, shirtsleeves, a leather apron, a powder horn; no weapon (the rig's work at the gun)."""
+    """The gunner: a knotted bandana, shirtsleeves under an open waistcoat and breeches in the faction's colour, a leather apron, a
+    pouch; no weapon (the rig's work at the gun)."""
     parts = {}
-    P = _body(parts, d, "skin", trunk="linen", arms="linen", legs="canvas", feet="shoe", hips="canvas")
+    P = _body(parts, d, "skin", trunk="linen", arms="linen", legs="primary", feet="shoe", hips="primary")
+    vest(P("spine"), d, "primary")
     for s in ("L", "R"):
         P("shin." + s).f = []
         leg_lower(P("shin." + s), d, s)
@@ -1557,7 +1560,7 @@ def _over(x, n, grow, ph=0.0):
     return ring((x, 0.0, zc), ry + grow, rz + grow, n, ph, (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 
 
-def horse(parts, d, coat="hair", points="hair_b", cloth="primary", trim="secondary", holsters=False):
+def horse(parts, d, coat="hair", points="hair_b", cloth="primary", trim="secondary", holsters=False, stirrups=True):
     """The cavalry horse with its saddle, saddle cloth and bridle. coat "hair": each man's horse its own colour (the hair's pick: bay,
     black, chestnut, dun, sorrel, grey), the mane, the tail and the hooves dark."""
     def P(slot):
@@ -1629,7 +1632,7 @@ def horse(parts, d, coat="hair", points="hair_b", cloth="primary", trim="seconda
         limb(b, (-0.36, 0.0, 1.525), (0.16, 0.0, 1.535), [(0.0, 0.15, 0.08), (0.12, 0.17, 0.05), (0.8, 0.16, 0.05), (1.0, 0.11, 0.095)], 6, "leather", "saddle", cap0=True, cap1=True)
     if d == 0:
         tube(b, [_over(0.04, n, 0.02), _over(0.12, n, 0.02)], "leather", "girth")
-        for s in ("L", "R"):
+        for s in ("L", "R") if stirrups else ():
             st = STIRRUP[s]
             sg = 1.0 if s == "L" else -1.0
             limb(b, (0.0, sg * 0.2, 1.5), (st[0] + 0.03, st[1], st[2] - 0.06), [(0.0, 0.014, 0.006), (1.0, 0.014, 0.006)], 4, "leather", None, up=(1.0, 0.0, 0.0))
@@ -1838,12 +1841,12 @@ def gun_barrel(m, d, x0, x1, z, r, mat="bronze", ring="brass"):
     limb(m, (xt, -r - 0.1, z - 0.03), (xt, r + 0.1, z - 0.03), [(0.0, 0.045), (1.0, 0.045)], sides(d, 6, 4, 3), mat, "trun", cap0=True, cap1=True)
 
 
-def wheel_part(m, d, c, r=0.45, w=0.08, spokes=8):
+def wheel_part(m, d, c, r=0.45, w=0.13, spokes=8):
     """A spoked wheel about the Y axis at c: an iron tyre on wooden felloes, spokes, a hub."""
     def pt(ang, rad, y):
         return (c[0] + rad * math.cos(ang), c[1] + y, c[2] + rad * math.sin(ang))
     n = sides(d, 12, 8, 6)
-    ri = r - 0.08
+    ri = r - 0.1
     for k in range(n):
         a0, a1 = 2.0 * math.pi * k / n, 2.0 * math.pi * (k + 1) / n
         am = (a0 + a1) / 2
@@ -1860,7 +1863,7 @@ def wheel_part(m, d, c, r=0.45, w=0.08, spokes=8):
     ns = spokes if d == 0 else spokes // 2
     for k in range(ns):
         ang = 2.0 * math.pi * (k + 0.5) / ns
-        limb(m, pt(ang, 0.06, 0.0), pt(ang, ri + 0.01, 0.0), [(0.0, 0.03, 0.036), (1.0, 0.024, 0.03)], 4 if d == 0 else 3, "wood", None, up=(0.0, 1.0, 0.0), sh=[0.8, 0.95])
+        limb(m, pt(ang, 0.06, 0.0), pt(ang, ri + 0.01, 0.0), [(0.0, 0.04, 0.05), (1.0, 0.032, 0.042)], 4 if d == 0 else 3, "wood", None, up=(0.0, 1.0, 0.0), sh=[0.8, 0.95])
     limb(m, (c[0], c[1] - 0.12, c[2]), (c[0], c[1] + 0.12, c[2]), [(0.0, 0.055), (0.25, 0.095), (0.75, 0.095), (1.0, 0.055)], 6, lambda i, j: "wood" if i == 1 else "gun", "hub",
          cap0=True, cap1=True)
 
@@ -1881,17 +1884,17 @@ def cannon(d):
         return parts.setdefault(slot, Mesh())
     f = P("frame")
     for sg in (1.0, -1.0):
-        beam(f, (-0.38, sg * 0.25, 0.6), (0.78, sg * 0.25, 0.75), 0.05, 0.13, "primary", end=(0.05, 0.1))
+        beam(f, (-0.38, sg * 0.27, 0.6), (0.78, sg * 0.27, 0.75), 0.075, 0.13, "primary", end=(0.075, 0.1))
         if d == 0:
-            box(f, (0.23, sg * 0.25, 0.9), 0.2, 0.11, 0.03, "gun")
-    beam(f, (-0.3, 0.0, 0.57), (-1.66, 0.0, 0.12), 0.12, 0.09, "primary", sh=0.92, end=(0.09, 0.07))
+            box(f, (0.23, sg * 0.27, 0.9), 0.2, 0.16, 0.03, "gun")
+    beam(f, (-0.3, 0.0, 0.57), (-1.66, 0.0, 0.12), 0.17, 0.1, "primary", sh=0.92, end=(0.12, 0.08))
     if d < 2:
-        beam(f, (-1.6, 0.0, 0.14), (-1.74, 0.0, 0.09), 0.1, 0.08, "gun")
+        beam(f, (-1.6, 0.0, 0.14), (-1.74, 0.0, 0.09), 0.13, 0.09, "gun")
         beam(f, (-0.34, 0.0, 0.62), (0.55, 0.0, 0.67), 0.2, 0.04, "wood", sh=0.85)
-    beam(f, (0.2, -0.62, 0.45), (0.2, 0.62, 0.45), 0.055, 0.055, "wood", sh=0.8)
-    gun_barrel(P("barrel"), d, -0.42, 1.4, 0.9, 0.15)
+    beam(f, (0.2, -0.64, 0.45), (0.2, 0.64, 0.45), 0.065, 0.065, "wood", sh=0.8)
+    gun_barrel(P("barrel"), d, -0.42, 1.4, 0.91, 0.17)
     for s, sg in (("L", 1.0), ("R", -1.0)):
-        wheel_part(P("wheel." + s), d, (0.2, sg * 0.685, 0.45))
+        wheel_part(P("wheel." + s), d, (0.2, sg * 0.7, 0.45))
     parts.setdefault("blast", Mesh()).take(blast_local((1.42, 0.0, 0.9), (2.35, 0.0, 0.92), 0.3))
     return _done(parts)
 
@@ -1947,23 +1950,319 @@ def naval_gun(d):
     return _done(parts)
 
 
+# ---------------------------------------------------------------- the ancients (the Rome pack's foot)
+TUNIC = [(1.02, 0.135, 0.19, 0.0), (0.82, 0.19, 0.245, -0.008), (0.62, 0.22, 0.275, -0.014)]
+SHIELD_C = (0.44, 0.27, 1.12)       # a shield's centre on the left forearm (rest space), its face to +X
+
+
+def belt(m, d, mat="leather"):
+    if d == 2:
+        return
+    n = sides(d, 8, 6, 4)
+    ph = math.pi / n
+    tube(m, [ring((0.0, 0.0, 0.985), 0.148, 0.204, n, ph), ring((0.0, 0.0, 1.035), 0.146, 0.202, n, ph)], mat, "belt")
+
+
+def leather_cap(m, d, band="secondary"):
+    """A close cap of pale leather with a band of the facing colour."""
+    soft_cap(m, d, mat="buff")
+    if d < 2:
+        n = sides(d, 8, 6, 4)
+        m.var = V_HAT
+        tube(m, [ring((0.004, 0.0, 1.698), 0.14, 0.13, n), ring((0.003, 0.0, 1.735), 0.137, 0.127, n)], band, "band")
+        m.var = 0
+
+
+def helmet(m, d, mat="bronze", kind="roman", crest=None, crest_mat="crest"):
+    """kind "roman": a round skull, a neck guard and cheek pieces, the face open; "monte": the republic's taller skull; "corinthian": the
+    whole head closed in bronze but the eyes and a slit down the face. crest: "fore" (horsehair fore and aft), "plume" (tall, upright),
+    "knob", None."""
+    n = sides(d, 8, 6, 4)
+    if kind == "corinthian":
+        rows = [(1.52, 0.098, 0.09, 0.034), (1.6, 0.13, 0.116, 0.014), (1.7, 0.14, 0.127, 0.0), (1.78, 0.13, 0.119, -0.004), (1.84, 0.086, 0.08, -0.006), (1.866, 0.03, 0.028, -0.006)]
+    else:
+        top = 1.9 if kind == "monte" else 1.868
+        rows = [(1.69, 0.14, 0.128, 0.0), (1.77, 0.131, 0.121, -0.002), (top - 0.04, 0.088, 0.083, -0.004), (top, 0.03, 0.028, -0.004)]
+    use = rows if d == 0 else ([rows[0]] + rows[2:] if d == 1 else [rows[0], rows[-3], rows[-1]])
+    tube(m, [ring((r[3], 0.0, r[0]), r[1], r[2], n) for r in use], mat, "helm", sh=[0.82] + [1.0] * (len(use) - 1), cap1=True)
+    zt = rows[-1][0]
+    if kind == "corinthian" and d < 2:
+        # the eyes and the slit: dark on the bronze
+        for sg in (1.0, -1.0):
+            m.quad((0.134, sg * 0.02, 1.662), (0.107, sg * 0.078, 1.662), (0.109, sg * 0.078, 1.7), (0.136, sg * 0.02, 1.7), "eye", None, face=(1.0, sg * 0.4, 0.0))
+        m.quad((0.139, -0.012, 1.535), (0.139, 0.012, 1.535), (0.142, 0.012, 1.665), (0.142, -0.012, 1.665), "eye", None, face=(1.0, 0.0, 0.0))
+    if kind != "corinthian" and d < 2:
+        # the neck guard and the cheek pieces
+        bk = [(-0.1, -0.09, 1.692), (-0.138, 0.0, 1.692), (-0.1, 0.09, 1.692)]
+        lo = [(-0.16, -0.12, 1.63), (-0.215, 0.0, 1.62), (-0.16, 0.12, 1.63)]
+        for k in range(2):
+            m.quad(bk[k], bk[k + 1], lo[k + 1], lo[k], mat, "guard", 0.9, face=(-0.4, 0.0, 1.0))
+            m.quad(bk[k], bk[k + 1], lo[k + 1], lo[k], mat, None, 0.6, face=(0.4, 0.0, -1.0))
+        for sg in (1.0, -1.0):
+            y = sg * 0.121
+            m.quad((-0.03, y, 1.692), (0.075, y * 0.93, 1.692), (0.07, y * 0.86, 1.575), (0.0, y * 0.95, 1.6), mat, None, 0.92, face=(0.0, sg, 0.0))
+    if crest == "fore":
+        prof = [(-0.17, zt - 0.1), (-0.15, zt + 0.1), (0.0, zt + 0.14), (0.12, zt + 0.1), (0.15, zt - 0.06)]
+        if d == 2:
+            for sg in (1.0, -1.0):
+                m.tri((prof[0][0], 0.0, prof[0][1]), (prof[4][0], 0.0, prof[4][1]), (0.0, 0.0, prof[2][1]), crest_mat, None, face=(0.0, sg, 0.0))
+            return
+        for i in range(len(prof) - 1):
+            (x0, z0), (x1, z1) = prof[i], prof[i + 1]
+            for sg in (1.0, -1.0):
+                m.quad((x0, sg * 0.028, z0 - 0.12), (x1, sg * 0.028, z1 - 0.12), (x1, sg * 0.012, z1), (x0, sg * 0.012, z0), crest_mat, None, (0.8, 0.8, 1.0, 1.0), face=(0.0, sg, 0.2))
+            m.quad((x0, -0.012, z0), (x1, -0.012, z1), (x1, 0.012, z1), (x0, 0.012, z0), crest_mat, None, 1.0, face=(0.0, 0.0, 1.0))
+    elif crest == "plume" and d < 2:
+        limb(m, (-0.004, 0.0, zt - 0.01), (-0.05, 0.0, zt + 0.27), [(0.0, 0.02), (0.45, 0.055), (0.85, 0.045), (1.0, 0.0)], 5, crest_mat, "plume")
+    elif crest == "plume":
+        limb(m, (-0.004, 0.0, zt - 0.01), (-0.05, 0.0, zt + 0.27), [(0.0, 0.04), (1.0, 0.0)], 3, crest_mat, None)
+    elif crest == "knob" and d < 2:
+        limb(m, (-0.004, 0.0, zt - 0.005), (-0.004, 0.0, zt + 0.045), [(0.0, 0.016), (0.6, 0.028), (1.0, 0.0)], 5, mat, "knob")
+
+
+def scutum(m, d, kind="rect", hh=0.55, hw=0.36, zc=1.03, face="primary", rim="secondary", boss="steel"):
+    """A big shield curved round the man, on the left forearm, its face forward: "rect" the legion's curved rectangle, "oval" the
+    republic's oval with a spine; a boss; the back in bare wood."""
+    cx, cy = SHIELD_C[0] + 0.03, SHIELD_C[1] - 0.05
+    R = 0.52
+    cols = sides(d, 6, 4, 2)
+    fr = [-1.0, -0.86, 0.86, 1.0] if kind == "rect" else [-1.0, -0.8, -0.4, 0.0, 0.4, 0.8, 1.0]
+    if d == 2:
+        fr = [-1.0, 1.0] if kind == "rect" else [-1.0, -0.6, 0.6, 1.0]
+    elif d == 1 and kind != "rect":
+        fr = [-1.0, -0.7, 0.0, 0.7, 1.0]
+
+    def pt(f, j, back=0.0):
+        w = hw if kind == "rect" else hw * max(1.0 - f * f, 0.0) ** 0.42 + 0.06 * (abs(f) > 0.99)
+        a = math.asin(min(w / R, 0.99)) * (2.0 * j / cols - 1.0)
+        return (cx - R * (1.0 - math.cos(a)) - back, cy + R * math.sin(a), zc + hh * f)
+    for i in range(len(fr) - 1):
+        for j in range(cols):
+            edge = d < 2 and (i == 0 or i == len(fr) - 2 or ((j == 0 or j == cols - 1) and kind == "rect"))
+            m.quad(pt(fr[i], j), pt(fr[i], j + 1), pt(fr[i + 1], j + 1), pt(fr[i + 1], j), rim if edge else face, "scutum", face=(1.0, 0.0, 0.0))
+            m.quad(pt(fr[i], j, 0.02), pt(fr[i], j + 1, 0.02), pt(fr[i + 1], j + 1, 0.02), pt(fr[i + 1], j, 0.02), "wood", None, 0.7, face=(-1.0, 0.0, 0.0))
+    if d < 2:
+        if kind != "rect":
+            beam(m, (cx + 0.004, cy, zc - hh * 0.86), (cx + 0.004, cy, zc + hh * 0.86), 0.028, 0.02, rim, up=(1.0, 0.0, 0.0), cap=False)
+        limb(m, (cx - 0.005, cy, zc), (cx + 0.085, cy, zc), [(0.0, 0.11), (0.55, 0.075), (1.0, 0.0)], 6, boss, "boss")
+    else:
+        box(m, (cx + 0.02, cy, zc), 0.05, 0.14, 0.14, boss)
+
+
+def spear_local(d, length=2.5, pilum=False):
+    """A spear in its own frame (the butt at the origin, +X to the point); pilum: the heavy javelin with its long iron shank."""
+    if not pilum:
+        return pike_local(d, length)
+    m = Mesh()
+    n = sides(d, 5, 4, 3)
+    limb(m, (0.0, 0.0, 0.0), (1.15, 0.0, 0.0), [(0.0, 0.02 + 0.008 * d), (0.85, 0.022 + 0.008 * d), (1.0, 0.035 + 0.006 * d)], n, "ash", "shaft", cap0=True, cap1=True)
+    limb(m, (1.15, 0.0, 0.0), (1.68, 0.0, 0.0), [(0.0, 0.011 + 0.006 * d), (1.0, 0.009 + 0.006 * d)], 3, "gun", None)
+    limb(m, (1.68, 0.0, 0.0), (1.8, 0.0, 0.0), [(0.0, 0.028), (1.0, 0.0)], 3, "steel", None, cap0=True)
+    return m
+
+
+def _ancient(d, trunk="primary", skirt="primary", sleeve=None, shin="skin", foot="leather", shaven=True, rows=None, mount=None):
+    """The body of a man of the ancient world: a trunk (a tunic, mail, a cuirass), a short skirt, bare arms under a short sleeve or a
+    shoulder plate, bare legs (shin: a greave's paint), sandals. mount: the parts of his horse (he is its rider: "r." slots, the
+    skirt cut for the saddle)."""
+    parts = {} if mount is None else mount
+
+    def P(slot):
+        return parts.setdefault(("r." if mount is not None else "") + slot, Mesh())
+    if mount is not None and rows is None:
+        rows = SEAT_R
+    coat_trunk(P("spine"), d, mat=trunk, collar=None, buttons=False)
+    coat_skirt(P("hips"), d, mat=skirt, turn=None, rows=rows or TUNIC)
+    for s in ("L", "R"):
+        arm_upper(P("upper_arm." + s), d, s, mat="skin", cap=sleeve or trunk)
+        arm_fore(P("forearm." + s), d, s, mat="skin", cuff=None, hand="skin")
+        leg_upper(P("thigh." + s), d, s, mat="skin", far=True)
+        leg_lower(P("shin." + s), d, s, hose=shin, shoe=foot)
+    if shaven:
+        head_of(P("head"), d, shaven=True)
+    else:
+        head(P("head"), d)
+    return parts, P
+
+
+def heavy_swords(d):
+    """The imperial legionary: a crested helmet with a neck guard, banded steel over a tunic in the faction's colour, plated shoulders,
+    the big curved rectangular shield, a short sword in the fist."""
+    parts, P = _ancient(d, trunk="steel", sleeve="steel")
+    belt(P("hips"), d)
+    helmet(P("head"), d, mat="steel", kind="roman", crest="fore", crest_mat="accent")
+    scutum(P("forearm.L"), d, "rect")
+    sword_part(P("forearm.R"), d)
+    return _done(parts)
+
+
+def legionaries(d):
+    """The republic's legionary: a Montefortino helmet with a crest knob, a mail shirt over the tunic, the big oval scutum with a spine
+    and a boss, a pilum (own slot "spear"), the gladius at the hip."""
+    parts, P = _ancient(d, trunk="mail", sleeve="mail")
+    belt(P("hips"), d)
+    sword(P("hips"), d)
+    helmet(P("head"), d, kind="monte", crest="knob")
+    scutum(P("forearm.L"), d, "oval", hh=0.6)
+    parts.setdefault("spear", Mesh()).take(spear_local(d, pilum=True))
+    return _done(parts)
+
+
+def triarii(d):
+    """The veteran of the third line: a Montefortino helmet with a tall black plume, mail, greaves, the oval scutum, a long hasta."""
+    parts, P = _ancient(d, trunk="mail", sleeve="mail", shin="bronze")
+    belt(P("hips"), d)
+    sword(P("hips"), d)
+    helmet(P("head"), d, kind="monte", crest="plume", crest_mat="hair_b")
+    scutum(P("forearm.L"), d, "oval", hh=0.6)
+    parts.setdefault("spear", Mesh()).take(spear_local(d, 2.3))
+    return _done(parts)
+
+
+def spearmen(d):
+    """The citizen hoplite: a Corinthian helmet with a tall crest, a linen corselet over the faction's tunic, the big round shield, a
+    long spear."""
+    parts, P = _ancient(d, trunk="linen", sleeve="primary", shaven=False)
+    belt(P("hips"), d, "secondary")
+    helmet(P("head"), d, kind="corinthian", crest="fore", crest_mat="accent")
+    rodela(P("forearm.L"), d, 1.25, "bronze")
+    parts.setdefault("spear", Mesh()).take(spear_local(d, 2.5))
+    return _done(parts)
+
+
+def hoplites(d):
+    """The heavy hoplite: a bronze muscle cuirass, a Corinthian helmet with a horsehair crest, greaves, the aspis, the dory."""
+    parts, P = _ancient(d, trunk="bronze", skirt="linen", sleeve="primary", shin="bronze", shaven=False)
+    helmet(P("head"), d, kind="corinthian", crest="fore", crest_mat="crest")
+    rodela(P("forearm.L"), d, 1.3, "bronze")
+    parts.setdefault("spear", Mesh()).take(spear_local(d, 2.6))
+    return _done(parts)
+
+
+def pikemen(d):
+    """The phalangite: the hoplite's helmet and corselet, a smaller shield hung at the left shoulder, the 5.6 m sarissa in both hands. Own slots:
+    "pike" (the base set), "sword" (the melee set)."""
+    parts, P = _ancient(d, trunk="linen", sleeve="primary", shaven=False)
+    belt(P("hips"), d, "secondary")
+    sword(P("hips"), d)
+    helmet(P("head"), d, kind="corinthian", crest="fore", crest_mat="accent")
+    # (the shield hangs at the left shoulder, on the trunk, its face outward: both hands are on the sarissa)
+    t = Mesh()
+    rodela(t, d, 0.85, "bronze")
+    P("spine").take(t, lambda q: (0.03 - (q[1] - SHIELD_C[1]), 0.26 + (q[0] - SHIELD_C[0]), 1.27 + (q[2] - SHIELD_C[2])))
+    parts.setdefault("pike", Mesh()).take(pike_local(d, 5.6))
+    if d < 2:
+        sword_part(parts.setdefault("sword", Mesh()), d)
+    return _done(parts)
+
+
+def shock_cavalry(d):
+    """The heavy horseman of the successor kingdoms: a crested bronze helmet, a bronze cuirass over the faction's tunic, a round shield
+    on the bridle arm, a 3.6 m lance; no stirrups. Own slots: "lance", "reins"."""
+    parts = {}
+    horse(parts, d, stirrups=False)
+    parts, P = _ancient(d, trunk="bronze", skirt="linen", sleeve="primary", shin="bronze", shaven=False, mount=parts)
+    helmet(P("head"), d, kind="roman", crest="fore", crest_mat="accent")
+    rodela(P("forearm.L"), d, 0.9, "bronze")
+    parts.setdefault("lance", Mesh()).take(pike_local(d, 3.6))
+    return _done(parts)
+
+
+def equites(d):
+    """The republic's horseman: a Montefortino helmet with a knob, a mail shirt, a small round parma on the bridle arm, a hasta, the sword
+    at the hip; no stirrups. Own slots: "lance", "reins"."""
+    parts = {}
+    horse(parts, d, stirrups=False)
+    parts, P = _ancient(d, trunk="mail", sleeve="mail", mount=parts)
+    belt(P("hips"), d)
+    sword(P("hips"), d)
+    helmet(P("head"), d, kind="monte", crest="knob")
+    rodela(P("forearm.L"), d, 0.72, "bronze")
+    parts.setdefault("lance", Mesh()).take(pike_local(d, 2.4))
+    return _done(parts)
+
+
+def archers(d):
+    """The light bowman: a tunic, a cap in the facing colour, a quiver on the back, the bow in the left fist."""
+    parts, P = _ancient(d)
+    belt(P("hips"), d)
+    soft_cap(P("head"), d, mat="secondary")
+    on_back(P("spine"), d, "quiver")
+    bow_part(P("forearm.L"), d)
+    return _done(parts)
+
+
+def javelinmen(d):
+    """The skirmisher: a tunic, a leather cap, a small round shield, a javelin in the throwing hand and two across the back."""
+    parts, P = _ancient(d)
+    belt(P("hips"), d)
+    leather_cap(P("head"), d)
+    rodela(P("forearm.L"), d, 0.75, "bronze")
+    on_back(P("spine"), d, "javelins")
+    bar_part(P("forearm.R"), d, (-0.8, 0.0, -0.04), (0.6, 0.0, 0.03), (0.015, 0.015), 0.015, "wood", n=3)
+    bar_part(P("forearm.R"), d, (0.6, 0.0, 0.03), (0.86, 0.0, 0.045), (0.03, 0.002), 0.008, "steel", cap=False)
+    return _done(parts)
+
+
+def slingers(d):
+    """The slinger: a tunic, a leather cap, a sling in the right hand, a bag of stones at the hip."""
+    parts, P = _ancient(d)
+    belt(P("hips"), d)
+    leather_cap(P("head"), d)
+    bar_part(P("forearm.R"), d, (0.02, 0.0, 0.0), (0.62, 0.0, 0.0), (0.008, 0.008), 0.008, "rope", n=3)
+    if d < 2:
+        w = WRIST["R"]
+        box(P("forearm.R"), add(w, (0.66, 0.0, 0.0)), 0.09, 0.07, 0.05, "hide")
+        box(P("hips"), (0.0, -0.24, 0.9), 0.14, 0.07, 0.16, "canvas", None, top=(0.1, 0.05))
+    return _done(parts)
+
+
+def gastraphetes(d):
+    """The belly-bow man: the bowman's body braced behind a stocked bow held in both hands (on the trunk, the hands brought to it)."""
+    parts, P = _ancient(d)
+    belt(P("hips"), d)
+    soft_cap(P("head"), d, mat="secondary")
+    on_back(P("spine"), d, "quiver")
+    sp = P("spine")
+    beam(sp, (0.12, 0.0, 1.18), (0.98, 0.0, 1.2), 0.03, 0.028, "wood")
+    for sg in (1.0, -1.0):
+        limb(sp, (0.93, 0.0, 1.2), (0.76, sg * 0.5, 1.2), [(0.0, 0.03, 0.02), (1.0, 0.014, 0.012)], 4 if d < 2 else 3, "wood", None, cap1=True)
+        if d < 2:
+            limb(sp, (0.76, sg * 0.5, 1.2), (0.3, 0.0, 1.215), [(0.0, 0.004), (1.0, 0.004)], 3, "quill", None)
+    return _done(parts)
+
+
+def crew(d):
+    """An engine's crewman: an undyed working tunic with a belt and a cap band in the faction's colour, a tool pouch; no weapon."""
+    parts, P = _ancient(d, trunk="canvas", skirt="canvas", sleeve="canvas")
+    belt(P("hips"), d, "primary")
+    leather_cap(P("head"), d, band="primary")
+    pouch(P("hips"), d)
+    return _done(parts)
+
+
 FIGURES = {"musketeers": musketeers, "w_pikemen": w_pikemen, "buccaneers": buccaneers, "rodeleros": rodeleros, "cutlass": cutlass, "marines": marines,
            "grenadiers": grenadiers, "colonial_militia": colonial_militia, "coureurs": coureurs, "native_warriors": native_warriors,
            "native_bowmen": native_bowmen, "canoe_raiders": canoe_raiders, "atlatl": atlatl, "w_slingers": w_slingers, "torch_raiders": torch_raiders,
            "holcan": holcan, "shaman": shaman, "maroons": maroons, "w_crew": w_crew, "boarding_grenadiers": boarding_grenadiers, "sea_captain": sea_captain,
            "privateer": privateer, "missionary": missionary, "lancers": lancers, "pistoleers": pistoleers, "dragoons": dragoons,
-           "mounted_arquebusiers": mounted_arquebusiers, "cannon": cannon, "mortar": mortar, "naval_gun": naval_gun}
+           "mounted_arquebusiers": mounted_arquebusiers, "cannon": cannon, "mortar": mortar, "naval_gun": naval_gun,
+           "heavy_swords": heavy_swords, "legionaries": legionaries, "triarii": triarii, "spearmen": spearmen, "hoplites": hoplites, "pikemen": pikemen,
+           "archers": archers, "javelinmen": javelinmen, "slingers": slingers, "gastraphetes": gastraphetes, "crew": crew,
+           "shock_cavalry": shock_cavalry, "equites": equites}
 OWN_SLOTS = {"musketeers": ["musket", "bayonet"], "w_pikemen": ["pike", "sword"], "buccaneers": ["musket"], "marines": ["musket", "cutlass"],
              "grenadiers": ["grenade", "sword"], "colonial_militia": ["musket"], "coureurs": ["musket"], "boarding_grenadiers": ["grenade"], "lancers": ["lance", "reins"],
              "pistoleers": ["pistol", "sword", "reins"], "dragoons": ["musket", "reins"], "mounted_arquebusiers": ["musket", "reins"],
-             "cannon": ["blast"], "mortar": ["blast"], "naval_gun": ["blast"]}
+             "cannon": ["blast"], "mortar": ["blast"], "naval_gun": ["blast"],
+             "legionaries": ["spear"], "triarii": ["spear"], "spearmen": ["spear"], "hoplites": ["spear"], "pikemen": ["pike", "sword"],
+             "shock_cavalry": ["lance", "reins"], "equites": ["lance", "reins"]}
 # The unit's melee twin (figures_v2.json variants): exported as variant 1 of the same mesh and slots.
 TWIN = {"musketeers": "musketeers_bay", "w_pikemen": "w_pikemen_side", "marines": "marines_side", "grenadiers": "grenadiers_side",
-        "colonial_militia": "colonial_militia_club", "pistoleers": "pistoleers_side"}
+        "colonial_militia": "colonial_militia_club", "pistoleers": "pistoleers_side", "pikemen": "pikemen_side"}
 # The set's kind for the shader's pick rules (soldiers3d.gdshaderinc ob_pilot: 1 a musket's fire and load cycle, 2 a bow's, 0 other).
-KIND = {"musketeers": 1, "buccaneers": 1, "marines": 1, "colonial_militia": 1, "coureurs": 1, "native_bowmen": 2}
+KIND = {"musketeers": 1, "buccaneers": 1, "marines": 1, "colonial_militia": 1, "coureurs": 1, "native_bowmen": 2, "archers": 2}
 # 1: between a melee's strikes the figure holds its attack's first frame, not its rest (a pike is upright at rest).
-GUARD = {"w_pikemen": 1, "lancers": 1}
+GUARD = {"w_pikemen": 1, "lancers": 1, "pikemen": 1, "legionaries": 1, "triarii": 1, "spearmen": 1, "hoplites": 1, "shock_cavalry": 1, "equites": 1}
 
 
 def build(uid, d):
@@ -2350,6 +2649,39 @@ def pose_dragoons(variant, act, i, n, d):
     return out
 
 
+# a spear: grounded upright by the right foot at the halt, carried upright on the march; levelled in the fist to fight (the rig's thrust)
+S_ORDER = ("root", (0.2, -0.38, 0.0), (0.03, 0.0, 1.0), (1.0, 0.0, 0.0))
+S_CARRY = ("spine", (0.16, -0.37, 0.28), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))
+S_GRIP = {"legionaries": 0.62, "triarii": 0.85}
+
+
+def pose_spear(uid):
+    grip = S_GRIP.get(uid, 0.95)
+
+    def fn(variant, act, i, n, d):
+        mu = _M()
+        V = mu.Vector
+        w = WRIST["R"]
+        if act in ("idle", "rest"):
+            Mg = _gun(d, S_ORDER)
+            set_arm(d, "R", Mg @ V((1.22, 0.0, 0.0)), (-0.6, -0.6, -1.0))
+        elif act in ("walk", "sidestep", "backstep"):
+            Mg = _gun(d, S_CARRY)
+            set_arm(d, "R", Mg @ V((0.92, 0.0, 0.0)), (-0.6, -0.6, -1.0))
+        else:
+            Mg = d["forearm.R"] @ place_m((w[0] - grip, w[1], w[2] - 0.02), (1.0, 0.0, 0.03), (0.0, 0.0, 1.0))
+        return {"spear": Mg}
+    return fn
+
+
+def pose_gastraphetes(variant, act, i, n, d):
+    if act not in ("death", "fall"):
+        mu = _M()
+        set_arm(d, "R", d["spine"] @ mu.Vector((0.3, -0.035, 1.17)), POLE["R"])
+        set_arm(d, "L", d["spine"] @ mu.Vector((0.62, 0.04, 1.17)), POLE["L"])
+    return {}
+
+
 def pose_gun(variant, act, i, n, d):
     return {"blast": d["barrel"] if act == "attack" and i == 1 else None}
 
@@ -2357,7 +2689,9 @@ def pose_gun(variant, act, i, n, d):
 POSES = {"musketeers": pose_musketeers, "w_pikemen": pose_w_pikemen, "buccaneers": pose_musketeers, "marines": pose_marines, "grenadiers": pose_grenadiers,
          "colonial_militia": pose_musketeers, "coureurs": pose_musketeers, "holcan": pose_holcan, "boarding_grenadiers": pose_boarders, "lancers": pose_lancers, "pistoleers": pose_pistoleers,
          "dragoons": pose_dragoons, "mounted_arquebusiers": pose_dragoons,
-         "cannon": pose_gun, "mortar": pose_gun, "naval_gun": pose_gun}
+         "cannon": pose_gun, "mortar": pose_gun, "naval_gun": pose_gun,
+         "legionaries": pose_spear("legionaries"), "triarii": pose_spear("triarii"), "spearmen": pose_spear("spearmen"), "hoplites": pose_spear("hoplites"),
+         "pikemen": pose_w_pikemen, "gastraphetes": pose_gastraphetes, "shock_cavalry": pose_lancers, "equites": pose_lancers}
 
 
 def pose(uid, variant, act, i, n, d):
