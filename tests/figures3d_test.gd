@@ -252,6 +252,238 @@ func _hidden_ok(v) -> bool:
 	return ok
 
 
+# ------------------------------------------------------------------------------------------------ 7. the guns (engine figures)
+var _gu: Array = []     # the three batteries' unit indices: cannon, mortar, naval gun
+
+
+func _setup_guns(model: bool) -> void:
+	if b != null:
+		b.queue_free()
+		await _f(3)
+	Figures3D.force_on = model
+	Figures3D.force_off = not model
+	SpriteOb.forced = 1
+	SpriteOb.disable_anim()
+	var tys := [UT.index_of("light_gun"), UT.index_of("mortar"), UT.index_of("naval_gun")]
+	var units: Array = []
+	for c in 3:
+		units.append(Scenarios.unit(0, tys[c], UT.size_of(tys[c]), 30 + c * 70, 30, Scenarios.FACE_DOWN))
+	b = Battle.new()
+	b.custom_scenario = {"width_m": 200, "height_m": 60, "ai_sides": [], "units": units, "orders": [], "terrain": {"kind": Terrain.K_ROLLING, "relief_m": 1}}
+	b.seed_value = 1
+	b.dive = false
+	root.add_child(b)
+	await _f(40)
+	b._set_paused(true)
+	b.overlay.visible = false
+	b.hud.visible = false
+	b.sim.prev_x = b.sim.pos_x.duplicate()
+	b.sim.prev_y = b.sim.pos_y.duplicate()
+	for i in b.sim.n:
+		b.sim.state[i] = 5       # (the crews off the field: only the engines draw)
+	for u in b.sim.n_units:
+		b.sim.u_ftarget[u] = -1
+		b.sim.u_gtarget[u] = -1
+	_gu = [0, 1, 2]
+	b.soldiers.upload()
+	b._fit_camera()
+	b.camera.zoom = Vector2(4.0, 4.0)
+	b.sim.tick = 1000
+	var v = b.view3d
+	v.men_mat.shader = _debug_shader(v.men_mat.shader, "#include")
+	if v.figures != null:
+		for k in v.figures.mats:
+			(v.figures.mats[k] as ShaderMaterial).shader = _debug_shader(Figures3D.SHADER, "#define V3D")
+	await _tick(20)
+
+
+func _gun_look(u: int) -> void:
+	var sx := 0
+	var sy := 0
+	var n := 0
+	for e in b.sim.n_eng:
+		if b.sim.e_unit[e] == u:
+			sx += b.sim.e_x[e]
+			sy += b.sim.e_y[e]
+			n += 1
+	b._cam_to(Vector2(sx, sy) / float(maxi(n, 1)) / 1024.0 * Battle.PX_PER_M)
+
+
+## Every engine of a battery to one view state: "idle", "loaded" (shooting, reload full), "fired" (just shot), "winding" (a third in), "walk", "wreck".
+func _gun_state(u: int, what: String) -> void:
+	var sim = b.sim
+	var ty: int = sim.u_type[u]
+	var need: int = UT.stat(ty, "m_reload") * UT.stat(ty, "crew")
+	sim.u_ftarget[u] = 0 if what in ["loaded", "fired", "winding"] else -1
+	for e in sim.n_eng:
+		if sim.e_unit[e] != u:
+			continue
+		sim.e_state[e] = 1 if what == "wreck" else 0
+		sim.e_px[e] = sim.e_x[e] - 60 if what == "walk" else sim.e_x[e]
+		sim.e_py[e] = sim.e_y[e]
+		sim.e_reload[e] = need if what == "loaded" else (0 if what == "fired" else need * 30 / 100)
+
+
+func _gun_snap(u: int, what: String) -> Dictionary:
+	_gun_state(u, what)
+	await _tick(1)
+	_gun_look(u)
+	await _f(3)
+	return _picks(_shot())
+
+
+## The pixels {min x, min y, max x, max y} of the debug-marked pixels (the engines, alone on the field).
+func _bbox(img: Image) -> Rect2i:
+	var x0 := 99999
+	var y0 := 99999
+	var x1 := -1
+	var y1 := -1
+	for y in img.get_height():
+		for x in range(300, 980):
+			var c := img.get_pixel(x, y)
+			if c.b >= 0.97 and c.r <= 0.75:
+				x0 = mini(x0, x)
+				x1 = maxi(x1, x)
+				y0 = mini(y0, y)
+				y1 = maxi(y1, y)
+	return Rect2i(x0, y0, x1 - x0 + 1, y1 - y0 + 1) if x1 >= 0 else Rect2i()
+
+
+func _embers(img: Image) -> int:
+	var n := 0
+	for y in range(0, img.get_height(), 1):
+		for x in range(300, 980):
+			var c := img.get_pixel(x, y)
+			if c.r > 0.8 and c.g > 0.35 and c.g < 0.8 and c.b < 0.3:
+				n += 1
+	return n
+
+
+func _guns() -> void:
+	await _setup_guns(true)
+	var v = b.view3d
+	var sim = b.sim
+	_check(v.figures != null, "guns: the view has figures with a battery in the battle")
+	for gi in 3:
+		var key: String = ["cannon", "mortar", "naval_gun"][gi]
+		var sid: int = SpriteAtlas.SETS.find(key) + 1
+		var ne: int = sim.u_neng[_gu[gi]]
+		var mmg: MultiMesh = null
+		if v.figures != null and v.figures.mmis.has(key):
+			mmg = (v.figures.mmis[key][0] as MultiMeshInstance3D).multimesh
+		_check(ne > 0 and mmg != null and mmg.instance_count == ne and v.figures.engine_keys.has(key), "%s: a MultiMesh of %d instances (the unit's engines: %d), an engine figure" % [key, mmg.instance_count if mmg != null else -1, ne])
+		_check(_hide_bit(v.men_mat.get_shader_parameter("fig_hide"), sid) and _hide_bit(v.ghost_mat.get_shader_parameter("fig_hide"), sid), "%s: the engine cards (set %d) are hidden in the men's pass and the ghost's" % [key, sid])
+		var mat: ShaderMaterial = v.figures.mats[key]
+		_check(float(mat.get_shader_parameter("fig_var")) == 0.0, "%s: variety off" % key)
+	var cannon_set: int = SpriteAtlas.SETS.find("cannon") + 1
+	# the cards of the engines: hide all the figures, the cards must not draw (the crews are off the field); the mask cleared, they do
+	for k in v.figures.mmis:
+		for mi in v.figures.mmis[k]:
+			(mi as MultiMeshInstance3D).visible = false
+	_gun_look(_gu[0])
+	await _f(3)
+	var nocard: Dictionary = _picks(_shot())
+	_check(nocard.is_empty(), "no card of the guns draws with the models on (%s)" % str(nocard))
+	v.men_mat.set_shader_parameter("fig_hide", Vector4i.ZERO)
+	await _f(3)
+	var cards: Dictionary = _picks(_shot())
+	_check(not cards.is_empty(), "the engine cards draw when the mask is cleared (%d picks: the test sees them)" % cards.size())
+	v.figures._apply_hide()
+	v.figures.set_zoom(v.cam_size, 720.0)
+	for k in v.figures.mmis:
+		(v.figures.mmis[k][v.figures.tier] as MultiMeshInstance3D).visible = true
+	# the frame pick, the figures' (explicit) and against the cards
+	var fig := {}
+	for st in ["idle", "loaded", "fired", "winding", "walk", "wreck"]:
+		fig[st] = await _gun_snap(_gu[0], st)
+	_check(_acts(fig["idle"]) == [0], "cannon idle: the idle action (%s)" % str(fig["idle"]))
+	_check(fig["loaded"].has("2:0") and _acts(fig["loaded"]) == [2], "cannon loaded and aiming: attack frame 0 (%s)" % str(fig["loaded"]))
+	_check(fig["fired"].has("2:1") and _acts(fig["fired"]) == [2], "cannon just fired: attack frame 1 (%s)" % str(fig["fired"]))
+	_check(fig["winding"].has("2:2") or fig["winding"].has("2:3"), "cannon winding: attack frame 2 or 3 (%s)" % str(fig["winding"]))
+	_check(1 in _acts(fig["walk"]), "cannon hauled: the walk action (%s)" % str(fig["walk"]))
+	_check(fig["wreck"].has("3:2") and _acts(fig["wreck"]) == [3], "cannon destroyed: the wreck, death frame 2 (%s)" % str(fig["wreck"]))
+	var left := await _gun_snap(_gu[0], "idle")
+	for e in sim.n_eng:
+		if sim.e_unit[e] == _gu[0]:
+			sim.e_state[e] = 2
+	await _tick(1)
+	_gun_look(_gu[0])
+	await _f(3)
+	left = _picks(_shot())
+	_check(_acts(left) == [0], "cannon left on the field: standing whole (%s)" % str(left))
+	# the blast: ember pixels in front of the muzzle with the figure's own shader (the debug shader off)
+	for k in v.figures.mats:
+		(v.figures.mats[k] as ShaderMaterial).shader = Figures3D.SHADER
+	for e in sim.n_eng:
+		if sim.e_unit[e] == _gu[0]:
+			sim.e_state[e] = 0
+	_gun_state(_gu[0], "loaded")
+	await _tick(1)
+	_gun_look(_gu[0])
+	await _f(3)
+	var e_loaded := _embers(_shot())
+	_gun_state(_gu[0], "fired")
+	await _tick(1)
+	_gun_look(_gu[0])
+	await _f(3)
+	var e_fired := _embers(_shot())
+	_check(e_fired > e_loaded + 20, "the blast shows on the fired frame: ember pixels %d (loaded %d)" % [e_fired, e_loaded])
+	for k in v.figures.mats:
+		(v.figures.mats[k] as ShaderMaterial).shader = _debug_shader(Figures3D.SHADER, "#define V3D")
+	# the count follows: an engine taken up by another battery, one wrecked
+	var cn0: int = sim.u_neng[_gu[0]]
+	var crew0: int = v.figures.counts["w_crew"]
+	var mn0: int = sim.u_neng[_gu[1]]
+	var e0 := -1
+	for e in sim.n_eng:
+		if sim.e_unit[e] == _gu[0]:
+			e0 = e
+			break
+	sim.e_unit[e0] = _gu[1]
+	sim.e_state[e0] = 0
+	await _tick(2)
+	var mc: MultiMesh = (v.figures.mmis["cannon"][0] as MultiMeshInstance3D).multimesh
+	var mm2: MultiMesh = (v.figures.mmis["mortar"][0] as MultiMeshInstance3D).multimesh
+	_check(mc.instance_count == cn0 - 1 and mm2.instance_count == mn0 + 1 and v.figures.counts["cannon"] == cn0 - 1, "an engine taken up by the mortars: cannon %d -> %d, mortar %d -> %d instances" % [cn0, mc.instance_count, mn0, mm2.instance_count])
+	_check(_hide_bit(v.men_mat.get_shader_parameter("fig_hide"), cannon_set) and v.figures.runs["mortar"].size() >= 2, "... the mask and runs follow")
+	for e in sim.n_eng:
+		if sim.e_unit[e] == _gu[0]:
+			sim.e_state[e] = 1       # (all of the cannon unit's rest wrecked: still drawn, as wrecks)
+	await _tick(2)
+	_check(mc.instance_count == cn0 - 1, "wrecked engines are still instances (the wreck frame): %d" % mc.instance_count)
+	# the men's runs never change
+	_check(v.figures.mmis.size() == 4 and v.figures.engine_keys.size() == 3 and not v.figures.engine_keys.has("w_crew") and v.figures.counts["w_crew"] == crew0, "the men's key (the crews) unchanged: %s, engine keys %s" % [str(v.figures.mmis.keys()), str(v.figures.engine_keys.keys())])
+	# the size: a battery's pixel extent as cards and as figures, debug-marked, idle, within 15 %
+	await _setup_guns(false)
+	_gun_look(_gu[0])
+	b.camera.zoom = Vector2(4.0, 4.0)
+	await _tick(2)
+	var bc: Rect2i = _bbox(_shot())
+	await _setup_guns(true)
+	b.camera.zoom = Vector2(4.0, 4.0)
+	_gun_look(_gu[0])
+	await _tick(2)
+	var bf: Rect2i = _bbox(_shot())
+	var rw := float(bf.size.x) / maxf(float(bc.size.x), 1.0)
+	var rh := float(bf.size.y) / maxf(float(bc.size.y), 1.0)
+	print("GUNSIZE card ", bc, " figure ", bf, " ratio w %.3f h %.3f" % [rw, rh])
+	_check(bc.size.x > 20 and bf.size.x > 20 and absf(rw - 1.0) <= 0.15 and absf(rh - 1.0) <= 0.15, "the guns' extent on screen: card %s figure %s (ratio %.2f x %.2f, within 15 %%)" % [str(bc.size), str(bf.size), rw, rh])
+	# the cards against the figures in every state (the cards' debug colours)
+	var cardp := {}
+	for st in ["idle", "loaded", "fired", "winding", "walk", "wreck"]:
+		cardp[st] = await _gun_snap(_gu[0], st)
+	await _setup_guns(true)
+	_gun_look(_gu[0])
+	await _tick(2)   # (the cards' run had its size shot's two ticks: the walk's frame follows the clock)
+	var sm := true
+	for st in ["idle", "loaded", "fired", "winding", "walk", "wreck"]:
+		var fp: Dictionary = await _gun_snap(_gu[0], st)
+		if _acts(fp) != _acts(cardp[st]) or not _major_in(fp, cardp[st]) or not _major_in(cardp[st], fp):
+			sm = false
+			print("  gun differ at ", st, ": cards ", cardp[st], " figures ", fp)
+	_check(sm, "the gun figures pick the cards' actions and frames in every state")
+
+
 func _run() -> void:
 	UiScale._dpr_override = 1.0
 	UiScale._touch_override = 0
@@ -381,6 +613,7 @@ func _run() -> void:
 		if ch.get_script() != null and str(ch.get_script().resource_path).ends_with("figures3d.gd"):
 			mmn += 1
 	_check(mmn == 0, "switch off: no figures node in the view")
+	await _guns()
 	Figures3D.force_on = false
 	Figures3D.force_off = false
 	SpriteOb.forced = -1

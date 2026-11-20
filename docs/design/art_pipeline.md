@@ -3295,6 +3295,17 @@ own slots in `OWN_SLOTS`, its pick kind in `KIND`, its melee guard in `GUARD`; e
     2.4 m hasta, the sword at the hip (1,985 / 1,160 / 327). Both use the lancers' drill (`pose_lancers`) and `GUARD` 1. Still open for Rome: the elephant, the camels, the three engines.
   - The same day, after the first shots of a battery in the view: the gunner (**w_crew**) wears an open waistcoat and breeches in the faction's colour (in white shirtsleeves he did not
     read as his side's), and the field gun is sturdier for the game's high camera (wheels 13 cm wide with thicker spokes, broader cheeks and trail, a thicker barrel). The pack holds 43 units.
+- **The guns in the view (as built, 2026-11-20).** With the models on an artillery unit's engines draw as their figure (`cannon`, `mortar`, `naval_gun`):
+  `game/figures3d.gd` collects, for a pack key that no man draws, the ENGINE runs (`first >= sim.n` and `_unit_elook & 63` the key's set), builds the
+  key's material and its MultiMesh per detail (same three tiers and rule as the men) and marks it in `engine_keys`; the engine cards pass the same
+  `fig_hide` test as the men's (the card shader's `set` is the instance's look, an engine's the engine set) so they are hidden, the ghost's too.
+  When engines are left or taken up `SoldierLayer._refresh_engines` calls `Figures3D.engines_changed()` (a plain rebuild of the engine keys' runs,
+  instance counts and hide mask; the men's keys are never touched). The frame pick needed no new code: the figure shader already reads the card's
+  engine view states from the instance (6 working: idle, or the walk while it moves; 7 wrecked: the death action's last frame; 8 left: idle, darkened;
+  9 to 12: attack frame 0 loaded, 1 just fired with the blast and recoil, 2 / 3 winding by the reload), `tests/figures3d_test.gd` proves it against the
+  cards in every state. Variety is off on an engine key (`fig_var` 0: no height or build, hair or skin, hat rule or per-man random). Size: the
+  model's metres match the card's on screen (a battery's pixel extent as cards 646 x 114, as figures 644 x 116, within 2 %). Shots:
+  `tests/figures3d_shot.gd --only=guns`.
 - **All 27 sets of the West pack's men and horse are figures** (`west.res`, 2.4 MB). Open: the guns, limbers and carts, the Rome pack (its horse can reuse `horse()`), shadows, and the
   ground mark under a horse (still a man's size).
 

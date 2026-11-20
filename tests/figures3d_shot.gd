@@ -1,7 +1,9 @@
 extends SceneTree
 ## The 3D figures' shots (docs/design/art_pipeline.md "3D figures: the pilot"; needs a window): the same scene with the cards and with the models.
 ##   godot --path . --resolution 1280x720 -s tests/figures3d_shot.gd -- --out=DIR --tag=sprite|model [--soldiers=model] [--battle-look=diorama --quality=high]
-##     [--size=1280x720] [--only=close,normal,wide,yaw,mixed,states,seq] [--unit=N] [--step=N]
+##     [--size=1280x720] [--only=close,normal,wide,yaw,mixed,states,seq,guns] [--unit=N] [--step=N]
+##   guns   (alone, a different scene: a field gun battery and a mortar battery with their crews, about 100 px a man) DIR/<tag>_guns_<battery>_<state>.png:
+##          standing, firing (the frame with the blast), hauled (walking), wrecked
 ## A real 3D battle on 80 x 60 m of rolling ground (never stepped: the view's clock only): two musketeer units facing each other (side 0 faces
 ## south, side 1 east), the Spanish pikemen, lancers and buccaneers beside them (cards in both runs). Shots, each DIR/<tag>_<name>.png:
 ##   close   a man about 120 px tall;  normal   about 30 px (the game's normal zoom);  wide   about 14 px, a whole line
@@ -79,6 +81,10 @@ func _run() -> void:
 	await _f(4)
 	UiScale.apply(root)
 	await _f(4)
+	if "guns" in only:
+		await _guns()
+		quit(0)
+		return
 	var mu := UT.index_of("musketeers")
 	var units: Array = [
 		Scenarios.unit(0, mu, 24, 30, 22, Scenarios.FACE_DOWN, 8),
@@ -202,3 +208,69 @@ func _seq() -> void:
 			sim.u_ftarget[U] = 0
 		await _tick(1)
 		_save("seq_%02d" % k)
+
+
+## The batteries: field guns (light guns) and mortars, crews with them, a clean scene of their own.
+func _guns() -> void:
+	var tys := [UT.index_of("light_gun"), UT.index_of("mortar")]
+	var units: Array = []
+	for c in 2:
+		units.append(Scenarios.unit(0, tys[c], UT.size_of(tys[c]), 30 + c * 30, 30, Scenarios.FACE_DOWN))
+	b = Battle.new()
+	b.custom_scenario = {"width_m": 100, "height_m": 60, "ai_sides": [], "units": units, "orders": [], "terrain": {"kind": Terrain.K_ROLLING, "relief_m": 1}}
+	b.seed_value = 1
+	b.dive = false
+	root.add_child(b)
+	await _f(40)
+	b._set_paused(true)
+	b.overlay.visible = false
+	b.hud.visible = false
+	var sim = b.sim
+	sim.prev_x = sim.pos_x.duplicate()
+	sim.prev_y = sim.pos_y.duplicate()
+	for u in sim.n_units:
+		sim.u_ftarget[u] = -1
+		sim.u_gtarget[u] = -1
+	b.soldiers.upload()
+	b.soldiers.set_alpha(1.0)
+	b._fit_camera()
+	sim.tick = 1000
+	await _tick(20)
+	print("SHOT path=%s figures=%s" % [b.view3d.path_name(), str(b.view3d.get("figures") != null)])
+	var names := ["fieldgun", "mortar"]
+	for u in 2:
+		var need: int = UT.stat(sim.u_type[u], "m_reload") * UT.stat(sim.u_type[u], "crew")
+		var cx := 0.0
+		var cy := 0.0
+		var n := 0
+		for e in sim.n_eng:
+			if sim.e_unit[e] == u:
+				cx += float(sim.e_x[e])
+				cy += float(sim.e_y[e])
+				n += 1
+		_look_at(Vector2(cx, cy) / float(n) / 1024.0, 6.5)
+		var set_state := func(what: String) -> void:
+			sim.u_ftarget[u] = 0 if what in ["fire", "loaded"] else -1
+			for e in sim.n_eng:
+				if sim.e_unit[e] == u:
+					sim.e_state[e] = 1 if what == "wreck" else 0
+					sim.e_px[e] = sim.e_x[e] - 60 if what == "walk" else sim.e_x[e]
+					sim.e_py[e] = sim.e_y[e]
+					sim.e_reload[e] = 0 if what == "fire" else need
+		for what in ["stand", "fire", "walk", "wreck"]:
+			set_state.call(what)
+			if what == "wreck":
+				for i in sim.n:
+					if sim.unit_of[i] == u:
+						sim.state[i] = 0
+			for k in (3 if what == "walk" else 1):
+				await _tick(1)
+				_save("guns_%s_%s%s" % [names[u], what, "_%d" % k if what == "walk" else ""])
+		set_state.call("stand")
+		await _tick(1)
+
+
+func _look_at(p: Vector2, z: float) -> void:
+	b.camera.zoom = Vector2(z, z)
+	b._cam_to(p * Battle.PX_PER_M)
+	b.camera.force_update_scroll()

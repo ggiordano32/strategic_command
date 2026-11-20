@@ -707,6 +707,8 @@ func _refresh_engines() -> void:
 		changed = true
 	if changed and _cpu_built:
 		_build_runs()
+		if figs != null:
+			figs.engines_changed()   # (the 3D figures of the guns: their runs and instance counts again, game/figures3d.gd)
 
 
 func _cpu_multimesh(count: int) -> MultiMesh:

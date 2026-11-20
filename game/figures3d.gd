@@ -45,6 +45,7 @@ var mats: Dictionary = {}         # unit key -> ShaderMaterial
 var mmis: Dictionary = {}         # unit key -> [MultiMeshInstance3D of each detail, near to far]
 var runs: Dictionary = {}         # unit key -> PackedInt32Array [first man, count, ...]
 var counts: Dictionary = {}       # unit key -> instances
+var engine_keys: Dictionary = {}  # unit key -> true: its figures are an engine's (artillery: the instances come after the men)
 var sets: Dictionary = {}         # unit key -> [base set id, melee set id]
 var tier := 0                     # the detail showing (0 the nearest)
 var tiers := 2                    # details in the pack (2: near, far; 3: hero, mid, far)
@@ -132,73 +133,113 @@ func setup(p_view, p_sl) -> bool:
 	if not pack_ok() or sl == null or not vtf_ok():
 		return false
 	shadow_on = "--figures-shadow=1" in SoldierLayer._launch_args()
-	var sim = sl.sim
 	var aabb := AABB(Vector3(-60.0, view.ground_lo - 20.0, -60.0), Vector3(view.field_m.x + 120.0, view.ground_hi - view.ground_lo + 80.0, view.field_m.y + 120.0))
 	for key in _meta:
-		var e: Dictionary = _meta[key]
 		var base := SpriteAtlas.SETS.find(key) + 1
 		if base <= 0:
 			continue
-		var mel := SideView.set_id(str(e.get("bay", ""))) if str(e.get("bay", "")) != "" else 0
-		var rr := PackedInt32Array()
-		var total := 0
-		for r in range(0, sl._runs.size(), 3):
-			var first: int = sl._runs[r]
-			var u: int = sl._runs[r + 2]
-			if first < sim.n and (sl._unit_look[u] & 63) == base:
-				rr.append(first)
-				rr.append(sl._runs[r + 1])
-				total += sl._runs[r + 1]
-		if total == 0:
-			continue
-		runs[key] = rr
-		counts[key] = total
-		sets[key] = [base, mel]
-		var mat := ShaderMaterial.new()
-		mat.shader = SHADER
-		BoardView.apply(mat)
-		mat.set_shader_parameter("fig_tex", e["tex"])
-		var acts := PackedVector4Array()
-		var af: PackedFloat32Array = e["acts"]
-		for q in range(0, af.size(), 4):
-			acts.append(Vector4(af[q], af[q + 1], af[q + 2], af[q + 3]))
-		mat.set_shader_parameter("fig_act", acts)
-		mat.set_shader_parameter("fig_slots", float(e["slots"]))
-		mat.set_shader_parameter("fig_sets", Vector2(float(base), float(mel) if mel > 0 else -1.0))   # (no twin: variant 1 never matches a man)
-		mat.set_shader_parameter("fig_kinds", Vector2(float(int(e.get("kind", 0))), float(TWIN_KIND)))
-		mat.set_shader_parameter("fig_guard", float(int(e.get("guard", 0))))
-		mat.set_shader_parameter("ppm", view.ppm)
-		mat.set_shader_parameter("px_per_unit", view.ppm / 1024.0)
-		mat.set_shader_parameter("pal_tex", SoldierLayer.palette_texture())
-		mat.set_shader_parameter("anim_on", 1.0 if sl.animate else 0.0)
-		mats[key] = mat
-		var pair: Array = []
-		var surf: Array = e.get("lods", [e["near"], e["far"]])
-		tiers = maxi(tiers, surf.size())
-		for lod in surf.size():
-			var am := ArrayMesh.new()
-			var sf := int(surf[lod])
-			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _pack.surface_get_arrays(sf), [], {}, (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT))
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = am
-			mm.instance_count = total
-			mm.custom_aabb = aabb
-			var mi := MultiMeshInstance3D.new()
-			mi.multimesh = mm
-			mi.material_override = mat
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.name = "fig3d_%s_%s" % [key, "far" if lod == surf.size() - 1 else ("near" if lod == 0 else "mid")]
-			mi.visible = lod == 0   # (the tier is set after the loop)
-			add_child(mi)
-			pair.append(mi)
-		mmis[key] = pair
-		men += total
-		view.mesh_mats.append(mat)
-		view.tick_mats.append(mat)
+		var rr := _collect(key, false)
+		if rr.is_empty():
+			# (an ENGINE figure, 2026-11-20: the pack's guns; the key's runs come from the engine instances)
+			rr = _collect(key, true)
+			if rr.is_empty():
+				continue
+			engine_keys[key] = true
+		_build_key(key, rr, aabb)
 	if mats.is_empty():
 		return false
-	# the cards of these sets (every model unit's base and twin) are hidden in the men's pass (and the ghost's)
+	_apply_hide()
+	# the nearest detail allowed (Graphics Low, --figures-tier=N)
+	tier = max_tier_cap(tiers)
+	for key in mmis:
+		_show_tier(key)
+	return true
+
+
+## The runs [first, count, ...] of the instances of pack key `key`: the men's (engine false) or the engines' (first >= sim.n, their look
+## the engine set + 64 x palette: soldier_layer.gd _unit_elook) that draw its set.
+func _collect(key: String, engine: bool) -> PackedInt32Array:
+	var rr := PackedInt32Array()
+	var base := SpriteAtlas.SETS.find(key) + 1
+	var n: int = sl.sim.n
+	for r in range(0, sl._runs.size(), 3):
+		var first: int = sl._runs[r]
+		var u: int = sl._runs[r + 2]
+		if engine:
+			if first >= n and u >= 0 and (sl._unit_elook[u] & 63) == base:
+				rr.append(first)
+				rr.append(sl._runs[r + 1])
+		elif first < n and (sl._unit_look[u] & 63) == base:
+			rr.append(first)
+			rr.append(sl._runs[r + 1])
+	return rr
+
+
+static func _total(rr: PackedInt32Array) -> int:
+	var t := 0
+	for q in range(1, rr.size(), 2):
+		t += rr[q]
+	return t
+
+
+## One key's material and its MultiMesh per detail (instance counts from the runs).
+func _build_key(key: String, rr: PackedInt32Array, aabb: AABB) -> void:
+	var e: Dictionary = _meta[key]
+	var base := SpriteAtlas.SETS.find(key) + 1
+	var mel := SideView.set_id(str(e.get("bay", ""))) if str(e.get("bay", "")) != "" else 0
+	var total := _total(rr)
+	runs[key] = rr
+	counts[key] = total
+	sets[key] = [base, mel]
+	var mat := ShaderMaterial.new()
+	mat.shader = SHADER
+	BoardView.apply(mat)
+	mat.set_shader_parameter("fig_tex", e["tex"])
+	var acts := PackedVector4Array()
+	var af: PackedFloat32Array = e["acts"]
+	for q in range(0, af.size(), 4):
+		acts.append(Vector4(af[q], af[q + 1], af[q + 2], af[q + 3]))
+	mat.set_shader_parameter("fig_act", acts)
+	mat.set_shader_parameter("fig_slots", float(e["slots"]))
+	mat.set_shader_parameter("fig_sets", Vector2(float(base), float(mel) if mel > 0 else -1.0))   # (no twin: variant 1 never matches a man)
+	mat.set_shader_parameter("fig_kinds", Vector2(float(int(e.get("kind", 0))), float(TWIN_KIND)))
+	mat.set_shader_parameter("fig_guard", float(int(e.get("guard", 0))))
+	# an engine's figure is every gun alike: no height or build, no hair or skin, no hat, no per-man random (its facing, state and frame are the instance's)
+	mat.set_shader_parameter("fig_var", 0.0 if engine_keys.has(key) else 1.0)
+	mat.set_shader_parameter("ppm", view.ppm)
+	mat.set_shader_parameter("px_per_unit", view.ppm / 1024.0)
+	mat.set_shader_parameter("pal_tex", SoldierLayer.palette_texture())
+	mat.set_shader_parameter("anim_on", 1.0 if sl.animate else 0.0)
+	mats[key] = mat
+	var pair: Array = []
+	var surf: Array = e.get("lods", [e["near"], e["far"]])
+	tiers = maxi(tiers, surf.size())
+	for lod in surf.size():
+		var am := ArrayMesh.new()
+		var sf := int(surf[lod])
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _pack.surface_get_arrays(sf), [], {}, (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT))
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = am
+		mm.instance_count = total
+		mm.custom_aabb = aabb
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.name = "fig3d_%s_%s" % [key, "far" if lod == surf.size() - 1 else ("near" if lod == 0 else "mid")]
+		mi.visible = lod == 0   # (the tier is set by the caller)
+		add_child(mi)
+		pair.append(mi)
+	mmis[key] = pair
+	men += total
+	view.mesh_mats.append(mat)
+	view.tick_mats.append(mat)
+
+
+## The cards of these sets (every model unit's base and twin) are hidden in the men's pass (and the ghost's); engines pass the same
+## test (the card shader's `set` is the instance's look, an engine's the engine set).
+func _apply_hide() -> void:
 	var ids := []
 	for key in sets:
 		ids.append_array(sets[key])
@@ -206,11 +247,47 @@ func setup(p_view, p_sl) -> bool:
 	for m in [view.men_mat, view.ghost_mat]:
 		if m != null:
 			m.set_shader_parameter("fig_hide", hid)
-	# the nearest detail allowed (Graphics Low, --figures-tier=N)
-	tier = max_tier_cap(tiers)
-	for key in mmis:
-		_show_tier(key)
-	return true
+
+
+## Engines were left on the field or taken up (soldier_layer.gd _refresh_engines: the runs changed): the engine keys' runs and
+## instance counts again (the men's keys are never touched). Rare: a plain rebuild.
+func engines_changed() -> void:
+	if sl == null or not pack_ok():
+		return
+	var aabb := AABB(Vector3(-60.0, view.ground_lo - 20.0, -60.0), Vector3(view.field_m.x + 120.0, view.ground_hi - view.ground_lo + 80.0, view.field_m.y + 120.0))
+	var made := false
+	for key in _meta:
+		if SpriteAtlas.SETS.find(key) < 0:
+			continue
+		var is_eng := engine_keys.has(key)
+		if mats.has(key) and not is_eng:
+			continue
+		var rr := _collect(key, true)
+		if rr.is_empty() and not is_eng:
+			continue
+		_last.erase(key)
+		if not mats.has(key):
+			engine_keys[key] = true
+			_build_key(key, rr, aabb)
+			made = true
+			continue
+		men -= int(counts.get(key, 0))
+		var total := _total(rr)
+		if rr.is_empty():
+			runs.erase(key)
+			sets.erase(key)
+			counts.erase(key)
+		else:
+			runs[key] = rr
+			counts[key] = total
+			sets[key] = [SpriteAtlas.SETS.find(key) + 1, 0]
+		men += total
+		for mi in mmis[key]:
+			((mi as MultiMeshInstance3D).multimesh as MultiMesh).instance_count = total
+	_apply_hide()
+	if made:
+		for key in mmis:
+			_show_tier(key)
 
 
 ## The tier of a unit's own meshes for the global tier: a unit with fewer details than the pack's most keeps its far one last.
