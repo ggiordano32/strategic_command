@@ -23,7 +23,8 @@ const Quality := preload("res://game/quality.gd")
 const Figures3D := preload("res://game/figures3d.gd")
 ## Triangle bounds by unit key: [hero min, hero max, mid min, mid max, far max]; a unit without a line here takes the kit's.
 const TRI_DEFAULT := [600, 1400, 300, 700, 180]   # (a lightly clad figure needs fewer)
-const TRI_BOUNDS := {}
+const TRI_MOUNTED := [1500, 2600, 800, 1400, 320]   # (a horse and its rider)
+const TRI_BOUNDS := {"lancers": TRI_MOUNTED, "pistoleers": TRI_MOUNTED, "dragoons": TRI_MOUNTED, "mounted_arquebusiers": TRI_MOUNTED}
 
 var b
 var _ok := true

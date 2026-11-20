@@ -3248,4 +3248,25 @@ own slots in `OWN_SLOTS`, its pick kind in `KIND`, its melee guard in `GUARD`; e
 - Kit parts added: `remap`, `head_of` (other tones, shaven, tonsured), `feathers`, `loincloth`, `paint_band`, `armband`, `bar_part` (any straight piece in a fist, with teeth), `bow_part`,
   `on_back` (quiver, javelins, darts, a slung musket), `cape`, `hood`, `_body`. **All 23 foot sets of the West pack are figures** (`assets/figures3d/west.res`, 1.75 MB); open: the four mounted
   sets and their horse, the guns and their limbers, the Rome pack.
+- **The horse and its rider (2026-11-20).** A mounted figure is one figure on the unit's one armature: the horse on the horse rig's bones (`body`, `neck`, `head`, `tail`, `leg.FL` ...
+  `shin.BR`) and the rider on its `r.` bones. `horse(parts, d, ...)` models the cavalry horse (a barrel of nine sections `BARREL`, neck with a crest of mane, head with ears, eyes and
+  a bridle, tail, four legs of two pieces with hooves) and its tack (a saddle cloth in the class's colour with trimmed ends, a saddle, a girth, stirrups, saddle holsters on request).
+  **The coat is the hair paint**: with the variety on each man's horse takes the hair pick's colour (bay, black, chestnut, dun, sorrel, grey), the mane, tail and hooves dark. The rider is
+  the foot figures' own parts under `r.` slots (`rider_slots`), modelled in the foot figure's rest space: the pose half folds the seat (`H_SEAT`, the spec's rider seat) into his bones'
+  matrices (`_mount` / `_dismount`), so the hat's tilt and every foot part work unchanged. `_seat` sits him down: the feet to the stirrups by a two-bone solve (`set_leg`, the knees out
+  round the barrel; `STIRRUP` is in the horse's body space, so the modelled stirrup irons are under his feet in every frame) and the bridle hand to the reins (`REINS`); the reins are an
+  own slot, a metre of strap stretched each frame from the bit (on the horse's head) to the hand (the slot's matrix carries the stretch; dropped to the withers while both hands aim).
+  While he is thrown (the death's later frames) the rig's fall stands. Mounted sets have the cards' five actions (idle, walk, attack, death, gallop). New parts: `coat_tails` (the skirts
+  spread over the rump), `cuirass`, `hat_plume`, `lance_local` (the pike with a two-colour pennon), `pistol_local`, `BROADSWORD`, `_horseman`.
+- **lancers**: slouch hat with a plume, buff coat under a steel cuirass, the faction's sleeves, gauntlets, tall boots, a hanger, a 3.5 m lance with the faction's pennon. The lance is
+  upright with its butt by the right stirrup at the halt and the walk (`L_ORDER`), sloped forward at the gallop (`L_SLOPE`), couched level and thrust in the attack (`L_COUCH`); `GUARD` 1
+  (in a melee the lance stays couched between strikes). 2,023 / 1,084 / 293.
+- **pistoleers** (+ `pistoleers_side`): the reiter in the faction's long coat with a crossbelt and sash, holsters at the saddle bow with the second pistol's butt showing. Base set: the
+  pistol held muzzle up at the right shoulder (`R_READY`), levelled and fired with a kick in the attack (`R_LEVEL`; one pistol, the bridle hand keeps the reins: the cards showed one in each
+  hand). Melee set: the broadsword in the fist (the rig's cut), the pistol back in its holster. 2,108 / 1,188 / 291.
+- **dragoons**: round hat with a plume, the faction's coat with turnbacks and a crossbelt, a short musket across the saddle bow under the right hand (`D_ACROSS`); the attack brings it to
+  the shoulder with both hands and fires over the horse's near ear (`D_AIM`), the reins dropped on the neck. 2,022 / 1,069 / 297.
+- **mounted_arquebusiers**: comb morion, buff coat with a sash, the faction's breeches, a full-length arquebus; the dragoons' drill. 2,054 / 1,105 / 299.
+- **All 27 sets of the West pack's men and horse are figures** (`west.res`, 2.4 MB). Open: the guns, limbers and carts, the Rome pack (its horse can reuse `horse()`), shadows, and the
+  ground mark under a horse (still a man's size).
 

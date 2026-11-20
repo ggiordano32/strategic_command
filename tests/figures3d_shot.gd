@@ -1,7 +1,7 @@
 extends SceneTree
 ## The 3D figures' shots (docs/design/art_pipeline.md "3D figures: the pilot"; needs a window): the same scene with the cards and with the models.
 ##   godot --path . --resolution 1280x720 -s tests/figures3d_shot.gd -- --out=DIR --tag=sprite|model [--soldiers=model] [--battle-look=diorama --quality=high]
-##     [--size=1280x720] [--only=close,normal,wide,yaw,mixed,states,seq]
+##     [--size=1280x720] [--only=close,normal,wide,yaw,mixed,states,seq] [--unit=N] [--step=N]
 ## A real 3D battle on 80 x 60 m of rolling ground (never stepped: the view's clock only): two musketeer units facing each other (side 0 faces
 ## south, side 1 east), the Spanish pikemen, lancers and buccaneers beside them (cards in both runs). Shots, each DIR/<tag>_<name>.png:
 ##   close   a man about 120 px tall;  normal   about 30 px (the game's normal zoom);  wide   about 14 px, a whole line
@@ -20,6 +20,7 @@ var tag := "sprite"
 var size := Vector2i(1280, 720)
 var only: Array = []
 var b
+var step := -118
 var U := 1   # the unit the shots look at: side 1's musketeers, who face north, toward the camera
 
 
@@ -31,6 +32,10 @@ func _initialize() -> void:
 			tag = a.get_slice("=", 1)
 		elif a.begins_with("--only="):
 			only = Array(a.get_slice("=", 1).split(","))
+		elif a.begins_with("--unit="):
+			U = int(a.get_slice("=", 1))      # (3: the lancers)
+		elif a.begins_with("--step="):
+			step = int(a.get_slice("=", 1))   # the walk's step a tick along y (a unit that faces the other way: 118; a run: 300)
 		elif a.begins_with("--size="):
 			var v: String = a.get_slice("=", 1)
 			size = Vector2i(int(v.get_slice("x", 0)), int(v.get_slice("x", 1)))
@@ -140,17 +145,20 @@ func _states() -> void:
 			_save("st_%s_%d" % [name, k])
 	await snap.call("stand")
 	# walking: his man moved a step since the last tick, along his facing (south)
+	if absi(step) > 200:
+		sim.u_run[U] = 1      # (a mount's gallop)
 	for k in 8:
 		for i in sim.n:
 			if sim.unit_of[i] == U:
-				sim.pos_y[i] -= 118
-				sim.prev_y[i] = sim.pos_y[i] + 118
-		sim.u_cy[U] -= 118
+				sim.pos_y[i] += step
+				sim.prev_y[i] = sim.pos_y[i] - step
+		sim.u_cy[U] += step
 		await _tick(1)
 		_save("st_walk_%d" % k)
 	for i in sim.n:
 		sim.prev_x[i] = sim.pos_x[i]
 		sim.prev_y[i] = sim.pos_y[i]
+	sim.u_run[U] = 0
 	sim.u_ftarget[U] = 0
 	await snap.call("fire")
 	sim.u_ftarget[U] = -1
