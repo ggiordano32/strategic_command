@@ -50,7 +50,6 @@ func _initialize() -> void:
 					land[sy * sw + sx] = 1
 					break
 	# distance of each drawn-water sample to drawn land (in samples, capped), two-pass chamfer
-	var cap := int(COAST * S) + 2
 	var dist := PackedInt32Array()
 	dist.resize(sw * sh)
 	for i in sw * sh:
