@@ -55,7 +55,7 @@ uniform float side_k = 0.0;           // view3d.gd SIDE_K turned by the camera's
 uniform float low = 0.0;
 uniform float own_side = -1.0;        // the ghost pass (GHOST): the viewer's side, the only men it draws
 uniform float ghost_k = 0.35;         // ... its strength (view3d.gd GHOST_K, faded by the zoom)
-uniform vec4 fig_hide = vec4(-1.0);   // sprite sets drawn as 3D figures instead (game/figures3d.gd): their cards are skipped here
+uniform ivec4 fig_hide = ivec4(0);   // sprite sets drawn as 3D figures instead (game/figures3d.gd): their cards are skipped here. A bit mask, 24 bits a lane: set s is hidden when bit (s % 24) of lane (s / 24) is 1 (sets 0..95)
 
 const int SPRITES = 12;
 const float CELL_X0 = -1.6;
@@ -325,8 +325,7 @@ void vertex() {
 #else
 	bool gskip = false;
 #endif
-	float fset = float(set);
-	if (st == 5 || gskip || fset == fig_hide.x || fset == fig_hide.y || fset == fig_hide.z || fset == fig_hide.w) {
+	if (st == 5 || gskip || ((fig_hide[set / 24] >> (set % 24)) & 1) != 0) {
 		VERTEX = vec3(0.0, -10000.0, 0.0);
 	} else {
 		vec2 vel = cur - prv;

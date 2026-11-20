@@ -20,7 +20,7 @@ uniform sampler2D pal_tex : filter_nearest, repeat_disable;
 uniform vec4 fig_act[24];       // [variant * 12 + action] = first row, count, fps, loop (idle walk attack death sidestep backstep rest crouch attack2 fall gallop)
 uniform float fig_slots = 16.0;
 uniform vec2 fig_sets = vec2(16.0, 52.0);   // the sprite set of variant 0, and of variant 1 (the melee twin)
-uniform float fig_kind = 1.0;   // the set's kind (soldiers3d.gdshaderinc ob_pilot: 1 musket); the twin is kind 3
+uniform vec2 fig_kinds = vec2(1.0, 3.0);   // the kind of variant 0 and of variant 1 (the melee twin), as the cards' (soldiers3d.gdshaderinc ob_pilot: 1 musket, 2 bow, 0 other; a melee set 3)
 uniform float fig_shade = 0.6;  // the shade side's depth, the edge line's, the legs', the whole figure's gain and its colour's strength
 uniform float fig_line = 0.42;
 uniform float fig_low = 0.8;
@@ -28,6 +28,7 @@ uniform float fig_gain = 0.92;
 uniform float fig_sat = 1.22;
 uniform float fig_var = 1.0;    // 1: each man his own hair, skin, beard, plume, hat's set, height, build and wear (by his index); 0: all alike
 uniform float fig_blend = 1.0;  // 0: the card's whole frames; 1: blend the two frames an action cycles between
+uniform float fig_guard = 0.0;  // 1: a melee guard holds attack frame 0 between strikes (the pack unit stands with the weapon upright at rest), not the rest action
 uniform float alpha = 1.0;
 uniform float px_per_unit = 0.01;
 uniform float ppm = 10.0;
@@ -116,7 +117,7 @@ void vertex() {
 	int pal = int(floor(lk / 64.0));
 	float idx = MODEL_MATRIX[3].z;
 	int variant = float(set) == fig_sets.y ? 1 : 0;
-	float kind = variant == 1 ? 3.0 : fig_kind;
+	float kind = variant == 1 ? fig_kinds.y : fig_kinds.x;
 	v_albedo = COLOR.rgb;
 	// variety (fig3d_kit.py: CUSTOM0.w = paint + 4 x group + 32 on the hat), a few fractions of the man's index
 	float vw = floor(CUSTOM0.w + 0.5);
@@ -237,7 +238,7 @@ void vertex() {
 					pfix = chosen;
 				} else if (dinr < 0.5 && moved >= 20.0) {
 					act = 1;
-				} else if (DUEL_GUARD_REST && pc.x > 0.5) {
+				} else if (DUEL_GUARD_REST && fig_guard < 0.5 && pc.x > 0.5) {
 					act = 6;
 				} else {
 					act = 2;

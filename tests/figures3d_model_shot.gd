@@ -3,7 +3,7 @@ extends SceneTree
 ## (tools/sprites/export_fig3d.py's <unit>.json, before packing), posed on the CPU by its own slot matrices, drawn in rows (a frame each)
 ## of turned copies, with the game's figure light approximated (half-Lambert, the shade side, the edge line).
 ##   godot --path . --resolution 1800x1000 -s tests/figures3d_model_shot.gd -- --json=FILE --out=PNG [--lod=0] [--pal=england]
-##     [--frames=idle:0,attack:0,1/attack:1] [--yaws=8] [--pitch=35] [--zoom=1.0]     (a frame: [variant/]action:index)
+##     [--frames=idle:0,attack:0,1/attack:1] [--yaws=8] [--pitch=35] [--zoom=1.0] [--sx=2.2] [--sz=2.6] (the copies' spacing, m)     (a frame: [variant/]action:index)
 const PALS := {
 	"england": [Color(0.82, 0.12, 0.1), Color(0.96, 0.95, 0.9), Color(0.78, 0.8, 0.84)],
 	"france": [Color(0.14, 0.28, 0.72), Color(0.97, 0.97, 0.94), Color(0.78, 0.8, 0.84)],
@@ -53,6 +53,8 @@ func _run() -> void:
 	var yaws := 8
 	var pitch := 35.0
 	var zoom := 1.0
+	var sz_arg := 2.6
+	var sx_arg := 2.2
 	for a in OS.get_cmdline_user_args():
 		var v: String = str(a).get_slice("=", 1)
 		if a.begins_with("--json="): path = v
@@ -63,6 +65,8 @@ func _run() -> void:
 		elif a.begins_with("--yaws="): yaws = int(v)
 		elif a.begins_with("--pitch="): pitch = float(v)
 		elif a.begins_with("--zoom="): zoom = float(v)
+		elif a.begins_with("--sz="): sz_arg = float(v)
+		elif a.begins_with("--sx="): sx_arg = float(v)
 	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 	var l: Dictionary = (d["lods"] as Array)[lod]
 	var p3: Array = PALS[pal]
@@ -77,8 +81,8 @@ func _run() -> void:
 	env.environment.background_mode = Environment.BG_COLOR
 	env.environment.background_color = Color(0.36, 0.47, 0.24)
 	world.add_child(env)
-	var sx := 2.2
-	var sz := 2.6
+	var sx := sx_arg
+	var sz := sz_arg
 	for fi in frames.size():
 		var spec: String = frames[fi]
 		var variant := 0

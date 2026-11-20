@@ -13,7 +13,7 @@ import math
 COL = {
     "skin": (0.93, 0.7, 0.52), "hair": (0.33, 0.2, 0.11), "felt": (0.17, 0.14, 0.13), "buff": (0.7, 0.58, 0.4), "hose": (0.86, 0.84, 0.78),
     "shoe": (0.2, 0.16, 0.14), "linen": (0.95, 0.93, 0.86), "leather": (0.5, 0.33, 0.19), "wood": (0.46, 0.3, 0.17), "flask": (0.68, 0.5, 0.28),
-    "steel": (0.66, 0.68, 0.72), "gun": (0.36, 0.36, 0.4), "brass": (0.82, 0.64, 0.26), "eye": (0.14, 0.1, 0.09), "scab": (0.24, 0.18, 0.14),
+    "ash": (0.74, 0.62, 0.42), "steel": (0.66, 0.68, 0.72), "gun": (0.36, 0.36, 0.4), "brass": (0.82, 0.64, 0.26), "eye": (0.14, 0.1, 0.09), "scab": (0.24, 0.18, 0.14),
 }
 METAL = ("steel", "gun", "brass")
 CLASS = {"primary": 1, "secondary": 2, "accent": 3}
@@ -224,19 +224,25 @@ def sides(d, hero, mid, far):
 
 # ---------------------------------------------------------------- the parts of a coated foot soldier of 1650
 
-def coat_trunk(m, d):
+def coat_trunk(m, d, mat="primary", collar="band", buttons=True):
+    """The trunk in a coat of `mat`; collar: "band" the linen falling band, "gorget" a steel collar, None."""
     n = sides(d, 8, 6, 4)
     ph = math.pi / n
     rows = [TORSO, [TORSO[0], TORSO[2], TORSO[3], TORSO[4]], [TORSO[0], TORSO[3], TORSO[4]]][d]
     rings = [ring((r[3], 0.0, r[0]), r[1], r[2], n, ph) for r in rows]
-    tube(m, rings, "primary", "trunk", sh=[0.88] + [1.0] * (len(rows) - 1), cap1=d == 1)
-    if d < 2:
+    tube(m, rings, mat, "trunk", sh=[0.88] + [1.0] * (len(rows) - 1), cap1=d == 1)
+    if d < 2 and collar == "gorget":
+        cr = [ring((0.0, 0.0, 1.44), 0.135, 0.2, n, ph), ring((0.0, 0.0, 1.49), 0.1, 0.13, n, ph), ring((0.0, 0.0, 1.53), 0.075, 0.088, n, ph)]
+        if d == 1:
+            cr = [cr[0], cr[2]]
+        tube(m, cr, "steel", "collar", sh=[0.9, 1.0, 0.95][:len(cr)])
+    if d < 2 and collar == "band":
         # the falling band: a broad linen collar over the shoulders
         cr = [ring((0.0, 0.0, 1.452), 0.128, 0.2, n, ph), ring((0.0, 0.0, 1.492), 0.092, 0.125, n, ph), ring((0.0, 0.0, 1.515), 0.07, 0.085, n, ph)]
         if d == 1:
             cr = [cr[0], cr[2]]
         tube(m, cr, "linen", "collar", sh=[0.95, 1.0, 0.9][:len(cr)])
-    if d == 0:
+    if d == 0 and buttons:
         # the coat's buttons
         for z in (1.1, 1.19, 1.28, 1.37):
             rx, ry, xo = torso_at(z)
@@ -285,27 +291,28 @@ def bandolier(m, d):
             limb(m, top, add(top, (0.004, 0.0, -0.1)), [(0.0, 0.024), (1.0, 0.024)], 3, "flask", "chg", up=(1.0, 0.0, 0.0), cap0=True, cap1=True)
 
 
-def coat_skirt(m, d):
+def coat_skirt(m, d, mat="primary", turn="secondary", rows=None):
+    """The coat below the waist; turn: the paint of the turned-back front corners (None: none)."""
     n = sides(d, 8, 6, 4)
     ph = math.pi / n
-    rows = [(1.02, 0.13, 0.185, 0.0), (0.86, 0.185, 0.25, -0.012), (0.58, 0.24, 0.305, -0.03)]
+    rows = rows or [(1.02, 0.13, 0.185, 0.0), (0.86, 0.185, 0.25, -0.012), (0.58, 0.24, 0.305, -0.03)]
     if d > 0:
         rows = [rows[0], rows[2]]
     rings = [ring((r[3], 0.0, r[0]), r[1], r[2], n, ph) for r in rows]
     last = len(rows) - 2
-    turn = (0, n - 2) if d < 2 else ()
-    tube(m, rings, "primary", "skirt", sh=[1.0] * (len(rows) - 1) + [0.9], skip=lambda i, j: i == last and j in turn)
+    turns = (0, n - 2) if d < 2 and turn else ()
+    tube(m, rings, mat, "skirt", sh=[1.0] * (len(rows) - 1) + [0.9], skip=lambda i, j: i == last and j in turns)
     r0, r1 = rings[-2], rings[-1]
     mid = centroid(r0 + r1)
-    for j in turn:
+    for j in turns:
         # the coat's front corners turned back on the lining: a triangle of the facing colour at each
         f, bk = (j, j + 1) if j == 0 else (n - 1, n - 2)
-        m.tri(r0[f], r1[f], r1[bk], "secondary", "skirt", (1.0, 0.9, 0.9), inside=mid)
-        m.tri(r0[f], r1[bk], r0[bk], "primary", "skirt", (1.0, 0.9, 1.0), inside=mid)
+        m.tri(r0[f], r1[f], r1[bk], turn, "skirt", (1.0, 0.9, 0.9), inside=mid)
+        m.tri(r0[f], r1[bk], r0[bk], mat, "skirt", (1.0, 0.9, 1.0), inside=mid)
     if d < 2:
         c = centroid(r1)
         for j in range(n):
-            m.tri(c, r1[j], r1[(j + 1) % n], "primary", None, 0.4, face=(0.0, 0.0, -1.0))
+            m.tri(c, r1[j], r1[(j + 1) % n], mat, None, 0.4, face=(0.0, 0.0, -1.0))
 
 
 def sash(m, d):
@@ -349,43 +356,45 @@ def pouch(m, d):
     box(m, (-0.01, -0.262, 0.955), 0.135, 0.02, 0.06, "leather", None, sh=0.8)
 
 
-def arm_upper(m, d, s):
+def arm_upper(m, d, s, mat="primary"):
     n = sides(d, 6, 5, 3)
     a, b = SHOULDER[s], ELBOW[s]
     if d == 2:
-        limb(m, a, b, [(-0.08, 0.08), (1.02, 0.07)], n, "primary", "arm", up=(1.0, 0.0, 0.0))
+        limb(m, a, b, [(-0.08, 0.08), (1.02, 0.07)], n, mat, "arm", up=(1.0, 0.0, 0.0))
     elif d == 1:
-        limb(m, a, b, [(-0.14, 0.0), (0.0, 0.09), (1.05, 0.078)], n, "primary", "arm", up=(1.0, 0.0, 0.0), cap1=True)
+        limb(m, a, b, [(-0.14, 0.0), (0.0, 0.09), (1.05, 0.078)], n, mat, "arm", up=(1.0, 0.0, 0.0), cap1=True)
     else:
-        limb(m, a, b, [(-0.16, 0.0), (-0.08, 0.062), (0.1, 0.094), (1.0, 0.08), (1.1, 0.0)], n, "primary", "arm", up=(1.0, 0.0, 0.0))
+        limb(m, a, b, [(-0.16, 0.0), (-0.08, 0.062), (0.1, 0.094), (1.0, 0.08), (1.1, 0.0)], n, mat, "arm", up=(1.0, 0.0, 0.0))
 
 
-def arm_fore(m, d, s):
+def arm_fore(m, d, s, mat="primary", cuff="secondary", hand="skin", wide=1.0):
+    """The forearm: the sleeve, a turned-back cuff of `cuff` standing proud of it (wide: how proud; a glove's gauntlet is the same shape), the fist."""
     n = sides(d, 6, 5, 3)
     a, b = ELBOW[s], WRIST[s]
+    c0, c1 = 0.07 + 0.024 * wide, 0.07 + 0.03 * wide
     if d == 2:
-        limb(m, a, b, [(0.0, 0.07), (0.8, 0.062), (1.14, 0.045)], n, lambda i, j: "skin" if i == 1 else "primary", None)
+        limb(m, a, b, [(0.0, 0.07), (0.8, 0.062), (1.14, 0.045)], n, lambda i, j: hand if i == 1 else mat, None)
         return
     if d == 1:
-        limb(m, a, b, [(-0.06, 0.07), (0.52, 0.07), (0.52, 0.094), (0.8, 0.098)], n, lambda i, j: "secondary" if i >= 1 else "primary", None, cap1=True)
-        limb(m, a, b, [(0.8, 0.045), (0.98, 0.054), (1.16, 0.034)], 4, "skin", "hand", cap1=True)
+        limb(m, a, b, [(-0.06, 0.07), (0.52, 0.07), (0.52, c0), (0.8, c1)], n, lambda i, j: cuff if i >= 1 else mat, None, cap1=True)
+        limb(m, a, b, [(0.8, 0.045), (0.98, 0.054), (1.16, 0.034)], 4, hand, "hand", cap1=True)
         return
-    # the sleeve, then the big turned-back cuff standing proud of it
-    limb(m, a, b, [(-0.1, 0.0), (0.0, 0.078), (0.52, 0.07), (0.52, 0.094), (0.8, 0.1), (0.8, 0.045)], n, lambda i, j: "secondary" if i >= 2 else "primary", "farm",
+    limb(m, a, b, [(-0.1, 0.0), (0.0, 0.078), (0.52, 0.07), (0.52, c0), (0.8, c1), (0.8, 0.045)], n, lambda i, j: cuff if i >= 2 else mat, "farm",
          sh=[1.0, 1.0, 0.92, 0.95, 1.0, 0.7])
-    # the fist
-    limb(m, a, b, [(0.8, 0.04), (0.9, 0.054), (1.06, 0.054), (1.16, 0.03)], 5, "skin", "hand", cap1=True)
+    limb(m, a, b, [(0.8, 0.04), (0.9, 0.054), (1.06, 0.054), (1.16, 0.03)], 5, hand, "hand", cap1=True)
 
 
-def leg_upper(m, d, s):
-    if d == 2:
-        return
+def leg_upper(m, d, s, mat="buff", far=False):
+    """The breeches (far: drawn at the far detail too, for a figure whose coat does not cover them)."""
     n = sides(d, 6, 5, 3)
     top = (HIP[s][0], HIP[s][1], 0.94)
-    if d == 1:
-        limb(m, top, KNEE[s], [(0.35, 0.105), (1.0, 0.07)], n, "buff", "thigh", up=(1.0, 0.0, 0.0), sh=[0.85, 0.95])
+    if d == 2:
+        if far:
+            limb(m, top, KNEE[s], [(0.3, 0.1), (1.0, 0.07)], n, mat, "thigh", up=(1.0, 0.0, 0.0))
+    elif d == 1:
+        limb(m, top, KNEE[s], [(0.35, 0.105), (1.0, 0.07)], n, mat, "thigh", up=(1.0, 0.0, 0.0), sh=[0.85, 0.95])
     else:
-        limb(m, top, KNEE[s], [(0.2, 0.105), (0.86, 0.094), (1.0, 0.066)], n, "buff", "thigh", up=(1.0, 0.0, 0.0), sh=[0.8, 1.0, 0.85])
+        limb(m, top, KNEE[s], [(0.2, 0.105), (0.86, 0.094), (1.0, 0.066)], n, mat, "thigh", up=(1.0, 0.0, 0.0), sh=[0.8, 1.0, 0.85])
 
 
 def leg_lower(m, d, s):
@@ -568,6 +577,81 @@ def bayonet_local(d):
     return m
 
 
+def morion(m, d):
+    """The Spanish comb morion: a round skull, the brim swept up to a point before and behind, a tall comb, a small plume at the back."""
+    m.var = V_HAT
+    zc = 1.74
+    n = sides(d, 8, 6, 4)
+    skull = [ring((0.0, 0.0, zc), 0.136, 0.126, n), ring((0.0, 0.0, zc + 0.075), 0.13, 0.12, n), ring((0.0, 0.0, zc + 0.135), 0.092, 0.085, n),
+             ring((0.0, 0.0, zc + 0.16), 0.035, 0.032, n)]
+    if d == 1:
+        skull = [skull[0], skull[2], skull[3]]
+    elif d == 2:
+        skull = [skull[0], skull[2]]
+    tube(m, skull, "steel", "skull", sh=[0.85] + [1.0] * (len(skull) - 1), cap1=True)
+    N = sides(d, 12, 8, 4)
+    inner, edge = [], []
+    for k in range(N):
+        th = 2.0 * math.pi * k / N
+        c, sn = math.cos(th), math.sin(th)
+        fore = abs(c) ** 1.5
+        inner.append((0.134 * c, 0.124 * sn, zc + 0.004))
+        re = 0.18 + 0.14 * fore
+        edge.append((re * c, (0.18 + 0.02 * fore) * sn, zc - 0.04 + 0.11 * fore * fore))
+    for k in range(N):
+        j = (k + 1) % N
+        m.quad(inner[k], edge[k], edge[j], inner[j], "steel", "brim_t", (0.8, 1.0, 1.0, 0.8))
+        if d < 2:
+            m.quad(inner[j], edge[j], edge[k], inner[k], "steel", "brim_u", 0.7)
+    # the comb: a fin from the brow over the crown to the nape
+    prof = [(-0.14, zc + 0.06), (-0.1, zc + 0.2), (0.0, zc + 0.245), (0.1, zc + 0.2), (0.14, zc + 0.06)]
+    if d == 2:
+        m.tri((prof[0][0], 0.0, prof[0][1]), (prof[4][0], 0.0, prof[4][1]), (0.0, 0.0, prof[2][1]), "steel", None, face=(0.0, 1.0, 0.0))
+        m.tri((prof[0][0], 0.0, prof[0][1]), (prof[4][0], 0.0, prof[4][1]), (0.0, 0.0, prof[2][1]), "steel", None, face=(0.0, -1.0, 0.0))
+        m.var = 0
+        return
+    base = zc + 0.1
+    for i in range(len(prof) - 1):
+        (x0, z0), (x1, z1) = prof[i], prof[i + 1]
+        for sg in (1.0, -1.0):
+            m.quad((x0, sg * 0.016, min(z0, base)), (x1, sg * 0.016, min(z1, base)), (x1, 0.0, z1), (x0, 0.0, z0), "steel", None, 1.0, face=(0.0, sg, 0.25))
+    if d < 2:
+        m.var = V_HAT + 4 * V_PLUME
+        limb(m, (-0.12, 0.0, zc + 0.1), (-0.3, 0.0, zc + 0.2), [(0.0, 0.02, 0.02), (0.6, 0.05, 0.035), (1.0, 0.015, 0.012)], 4, "secondary", "plume", cap1=True)
+    m.var = 0
+
+
+def pike_local(d, length=5.2):
+    """The pike in its own frame: the butt at the origin, +X to the point."""
+    m = Mesh()
+    n = sides(d, 5, 4, 3)
+    head = 0.38
+    # (the shaft is cast thicker at the mid and far details: a true 5 cm pole is under a pixel at the game's normal zoom)
+    limb(m, (0.0, 0.0, 0.0), (length - head, 0.0, 0.0), [(0.0, 0.02), (0.02, 0.026), (0.5, 0.026), (1.0, 0.02)] if d == 0 else [(0.0, 0.034 + 0.012 * (d - 1)), (1.0, 0.03 + 0.012 * (d - 1))],
+         n, "ash", "shaft", cap0=True)
+    # the leaf-shaped head, and (hero) the langets down the shaft
+    x0 = length - head
+    if d == 2:
+        limb(m, (x0, 0.0, 0.0), (length, 0.0, 0.0), [(0.0, 0.045), (1.0, 0.0)], 3, "steel", None)
+        return m
+    limb(m, (x0, 0.0, 0.0), (length, 0.0, 0.0), [(0.0, 0.022, 0.022), (0.25, 0.05, 0.012), (1.0, 0.0)], 4, "steel", None, cap0=True)
+    if d == 0:
+        limb(m, (x0 - 0.5, 0.0, 0.0), (x0, 0.0, 0.0), [(0.0, 0.03, 0.012), (1.0, 0.03, 0.012)], 4, "steel", None)
+    return m
+
+
+def sword_part(m, d):
+    """A short sword in the right fist (rest space, on the right forearm): the blade forward and a little up."""
+    w = WRIST["R"]
+    tip = (w[0] + 0.74, w[1], w[2] + 0.1)
+    t, u, v = frame(w, tip)
+    limb(m, add(w, mul(t, 0.07)), tip, [(0.0, 0.042, 0.012), (0.85, 0.03, 0.009), (1.0, 0.0)], 4, "steel", None, cap0=True)
+    if d < 2:
+        g = add(w, mul(t, 0.06))
+        limb(m, g, add(g, mul(t, 0.018)), [(0.0, 0.085, 0.03), (1.0, 0.085, 0.03)], 4, "brass", None, ph=math.pi / 4, cap0=True, cap1=True)
+        limb(m, add(w, mul(t, -0.09)), add(w, mul(t, -0.05)), [(0.0, 0.024), (1.0, 0.03)], 4, "brass", None, cap0=True, cap1=True)
+
+
 # ---------------------------------------------------------------- the figures
 
 def musketeers(d):
@@ -594,10 +678,38 @@ def musketeers(d):
     return {k: v for k, v in parts.items() if v.f}
 
 
-FIGURES = {"musketeers": musketeers}
-OWN_SLOTS = {"musketeers": ["musket", "bayonet"]}
+def w_pikemen(d):
+    """The tercio pikeman: comb morion, buff coat with a steel gorget, the faction's sleeves and breeches, a sash, a hanger, a 5 m pike.
+    Own slots: "pike" (the base set), "sword" (the melee set: the short sword drawn, the pike left behind)."""
+    parts = {}
+
+    def P(slot):
+        return parts.setdefault(slot, Mesh())
+    coat_trunk(P("spine"), d, mat="buff", collar="gorget", buttons=False)
+    coat_skirt(P("hips"), d, mat="buff", turn=None, rows=[(1.02, 0.135, 0.19, 0.0), (0.86, 0.185, 0.25, -0.01), (0.7, 0.215, 0.28, -0.02)])
+    sash(P("hips"), d)
+    sword(P("hips"), d)
+    head(P("head"), d)
+    morion(P("head"), d)
+    for s in ("L", "R"):
+        arm_upper(P("upper_arm." + s), d, s)
+        arm_fore(P("forearm." + s), d, s, cuff="buff", hand="buff", wide=0.5)
+        leg_upper(P("thigh." + s), d, s, mat="primary", far=True)
+        leg_lower(P("shin." + s), d, s)
+    P("pike").take(pike_local(d))
+    if d < 2:
+        sword_part(P("sword"), d)
+    return {k: v for k, v in parts.items() if v.f}
+
+
+FIGURES = {"musketeers": musketeers, "w_pikemen": w_pikemen}
+OWN_SLOTS = {"musketeers": ["musket", "bayonet"], "w_pikemen": ["pike", "sword"]}
+# The unit's melee twin (figures_v2.json variants): exported as variant 1 of the same mesh and slots.
+TWIN = {"musketeers": "musketeers_bay", "w_pikemen": "w_pikemen_side"}
 # The set's kind for the shader's pick rules (soldiers3d.gdshaderinc ob_pilot: 1 a musket's fire and load cycle, 2 a bow's, 0 other).
 KIND = {"musketeers": 1}
+# 1: between a melee's strikes the figure holds its attack's first frame, not its rest (a pike is upright at rest).
+GUARD = {"w_pikemen": 1}
 
 
 def build(uid, d):
@@ -757,7 +869,59 @@ def pose_musketeers(variant, act, i, n, d):
     return out
 
 
-POSES = {"musketeers": pose_musketeers}
+# the pikeman's drill: the butt's point, the shaft's direction
+P_ORDER = ("root", (0.17, -0.37, 0.0), (0.02, 0.0, 1.0), (1.0, 0.0, 0.0))
+P_ADVANCE = ("spine", (0.13, -0.35, 0.8), (-0.05, 0.02, 1.0), (1.0, 0.0, 0.0))
+P_CHARGE = ("hips", (-1.1, -0.15, 1.4), (1.0, 0.02, -0.015), (0.0, 0.0, 1.0))
+P_BRACE = ("root", (-0.4, -0.2, 0.03), (1.0, 0.06, 0.4), (0.0, 0.0, 1.0))
+HILT = (0.1, 0.275, 1.04)
+
+
+def pose_w_pikemen(variant, act, i, n, d):
+    mu = _M()
+    V = mu.Vector
+    out = {"pike": None, "sword": None}
+    falling = act in ("death", "fall")
+    hilt = d["hips"] @ V(HILT)
+    if variant == 1:
+        # the sword drawn: the rig's own cut and guard; the left hand steadies the scabbard
+        if not falling:
+            set_arm(d, "L", hilt, POLE["L"])
+        out["sword"] = d["forearm.R"]
+        return out
+    tl = None
+    pole_r = (-0.2, -1.0, -0.4)
+    if act in ("attack", "attack2"):
+        set_trunk(d, [(0, 5, -50), (0, 10, -46), (0, 12, -46), (0, 6, -50)][i], [(0, 0, 46), (0, -4, 42), (0, -5, 42), (0, 0, 46)][i])
+        back = [0.25, -0.35, -0.45, 0.0][i] if act == "attack" else [0.1, -0.25, -0.2, 0.0][i]
+        Mg = _gun(d, P_CHARGE, back=back, lift=0.0 if act == "attack" else [0.0, 0.03, 0.03, 0.0][i])
+        tr, tl = Mg @ V((0.45, 0.0, 0.0)), Mg @ V((1.5, 0.0, 0.0))
+        pole_r = (-0.2, -0.6, -1.0)
+    elif act == "crouch":
+        Mg = _gun(d, P_ORDER, mixto=P_BRACE, t=[0.4, 0.8, 1.0, 1.0][i])
+        tr, tl = Mg @ V((0.62, 0.0, 0.0)), Mg @ V((1.2, 0.0, 0.0))
+        pole_r = (-0.2, -0.6, -1.0)
+    elif act == "walk":
+        Mg = _gun(d, P_ADVANCE)
+        tr = Mg @ V((0.05, 0.0, 0.0))
+        pole_r = (-1.0, -0.4, -0.2)
+    else:
+        Mg = _gun(d, P_ORDER)
+        tr = Mg @ V((1.36, 0.0, 0.0))
+    if falling:
+        t = i / max(n - 1, 1)
+        G = Mg.to_translation()
+        D = (Mg.to_3x3() @ V((1.0, 0.0, 0.0)))
+        D = V((D.x + 0.9 * t, D.y - 0.25 * t, D.z * (1.0 - t))).normalized()
+        Mg = place_m(V((G.x - 1.2 * t, G.y, G.z * (1.0 - t) + 0.04 * t)), D, (0.0, 0.0, 1.0))
+    else:
+        set_arm(d, "R", tr, pole_r)
+        set_arm(d, "L", tl if tl is not None else hilt, POLE["L"] if tl is None else (0.0, 0.3, -1.0))
+    out["pike"] = Mg
+    return out
+
+
+POSES = {"musketeers": pose_musketeers, "w_pikemen": pose_w_pikemen}
 
 
 def pose(uid, variant, act, i, n, d):

@@ -3192,3 +3192,25 @@ no hash, golden or pin moved; still behind `--soldiers=model` / `?soldiers=model
   and `figures3d.gdshader` reads it with fractions of the man's index (view only, stable for a man through the battle): one of six hair colours and five skin tones, a beard on
   half the men and a moustache on three in four, a plume on two in three, the hat turned up to 12 degrees and tipped back, forward or to a side, height 95 to 105 %, build 95 to
   107 %, the faction's cloth faded or fresh (84 to 105 %). `fig_var` 0 switches it off. A missing group collapses to a point (no extra draw).
+
+## 3D figures: many unit types (as built, 2026-11-20)
+
+- The game side is ready for 25+ unit types in one battle (view only; nothing under `sim/`, `campaign/` or `game/net/`, no hash moved). A pack unit absent from the battle costs nothing (no material, no MultiMesh); a unit may appear in several runs and on both sides.
+- Hiding the cards: `fig_hide` in `game/soldiers3d.gdshaderinc` is now `uniform ivec4`, a bit mask of 24 bits a lane: set `s` (0..95) is hidden when bit `s % 24` of lane `s / 24` is 1. Default `ivec4(0)` hides nothing, so the cards draw as before. `Figures3D.hide_value(ids)` builds it; `setup()` sets it (men's and ghost passes) for the base and melee twin set of every model unit present, `drop()` clears it.
+- The kind comes from the pack (`e["kind"]`: 1 musket, 2 bow, 0 other); the const table is gone. `figures3d.gdshader` takes `fig_kinds = vec2(base, twin)`; the twin is kind 3 as every melee set is on the cards (`sprite_ob.gd` `_collect`). A unit with no twin gets `fig_sets.y = -1`, so variant 1 never draws.
+- `fig_guard` (float, default 0, from the pack meta `guard`): when 1, a man in a melee holds attack frame 0 between strikes instead of the rest action (for figures that stand with the weapon upright at rest, such as the pikemen).
+- A unit with fewer details than the pack's most keeps its far figure last (`_eff`).
+- The detail cap: `Figures3D.max_tier_cap(n)`: Graphics Low never uses the hero tier of a three-tier pack (the mid figure is the nearest); `--figures-tier=N` / `?figures_tier=N` (0, 1 or 2: the nearest tier allowed) overrides it.
+
+## 3D figures: the units as they are modelled (2026-11-20 on)
+
+The owner: "I like it, I say we keep at this for the rest of the units, this looks great". Each unit is a function of `tools/sprites/fig3d_kit.py` built from the
+kit's parts (the coat's trunk, skirt, arms and legs take a paint, a collar and a cuff; a new unit adds its own headgear, weapon and drill), its melee twin in `TWIN`, its
+own slots in `OWN_SLOTS`, its pick kind in `KIND`, its melee guard in `GUARD`; exported together (`--units a,b,...`) into `assets/figures3d/west.res`. One line a unit:
+
+- **w_pikemen** (and the melee set `w_pikemen_side`): comb morion with a small plume, buff coat, steel gorget, the faction's sleeves and breeches, sash, hanger, a 5.2 m pike
+  (own slot; the shaft cast thicker at the mid and far details). Drill: **the pike upright at rest** (the butt grounded by the right foot, the left hand on the hilt), carried
+  upright on the march, **levelled at the shoulder in both hands to fight** (the trunk turned, the thrust along the shaft), braced low against horse when kneeling; `GUARD` 1 so a
+  melee's guard is the levelled pike, not the rest. The melee set: the pike gone (its slot zero), a short sword in the right fist (own slot on the forearm), the rig's cut.
+  1,100 / 604 / 146 triangles.
+

@@ -17,7 +17,13 @@ const UiScale := preload("res://game/ui_scale.gd")
 const Scenarios := preload("res://sim/scenarios.gd")
 const UT := preload("res://sim/unit_types.gd")
 const SpriteOb := preload("res://game/sprite_ob.gd")
+const SpriteAtlas := preload("res://game/sprite_atlas.gd")
+const SideView := preload("res://game/side_view.gd")
+const Quality := preload("res://game/quality.gd")
 const Figures3D := preload("res://game/figures3d.gd")
+## Triangle bounds by unit key: [hero min, hero max, mid min, mid max, far max]; a unit without a line here takes the kit's.
+const TRI_DEFAULT := [900, 1400, 300, 600, 130]
+const TRI_BOUNDS := {"w_pikemen": [900, 1400, 300, 650, 160]}   # (the 5 m pike and the breeches under a short coat)
 
 var b
 var _ok := true
@@ -97,6 +103,14 @@ func _major_in(a: Dictionary, o: Dictionary) -> bool:
 		if a[k] * 10 >= tot and not o.has(k):
 			return false
 	return true
+
+
+## The triangles a pass draws with every unit of the battle at detail `t`.
+func _tris_want(v, t: int) -> int:
+	var n := 0
+	for key in v.figures.counts:
+		n += int(v.figures.counts[key]) * int((Figures3D.info(key)["tris"] as Array)[t])
+	return n
 
 
 func _setup(model: bool, one := false) -> void:
@@ -208,6 +222,31 @@ func _height(img: Image) -> int:
 	return y1 - y0 + 1 if y1 >= 0 else 0
 
 
+func _hide_bit(hv, s: int) -> bool:
+	return hv != null and s < 96 and ((hv[s / 24] >> (s % 24)) & 1) != 0
+
+
+## The hidden sets are exactly the base and twin of the pack's units present in the battle (men's and ghost's pass alike).
+func _hidden_ok(v) -> bool:
+	var ids := []
+	for k in v.figures.sets:
+		ids.append_array(v.figures.sets[k])
+	var ok: bool = not ids.is_empty()
+	for k in Figures3D.unit_keys():
+		var info: Dictionary = Figures3D.info(k)
+		var base: int = SpriteAtlas.SETS.find(k) + 1
+		var present := false
+		for q in b.sim.n_units:
+			present = present or (b.soldiers._unit_look[q] & 63) == base
+		if present:
+			ok = ok and v.figures.sets.has(k) and _hide_bit(v.men_mat.get_shader_parameter("fig_hide"), base)
+			if str(info.get("bay", "")) != "":
+				ok = ok and _hide_bit(v.men_mat.get_shader_parameter("fig_hide"), SideView.set_id(str(info["bay"])))
+	for s in range(0, 96):
+		ok = ok and (_hide_bit(v.men_mat.get_shader_parameter("fig_hide"), s) == (s in ids)) and (v.ghost_mat == null or _hide_bit(v.ghost_mat.get_shader_parameter("fig_hide"), s) == (s in ids))
+	return ok
+
+
 func _run() -> void:
 	UiScale._dpr_override = 1.0
 	UiScale._touch_override = 0
@@ -220,10 +259,14 @@ func _run() -> void:
 	# 1. the pack
 	_check(Figures3D.pack_ok() and "musketeers" in Figures3D.unit_keys(), "the pack has the musketeers")
 	var inf: Dictionary = Figures3D.info("musketeers")
-	var trs: Array = inf.get("tris", [0, 0])
-	_check(trs.size() == 3 and int(trs[0]) >= 900 and int(trs[0]) <= 1400 and int(trs[1]) >= 300 and int(trs[1]) <= 600 and int(trs[2]) <= 130, "triangles: hero %d (900 to 1400), mid %d (300 to 600), far %d (at most 130)" % [trs[0], trs[1], trs[2]])
-	var tex: ImageTexture = inf["tex"]
-	_check(tex.get_image().get_format() == Image.FORMAT_RGBAH, "the bone texture is RGBAH %s" % str(tex.get_size()))
+	_check(int(inf.get("kind", -1)) == 1, "the musketeers' kind in the pack is 1 (a musket)")
+	for pk in Figures3D.unit_keys():
+		var pi: Dictionary = Figures3D.info(pk)
+		var bd: Array = TRI_BOUNDS.get(pk, TRI_DEFAULT)   # [hero min, hero max, mid min, mid max, far max]
+		var trs: Array = pi.get("tris", [0, 0])
+		_check(trs.size() == 3 and int(trs[0]) >= bd[0] and int(trs[0]) <= bd[1] and int(trs[1]) >= bd[2] and int(trs[1]) <= bd[3] and int(trs[2]) <= bd[4], "%s triangles: hero %d (%d to %d), mid %d (%d to %d), far %d (at most %d)" % [pk, trs[0], bd[0], bd[1], trs[1], bd[2], bd[3], trs[2], bd[4]])
+		var ptex: ImageTexture = pi["tex"]
+		_check(ptex.get_image().get_format() == Image.FORMAT_RGBAH, "%s: the bone texture is RGBAH %s" % [pk, str(ptex.get_size())])
 	var af: PackedFloat32Array = inf["acts"]
 	_check(af[1 * 4 + 1] == 6.0 and af[6 * 4 + 1] == 8.0 and af[(12 + 8) * 4 + 1] == 4.0 and af[(12 + 6) * 4 + 1] == 0.0, "the action table: walk 6, rest 8, the bayonet twin's attack2 4 and no rest")
 	# 2. figures on: instances, cards hidden
@@ -235,8 +278,15 @@ func _run() -> void:
 		if (b.soldiers._unit_look[b.sim.unit_of[i]] & 63) == 16:
 			want += 1
 	var mm: MultiMesh = (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).multimesh
-	_check(v.figures.men == want and mm.instance_count == want and want == 12, "the musketeers are %d MultiMesh instances (%d soldiers)" % [v.figures.men, want])
-	_check(v.men_mat.get_shader_parameter("fig_hide").x == 16.0, "the cards of the musketeers' sets are hidden in the men's pass")
+	var all_want := 0     # (the men of every pack unit in the battle: the pikemen beside them are figures too)
+	for i in b.sim.n:
+		var sid: int = b.soldiers._unit_look[b.sim.unit_of[i]] & 63
+		for pk in Figures3D.unit_keys():
+			if sid == SpriteAtlas.SETS.find(pk) + 1:
+				all_want += 1
+	_check(v.figures.men == all_want and mm.instance_count == want and want == 12, "the musketeers are %d MultiMesh instances (%d soldiers; %d figures in all)" % [mm.instance_count, want, v.figures.men])
+	_check(_hidden_ok(v), "the base and twin set of every pack unit in the battle are hidden in the men's pass and the ghost's (and no other)")
+	_check(_hide_bit(v.men_mat.get_shader_parameter("fig_hide"), 16), "the cards of the musketeers' sets are hidden in the men's pass")
 	_look(2)
 	for k in v.figures.mmis:
 		for mi in v.figures.mmis[k]:
@@ -289,17 +339,38 @@ func _run() -> void:
 	await _setup(true)
 	v = b.view3d
 	v.figures.set_zoom(300.0, 720.0)   # (checked at once: the view's own sync_camera sets the real zoom every frame)
-	var ftr: Array = Figures3D.info("musketeers").get("tris", [0, 0, 0])
 	_check(v.figures.far and (v.figures.mmis["musketeers"][2] as MultiMeshInstance3D).visible and not (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).visible, "far zoom: the far figure")
-	_check(v.figures.tris_drawn() == 12 * int(ftr[2]), "far: %d triangles drawn for 12 men" % v.figures.tris_drawn())
+	_check(v.figures.tris_drawn() == _tris_want(v, 2), "far: %d triangles drawn" % v.figures.tris_drawn())
 	v.figures.set_zoom(36.0, 720.0)    # (a man 30 px tall: the game's normal zoom)
-	_check(v.figures.tier == 1 and (v.figures.mmis["musketeers"][1] as MultiMeshInstance3D).visible and v.figures.tris_drawn() == 12 * int(ftr[1]), "normal zoom: the mid figure (%d triangles for 12 men)" % v.figures.tris_drawn())
+	_check(v.figures.tier == 1 and (v.figures.mmis["musketeers"][1] as MultiMeshInstance3D).visible and v.figures.tris_drawn() == _tris_want(v, 1), "normal zoom: the mid figure (%d triangles)" % v.figures.tris_drawn())
 	v.figures.set_zoom(12.0, 720.0)
 	_check(v.figures.tier == 0 and (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).visible, "near zoom: the hero figure (%d triangles for 12 men)" % v.figures.tris_drawn())
+	# the tier cap
+	Figures3D.force_tier = 1
+	await _setup(true)
+	v = b.view3d
+	v.figures.set_zoom(12.0, 720.0)
+	_check(v.figures.tier == 1 and (v.figures.mmis["musketeers"][1] as MultiMeshInstance3D).visible and not (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).visible, "cap 1 at a near zoom: the mid figure, not the hero")
+	_check(Figures3D.max_tier_cap(3) == 1 and Figures3D.max_tier_cap(2) == 1, "the cap is clamped to the pack's tiers")
+	Figures3D.force_tier = 2
+	v.figures.set_zoom(36.0, 720.0)
+	_check(v.figures.tier == 2 and Figures3D.max_tier_cap(3) == 2, "cap 2: the far figure at the normal zoom")
+	Figures3D.force_tier = -1
+	_check(Figures3D.max_tier_cap(3) == (1 if Quality.is_low() else 0), "no cap given: Low drops the hero, High keeps it")
+	# the hide mask: any set id up to 95, many at once
+	var hv := Figures3D.hide_value([1, 16, 23, 24, 52, 64, 95, 96, 0])
+	var hit := true
+	for s in range(0, 100):
+		hit = hit and (_hide_bit(hv, s) == (s in [1, 16, 23, 24, 52, 64, 95]))
+	_check(hit and Figures3D.hide_value([]) == Vector4i.ZERO, "hide mask: sets 1, 16, 23, 24, 52, 64, 95 set (6+ at once, above 63 too), others (0, 96) not")
+	# drop clears the hide
+	var dv = b.view3d
+	dv.figures.drop()
+	_check(dv.men_mat.get_shader_parameter("fig_hide") == Vector4i.ZERO, "after drop nothing is hidden")
 	# 6. off
 	await _setup(false)
 	var fh = b.view3d.men_mat.get_shader_parameter("fig_hide")
-	_check(b.view3d.figures == null and (fh == null or fh.x < 0.0), "switch off: no figures, no card hidden")
+	_check(b.view3d.figures == null and (fh == null or fh == Vector4i.ZERO), "switch off: no figures, no card hidden")
 	var mmn := 0
 	for ch in b.view3d.get_children():
 		if ch.get_script() != null and str(ch.get_script().resource_path).ends_with("figures3d.gd"):

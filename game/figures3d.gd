@@ -17,6 +17,7 @@ const SpriteAtlas := preload("res://game/sprite_atlas.gd")
 const SideView := preload("res://game/side_view.gd")
 const BoardView := preload("res://game/board_view.gd")
 const SoldierLayer := preload("res://game/soldier_layer.gd")
+const Quality := preload("res://game/quality.gd")
 const SHADER := preload("res://game/figures3d.gdshader")
 const PATH := "res://assets/figures3d/west.res"
 
@@ -27,11 +28,14 @@ const HERO_PX := 56.0
 const HYST := 0.08
 ## A standing man is this tall (m of ground across the screen's height units: the figure is 1.97 m, seen at the 40 degree elevation).
 const MAN_SCREEN_M := 1.5
-## The unit's kind (soldiers3d.gdshaderinc ob_pilot: 1 a musket pose, 2 a bow).
-const KIND := {"musketeers": 1}
+## A melee twin's kind, as the cards' (sprite_ob.gd _collect: every melee set is kind 3).
+const TWIN_KIND := 3
+## Set ids the hide mask holds (fig_hide in soldiers3d.gdshaderinc: 4 lanes of 24 bits).
+const HIDE_MAX := 96
 
 static var force_off := false     # (a test's switch)
 static var force_on := false      # (a test's switch: as --soldiers=model)
+static var force_tier := -1       # (a test's switch: as --figures-tier=N)
 static var _pack: ArrayMesh
 static var _meta := {}
 
@@ -65,6 +69,32 @@ static func wanted() -> bool:
 		if str(a) == "--soldiers=model":
 			return true
 	return false
+
+
+## The nearest tier allowed (0 hero ... tiers - 1 far): `--figures-tier=N` / `?figures_tier=N` (0, 1 or 2) says, else Graphics Low never
+## draws the hero figure of a pack with three details (the mid one is the nearest), else 0.
+static func max_tier_cap(n_tiers: int) -> int:
+	var n := force_tier
+	if n < 0:
+		for a in SoldierLayer._launch_args():
+			var t := str(a)
+			if t.begins_with("--figures-tier=") or t.begins_with("--figures_tier="):
+				var v := t.get_slice("=", 1)
+				if v.is_valid_int():
+					n = int(v)
+	if n < 0:
+		n = 1 if (n_tiers >= 3 and Quality.is_low()) else 0
+	return clampi(n, 0, maxi(n_tiers - 1, 0))
+
+
+## The value of `fig_hide` for these sprite set ids (0..95; others ignored): bit (s % 24) of lane (s / 24).
+static func hide_value(ids: Array) -> Vector4i:
+	var v := Vector4i.ZERO
+	for s in ids:
+		var i := int(s)
+		if i > 0 and i < HIDE_MAX:
+			v[i / 24] |= 1 << (i % 24)
+	return v
 
 
 static func pack_ok() -> bool:
@@ -134,8 +164,9 @@ func setup(p_view, p_sl) -> bool:
 			acts.append(Vector4(af[q], af[q + 1], af[q + 2], af[q + 3]))
 		mat.set_shader_parameter("fig_act", acts)
 		mat.set_shader_parameter("fig_slots", float(e["slots"]))
-		mat.set_shader_parameter("fig_sets", Vector2(float(base), float(mel)))
-		mat.set_shader_parameter("fig_kind", float(KIND.get(key, 0)))
+		mat.set_shader_parameter("fig_sets", Vector2(float(base), float(mel) if mel > 0 else -1.0))   # (no twin: variant 1 never matches a man)
+		mat.set_shader_parameter("fig_kinds", Vector2(float(int(e.get("kind", 0))), float(TWIN_KIND)))
+		mat.set_shader_parameter("fig_guard", float(int(e.get("guard", 0))))
 		mat.set_shader_parameter("ppm", view.ppm)
 		mat.set_shader_parameter("px_per_unit", view.ppm / 1024.0)
 		mat.set_shader_parameter("pal_tex", SoldierLayer.palette_texture())
@@ -143,7 +174,7 @@ func setup(p_view, p_sl) -> bool:
 		mats[key] = mat
 		var pair: Array = []
 		var surf: Array = e.get("lods", [e["near"], e["far"]])
-		tiers = surf.size()
+		tiers = maxi(tiers, surf.size())
 		for lod in surf.size():
 			var am := ArrayMesh.new()
 			var sf := int(surf[lod])
@@ -158,7 +189,7 @@ func setup(p_view, p_sl) -> bool:
 			mi.material_override = mat
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.name = "fig3d_%s_%s" % [key, "far" if lod == surf.size() - 1 else ("near" if lod == 0 else "mid")]
-			mi.visible = lod == tier
+			mi.visible = lod == 0   # (the tier is set after the loop)
 			add_child(mi)
 			pair.append(mi)
 		mmis[key] = pair
@@ -167,18 +198,36 @@ func setup(p_view, p_sl) -> bool:
 		view.tick_mats.append(mat)
 	if mats.is_empty():
 		return false
-	# the cards of these sets are hidden in the men's pass (and the ghost's)
-	var hid := Vector4(-1.0, -1.0, -1.0, -1.0)
-	var k := 0
+	# the cards of these sets (every model unit's base and twin) are hidden in the men's pass (and the ghost's)
+	var ids := []
 	for key in sets:
-		for s in sets[key]:
-			if int(s) > 0 and k < 4:
-				hid[k] = float(s)
-				k += 1
+		ids.append_array(sets[key])
+	var hid := hide_value(ids)
 	for m in [view.men_mat, view.ghost_mat]:
 		if m != null:
 			m.set_shader_parameter("fig_hide", hid)
+	# the nearest detail allowed (Graphics Low, --figures-tier=N)
+	tier = max_tier_cap(tiers)
+	for key in mmis:
+		_show_tier(key)
 	return true
+
+
+## The tier of a unit's own meshes for the global tier: a unit with fewer details than the pack's most keeps its far one last.
+func _eff(key: String, t: int) -> int:
+	var n: int = (mmis[key] as Array).size() if mmis.has(key) else tiers
+	if t >= tiers - 1:
+		return n - 1
+	return mini(t, maxi(n - 2, 0))
+
+
+func _show_tier(key: String) -> void:
+	var row: Array = mmis[key]
+	var q := _eff(key, tier)
+	for i in row.size():
+		(row[i] as MultiMeshInstance3D).visible = i == q
+	if _last.has(key):
+		(row[q] as MultiMeshInstance3D).multimesh.buffer = _last[key]
 
 
 ## The rows of the models' units out of the soldier layer's buffer (12 floats a man), once a tick; each unit's MultiMesh of the tier showing.
@@ -193,7 +242,7 @@ func update(buf: PackedFloat32Array) -> void:
 			for q in range(0, rr.size(), 2):
 				out.append_array(buf.slice(rr[q] * 12, (rr[q] + rr[q + 1]) * 12))
 		_last[key] = out
-		((mmis[key] as Array)[tier] as MultiMeshInstance3D).multimesh.buffer = out
+		((mmis[key] as Array)[_eff(key, tier)] as MultiMeshInstance3D).multimesh.buffer = out
 	fill_us = Time.get_ticks_usec() - t0
 
 
@@ -206,16 +255,14 @@ func set_zoom(cam_size: float, vp_h: float) -> void:
 	var want := tier
 	while want < tiers - 1 and mpx < float(th[want]) * (1.0 - HYST):
 		want += 1
-	while want > 0 and mpx > float(th[want - 1]) * (1.0 + HYST):
+	var cap := max_tier_cap(tiers)
+	want = maxi(want, cap)
+	while want > cap and mpx > float(th[want - 1]) * (1.0 + HYST):
 		want -= 1
 	if want != tier:
 		tier = want
 		for key in mmis:
-			var row: Array = mmis[key]
-			for q in row.size():
-				(row[q] as MultiMeshInstance3D).visible = q == tier
-			if _last.has(key):
-				(row[tier] as MultiMeshInstance3D).multimesh.buffer = _last[key]
+			_show_tier(key)
 
 
 ## The view's self-check draws the men in a small offscreen viewport (View3D._probe): the figures on that visibility layer meanwhile.
@@ -244,16 +291,15 @@ func set_shadows(on: bool) -> void:
 func tris_drawn() -> int:
 	var t := 0
 	for key in counts:
-		t += int(counts[key]) * int((_meta[key]["tris"] as Array)[tier])
+		t += int(counts[key]) * int((_meta[key]["tris"] as Array)[_eff(key, tier)])
 	return t
 
 
 ## The cards back (the models' sets shown again) and the models gone.
 func drop() -> void:
-
 	for m in [view.men_mat, view.ghost_mat]:
 		if m != null:
-			m.set_shader_parameter("fig_hide", Vector4(-1.0, -1.0, -1.0, -1.0))
+			m.set_shader_parameter("fig_hide", Vector4i.ZERO)
 	for key in mats:
 		view.mesh_mats.erase(mats[key])
 		view.tick_mats.erase(mats[key])
