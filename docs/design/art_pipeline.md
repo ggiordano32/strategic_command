@@ -2788,6 +2788,33 @@ banner is large against the breastwork; no device check.
 
 **Open.** No device check (phone or Tab S7; the breastwork's triangles are the cost to watch there); the gates are dressed now (above); the mirrored gate post and the door side of the lean-to were judged from shots only; a tent's disc test is coarse (a lean-to's
 corner can overlap a neighbour's); the scale 1.4 is by eye; smoke is two puffs a fire, not a weather-driven plume; the burnt section's
+
+- **The ditch, drawn as dug earth (2026-11-20).** The flat works layer drew every ditch piece as a perfectly straight dark bar beside the new breastwork (the owner:
+  "the leftover geometric bars on the ground should be removed"). While the camp stands, `game/camp3d.gd` owns `game/ditch3d.gd` and the layer gives its ditch up
+  (`WorksLayer.hide_ditch`, set with `hide_ramparts`; the 2D view and a battle without a camp keep the bars). The ditch is one mesh laid 6 cm above the ground (it follows
+  `BoardView.ground_m`), drawn with `game/decal3d.gdshader` (vertex colour and alpha, no depth write, the world lamp's half-Lambert on its own normals), from a distance field
+  over the sim's `EQ_DITCH` pieces' centre lines (any number, any of the four facings, so a new trace needs nothing): a damp dark floor over the pieces' real 4 m width shading to
+  turned earth, edges roughened by value noise (no outline), the ends rounded at the openings, a crumbled rim of lighter earth, a spoil lip 0.3 m high on the camp's side (-facing),
+  and where two pieces at right angles reach within 7 m of each other's line each is carried to the crossing, so the front ditch joins the side ditch at a corner. A piece is drawn
+  when the flat layer drew it (fixed or wrecked, `works_known` to the viewer's side); rebuilt only when one changes. Low: a 2 m grid instead of 1 m. Other flat leftovers under the
+  camp: none found (the flat layer's bank and palisade were already hidden; the stakes and caltrop fields are real works pieces and stay flat). `tests/camp3d_test.gd` checks the
+  pieces drawn against the sim's in number, centre, length, width and the mesh's extent.
+
+
+## The river bridge (as built, 2026-11-20)
+
+The owner: "the river crossing with bridge has no bridge." A river battle with a bridge (`map.river` kind 1) drew only water in the 3D view (the flat view's
+`CityLayer.draw_bridge` was the only bridge). `game/bridge3d.gd`, owned by the 3D view (`view3d.bridge`, built by `_build_bridge` when `map_info["river"]` has kind 1; none
+for a ford or a map without a river; `--no-bridge3d` / `?bridge3d=0` switch it off), reads the sim and writes nothing. The geometry is the sim's crossing: the box of its
+`R_BRIDGE` cells (`sim.rv`; width x0 .. x1 = `MapGen.BRIDGE_W` 6 m, from one water edge to the other along y) plus a 2 m abutment on each bank, the deck at the ground's
+height plus 6 cm at the banks and up to 24 cm over the middle (the men walk at the ground's height, so a deck much higher would bury their feet; a raised trestle would
+need the soldier layer to lift a unit on the bridge as it lifts one on a wall, `_unit_ext`, not done). One procedural ArrayMesh (under 1,500 triangles: about 750 for a 26 m
+bridge on High, 380 on Low), `game/works3d.gdshader` (painted vertex colours with a baked darkening, the camp shader's half-Lambert, no textures, cull off; web renderer safe):
+plank quads (varied tones, thin gaps over a dark bed), fascia beams, rail posts every 3.4 m with a top and a middle rail, trestle bents every 5.5 m in the water
+(three piles, a cap beam whose ends stand out past the rails, a cross brace; the posts over a bent are its piles run up) in the West pack, squared stone piers with cutwaters
+(`CData.pack == "rome"`), wing walls (earth and logs, or stone) at each bank, and a worn track leading on and off (`game/decal3d.gdshader`). Low: piers every 11 m, planks
+twice as wide, one rail, no braces, no shadows. The ford already reads (the terrain shader's paler shallows across its width), so it is unchanged. `tests/bridge3d_test.gd`.
+
 ditch stays whole.
 
 ## Sea effects and weather shaders (as built, 2026-11-13)

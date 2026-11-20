@@ -23,6 +23,7 @@ const Quality := preload("res://game/quality.gd")
 const CData := preload("res://campaign/cdata.gd")
 const MapGen := preload("res://sim/mapgen.gd")
 const SpriteAtlas := preload("res://game/sprite_atlas.gd")
+const Ditch3D := preload("res://game/ditch3d.gd")
 
 const MODELS_PATH := "res://assets/battlekit_ob/camp3d.res"
 const TEX_PATH := "res://assets/battlekit_ob/camp3d_albedo.png"
@@ -73,6 +74,7 @@ var items: Array = []                 # {piece, xf, kind, r, occ, sec}
 var mmis: Dictionary = {}             # piece -> MultiMeshInstance3D
 var lists: Dictionary = {}            # piece -> Array of item indices
 var mat: ShaderMaterial
+var ditch: Node3D                     # the camp's dug ditch (game/ditch3d.gd), drawn here while the flat layer gives its ditch up
 var fire_on := true
 var lights: Array = []
 var _rng := RandomNumberGenerator.new()
@@ -175,6 +177,7 @@ func setup(p_view, theme_over := "", low_over := -1) -> bool:
 	_build()
 	_weather()
 	_hide_flat(true)
+	_build_ditch()
 	_ready_ok = true
 	print("camp3d: %s theme, %d pieces of %d kinds (%d sections, %d openings, rampart %s, %s)" % [theme_key, items.size(), mmis.size(), secs.size(), gaps.size(), str(rect), "low" if low else "high"])
 	return true
@@ -853,13 +856,22 @@ func set_weather(rain: float, lamp_k: float) -> void:
 			(l["node"] as Node3D).visible = fire_on
 
 
-## The flat 2D works layer keeps the ditch and the stakes; its bank and palisade give way to the breastwork.
+## The camp's ditch as dug earth (game/ditch3d.gd, driven by the sim's ditch pieces whatever their number and facing).
+func _build_ditch() -> void:
+	ditch = Ditch3D.new()
+	add_child(ditch)
+	ditch.setup(view, low)
+
+
+## The flat 2D works layer keeps the stakes and the caltrops (and, in the 2D view, the ditch): its bank and palisade give way to the
+## breastwork and its ditch bars to the dug ditch (`hide_ditch`).
 func _hide_flat(on: bool) -> void:
 	if on and "--camp-keep-flat" in OS.get_cmdline_user_args():
 		return   # (a testing aid: the shots that decided the flat bank should go)
 	var b = view.battle if view != null and is_instance_valid(view) else null
 	if b != null and b.works != null and is_instance_valid(b.works):
 		b.works.set_hide_ramparts(on)
+		b.works.set_hide_ditch(on)
 
 
 ## Two of the flash pool's lights at gate fires (High only: Low has no pool).
@@ -894,6 +906,8 @@ func update() -> void:
 	if not _ready_ok:
 		return
 	_sections_check()
+	if ditch != null:
+		ditch.refresh()
 	var now := Time.get_ticks_msec()
 	if now - _occ_t >= OCC_MS:
 		_occ_t = now

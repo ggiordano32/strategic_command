@@ -58,6 +58,7 @@ const Town3D := preload("res://game/town3d.gd")
 const BattleKit := preload("res://game/battlekit.gd")
 const Fx3D := preload("res://game/fx3d.gd")
 const Camp3D := preload("res://game/camp3d.gd")
+const Bridge3D := preload("res://game/bridge3d.gd")
 const Siege3D := preload("res://game/siege3d.gd")
 const Fort3D := preload("res://game/fort3d.gd")
 const Walls3D := preload("res://game/walls3d.gd")
@@ -133,6 +134,7 @@ var tick_mats: Array[ShaderMaterial] = []
 var kits: Array = []             # [kit node, MultiMeshInstance3D, its rev, its yaw sector] per kit with rows
 var fx: Node3D                   # the flashes and the smoke (game/fx3d.gd)
 var camp: Node3D                 # a fortified camp's breastwork, tents and fires (game/camp3d.gd), or null
+var bridge: Node3D               # a river crossing's bridge (game/bridge3d.gd), or null (no bridge crossing)
 var wx: Node3D                   # the weather: rain / snow volume, the lamp and the fog, the lightning (game/weather3d.gd)
 var gear_mi: MeshInstance3D
 var walls: Node3D                # the rings' wall towers and gate fronts as models (game/walls3d.gd), or null
@@ -201,6 +203,7 @@ func setup(p_battle: Node, p_sim, p_ppm: float) -> void:
 	_build_plant_yards()
 	dress = Dress3D.make(self)
 	_build_camp()
+	_build_bridge()
 	_build_ground_canvas()
 	if "--v3d-no-men" in OS.get_cmdline_user_args():
 		for n in [men_mmi, base_mmi, pr_mmi]:
@@ -1048,6 +1051,18 @@ func _build_camp() -> void:
 		c.queue_free()
 
 
+## A river crossing's bridge (game/bridge3d.gd; none on a ford or a map without a river).
+func _build_bridge() -> void:
+	if not Bridge3D.has_bridge(sim):
+		return
+	var b := Bridge3D.new()
+	add_child(b)
+	if b.setup(self):
+		bridge = b
+	else:
+		b.queue_free()
+
+
 static func _camp_theme_arg() -> String:
 	for a in OS.get_cmdline_user_args():
 		if str(a).begins_with("--camp-theme="):
@@ -1411,6 +1426,8 @@ func apply_quality() -> void:
 			tree_mmi.visible = true
 		if terrain_mat != null:
 			terrain_mat.set_shader_parameter("crown_discs", 1.0)
+	if bridge != null:
+		bridge.apply_quality()
 	_anim_drop()
 	_drop_ghost()
 	if shadows and not "--v3d-shadows=1" in OS.get_cmdline_user_args():

@@ -6,7 +6,9 @@ extends SceneTree
 ## nothing stands in an opening's lane, within BOX_PAD of a unit's start box, outside the rampart, on water or on a ditch, and no
 ## two pieces overlap; the same seed lays the same camp twice and another seed another; a burnt-down section swaps its modules for
 ## the burnt ones (and its gate posts go); rain puts the fires out; Low draws fewer; a river crossing's camp builds; a tent men
-## stand on drops flat; the flat works layer keeps its ditch and gives up its bank. Exits 0 / 1.
+## stand on drops flat; the flat works layer gives up its bank and, while the camp draws the ditch as dug earth (game/ditch3d.gd),
+## its ditch bars too (the 2D view and a battle without a camp keep them); the ditch pieces drawn match the sim's in number and extent.
+## Exits 0 / 1.
 
 const Battle := preload("res://game/battle.gd")
 const BoardView := preload("res://game/board_view.gd")
@@ -127,6 +129,44 @@ func _violations(c) -> Array:
 	return bad
 
 
+## The ditch: the flat layer gives its bars up, the camp draws the sim's ditch pieces (every one the flat layer would draw) in their
+## number and extent, on a mesh that covers them and not much more.
+func _ditch_checks(c, fk: String) -> void:
+	var sim = battle.sim
+	var vs: int = battle.works.viewer_side
+	var want: Array = []
+	for q in sim.n_eq:
+		if sim.q_kind[q] == BattleSim.EQ_DITCH and (sim.q_state[q] == BattleSim.Q_FIXED or sim.q_state[q] == BattleSim.Q_WRECKED) and sim.works_known(q, vs):
+			want.append(q)
+	_check(battle.works.hide_ditch and c.ditch != null, "%s: the flat layer gives up its ditch bars, the camp draws the ditch" % fk)
+	if c.ditch == null:
+		return
+	var d = c.ditch
+	_check(d.pieces.size() == want.size() and want.size() >= 1, "%s: %d ditch pieces drawn, the sim has %d" % [fk, d.pieces.size(), want.size()])
+	var same: bool = d.pieces.size() == want.size()
+	var lo := Vector2(1e9, 1e9)
+	var hi := Vector2(-1e9, -1e9)
+	for k in mini(d.pieces.size(), want.size()):
+		var pc: Dictionary = d.pieces[k]
+		var q: int = want[k]
+		var ang: float = sim.q_face[q] * TAU / 1024.0
+		var a := Vector2(-sin(ang), cos(ang))
+		var cen := Vector2(sim.q_x[q], sim.q_y[q]) / 1024.0
+		var hl: float = sim.q_len[q] / 2048.0
+		if int(pc["q"]) != q or (pc["c"] as Vector2).distance_to(cen) > 0.01 or absf(float(pc["len"]) - sim.q_len[q] / 1024.0) > 0.01 \
+				or absf(float(pc["w"]) - BattleSim.EQ_FW_DEPTH[BattleSim.EQ_DITCH] / 1024.0) > 0.01:
+			same = false
+		for e in [cen - a * hl, cen + a * hl]:
+			lo = Vector2(minf(lo.x, e.x), minf(lo.y, e.y))
+			hi = Vector2(maxf(hi.x, e.x), maxf(hi.y, e.y))
+	_check(same, "%s: each ditch piece drawn has the sim's centre, length and width" % fk)
+	var bb: AABB = d.mi.mesh.get_aabb() if d.mi != null else AABB()
+	var half := BattleSim.EQ_FW_DEPTH[BattleSim.EQ_DITCH] / 2048.0
+	var cover := bb.position.x <= lo.x - half + 0.6 and bb.end.x >= hi.x + half - 0.6 and bb.position.z <= lo.y - half + 0.6 and bb.end.z >= hi.y + half - 0.6
+	var tight := bb.position.x >= lo.x - 4.5 and bb.end.x <= hi.x + 4.5 and bb.position.z >= lo.y - 4.5 and bb.end.z <= hi.y + 4.5
+	_check(d.tris > 0 and cover and tight, "%s: the ditch mesh (%d triangles) covers the pieces' extent and no more (%s)" % [fk, d.tris, str(bb)])
+
+
 ## The gate dressing (High): each opening has a light each side or near it, a standard somewhere in the camp near it, the lane clear
 ## straight through for 12 m, the guard group never nearer the lane than its width plus 2 m; most openings have a guard fire.
 func _gate_checks(c, fk: String) -> void:
@@ -217,6 +257,7 @@ func _run() -> void:
 		var bad: Array = _violations(c)
 		_check(bad.is_empty(), "%s: no piece in a box, a lane, on water or over another (%s)" % [fk, str(bad.slice(0, 3))])
 		_check(battle.works.hide_ramparts, "%s: the flat layer gives up its bank" % fk)
+		_ditch_checks(c, fk)
 		_gate_checks(c, fk)
 		layouts[fk] = _sig(c)
 		print("  %s: %d pieces, %d draws" % [fk, c.items.size(), c.mmis.size()])
@@ -321,6 +362,6 @@ func _run() -> void:
 	battle.dive = false
 	root.add_child(battle)
 	await _f(4)
-	_check(battle.view3d != null and battle.view3d.camp == null and battle.works.hide_ramparts == false, "no camp without a fortified side")
+	_check(battle.view3d != null and battle.view3d.camp == null and battle.works.hide_ramparts == false and battle.works.hide_ditch == false, "no camp without a fortified side, and the flat layer keeps its ditch bars")
 	print("RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

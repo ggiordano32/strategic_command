@@ -1,6 +1,6 @@
 extends Node2D
 ## Field works on the battle map (docs/DESIGN.md "Field works and the
-## fortified camp"): a camp's ditch (dark shading) and its rampart (an earth
+## fortified camp"): a camp's ditch (dark shading; the 3D view draws its own, game/ditch3d.gd) and its rampart (an earth
 ## bank with a wooden palisade of posts and planks along its outer edge;
 ## burnt-down sections leave charred stumps), stakes lines (a row of short
 ## diagonal stakes leaning at the enemy) and caltrop fields (scattered dots,
@@ -20,6 +20,8 @@ var viewer_side := 0
 var _sig := -1
 ## The 3D view's breastwork (game/camp3d.gd) stands in for the flat bank and palisade: only the ditch and the other works are drawn.
 var hide_ramparts := false
+## ... and its ditch (game/ditch3d.gd draws it as dug earth while the camp stands); the 2D view keeps its flat bars.
+var hide_ditch := false
 
 const COL_DITCH := Color(0.20, 0.15, 0.09, 0.72)
 const COL_DITCH_DEEP := Color(0.11, 0.08, 0.05, 0.75)
@@ -62,6 +64,12 @@ func set_hide_ramparts(on: bool) -> void:
 		queue_redraw()
 
 
+func set_hide_ditch(on: bool) -> void:
+	if hide_ditch != on:
+		hide_ditch = on
+		queue_redraw()
+
+
 func _draw() -> void:
 	if sim == null or sim.fw_on == 0:
 		return
@@ -78,6 +86,8 @@ func _draw() -> void:
 			if not sim.works_known(q, viewer_side):
 				continue
 			if hide_ramparts and BattleSim.EQ_COVER[k] > 0 and BattleSim.EQ_H[k] >= 0:
+				continue
+			if hide_ditch and BattleSim.EQ_H[k] < 0:
 				continue
 			var order := 0 if BattleSim.EQ_H[k] < 0 else (1 if BattleSim.EQ_COVER[k] > 0 else 2)
 			if order != pass_n:
