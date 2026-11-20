@@ -383,7 +383,7 @@ def export_kit(uid, bay, out):
                 m.append(1 if mat in K.METAL else 0)
         lods.append({"tris": len(s) // 3, "v": v, "n": n, "c": c, "s": s, "k": k, "m": m, "x": x})
     ymax = max(lods[0]["v"][2::3])
-    meta = {"unit": uid, "bay": bay or "", "slots": slots, "lods": lods, "acts": acts, "frames": frames, "height": round(ymax, 3), "kit": 1}
+    meta = {"unit": uid, "bay": bay or "", "slots": slots, "lods": lods, "acts": acts, "frames": frames, "height": round(ymax, 3), "kit": 1, "kind": K.KIND.get(uid, 0)}
     os.makedirs(out, exist_ok=True)
     json.dump(meta, open(os.path.join(out, uid + ".json"), "w"), separators=(",", ":"))
     print("export_fig3d: %s (kit): %s triangles, %d slots, %d frame rows, height %.2f m" % (uid, " / ".join(str(l["tris"]) for l in lods), len(slots), len(frames), ymax))

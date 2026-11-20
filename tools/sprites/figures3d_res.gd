@@ -34,7 +34,7 @@ func _initialize() -> void:
 		if not (d is Dictionary):
 			push_error("figures3d: cannot read " + n)
 			continue
-		var e := {"tris": [], "slots": (d["slots"] as Array).size(), "bay": str(d["bay"]), "height": float(d["height"])}
+		var e := {"tris": [], "slots": (d["slots"] as Array).size(), "bay": str(d["bay"]), "height": float(d["height"]), "kind": int(d.get("kind", 0))}
 		var nl: int = (d["lods"] as Array).size()
 		var lod_names: Array = ["near", "far"] if nl == 2 else ["near", "mid", "far"]
 		e["lods"] = []

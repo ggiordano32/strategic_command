@@ -596,6 +596,8 @@ def musketeers(d):
 
 FIGURES = {"musketeers": musketeers}
 OWN_SLOTS = {"musketeers": ["musket", "bayonet"]}
+# The set's kind for the shader's pick rules (soldiers3d.gdshaderinc ob_pilot: 1 a musket's fire and load cycle, 2 a bow's, 0 other).
+KIND = {"musketeers": 1}
 
 
 def build(uid, d):
