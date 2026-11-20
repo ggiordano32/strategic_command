@@ -3306,6 +3306,16 @@ own slots in `OWN_SLOTS`, its pick kind in `KIND`, its melee guard in `GUARD`; e
   cards in every state. Variety is off on an engine key (`fig_var` 0: no height or build, hair or skin, hat rule or per-man random). Size: the
   model's metres match the card's on screen (a battery's pixel extent as cards 646 x 114, as figures 644 x 116, within 2 %). Shots:
   `tests/figures3d_shot.gd --only=guns`.
+- **The miniature look, a prototype (2026-11-20; the owner: "would a toon shader ... give them a thin border and 2 tone the colors? Maybe with some edge highlighting to make them look
+  like tabletop minis?"). `--figures-look=mini` / `?figures_look=mini`, off by default** (`Figures3D.look_mini`, test switch `force_mini`). In `figures3d.gdshader` (`fig_mini`): the
+  light is cut to two tones, a base coat and a shade with a narrow turn between them (`smoothstep(0.43, 0.57)` of the lamp's term); a highlight on what faces up (`N.y` over 0.5) and a
+  light catch where a form turns from the eye while facing up; the dark edge line kept only where a form turns down or aside. **The outline** is a second pass of the same mesh
+  (`Figures3D.outline_shader`: this shader's own code with the front faces culled and `FIG_OUTLINE` defined; the key's material's `next_pass`): the hull pushed out along the normals by
+  `fig_ol` = `OL_PX` (1.0 px of a 720 px screen, scaling with the screen) and painted a flat dark brown; at the mid and far details only (the hero figure has no line round it). A thin
+  piece gets a hairline (a quarter of the push): the kit's `V_THIN` (64 in the variety value: `@thin` part functions (a blade, a bar, a bow, a scabbard) and every own slot at the
+  export: weapons, reins, a gun's blast); without it a pike became a black pole. Measured on the desktop (RTX 3070, 1,731 men at 30 px): 4.78 -> 5.48 ms a frame, GPU 1.51 -> 2.75 ms
+  (the outline draws every figure twice: 1.16 M -> 2.32 M triangles); the two tones and the highlight cost nothing measurable. Phone and the Intel laptop not measured. Open: the
+  owner's look on his devices; a cheaper line from the far mesh (a third of the triangles, but a second buffer upload a tick); the line off on Graphics Low.
 - **All 27 sets of the West pack's men and horse are figures** (`west.res`, 2.4 MB). Open: the guns, limbers and carts, the Rome pack (its horse can reuse `horse()`), shadows, and the
   ground mark under a horse (still a man's size).
 

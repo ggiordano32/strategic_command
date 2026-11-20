@@ -374,7 +374,7 @@ def export_kit(uid, bay, out):
             for p, nr, mat, sh, var in b[sname].verts():
                 cls = K.CLASS.get(mat, 0)
                 rgb = (1.0, 1.0, 1.0) if cls or mat in K.PAINT else K.COL[mat]
-                x.append(var)
+                x.append(var + (K.V_THIN if sname in own and var < K.V_THIN else 0))   # (a figure's own pieces are thin ones: weapons, reins, a flash)
                 v.extend([round(x, 4) for x in p])
                 n.extend([round(x, 3) for x in nr])
                 c.extend([round(x * sh, 3) for x in rgb])

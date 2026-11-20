@@ -26,6 +26,8 @@ uniform float fig_line = 0.42;
 uniform float fig_low = 0.8;
 uniform float fig_gain = 0.92;
 uniform float fig_sat = 1.22;
+uniform float fig_mini = 0.0;   // 1: the painted miniature's brush (--figures-look=mini): two tones, a highlight from above, the edge line only where a form turns down or aside
+uniform float fig_ol = 0.0;     // (the outline's pass, FIG_OUTLINE: game/figures3d.gd builds it from this file) how far the hull stands out (m)
 uniform float fig_var = 1.0;    // 1: each man his own hair, skin, beard, plume, hat's set, height, build and wear (by his index); 0: all alike
 uniform float fig_blend = 1.0;  // 0: the card's whole frames; 1: blend the two frames an action cycles between
 uniform float fig_guard = 0.0;  // 1: a melee guard holds attack frame 0 between strikes (the pack unit stands with the weapon upright at rest), not the rest action
@@ -123,7 +125,8 @@ void vertex() {
 	float vw = floor(CUSTOM0.w + 0.5);
 	int vpaint = int(mod(vw, 4.0));
 	int vgrp = int(mod(floor(vw / 4.0), 8.0));
-	bool vhat = vw >= 32.0;
+	bool vhat = mod(floor(vw / 32.0), 2.0) > 0.5;
+	bool vthin = vw >= 64.0;      // (a thin piece: a weapon, a strap, a flash: the outline's pass draws a hairline round it, not its full line)
 	bool var_on = fig_var > 0.5;
 	float r1 = fract(idx * 0.7548777 + 0.31);
 	float r2 = fract(idx * 0.5698403 + 0.17);
@@ -370,6 +373,9 @@ void vertex() {
 		vec3 wo = vec3(g.x * cs - g.z * sn, g.y, g.x * sn + g.z * cs);
 		w_nrm = vec3(gn.x * cs - gn.z * sn, gn.y, gn.x * sn + gn.z * cs);
 		VERTEX = feet + wo;
+#ifdef FIG_OUTLINE
+		VERTEX += normalize(w_nrm) * fig_ol * (vthin ? 0.25 : 1.0);
+#endif
 		NORMAL = w_nrm;
 		v_h = g.y;
 		// the card's tints (soldiers3d.gdshaderinc): routing, dying, under fire, selected, the kneel's shade
@@ -397,6 +403,10 @@ void fragment() {
 	ALBEDO = vec3(0.0);
 	EMISSION = vec3((v_pick.x + 0.5) / 16.0, (v_pick.y + 0.5) / 16.0, 1.0);
 #else
+#ifdef FIG_OUTLINE
+	// the dark line round the figure: the hull's back faces, pushed out along the normals
+	ALBEDO = vec3(0.1, 0.07, 0.055);
+#else
 	vec3 col = v_albedo;
 	int ci = int(v_cls + 0.5);
 	if (ci > 0) {
@@ -415,12 +425,26 @@ void fragment() {
 	float edge = 1.0 - abs(dot(normalize(NORMAL), normalize(VIEW)));
 	float line = mix(1.0, fig_line, smoothstep(0.6, 0.93, edge));
 	float low = mix(fig_low, 1.0, smoothstep(0.0, 0.9, v_h));
+	float hi = 0.0;
+	if (fig_mini > 0.5) {
+		// a base coat and a shade with a narrow turn between them, as a brush leaves it; a highlight on what faces up; the dark
+		// line kept for forms that turn down or aside, a light catch where they turn up
+		float tone = smoothstep(0.43, 0.57, diff);
+		lf = (amb * 0.93 + key * mix(0.28, 0.86, tone)) / (amb + key * (0.5 + 0.5 * L.y));
+		lf = 0.25 + 0.75 * lf;
+		shade = mix(fig_shade * 0.92, 1.04, tone);
+		float up = smoothstep(0.15, 0.65, N.y);
+		line = mix(1.0, fig_line, smoothstep(0.6, 0.93, edge) * (1.0 - up));
+		hi = 0.55 * smoothstep(0.5, 0.82, N.y) + 0.5 * smoothstep(0.55, 0.9, edge) * up;
+	}
 	col *= lf * shade * line * low * fig_gain;
+	col = mix(col, col * 1.25 + vec3(0.05), clamp(hi, 0.0, 1.0));
 	col = mix(col, vec3(1.0), 0.16 * v_metal * smoothstep(0.55, 0.9, diff));   // (the paint's varnish on the metal, a lift, no lobe)
 	float lum = dot(col, vec3(0.3, 0.59, 0.11));
 	col = mix(vec3(lum), col, sat * fig_sat);
 	col = (col - 0.5) * contrast + 0.5;
 	ALBEDO = clamp(col, 0.0, 1.0);
+#endif
 #endif
 }
 

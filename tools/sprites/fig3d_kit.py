@@ -29,6 +29,7 @@ PAINT = {"hair": 1, "skin": 2}
 V_BEARD, V_MOUSTACHE, V_PLUME = 1, 2, 3
 V_ALT = 4       # groups 4, 5, 6: three alternatives, each man shows one (a levy's assorted hats)
 V_HAT = 32
+V_THIN = 64     # a thin piece (a weapon in the fist, a strap): the miniature look's outline draws a hairline round it (figures3d.gdshader vthin); a figure's own slots get it at the export
 
 
 # ---------------------------------------------------------------- vectors
@@ -76,6 +77,18 @@ def centroid(ps):
 
 
 # ---------------------------------------------------------------- the mesh
+
+def thin(fn):
+    """A part function whose faces are a thin piece's (V_THIN)."""
+    def w(m, *a, **k):
+        old = m.var
+        m.var = old + V_THIN
+        try:
+            return fn(m, *a, **k)
+        finally:
+            m.var = old
+    return w
+
 
 class Mesh:
     """Triangles with a paint, a smoothing group and a shade per corner. `inside`: a point the face must look away from;
@@ -347,6 +360,7 @@ def sash(m, d):
             limb(m, a, b, [(0.0, 0.022, 0.01), (1.0, 0.036, 0.012)], 4, "secondary", None, up=(0.0, 1.0, 0.0), sh=[0.9, 1.0], cap1=True)
 
 
+@thin
 def sword(m, d):
     """The hanger on the left hip: the scabbard slanting down and back, a brass guard, a dark grip."""
     if d == 2:
@@ -700,6 +714,7 @@ def pistols(m, d):
         box(m, (0.172, sg * 0.07, 1.16), 0.07, 0.042, 0.06, "wood")
 
 
+@thin
 def blade_part(m, d, pts, half, s="R", guard="brass", thick=0.009, mat="steel"):
     """A blade in the fist (rest space, on the forearm of side s): pts its centre line from the fist (offsets from the wrist), half its
     half width at each (0 the point); a shell guard at the fist."""
@@ -720,6 +735,7 @@ def blade_part(m, d, pts, half, s="R", guard="brass", thick=0.009, mat="steel"):
         limb(m, g, add(g, mul(t0, 0.03)), [(0.0, 0.075, 0.06), (1.0, 0.05, 0.04)], 5, guard, "guard", cap0=True, cap1=True)
 
 
+@thin
 def axe_part(m, d, s="L", mat="steel"):
     """A boarding axe in the fist: the haft forward and up, a broad blade below it, a spike behind."""
     if mat != "steel":
@@ -917,6 +933,7 @@ def armband(m, d, s, mat="secondary"):
     limb(m, SHOULDER[s], ELBOW[s], [(0.45, 0.094), (0.58, 0.092)], sides(d, 6, 5, 3), mat, "aband", up=(1.0, 0.0, 0.0))
 
 
+@thin
 def bar_part(m, d, a, b, half, thick, mat, s="R", n=4, teeth=None, cap=True):
     """A straight piece in the fist (offsets from the wrist): a -> b, half its half width at each end, thick its half thickness;
     teeth: a paint for a row of points along both edges (a macuahuitl's obsidian)."""
@@ -943,6 +960,7 @@ def bar_part(m, d, a, b, half, thick, mat, s="R", n=4, teeth=None, cap=True):
                     m.tri(add(c0, mul(nr, sg * h * 0.9)), add(c1, mul(nr, sg * h * 0.9)), tp, teeth, None, 1.0, face=(0.0, fs, 0.0))
 
 
+@thin
 def bow_part(m, d):
     """A long bow in the left fist, upright, its string behind it."""
     w = WRIST["L"]
@@ -1019,6 +1037,7 @@ def pike_local(d, length=5.2):
     return m
 
 
+@thin
 def sword_part(m, d):
     """A short sword in the right fist (rest space, on the right forearm): the blade forward and a little up."""
     w = WRIST["R"]

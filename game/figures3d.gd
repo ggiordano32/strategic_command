@@ -26,6 +26,8 @@ const FAR_PX := 26.0
 ## ... and (a pack with three details: the kit's figures) over which the hero figure draws, the mid one between.
 const HERO_PX := 56.0
 const HYST := 0.08
+## The miniature look's outline: this many pixels wide on a 720 px high screen (it scales with the screen).
+const OL_PX := 1.0
 ## A standing man is this tall (m of ground across the screen's height units: the figure is 1.97 m, seen at the 40 degree elevation).
 const MAN_SCREEN_M := 1.5
 ## A melee twin's kind, as the cards' (sprite_ob.gd _collect: every melee set is kind 3).
@@ -36,6 +38,8 @@ const HIDE_MAX := 96
 static var force_off := false     # (a test's switch)
 static var force_on := false      # (a test's switch: as --soldiers=model)
 static var force_tier := -1       # (a test's switch: as --figures-tier=N)
+static var force_mini := -1       # (a test's switch: as --figures-look=mini (1) or none (0))
+static var _ol_shader: Shader
 static var _pack: ArrayMesh
 static var _meta := {}
 
@@ -45,6 +49,7 @@ var mats: Dictionary = {}         # unit key -> ShaderMaterial
 var mmis: Dictionary = {}         # unit key -> [MultiMeshInstance3D of each detail, near to far]
 var runs: Dictionary = {}         # unit key -> PackedInt32Array [first man, count, ...]
 var counts: Dictionary = {}       # unit key -> instances
+var ols: Dictionary = {}          # unit key -> the outline's ShaderMaterial (the miniature look; the next pass of the key's material at the mid and far details)
 var engine_keys: Dictionary = {}  # unit key -> true: its figures are an engine's (artillery: the instances come after the men)
 var sets: Dictionary = {}         # unit key -> [base set id, melee set id]
 var tier := 0                     # the detail showing (0 the nearest)
@@ -70,6 +75,30 @@ static func wanted() -> bool:
 		if str(a) == "--soldiers=model":
 			return true
 	return false
+
+
+## `--figures-look=mini` / `?figures_look=mini` (a prototype, 2026-11-20): the painted miniature's brush (two tones, a highlight from above) and a thin dark
+## line round each figure at the mid and far details.
+static func look_mini() -> bool:
+	if force_mini >= 0:
+		return force_mini == 1
+	for a in SoldierLayer._launch_args():
+		if str(a) in ["--figures-look=mini", "--figures_look=mini"]:
+			return true
+	return false
+
+
+## The outline's shader: this file's own code with the front faces culled and FIG_OUTLINE defined (the hull pushed out, a flat dark paint).
+static func outline_shader() -> Shader:
+	if _ol_shader == null:
+		_ol_shader = Shader.new()
+		_ol_shader.code = SHADER.code.replace("cull_back, world_vertex_coords;", "cull_front, world_vertex_coords;\n#define FIG_OUTLINE")
+	return _ol_shader
+
+
+## The outline's width now (m): OL_PX pixels of a 720 px high screen.
+func _ol_m() -> float:
+	return OL_PX * _cam_size / 720.0
 
 
 ## The nearest tier allowed (0 hero ... tiers - 1 far): `--figures-tier=N` / `?figures_tier=N` (0, 1 or 2) says, else Graphics Low never
@@ -211,6 +240,14 @@ func _build_key(key: String, rr: PackedInt32Array, aabb: AABB) -> void:
 	mat.set_shader_parameter("pal_tex", SoldierLayer.palette_texture())
 	mat.set_shader_parameter("anim_on", 1.0 if sl.animate else 0.0)
 	mats[key] = mat
+	if look_mini():
+		mat.set_shader_parameter("fig_mini", 1.0)
+		var ol := mat.duplicate() as ShaderMaterial
+		ol.shader = outline_shader()
+		ol.set_shader_parameter("fig_ol", _ol_m())
+		ols[key] = ol
+		view.mesh_mats.append(ol)
+		view.tick_mats.append(ol)
 	var pair: Array = []
 	var surf: Array = e.get("lods", [e["near"], e["far"]])
 	tiers = maxi(tiers, surf.size())
@@ -303,6 +340,8 @@ func _show_tier(key: String) -> void:
 	var q := _eff(key, tier)
 	for i in row.size():
 		(row[i] as MultiMeshInstance3D).visible = i == q
+	if ols.has(key):
+		(mats[key] as ShaderMaterial).next_pass = ols[key] if q >= 1 or row.size() == 1 else null   # (no line round the hero figure)
 	if _last.has(key):
 		(row[q] as MultiMeshInstance3D).multimesh.buffer = _last[key]
 
@@ -327,6 +366,8 @@ func update(buf: PackedFloat32Array) -> void:
 func set_zoom(cam_size: float, vp_h: float) -> void:
 	_cam_size = cam_size
 	_vp_h = vp_h
+	for key in ols:
+		(ols[key] as ShaderMaterial).set_shader_parameter("fig_ol", _ol_m())
 	var mpx := MAN_SCREEN_M * vp_h / maxf(cam_size, 0.001)
 	var th: Array = [HERO_PX, FAR_PX] if tiers == 3 else [FAR_PX]
 	var want := tier
@@ -380,4 +421,7 @@ func drop() -> void:
 	for key in mats:
 		view.mesh_mats.erase(mats[key])
 		view.tick_mats.erase(mats[key])
+	for key in ols:
+		view.mesh_mats.erase(ols[key])
+		view.tick_mats.erase(ols[key])
 	queue_free()
