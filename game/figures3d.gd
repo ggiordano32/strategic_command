@@ -1,0 +1,251 @@
+extends Node3D
+## 3D figures, the pilot (2026-11-19; docs/design/art_pipeline.md "3D figures: the pilot"; the owner: "I also may want to commit to just all 3d
+## models now that your modeling is so much better ... full 3d may look better", "Yeah let's try it out"). A unit type's men drawn as real
+## low-poly figures in place of their cards: a MultiMesh per unit and LOD (one draw call each), one rigid transform per bone and action
+## frame in a small half-float texture (tools/sprites/export_fig3d.py, figures3d_res.gd -> assets/figures3d/west.res), no skinning.
+## View only: it reads the soldier layer's CPU-fed buffer (the men's positions, facing, state, flags, palette and index the card shader reads)
+## and writes nothing to the sim; nothing here is hashed. On with `--soldiers=model` / `?soldiers=model` (default: the cards), in the 3D view
+## where the vertex stage reads a texture (vtf_ok: the compatible path keeps the cards). The units
+## whose sprite set the pack holds (today: the musketeers set, sim rows with `sprite_set` 16) draw as models, every other man keeps his card;
+## the cards of the models' sets are hidden by `fig_hide` in the card shader (soldiers3d.gdshaderinc), the ghost too.
+## LOD by the zoom as the plants (set_zoom from View3D.sync_camera): the full figure (about 400 triangles) near, the far one (100) when a
+## man is under FAR_PX pixels tall on screen.
+## Shadows: off by default (`--figures-shadow=1`, or `shadow_on`): the lamp's shadow of a card is the card's, not the model's, so the model men
+## cast none unless asked.
+
+const SpriteAtlas := preload("res://game/sprite_atlas.gd")
+const SideView := preload("res://game/side_view.gd")
+const BoardView := preload("res://game/board_view.gd")
+const SoldierLayer := preload("res://game/soldier_layer.gd")
+const SHADER := preload("res://game/figures3d.gdshader")
+const PATH := "res://assets/figures3d/west.res"
+
+## A man's height on screen (px) under which the far figure draws, and the band either side that holds the tier (no flicker).
+const FAR_PX := 26.0
+const HYST := 0.08
+## A standing man is this tall (m of ground across the screen's height units: the figure is 1.97 m, seen at the 40 degree elevation).
+const MAN_SCREEN_M := 1.5
+## The unit's kind (soldiers3d.gdshaderinc ob_pilot: 1 a musket pose, 2 a bow).
+const KIND := {"musketeers": 1}
+
+static var force_off := false     # (a test's switch)
+static var force_on := false      # (a test's switch: as --soldiers=model)
+static var _pack: ArrayMesh
+static var _meta := {}
+
+var view
+var sl
+var mats: Dictionary = {}         # unit key -> ShaderMaterial
+var mmis: Dictionary = {}         # unit key -> [near MultiMeshInstance3D, far MultiMeshInstance3D]
+var runs: Dictionary = {}         # unit key -> PackedInt32Array [first man, count, ...]
+var counts: Dictionary = {}       # unit key -> instances
+var sets: Dictionary = {}         # unit key -> [base set id, melee set id]
+var far := false                  # the far tier showing
+var men := 0                      # instances in all (one tier draws them)
+var fill_us := 0                  # microseconds the last update took (benchmarks)
+var shadow_on := false
+var _last := {}                   # unit key -> the buffer of the last tick (assigned again when the tier changes)
+var _cam_size := 100.0
+var _vp_h := 720.0
+
+
+## `--soldiers=model` / `?soldiers=model`: the figures instead of the cards.
+static func wanted() -> bool:
+	if force_off:
+		return false
+	if force_on:
+		return true
+	for a in SoldierLayer._launch_args():
+		if str(a) == "--soldiers=model":
+			return true
+	return false
+
+
+static func pack_ok() -> bool:
+	if _pack == null:
+		if not ResourceLoader.exists(PATH):
+			return false
+		_pack = load(PATH) as ArrayMesh
+		if _pack == null or not _pack.has_meta("units"):
+			_pack = null
+			return false
+		_meta = _pack.get_meta("units")
+	return not _meta.is_empty()
+
+
+## The bone texture is read in the vertex stage, as the lift field is: not on a device that failed that (the view's compatible fallback,
+## BoardView.vtf_off: the compatible path forced with `--soldiers=cpu` or remembered as the saved preference; `--soldiers=model` itself
+## stands for the texture path, SoldierLayer.forced_path) the cards stay there.
+static func vtf_ok() -> bool:
+	return not BoardView.vtf_off and SoldierLayer.forced_path() != "cpu"
+
+
+static func unit_keys() -> Array:
+	return _meta.keys() if pack_ok() else []
+
+
+static func info(key: String) -> Dictionary:
+	return _meta.get(key, {}) if pack_ok() else {}
+
+
+## The figures' MultiMeshes for the men of `p_view`'s battle; false (nothing drawn, no card hidden) when the pack is missing, no unit of it is in
+## the battle, or the vertex stage cannot read a texture.
+func setup(p_view, p_sl) -> bool:
+	view = p_view
+	sl = p_sl
+	if not pack_ok() or sl == null or not vtf_ok():
+		return false
+	shadow_on = "--figures-shadow=1" in SoldierLayer._launch_args()
+	var sim = sl.sim
+	var aabb := AABB(Vector3(-60.0, view.ground_lo - 20.0, -60.0), Vector3(view.field_m.x + 120.0, view.ground_hi - view.ground_lo + 80.0, view.field_m.y + 120.0))
+	for key in _meta:
+		var e: Dictionary = _meta[key]
+		var base := SpriteAtlas.SETS.find(key) + 1
+		if base <= 0:
+			continue
+		var mel := SideView.set_id(str(e.get("bay", ""))) if str(e.get("bay", "")) != "" else 0
+		var rr := PackedInt32Array()
+		var total := 0
+		for r in range(0, sl._runs.size(), 3):
+			var first: int = sl._runs[r]
+			var u: int = sl._runs[r + 2]
+			if first < sim.n and (sl._unit_look[u] & 63) == base:
+				rr.append(first)
+				rr.append(sl._runs[r + 1])
+				total += sl._runs[r + 1]
+		if total == 0:
+			continue
+		runs[key] = rr
+		counts[key] = total
+		sets[key] = [base, mel]
+		var mat := ShaderMaterial.new()
+		mat.shader = SHADER
+		BoardView.apply(mat)
+		mat.set_shader_parameter("fig_tex", e["tex"])
+		var acts := PackedVector4Array()
+		var af: PackedFloat32Array = e["acts"]
+		for q in range(0, af.size(), 4):
+			acts.append(Vector4(af[q], af[q + 1], af[q + 2], af[q + 3]))
+		mat.set_shader_parameter("fig_act", acts)
+		mat.set_shader_parameter("fig_slots", float(e["slots"]))
+		mat.set_shader_parameter("fig_sets", Vector2(float(base), float(mel)))
+		mat.set_shader_parameter("fig_kind", float(KIND.get(key, 0)))
+		mat.set_shader_parameter("ppm", view.ppm)
+		mat.set_shader_parameter("px_per_unit", view.ppm / 1024.0)
+		mat.set_shader_parameter("pal_tex", SoldierLayer.palette_texture())
+		mat.set_shader_parameter("anim_on", 1.0 if sl.animate else 0.0)
+		mats[key] = mat
+		var pair: Array = []
+		for lod in 2:
+			var am := ArrayMesh.new()
+			var sf := int(e["far" if lod == 1 else "near"])
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _pack.surface_get_arrays(sf), [], {}, (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT))
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = am
+			mm.instance_count = total
+			mm.custom_aabb = aabb
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = mm
+			mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.name = "fig3d_%s_%s" % [key, "far" if lod == 1 else "near"]
+			mi.visible = lod == 0
+			add_child(mi)
+			pair.append(mi)
+		mmis[key] = pair
+		men += total
+		view.mesh_mats.append(mat)
+		view.tick_mats.append(mat)
+	if mats.is_empty():
+		return false
+	# the cards of these sets are hidden in the men's pass (and the ghost's)
+	var hid := Vector4(-1.0, -1.0, -1.0, -1.0)
+	var k := 0
+	for key in sets:
+		for s in sets[key]:
+			if int(s) > 0 and k < 4:
+				hid[k] = float(s)
+				k += 1
+	for m in [view.men_mat, view.ghost_mat]:
+		if m != null:
+			m.set_shader_parameter("fig_hide", hid)
+	return true
+
+
+## The rows of the models' units out of the soldier layer's buffer (12 floats a man), once a tick; each unit's MultiMesh of the tier showing.
+func update(buf: PackedFloat32Array) -> void:
+	var t0 := Time.get_ticks_usec()
+	for key in runs:
+		var rr: PackedInt32Array = runs[key]
+		var out := PackedFloat32Array()
+		if rr.size() == 2:
+			out = buf.slice(rr[0] * 12, (rr[0] + rr[1]) * 12)
+		else:
+			for q in range(0, rr.size(), 2):
+				out.append_array(buf.slice(rr[q] * 12, (rr[q] + rr[q + 1]) * 12))
+		_last[key] = out
+		((mmis[key] as Array)[1 if far else 0] as MultiMeshInstance3D).multimesh.buffer = out
+	fill_us = Time.get_ticks_usec() - t0
+
+
+## The tier by the zoom: cam_size is the metres of ground across the screen's height (the camera is orthogonal), vp_h the screen's height in px.
+func set_zoom(cam_size: float, vp_h: float) -> void:
+	_cam_size = cam_size
+	_vp_h = vp_h
+	var mpx := MAN_SCREEN_M * vp_h / maxf(cam_size, 0.001)
+	var want := far
+	if far and mpx > FAR_PX * (1.0 + HYST):
+		want = false
+	elif not far and mpx < FAR_PX * (1.0 - HYST):
+		want = true
+	if want != far:
+		far = want
+		for key in mmis:
+			var pair: Array = mmis[key]
+			(pair[0] as MultiMeshInstance3D).visible = not far
+			(pair[1] as MultiMeshInstance3D).visible = far
+			if _last.has(key):
+				(pair[1 if far else 0] as MultiMeshInstance3D).multimesh.buffer = _last[key]
+
+
+## The view's self-check draws the men in a small offscreen viewport (View3D._probe): the figures on that visibility layer meanwhile.
+func set_probe(on: bool) -> void:
+	for key in mmis:
+		for mi in mmis[key]:
+			if on:
+				(mi as MultiMeshInstance3D).layers |= 1 << 19
+			else:
+				(mi as MultiMeshInstance3D).layers &= ~(1 << 19)
+
+
+## A man's height on screen now (px).
+func man_px() -> float:
+	return MAN_SCREEN_M * _vp_h / maxf(_cam_size, 0.001)
+
+
+func set_shadows(on: bool) -> void:
+	shadow_on = on
+	for key in mmis:
+		for mi in mmis[key]:
+			(mi as MultiMeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Triangles one pass draws with the tier showing (the near figure x the men, or the far).
+func tris_drawn() -> int:
+	var t := 0
+	for key in counts:
+		t += int(counts[key]) * int((_meta[key]["tris"] as Array)[1 if far else 0])
+	return t
+
+
+## The cards back (the models' sets shown again) and the models gone.
+func drop() -> void:
+
+	for m in [view.men_mat, view.ghost_mat]:
+		if m != null:
+			m.set_shader_parameter("fig_hide", Vector4(-1.0, -1.0, -1.0, -1.0))
+	for key in mats:
+		view.mesh_mats.erase(mats[key])
+		view.tick_mats.erase(mats[key])
+	queue_free()

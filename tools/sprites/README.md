@@ -33,6 +33,9 @@ python3 tools/sprites/pack.py --oblique --mirror --jobs 12 --frames DIR   # DIR 
 # stage 2: pack.py writes assets/sprites_ob (six actions) and assets/sprites_anim (rest, crouch, attack2, fall, gallop; loaded at High on the GPU path); --anim-out DIR for the second
 # tests: anim_pilot_test.gd (-- --soldiers=gpu --quality=high), anim_parade_shot.gd, anim_charge_shot.gd; preview/anim_sheet.py pairs, GIFs, contact sheet
 godot --path . --resolution 1280x720 -s tests/anim_pilot_shot.gd -- --out=DIR [--size=844x390] [--anim-pilot=0]   # shots + 10-frame sequences
+# 3D figures, the pilot (2026-11-19; art_pipeline.md "3D figures: the pilot"): the unit as a low-poly rigid-bone model for the game's MultiMesh path
+~/.local/bin/blender -b --factory-startup -P tools/sprites/export_fig3d.py -- --units musketeers --out DIR   # DIR/<unit>.json (mesh, slots, bone matrices per action frame)
+godot --headless --path . --script res://tools/sprites/figures3d_res.gd -- --frames=DIR   # -> assets/figures3d/west.res ; the game: --soldiers=model
 godot --headless --import                # re-import the atlas after a change
 godot --path . --resolution 2400x1350 res://tools/sprites/preview/preview.tscn
 #   -- --shot=/tmp/top.png [--scroll=520]   screenshot and quit

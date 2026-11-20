@@ -62,6 +62,7 @@ const Siege3D := preload("res://game/siege3d.gd")
 const Fort3D := preload("res://game/fort3d.gd")
 const Walls3D := preload("res://game/walls3d.gd")
 const Plants3D := preload("res://game/plants3d.gd")
+const Figures3D := preload("res://game/figures3d.gd")
 const Dress3D := preload("res://game/dress3d.gd")
 const Weather3D := preload("res://game/weather3d.gd")
 const Weather := preload("res://game/weather.gd")
@@ -136,6 +137,7 @@ var wx: Node3D                   # the weather: rain / snow volume, the lamp and
 var gear_mi: MeshInstance3D
 var walls: Node3D                # the rings' wall towers and gate fronts as models (game/walls3d.gd), or null
 var fort: Node3D                 # a West fort's garitas, gate and flag as models (game/fort3d.gd), or null
+var figures: Node3D              # the men as 3D figures (game/figures3d.gd, --soldiers=model), or null (then the cards draw)
 var plants: Node3D               # the plants as models (game/plants3d.gd), or null (then the cards draw)
 var dress: Node3D                # the West towns' and forts' dressing (game/dress3d.gd), or null
 var siege: Node3D                # the siege equipment as models (game/siege3d.gd), or null (then gear_mi draws the boxes)
@@ -446,7 +448,27 @@ func _build_men() -> void:
 	add_child(pr_mmi)
 	sl.v3d_pr_mm = pm
 	sl._pr_t0_seen = PackedInt32Array()   # (upload the missiles again into the new MultiMesh)
+	_build_figures(sl)
 	sl.upload()
+
+
+## The men of the unit types the figure pack holds as 3D models (game/figures3d.gd; `--soldiers=model`, where the vertex stage reads a texture).
+func _build_figures(sl) -> void:
+	if figures != null:
+		figures.drop()
+		figures = null
+		sl.figs = null
+	if not Figures3D.wanted():
+		return
+	var f := Figures3D.new()
+	add_child(f)
+	if f.setup(self, sl):
+		figures = f
+		sl.figs = f
+		f.set_zoom(cam_size, get_viewport().get_visible_rect().size.y)
+	else:
+		f.queue_free()
+	print("FIGURES3D %s men=%d" % ["on" if figures != null else "off", figures.men if figures != null else 0])
 
 
 func _men_params(mat: ShaderMaterial, sl) -> void:
@@ -1058,6 +1080,8 @@ func sync_camera() -> void:
 	cam.size = cam_size
 	if plants != null:
 		plants.set_zoom(cam_size)   # (the plants' tier follows the zoom; a no-op while it holds)
+	if figures != null:
+		figures.set_zoom(cam_size, vp.y)   # (the figures' tier too)
 	# Near and far hug the ground the camera sees (the screen's half height along the ground's slope in the view, the relief and
 	# the tallest pieces either way, the table under the slab): an orthographic camera's directional shadow covers its whole
 	# near-far range (Godot ignores directional_shadow_max_distance there), so a loose far spread the shadow map over empty air.
@@ -1203,6 +1227,8 @@ func _probe() -> void:
 	if best < 0:
 		return
 	men_mmi.layers |= PROBE_LAYER
+	if figures != null:
+		figures.set_probe(true)   # (the figures hide the biggest unit's cards: the probe must see them draw)
 	var vp := SubViewport.new()
 	vp.size = Vector2i(PROBE_PX, PROBE_PX)
 	vp.transparent_bg = true
@@ -1231,6 +1257,8 @@ func _probe() -> void:
 				drawn += 1
 	vp.queue_free()
 	men_mmi.layers &= ~PROBE_LAYER
+	if figures != null:
+		figures.set_probe(false)
 	if ("--v3d-probe-fail" in SoldierLayer._launch_args() or "--v3d-probe-fail=1" in SoldierLayer._launch_args()) and men_mat.shader in [MEN_SHADER, MEN_SHADER_ANIM]:
 		drawn = 0
 	probe_drawn = drawn
@@ -1240,7 +1268,14 @@ func _probe() -> void:
 	var sl = battle.soldiers
 	if sl != null:
 		sl.probed.emit(drawn, men, path)
-	if drawn == 0 and men > 0 and men_mat.shader in [MEN_SHADER, MEN_SHADER_ANIM]:
+	if drawn == 0 and men > 0 and figures != null:
+		# (the figures drew nothing where the cards of their sets are hidden: back to the cards, then the probe again on them)
+		print("FIGURES3D dropped: the probe saw no figure")
+		figures.drop()
+		figures = null
+		sl.figs = null
+		_probe_frames = 0
+	elif drawn == 0 and men > 0 and men_mat.shader in [MEN_SHADER, MEN_SHADER_ANIM]:
 		_use_compatible()
 		if SoldierLayer.forced_path() == "":
 			SoldierLayer.save_pref("cpu")
@@ -1332,6 +1367,10 @@ func _use_compatible() -> void:
 	BoardView.use_grid()
 	BoardView.vtf_off = true   # (the footprints' stamp reads its ring texture in a vertex stage: off on this path)
 	_drop_ghost()
+	if figures != null:
+		figures.drop()   # (the bone texture is read in the vertex stage: the cards on the compatible path)
+		figures = null
+		battle.soldiers.figs = null
 	men_mat.shader = MEN_SHADER_CPU_ANIM if SpriteOb.anim else MEN_SHADER_CPU
 	_anim_drop()   # (the compatible path draws today's frames unless the animation set was forced on)
 	base_mat.shader = BASE_SHADER_CPU

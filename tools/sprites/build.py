@@ -1777,4 +1777,5 @@ def main():
     print("SPRITES done:", json.dumps({k: round(v, 1) for k, v in times.items()}))
 
 
-main()
+if __name__ == "__main__":   # (export_fig3d.py imports this module for its builders)
+    main()

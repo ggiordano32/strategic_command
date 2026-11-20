@@ -1,0 +1,309 @@
+extends SceneTree
+## The 3D figures (docs/design/art_pipeline.md "3D figures: the pilot"; needs a window, the texture path at High):
+##   godot --path . --resolution 1280x720 -s tests/figures3d_test.gd -- --soldiers=gpu --quality=high
+## 1. the pack: the unit's meshes (near / far triangle counts), the bone texture RGBAH, the action table.
+## 2. a real 3D battle (lancers, Spanish pikemen, musketeers, buccaneers) with the figures forced on: the musketeers' men are MultiMesh
+##    instances (as many as the unit's soldiers) and no card of theirs is drawn (the cards' pass hidden for their sets: with the figures'
+##    instances hidden the unit's pixels are gone); every other unit still draws cards.
+## 3. the pick: the card shader and the figure shader both compiled with PICK_DEBUG (action and frame as colour), the musketeers in each state
+##    (standing, kneeling, walking, fighting, shooting, falling, lying): the figures show the cards' actions and frames.
+## 4. size: a lone musketeer's pixel height as a card and as a figure, within 5 %.
+## 5. LOD: the far figure at a far zoom (100 triangles a man), the near one at a near zoom.
+## 6. the switch off: no figures, no MultiMesh of them, the cards' set not hidden.
+const Battle := preload("res://game/battle.gd")
+const Terrain := preload("res://sim/terrain.gd")
+const BoardView := preload("res://game/board_view.gd")
+const UiScale := preload("res://game/ui_scale.gd")
+const Scenarios := preload("res://sim/scenarios.gd")
+const UT := preload("res://sim/unit_types.gd")
+const SpriteOb := preload("res://game/sprite_ob.gd")
+const Figures3D := preload("res://game/figures3d.gd")
+
+var b
+var _ok := true
+var _dbg: Dictionary = {}
+
+
+func _check(c: bool, what: String) -> void:
+	print(("PASS " if c else "FAIL ") + what)
+	if not c:
+		_ok = false
+
+
+func _initialize() -> void:
+	BoardView.force = "3d"
+	_run.call_deferred()
+
+
+func _f(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func _tick(n: int) -> void:
+	b.sim.tick += n
+	b._acc = 0.0
+	b.soldiers.upload()
+	await _f(3)
+
+
+func _shot() -> Image:
+	return root.get_texture().get_image()
+
+
+func _debug_shader(sh: Shader, anchor: String) -> Shader:
+	var key := str(sh.resource_path)
+	if not _dbg.has(key):
+		var d := Shader.new()
+		d.code = sh.code.replace(anchor, "#define PICK_DEBUG\n" + anchor)
+		_dbg[key] = d
+	return _dbg[key]
+
+
+## The picks on screen {"act:frame": pixels}: the holders of a real share.
+func _picks(img: Image) -> Dictionary:
+	var d := {}
+	for y in img.get_height():
+		for x in range(500, 780):
+			var c := img.get_pixel(x, y)
+			if c.b < 0.97 or c.r > 0.75:
+				continue
+			var k := "%d:%d" % [int(floor(c.r * 16.0)), int(floor(c.g * 16.0))]
+			d[k] = int(d.get(k, 0)) + 1
+	var tot := 0
+	for k in d:
+		tot += d[k]
+	var out := {}
+	for k in d:
+		if d[k] * 40 >= tot:
+			out[k] = d[k]
+	return out
+
+
+func _acts(p: Dictionary) -> Array:
+	var a := {}
+	for k in p:
+		a[int(str(k).get_slice(":", 0))] = true
+	var l := a.keys()
+	l.sort()
+	return l
+
+
+func _major_in(a: Dictionary, o: Dictionary) -> bool:
+	var tot := 0
+	for k in a:
+		tot += a[k]
+	for k in a:
+		if a[k] * 10 >= tot and not o.has(k):
+			return false
+	return true
+
+
+func _setup(model: bool, one := false) -> void:
+	if b != null:
+		b.queue_free()
+		await _f(3)
+	Figures3D.force_on = model
+	Figures3D.force_off = not model
+	SpriteOb.forced = 1
+	SpriteOb.disable_anim()
+	var tys := [UT.index_of("lancers"), UT.index_of("w_pikemen"), UT.index_of("musketeers"), UT.index_of("buccaneers")]
+	var units: Array = []
+	for c in 4:
+		units.append(Scenarios.unit(0, tys[c], 1 if (one and c == 2) else 12, 24 + c * 12, 24, Scenarios.FACE_DOWN, 1 if (one and c == 2) else 6))
+	b = Battle.new()
+	b.custom_scenario = {"width_m": 80, "height_m": 60, "ai_sides": [], "units": units, "orders": [], "terrain": {"kind": Terrain.K_ROLLING, "relief_m": 1}}
+	b.seed_value = 1
+	b.dive = false
+	root.add_child(b)
+	await _f(40)
+	b._set_paused(true)
+	b.overlay.visible = false
+	b.hud.visible = false
+	b.sim.sup_on = 1
+	b.sim.prev_x = b.sim.pos_x.duplicate()
+	b.sim.prev_y = b.sim.pos_y.duplicate()
+	for u in b.sim.n_units:
+		b.sim.u_ftarget[u] = -1
+	b.soldiers.upload()
+	b._fit_camera()
+	b.camera.zoom = Vector2(4.0, 4.0)
+	b.sim.tick = 1000
+	var v = b.view3d
+	v.men_mat.shader = _debug_shader(v.men_mat.shader, "#include")
+	if v.figures != null:
+		for k in v.figures.mats:
+			(v.figures.mats[k] as ShaderMaterial).shader = _debug_shader(Figures3D.SHADER, "#define V3D")
+	await _tick(20)
+
+
+func _look(u: int) -> void:
+	b._cam_to(Vector2(b.sim.u_cx[u], b.sim.u_cy[u]) / 1024.0 * Battle.PX_PER_M)
+
+
+func _states() -> Dictionary:
+	var res := {}
+	var snap := func(name: String) -> void:
+		_look(2)
+		await _f(2)
+		res[name] = _picks(_shot())
+	await _f(2)
+	await snap.call("standing")
+	for u in b.sim.n_units:
+		b.sim.u_sus[u] = 1
+	await _tick(1)
+	await _tick(8)
+	await snap.call("kneel")
+	for u in b.sim.n_units:
+		b.sim.u_sus[u] = 0
+	await _tick(2)
+	for i in b.sim.n:
+		b.sim.prev_x[i] = b.sim.pos_x[i] - 60
+	await _tick(1)
+	await snap.call("walk")
+	b.sim.prev_x = b.sim.pos_x.duplicate()
+	await _tick(2)
+	for i in b.sim.n:
+		if b.sim.state[i] == 0:
+			b.sim.state[i] = 1
+	await _tick(2)
+	await snap.call("fighting")
+	for i in b.sim.n:
+		if b.sim.state[i] == 1:
+			b.sim.state[i] = 0
+	for u in b.sim.n_units:
+		b.sim.u_ftarget[u] = 0
+	await _tick(2)
+	await snap.call("shooting")
+	for u in b.sim.n_units:
+		b.sim.u_ftarget[u] = -1
+	await _tick(2)
+	for u in b.sim.n_units:
+		var base: int = b.sim.u_slot_base[u]
+		var killed := 0
+		for s in b.sim.u_alive[u]:
+			if s % 3 == 0:
+				b.sim.state[b.sim.slot_soldier[base + s]] = 4
+				killed += 1
+		b.sim.u_alive[u] -= killed
+	await _tick(1)
+	await snap.call("fall0")
+	await _tick(3)
+	await snap.call("fall3")
+	await _tick(12)
+	await snap.call("lying")
+	return res
+
+
+## The pixel height of the picks (blue-marked pixels) in the middle of the screen.
+func _height(img: Image) -> int:
+	var y0 := 99999
+	var y1 := -1
+	for y in img.get_height():
+		for x in range(400, 880):
+			var c := img.get_pixel(x, y)
+			if c.b >= 0.97 and c.r <= 0.75:
+				y0 = mini(y0, y)
+				y1 = maxi(y1, y)
+	return y1 - y0 + 1 if y1 >= 0 else 0
+
+
+func _run() -> void:
+	UiScale._dpr_override = 1.0
+	UiScale._touch_override = 0
+	DisplayServer.window_set_size(Vector2i(1280, 720))
+	root.size = Vector2i(1280, 720)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	await _f(4)
+	UiScale.apply(root)
+	await _f(4)
+	# 1. the pack
+	_check(Figures3D.pack_ok() and "musketeers" in Figures3D.unit_keys(), "the pack has the musketeers")
+	var inf: Dictionary = Figures3D.info("musketeers")
+	var trs: Array = inf.get("tris", [0, 0])
+	_check(int(trs[0]) >= 250 and int(trs[0]) <= 560 and int(trs[1]) <= 100, "triangles: near %d (250 to 560), far %d (at most 100)" % [trs[0], trs[1]])
+	var tex: ImageTexture = inf["tex"]
+	_check(tex.get_image().get_format() == Image.FORMAT_RGBAH, "the bone texture is RGBAH %s" % str(tex.get_size()))
+	var af: PackedFloat32Array = inf["acts"]
+	_check(af[1 * 4 + 1] == 6.0 and af[6 * 4 + 1] == 8.0 and af[(12 + 8) * 4 + 1] == 4.0 and af[(12 + 6) * 4 + 1] == 0.0, "the action table: walk 6, rest 8, the bayonet twin's attack2 4 and no rest")
+	# 2. figures on: instances, cards hidden
+	await _setup(true)
+	var v = b.view3d
+	_check(v.figures != null, "with the switch on the view has figures")
+	var want := 0
+	for i in b.sim.n:
+		if (b.soldiers._unit_look[b.sim.unit_of[i]] & 63) == 16:
+			want += 1
+	var mm: MultiMesh = (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).multimesh
+	_check(v.figures.men == want and mm.instance_count == want and want == 12, "the musketeers are %d MultiMesh instances (%d soldiers)" % [v.figures.men, want])
+	_check(v.men_mat.get_shader_parameter("fig_hide").x == 16.0, "the cards of the musketeers' sets are hidden in the men's pass")
+	_look(2)
+	for k in v.figures.mmis:
+		for mi in v.figures.mmis[k]:
+			(mi as MultiMeshInstance3D).visible = false
+	await _f(3)
+	var hidden: Dictionary = _picks(_shot())
+	_check(hidden.is_empty(), "no card of the musketeers draws (%s)" % str(hidden))
+	v.figures.set_zoom(v.cam_size, 720.0)
+	for k in v.figures.mmis:
+		(v.figures.mmis[k][1 if v.figures.far else 0] as MultiMeshInstance3D).visible = true
+	await _f(3)
+	var shown: Dictionary = _picks(_shot())
+	_check(not shown.is_empty(), "the figures draw there (%d picks)" % shown.size())
+	for u in [0, 1, 3]:
+		_look(u)
+		await _f(2)
+		var im := _shot()
+		var n := 0
+		for y in range(0, im.get_height(), 2):
+			for x in range(500, 780, 2):
+				var c := im.get_pixel(x, y)
+				if c.b >= 0.97 and c.r <= 0.75:
+					n += 1
+		_check(n > 50, "unit %d (%s) still draws cards (%d pixels)" % [u, UT.key_of(b.sim.u_otype[u]), n])
+	# 3. the picks
+	var fig: Dictionary = await _states()
+	await _setup(false)
+	var spr: Dictionary = await _states()
+	var same := true
+	for st in spr:
+		var a: Array = _acts(spr[st])
+		var o: Array = _acts(fig[st])
+		if a != o or not _major_in(spr[st], fig[st]) or not _major_in(fig[st], spr[st]):
+			same = false
+			print("  differ at ", st, ": cards ", spr[st], " figures ", fig[st])
+	_check(same, "the figures pick the cards' actions and frames in every state")
+	# 4. size
+	await _setup(false, true)
+	b.camera.zoom = Vector2(4.0, 4.0)
+	_look(2)
+	await _tick(2)
+	var hs := _height(_shot())
+	await _setup(true, true)
+	b.camera.zoom = Vector2(4.0, 4.0)
+	_look(2)
+	await _tick(2)
+	var hf := _height(_shot())
+	_check(hs > 40 and hf > 0 and absf(float(hf - hs)) / float(hs) <= 0.05, "a lone musketeer is %d px tall as a card, %d px as a figure (within 5 %%)" % [hs, hf])
+	# 5. LOD
+	await _setup(true)
+	v = b.view3d
+	v.figures.set_zoom(300.0, 720.0)   # (checked at once: the view's own sync_camera sets the real zoom every frame)
+	_check(v.figures.far and (v.figures.mmis["musketeers"][1] as MultiMeshInstance3D).visible and not (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).visible, "far zoom: the far figure")
+	_check(v.figures.tris_drawn() == 12 * 100, "far: %d triangles drawn for 12 men" % v.figures.tris_drawn())
+	v.figures.set_zoom(20.0, 720.0)
+	_check(not v.figures.far and (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).visible, "near zoom: the full figure (%d triangles for 12 men)" % v.figures.tris_drawn())
+	# 6. off
+	await _setup(false)
+	var fh = b.view3d.men_mat.get_shader_parameter("fig_hide")
+	_check(b.view3d.figures == null and (fh == null or fh.x < 0.0), "switch off: no figures, no card hidden")
+	var mmn := 0
+	for ch in b.view3d.get_children():
+		if ch.get_script() != null and str(ch.get_script().resource_path).ends_with("figures3d.gd"):
+			mmn += 1
+	_check(mmn == 0, "switch off: no figures node in the view")
+	Figures3D.force_on = false
+	Figures3D.force_off = false
+	SpriteOb.forced = -1
+	print("RESULT: ", "PASS" if _ok else "FAIL")
+	quit(0 if _ok else 1)

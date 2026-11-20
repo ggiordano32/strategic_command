@@ -3065,3 +3065,87 @@ The Rome pack's stone rings and palisades draw the `tw_*` and `gt_*` models of `
 - **Gate fronts.** `gt_ro`, `gt_gr`, `gt_pu`, `gt_ce` by culture, `gt_pal` on every palisade (any pack). Origin on the wall's outer face at the opening's middle on the ground, the field at -z, scale hw / 4 in x, walk / 7 in y. They stand in front of the kit's gate, whose jambs, lintel, deck and door leaves stay drawn behind and above (the kit's lintel shows above the front as an upper course). Closed or open: the front; broken: none (the kit's stumps and stones). The citadel's gates are gates and take a front; a sea gate has no wall piece and none.
 - **Colour.** The models' baked stone is darker and browner than the wall strip's texture, so the walls' own material multiplies the town's `stone_tint` by one constant per culture (`Walls3D.TINT_K`, measured on faces turned the same way: Latin 1.39 / 1.41 / 1.52, Greek 1.31 / 1.32 / 1.5, Punic 1.33 / 1.35 / 1.5, Celtic 1.64 / 1.72 / 1.8); the kit's own material is not touched.
 - **Switch and scope.** The town models' gate (not Graphics Low; the top and oblique views build nothing new); `--no-walls3d` / `?walls3d=0` restore the old rows, round meshes and bare gates (rebuild the battle). A West-pack town keeps the old rows: its walls-3 ring (`lay.west` unset, the Castrum plan on a Spanish town) is Roman in style, and a West trace fort is `Fort3D`'s.
+
+
+## 3D figures: the pilot (as built, 2026-11-19)
+
+The owner: "I also may want to commit to just all 3d models now that your modeling is so much better ... full 3d may look better", then,
+to a one-unit pilot, "Yeah let's try it out". One unit type's men drawn as real low-poly figures in place of their cards, to judge the look
+and the cost. View and art only; nothing under `sim/`, `campaign/` or `game/net/`; no hash, golden or pin moved. On with `--soldiers=model` /
+`?soldiers=model` (3D view only; default: the cards; `model` stands for the texture path, `SoldierLayer.forced_path()` says "gpu", so the saved
+`cpu` preference does not hide it). Off the flat top and oblique views are untouched.
+
+- **Pipeline.** `tools/sprites/export_fig3d.py` (`blender -b --factory-startup -P ... -- --units musketeers --out DIR`) imports `build.py` as a
+  module (its last line is now `if __name__ == "__main__": main()`, nothing it renders changed) and reuses its part builders, rig, armature and
+  keyframed actions, with `build_part_mesh` swapped for a low-poly wrapper (UV spheres 6 x 3, or 4 x 3 under 12 cm; cylinders, lofts 6 sides, arms 5, no
+  bevels, no belly, lofts at 3 sections; far: 4 sides, spheres 4 x 2, lofts 3 sections). Per frame of every action the sprites have (idle, walk,
+  attack, death, rest, crouch, attack2, fall) it samples each bone's rest-to-posed matrix (`ev.matrix_world @ pb.matrix @ bone.matrix_local^-1`,
+  checked against the bone-parented objects' own evaluated matrices: 1e-6 m). Parts that appear and disappear (`show` / `hide` lists, the
+  bayonet that only the melee set has) get a slot of their own whose matrix is zero while hidden, so a part simply collapses: no per-vertex animation, no
+  skinning. `musketeers_bay` (the melee set 52, bayonet fixed, its own `bayonet_*` poses) is exported as variant 1 of the same mesh and slots. Dropped:
+  the muzzle flash (the overlay's), cords (none on this unit), the cloth check (`pattern`), and what a 400 triangle man cannot carry (neck, belt, the
+  six charges of the bandolier, the skin arms under the coat sleeves, the shoulder pads, cuffs, collar, hat braid and band, lapel, pouch, sash tail and knot;
+  the `RULES` table of the exporter says which and why). `tools/sprites/figures3d_res.gd` packs `assets/figures3d/west.res` (28 KB).
+- **Format.** One ArrayMesh, a surface per unit and LOD (`musketeers/near`, `/far`), not indexed (flat normals): COLOR (the part's fixed colour,
+  raw like the sprites' materials, white for the team classes), CUSTOM0 (slot, class 0 fixed / 1 primary / 2 secondary / 3 accent, metal), and the rest-space
+  position in CUSTOM1 and the normal in UV / UV2.x **because the men's shaders use `world_vertex_coords`, which hands VERTEX and NORMAL in already multiplied by
+  the instance's buffer row, and that row holds the man's data (the soldier layer's CPU-fed buffer, 12 floats a man)**. Winding is reversed in the packer (Blender
+  CCW, Godot front faces CW). Metadata `units`: the surfaces, triangles, slot count, the action table (2 variants x 12 actions x first row, count, fps, loop) and the bone
+  texture: **RGBAH, x = slot * 3 + row, y = the frame's row, 48 x 60 texels (23 KB raw)**, each texel a row (m0 m1 m2 t) of the slot's 3 x 4. Half floats put a vertex
+  within about 1 mm. It is read with `texelFetch` in the vertex stage (nearest, no filter needed; RGBA16F is texturable in WebGL2).
+- **Numbers.** Musketeers: **418 triangles near** (394 the man with musket, hat and kit, 24 the bayonet and its plug that only the melee set shows), 1,254
+  vertices (not indexed), **100 triangles far** (300 vertices; torso, coat skirt, shins, head, hat brim, barrel), 16 slots, 60 frame rows. Height 1.97 m with the plume.
+- **Code.** `game/figures3d.gd` (a Node3D of the view): a MultiMesh per unit and LOD (the near and the far, one visible), one draw call each; the buffer is the layer's
+  rows for the unit's runs (`buf.slice`, copied once a tick from `SoldierLayer._upload_cpu`: `fill_us` 50-140 us for 500-2000 men). `game/figures3d.gdshader`: the card
+  shader's own vertex logic (copied, as `atlas_frame` is, the same numbers, animation set on: this model has every action: ground height from the lift field, the real
+  yaw (the sim's facing, smooth, not snapped to 8), the action and frame by the same rules (rest, kneel, attack / attack2 alternation, loading, the sim's-beat duel, the fall
+  with its half-metre shift), the faction's palette from `pal_tex` by class, the card's tints (routing, dying, under fire, selected, the kneel's shade; the dead's sink), the
+  melee set 52 as variant 1) and a blend of the two frames an action cycles between (the position, 6 fetches: this is smoother than the sprites' 4-12 frames); the
+  light is `town3d.gdshader`'s (same ambient, key, saturation, contrast, the weather globals, the lamp's shadow, the flash's omni lights) with a half-Lambert, the dark
+  underside from the hemisphere term, a 16 % lift on metal facing the key, no specular, no outline. The cards of the model sets are hidden in the men's pass and the ghost's
+  by a uniform `fig_hide` (default -1: the card shader draws exactly what it did). Shadows from the figures: `--figures-shadow=1`, off by default (the cards' shadow was the card's).
+- **Where it applies.** The unit rows whose `sprite_set` is 16 (`musketeers` and `musketeers2`, the veterans) and their melee set 52 (the bayonet), 3D view only, only where the
+  vertex stage reads a texture (`Figures3D.vtf_ok`: not `--soldiers=cpu`, not the view's compatible fallback). The probe (`View3D._probe`) puts the figures on its layer and, if
+  it sees no man where the cards are hidden, drops the figures and shows the cards again ("FIGURES3D dropped"). Every other unit keeps its card in the same battle.
+- **LOD.** `set_zoom(cam_size, viewport height)` from `sync_camera`: a man is 1.5 x height / cam_size px tall on screen (15 x the camera zoom: 30 px at zoom 2); the far figure under
+  **26 px** (zoom 1.73), hysteresis 8 %.
+- **Look, as seen** (`tests/figures3d_shot.gd`, shots and sequences under `~/.cache/sc_fig3d/shots/`: pairs `pair_*.png`, `b/contact_states.png`, `b/seq_sprite_over_model.gif`).
+  Carried: palette by class, faction colours, the poses of every action and the pick of its frame, the real facing at any camera yaw (no 45 degree snapping), a man's size
+  (measured: a lone musketeer 74 px as a card, 73 px as a model at zoom 4, within 5 %), the dying and the lying, selection and routing tints. Lost: the painted black-lining and
+  edge highlights (they are texture), the cloth check, the varnish lobe, the ghost silhouette behind walls for these men, the flash frame (the overlay has it), the wide hat's
+  painted shading; the figures read lighter and flatter than the cards (cream coats show almost white: the sprites' paint darkened the lit side).
+- **Cost** (`tests/figures3d_bench.gd`, this desktop, RTX 3070, 1280 x 720, High, musketeer lines marching and firing, 600 frames after 3 s; sprites / models):
+  | men | zoom 2 (30 px) avg ms | p95 | GPU ms | draws | prims | zoom 0.7 (far figure) avg ms | GPU ms | prims |
+  |---|---|---|---|---|---|---|---|---|
+  | 415 | 2.19 / 2.18 | 2.70 / 2.37 | 0.50 / 0.62 | 149 / 150 | 82k / 283k | 2.16 / 2.23 | 0.50 / 0.54 | 82k / 130k |
+  | 855 | 3.81 / 3.87 | 4.61 / 4.68 | 0.80 / 1.07 | 285 / 286 | 92k / 493k | 3.83 / 3.83 | 0.82 / 0.91 | 92k / 188k |
+  | 1731 | 5.57 / 5.67 | 8.00 / 8.13 | 1.12 / 1.70 | 448 / 449 | 110k / 937k | (not run: the 2000-men far case) | | |
+  The frame is CPU / driver bound on this desktop (5.6 ms against 1.1 to 1.7 ms of GPU), so the models cost nothing in frame time at any count tried; GPU time grows about 0.8 to 1 ns a
+  triangle-instance (+0.58 ms for 724k triangles near, +0.09 ms for 85k far). **No triangle count makes the GPU time equal the sprites'** (the quad's pixel work is not what the figures add; they add
+  vertex and small-triangle cost): by frame time on this machine even the 418 triangle man passes; by GPU time, 2,000 men at 100 triangles add about 0.2 ms, at 400 about 0.8 ms. A phone's GPU is 10 to 30 times slower than a 3070:
+  the figure to watch there, not measured (no device).
+    The phone-sized window (844 x 390, High forced; sprites / models; zoom 2 = 30 px a man, zoom 0.7 = the far figure): 855 men at zoom 2: 3.66 / 3.63 ms avg, p95 4.74 / 4.70, GPU 0.62 / 0.94 ms, prims 92k / 493k;
+  1,740 men at zoom 2: 5.41 / 5.30, p95 7.94 / 7.71, GPU 1.25 / 1.52, prims 110k / 937k; 1,740 men at zoom 0.7: 5.47 / 5.41, p95 7.86 / 7.78, GPU 1.39 / 1.22, prims 110k / 308k (the 500-men phone case, and what the game picks
+  for that window at Auto, not run: High was forced).
+  Instance buffer fill: 50-140 us a tick (the slices); the layer's own upload 0.3-1.1 ms as before. Memory: mesh 1,254 + 300 vertices x 52 bytes = 81 KB, bone texture 23 KB, shader one more material.
+  Download: `west.res` **28 KB**, against this unit's share of the sprite sheets (area of its frames in the manifests x the PNG bytes): **257 KB** of `assets/sprites_ob` (2.3 %, with the bayonet set) and **345 KB** of
+  `assets/sprites_anim` (3.1 %), 0.6 MB in all, and 22 MB of VRAM for its sheet pixels (RGBA8, 4 B a px: 12.0 MB base, 9.8 MB extra pages) against 0.1 MB for the figure.
+- **WebGL2.** The vertex stage reads two textures (the lift field, as before, and the bone texture: RGBAH, `texelFetch`, nearest); CUSTOM0 and CUSTOM1 float attributes. On this desktop the
+  gl_compatibility renderer (the project's, OpenGL 3.3) runs all of it (tests, shots, bench). The web: `server/cmd/webcheck -soldiers` has a new case (`?soldiers=model&quality=high`: "FIGURES3D on", the probe sees the men, no "dropped").
+  The web: exported to `~/.cache/sc_fig3d/web` (Web preset, a folder of my own, served on 8097) and loaded in headless Chromium by `webcheck -figures` (new: `?soldiers=model&quality=high` on `west_town`): **PASS** (420 men as models, the probe saw 804 pixels on the
+  `v3d-gpu` path, the figures were not dropped; screenshot `~/.cache/sc_fig3d/webshots/web_figures.png`). That is headless Chromium's WebGL2 (software or ANGLE), not a phone's GPU: the Tab S7 class (no vertex texture reads) keeps the cards by design, and a real device is unverified.
+- **Tests.** `tests/figures3d_test.gd` (windowed, `-- --soldiers=gpu --quality=high`): the pack (triangles, RGBAH, the action table), 12 instances for 12 musketeers, their cards hidden (no pixel of
+  theirs with the figures hidden), every other unit still draws cards, the actions and frames of the figures equal the cards' in standing / kneeling / walking / fighting / shooting / falling / lying (both shaders compiled
+  with `PICK_DEBUG`), the height within 5 %, the far figure at a far zoom (100 triangles a man), the switch off draws none.
+- **What the figure needs from a modeller.** At 300 to 400 triangles: the hat (a 0.9 m wide brim with a plume: a flat black triangle from above, no crown or turn-up; wants its three-cornered shape,
+  8 triangles more), the face (a 24-triangle ball: a nose or a brow ridge would help at 120 px), the hands (16-triangle spheres: the musket is held by them but the fingers are not), the musket (a box
+  barrel and stock: no lock, no match, no rear sling), the coat (3-section lofts: no turned-back skirts, no lapel, buttons or cuffs: the sleeves are plain tubes), the boots (a box foot), the sash (a 20-triangle
+  band). Proportions are the sprites' (a 1.97 m man with the hat). The vertex colour is flat per part: a painter would want a second colour on the coat edges and a darker waist.
+- **Converting the other units.** Every foot unit that is rigid-on-one-bone converts with the same exporter: the humanoid rig is shared (43 foot sets and riders: the same bones, `humanoid_pose`
+  and its variants per `pose`), so each is a parts list, a `RULES` entry and a pack row (about 400 triangles each, 20-30 KB of pack a unit, one 23 KB texture each). Needs: `Figures3D.KIND`
+  per unit (musket 1, bow 2, melee 3), the melee twin per `SideView.MELEE`, and the cords (bows, slings) either as extra bones with a computed matrix (the `DYN` cords; they are dropped now) or left out. Not rigid on
+  one bone: the horses (the rider is a second rig in the same armature: the gallop, the mount's legs are bones, fine; but the rider's parts are on `r.` bones: one table covers both), the elephant and camel
+  (rider crews, the howdah), engines and carts (wheels, the throwing arm on `engine_pose`: still rigid bones, so doable; the cannon's carriage recoil is a bone move), flags (cloth: none today, the overlay draws them),
+  and the cloth check. The slot count is the limit (the texture's width, 3 x slots): a horse with rider is about 40 slots. Every unit's set id rides in the buffer, so the MultiMesh per unit type is the whole mechanism.
+- **Not done.** The 2,000-men far case at 1280 x 720, a phone-class device, the Low-graphics setting (the figures also draw at Low, unmeasured), shadows measured, the 20 px lower
+  bound of the near tier tuned against the look.

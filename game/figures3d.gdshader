@@ -1,0 +1,376 @@
+shader_type spatial;
+// The 3D figures, the pilot (2026-11-19; game/figures3d.gd, docs/design/art_pipeline.md "3D figures: the pilot"): a man as a low-poly
+// rigid-bone model in a MultiMesh, in place of his card. The instance buffer is the soldier layer's CPU-fed one as it is (12 floats a man,
+// game/soldier_layer.gd STRIDE: the layout game/soldiers3d.gdshaderinc reads), a unit's rows copied out. Every vertex carries its slot
+// (CUSTOM0.x: a bone, or a part whose visibility changes), its colour class (y: 0 the fixed colour in COLOR, 1 / 2 / 3 the faction's
+// primary / secondary / accent) and a metal flag (z). The slot's rest-to-posed 3 x 4 for an action frame is three texels of the
+// RGBAH texture `fig_tex` (x = slot * 3 + row, y = the frame's row), read with texelFetch in the vertex stage (WebGL2: the texture is
+// RGBA16F, nearest, no filter needed). The model-space position and normal come in CUSTOM1 and UV / UV2 (the card shader's trick: with
+// world_vertex_coords VERTEX arrives placed by the buffer row, which holds the man's data). Two frames are blended (the position, not the matrix) while an action cycles.
+// The action and the frame are the card's own (soldiers3d.gdshaderinc, the vertex stage: copied, the same numbers, the animation set
+// on: this model has every action), the ground the card's (the fine lift field), the light the town models' (town3d.gdshader: the same
+// ambient, key, saturation, contrast, weather and the lamp's shadow), the palette the card's (pal_tex).
+render_mode diffuse_lambert, specular_disabled, cull_back, world_vertex_coords;
+#define V3D
+#include "res://game/board_view.gdshaderinc"
+#include "res://game/weather.gdshaderinc"
+
+uniform sampler2D fig_tex : filter_nearest, repeat_disable;
+uniform sampler2D pal_tex : filter_nearest, repeat_disable;
+uniform vec4 fig_act[24];       // [variant * 12 + action] = first row, count, fps, loop (idle walk attack death sidestep backstep rest crouch attack2 fall gallop)
+uniform float fig_slots = 16.0;
+uniform vec2 fig_sets = vec2(16.0, 52.0);   // the sprite set of variant 0, and of variant 1 (the melee twin)
+uniform float fig_kind = 1.0;   // the set's kind (soldiers3d.gdshaderinc ob_pilot: 1 musket); the twin is kind 3
+uniform float fig_shade = 0.6;  // the shade side's depth, the edge line's, the legs', the whole figure's gain and its colour's strength
+uniform float fig_line = 0.42;
+uniform float fig_low = 0.8;
+uniform float fig_gain = 0.92;
+uniform float fig_sat = 1.22;
+uniform float fig_blend = 1.0;  // 0: the card's whole frames; 1: blend the two frames an action cycles between
+uniform float alpha = 1.0;
+uniform float px_per_unit = 0.01;
+uniform float ppm = 10.0;
+uniform float now = 0.0;
+uniform float anim_on = 1.0;
+uniform float amb = 0.66;
+uniform float key = 0.55;
+uniform float sat = 0.86;
+uniform float contrast = 1.04;
+uniform vec3 key_dir = vec3(-0.40, 0.77, -0.50);   // world, toward the light
+
+const float OB_SIN_REF = 0.7660444431;   // the stored lifts' 40 degrees (BoardView.OBLIQUE_SIN)
+const float DUEL_STRIKE = 2.0;
+const bool DUEL_GUARD_REST = true;
+
+varying vec3 v_albedo;
+varying vec4 v_tint;        // rgb added, a the keep factor
+varying float v_cls;
+varying float v_metal;
+varying float v_pal;
+varying vec3 w_nrm;
+varying float v_h;          // the vertex's height over the man's feet (m)
+varying vec2 v_pick;        // (PICK_DEBUG: the action and frame, tests/figures3d_test.gd)
+
+vec4 fa(int variant, int a) {
+	return fig_act[variant * 12 + a];
+}
+
+float fpick(int variant, int a) {
+	return fa(variant, a).y;
+}
+
+void tint(inout vec3 add, inout float k, vec3 target, float amt) {
+	add = add * (1.0 - amt) + target * amt;
+	k *= 1.0 - amt;
+}
+
+struct SM {
+	vec4 a;
+	vec4 b;
+	vec4 c;
+};
+
+SM slot_m(int slot, int row) {
+	// (three texels: the slot's 3 x 4 rows)
+	SM m;
+	m.a = texelFetch(fig_tex, ivec2(slot * 3, row), 0);
+	m.b = texelFetch(fig_tex, ivec2(slot * 3 + 1, row), 0);
+	m.c = texelFetch(fig_tex, ivec2(slot * 3 + 2, row), 0);
+	return m;
+}
+
+vec3 slot_apply(SM m, vec3 p) {
+	vec4 q = vec4(p, 1.0);
+	return vec3(dot(m.a, q), dot(m.b, q), dot(m.c, q));
+}
+
+vec3 slot_rot(SM m, vec3 n) {
+	return vec3(dot(m.a.xyz, n), dot(m.b.xyz, n), dot(m.c.xyz, n));
+}
+
+void vertex() {
+	float sbw = floor(MODEL_MATRIX[1].y + 0.5);   // state + 16 x hd
+	float hdw = floor(sbw / 16.0);
+	int hd = int(hdw);
+	int st = int(sbw - hdw * 16.0);
+	vec2 cur = MODEL_MATRIX[3].xy;
+	vec2 prv = MODEL_MATRIX[0].xy;
+	float facing = MODEL_MATRIX[1].x;
+	float spx = floor(MODEL_MATRIX[0].z + 0.5);   // sprite + 16 x his height (dm)
+	float ext_m = floor(spx / 16.0) * 0.1;
+	float fl = floor(MODEL_MATRIX[1].z + 0.5);    // side + 2 selected + 4 under fire + 8 shooting + 16 fired + 32 gun
+	bool sel = mod(floor(fl / 2.0), 2.0) > 0.5;
+	bool fire = mod(floor(fl / 4.0), 2.0) > 0.5;
+	bool shoot = mod(floor(fl / 8.0), 2.0) > 0.5;
+	bool fired = mod(floor(fl / 16.0), 2.0) > 0.5;
+	bool gun = mod(floor(fl / 32.0), 2.0) > 0.5;
+	float crc = st == 0 ? mod(floor(fl / 64.0), 4.0) : 0.0;
+	float cage = mod(floor(fl / 256.0), 8.0);
+	float lk = floor(MODEL_MATRIX[2].z + 0.5);    // sprite set + 64 x palette
+	int set = int(mod(lk, 64.0));
+	int pal = int(floor(lk / 64.0));
+	float idx = MODEL_MATRIX[3].z;
+	int variant = float(set) == fig_sets.y ? 1 : 0;
+	float kind = variant == 1 ? 3.0 : fig_kind;
+	v_albedo = COLOR.rgb;
+	v_cls = CUSTOM0.y;
+	v_metal = CUSTOM0.z;
+	v_pal = float(pal);
+	v_tint = vec4(0.0, 0.0, 0.0, 1.0);
+	w_nrm = vec3(0.0, 1.0, 0.0);
+	v_h = 1.0;
+	v_pick = vec2(-1.0);
+	if (st == 4) { prv = cur; }   // (a body lies where he fell)
+	vec2 pw = mix(prv, cur, alpha) * px_per_unit;   // world px
+	int sinkc = st == 4 ? hd - (hd / 64) * 64 : 0;
+	float dagec = st == 4 ? float(hd / 64) : 0.0;
+	bool melk = dagec >= 1024.0;
+	if (melk) { dagec -= 1024.0; }
+	float deadfade = (st == 4 && sinkc > 0) ? float(sinkc) / 32.0 : 1.0;
+	float gy = ob_lift_px(pw) / (ppm * OB_SIN_REF) + ext_m - (1.0 - deadfade) * 0.4;
+	vec3 feet = vec3(pw.x / ppm, gy, pw.y / ppm);
+	if (st == 5 || (float(set) != fig_sets.x && float(set) != fig_sets.y)) {
+		VERTEX = vec3(0.0, -10000.0, 0.0);
+	} else {
+		vec2 vel = cur - prv;
+		float moved = length(vel);
+		int act = 0;
+		float pick = 0.0;
+		float fix = -1.0;
+		if (st >= 6) {
+			if (st == 7) { act = 3; pick = -1.0; }
+			else if (st >= 9) { act = 2; fix = float(st - 9); }
+			else if (st == 6 && moved >= 20.0) { act = 1; }
+		} else if (st == 4) {
+			act = 3;
+			pick = -1.0;
+		} else if (st == 3) {
+			act = 3;
+			pick = 1.0;
+		} else if (st == 1 || (shoot && moved < 20.0)) {
+			act = 2;
+		} else if (st == 2 || moved >= 20.0) {
+			act = 1;
+		}
+		float yaw = facing;
+		if (hd > 0 && st == 0) {
+			int hh = hd - 1;
+			int stp = hh / 1024;
+			yaw = float(hh - stp * 1024) - float(stp - 64) * (1.0 - alpha);
+		}
+		float ang = yaw * (6.2831853 / 1024.0);
+		float rate = st == 2 ? 1.6 : 1.0;
+		float rev = 1.0;
+		if (act == 1 && st == 0) {
+			vec2 fwd = vec2(cos(ang), sin(ang));
+			float along = dot(vel, fwd);
+			if (along < -0.5 * moved) {
+				rate = 0.5;
+				rev = -1.0;
+			} else if (along < 0.5 * moved) {
+				rate = 0.7;
+			}
+		}
+		// The animation pilot's rules (soldiers3d.gdshaderinc, the same lines): rest, crouch, attack2 and fall, the counts this model has.
+		vec4 pc = vec4(fpick(variant, 6), fpick(variant, 7), fpick(variant, 8), fpick(variant, 9));
+		float pfix = -1.0;
+		float phs = fract(idx * 0.6180339);
+		bool kneel = false;
+		float dage = (st == 4 && dagec > 0.5) ? mod(now - (dagec - 1.0), 1000.0) : 99.0;
+		bool cycle = false;
+		if (anim_on > 0.5) {
+			if (st == 1 && hd > 0) {
+				float hh = hdw - 1.0;
+				float dinr = mod(hh, 2.0);
+				float dsec = mod(floor(hh / 2.0), 2.0);
+				float dtn = mod(floor(hh / 4.0), 64.0);
+				float dtl = mod(floor(hh / 256.0), 64.0);
+				float ft = 10.0 / fa(variant, 8).z;
+				bool alt = pc.z > 0.5;
+				float na = fpick(variant, 2);
+				float an = mod(now - dtn + 32.0, 64.0) - 32.0;
+				float al = mod(now - dtl + 32.0, 64.0) - 32.0;
+				bool gunk = gun && kind < 2.5;
+				bool sec_n = alt && (gunk || dsec > 0.5);
+				bool sec_l = alt && (gunk || dsec < 0.5);
+				float fn = floor(an / ft + DUEL_STRIKE + 0.5);
+				float fl2 = floor(al / ft + DUEL_STRIKE + 0.5);
+				float chosen = -1.0;
+				bool sec = false;
+				if (dinr > 0.5 && fn >= 0.0 && fn < (sec_n ? pc.z : na)) {
+					chosen = fn;
+					sec = sec_n;
+				} else if (dinr > 0.5 && fl2 >= 0.0 && fl2 < (sec_l ? pc.z : na)) {
+					chosen = fl2;
+					sec = sec_l;
+				}
+				if (chosen >= 0.0) {
+					act = sec ? 8 : 2;
+					pfix = chosen;
+				} else if (dinr < 0.5 && moved >= 20.0) {
+					act = 1;
+				} else if (DUEL_GUARD_REST && pc.x > 0.5) {
+					act = 6;
+				} else {
+					act = 2;
+					pfix = 0.0;
+				}
+			} else if (st == 0 && act == 0 && crc > 0.5 && pc.y > 0.5) {
+				float down = cage >= 4.0 ? 99.0 : cage + alpha - 2.0 * phs;
+				kneel = true;
+				if (down < 0.0) {
+					if (pc.x > 0.5) { act = 6; }
+					pfix = -1.0;
+				} else {
+					act = 7;
+					pfix = down * 0.6 < 2.0 ? floor(down * 0.6) : 2.0 + mod(floor(now * 0.1 * 1.5 + phs * 2.0), 2.0);
+				}
+			} else if (st == 0 && act == 0 && pc.x > 0.5) {
+				act = 6;
+			} else if (act == 2 && pc.z > 0.5 && (st == 0 || st == 1)) {
+				float ucyc = floor((now * 0.1 * 9.0 * (st == 2 ? 1.6 : 1.0) + phs * 4.0) / 4.0);
+				if (st == 0 && kind > 0.5 && kind < 2.5) {
+					float per = kind < 1.5 ? 36.0 : 24.0;
+					float cut = kind < 1.5 ? 0.4 : 0.45;
+					float u = fract(now / per + phs);
+					if (u < cut) {
+						act = 8;
+						pfix = min(floor(u / cut * 4.0), 3.0);
+					} else if (kind > 1.5) {
+						pfix = min(floor((u - cut) / (1.0 - cut) * 4.0), 3.0);
+					}
+				} else if (mod(ucyc + floor(fract(idx * 0.7548777) * 2.0), 2.0) > 0.5) {
+					act = 8;
+				}
+			}
+			if (st == 4) {
+				if (pc.w > 0.5 && !melk && mod(floor(idx + 0.5), 2.0) < 0.5) {
+					act = 9;
+					pfix = dagec > 0.5 ? min(floor(dage * 0.8), pc.w - 1.0) : pc.w - 1.0;
+					pick = 0.0;
+				} else if (dagec > 0.5) {
+					pfix = min(floor(dage * 0.6), 2.0);
+					pick = 0.0;
+				}
+			}
+		}
+		vec4 ad = fa(variant, act);
+		float n = ad.y;
+		if (n < 0.5) {   // (an action this model lacks: stand)
+			act = 0;
+			ad = fa(variant, 0);
+			n = ad.y;
+		}
+		if (act == 9) {
+			float sh = 0.5 * clamp(dage * 0.8 / 5.0, 0.0, 1.0);
+			feet.x -= cos(yaw * (6.2831853 / 1024.0)) * sh;
+			feet.z -= sin(yaw * (6.2831853 / 1024.0)) * sh;
+		}
+		float fr = 0.0;
+		float fr2 = -1.0;     // the frame blended in, < 0 none
+		float tb = 0.0;
+		if (pfix >= 0.0) {
+			fr = min(pfix, n - 1.0);
+		} else if (fix >= 0.0) {
+			fr = min(fix, n - 1.0);
+		} else if (pick < 0.0) {
+			fr = n - 1.0;
+		} else if (act == 3) {
+			fr = min(pick, n - 1.0);
+		} else if (anim_on > 0.5) {
+			float phase = phs;
+			if (act == 2 && gun && n > 3.0) {
+				float cg = floor(now * 0.1 * ad.z * 0.35 + phase * 3.0);
+				float q = mod(cg, 3.0);
+				fr = fired ? 1.0 : (q < 0.5 ? 0.0 : q + 1.0);
+			} else {
+				float cf = now * 0.1 * ad.z * rate + phase * n;
+				float cyc = floor(cf);
+				fr = mod(rev < 0.0 ? n - 1.0 - cyc : cyc, n);
+				if (n > 1.5 && ad.w > 0.5 && fig_blend > 0.5) {
+					tb = cf - cyc;
+					fr2 = mod(rev < 0.0 ? fr - 1.0 + n : fr + 1.0, n);
+				}
+			}
+		}
+		v_pick = vec2(float(act), fr);
+		int slot = int(CUSTOM0.x + 0.5);
+		int row = int(ad.x + fr + 0.5);
+		SM m0 = slot_m(slot, row);
+		vec3 rest = CUSTOM1.xyz;       // (world_vertex_coords hands VERTEX and NORMAL in already placed by the buffer row: the rest-space
+		vec3 rnrm = vec3(UV, UV2.x);   // position and normal ride in CUSTOM1 and UV / UV2, tools/sprites/figures3d_res.gd)
+		vec3 p = slot_apply(m0, rest);
+		vec3 nl = slot_rot(m0, rnrm);
+		if (fr2 >= 0.0) {
+			SM m1 = slot_m(slot, int(ad.x + fr2 + 0.5));
+			p = mix(p, slot_apply(m1, rest), tb);
+			nl = normalize(mix(nl, slot_rot(m1, rnrm), tb));
+		}
+		// the model's frame (x forward, y left, z up) to the world's (x east, y up, z south: his left is -z), turned to his facing
+		float cs = cos(ang);
+		float sn = sin(ang);
+		vec3 g = vec3(p.x, p.z, -p.y);
+		vec3 gn = vec3(nl.x, nl.z, -nl.y);
+		vec3 wo = vec3(g.x * cs - g.z * sn, g.y, g.x * sn + g.z * cs);
+		w_nrm = vec3(gn.x * cs - gn.z * sn, gn.y, gn.x * sn + gn.z * cs);
+		VERTEX = feet + wo;
+		NORMAL = w_nrm;
+		v_h = g.y;
+		// the card's tints (soldiers3d.gdshaderinc): routing, dying, under fire, selected, the kneel's shade
+		vec3 add = vec3(0.0);
+		float k = 1.0;
+		bool dead = st == 4 || st == 7 || st == 8;
+		if (st == 8) {
+			tint(add, k, vec3(0.24, 0.2, 0.16), 0.25);
+		} else if (dead) {
+			tint(add, k, vec3(0.22, 0.19, 0.16), 0.4 * clamp(dage / 6.0, 0.0, 1.0));
+		} else {
+			if (st == 2) { tint(add, k, vec3(1.0, 0.95, 0.5), 0.3); }
+			else if (st == 3) { tint(add, k, vec3(0.1), 0.3); }
+			if (fire) { tint(add, k, vec3(1.0, 0.7, 0.3), 0.15); }
+			if (sel) { tint(add, k, vec3(1.0), 0.35); }
+			if (crc > 0.5) { k *= crc > 1.5 ? 0.8 : 0.9; }
+		}
+		v_tint = vec4(add, k);
+	}
+}
+
+void fragment() {
+#ifdef PICK_DEBUG
+	// (the card shader's PICK_DEBUG colours: (action + 0.5) / 16 in red, (frame + 0.5) / 16 in green, blue 1)
+	ALBEDO = vec3(0.0);
+	EMISSION = vec3((v_pick.x + 0.5) / 16.0, (v_pick.y + 0.5) / 16.0, 1.0);
+#else
+	vec3 col = v_albedo;
+	int ci = int(v_cls + 0.5);
+	if (ci > 0) {
+		col = texelFetch(pal_tex, ivec2(ci - 1, int(v_pal + 0.5)), 0).rgb;
+	}
+	col = col * v_tint.a + v_tint.rgb;
+	vec3 N = normalize(w_nrm);
+	vec3 L = normalize(key_dir);
+	float diff = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
+	float hemi = 0.5 + 0.5 * N.y;
+	float lf = (amb * (0.7 + 0.3 * hemi) + key * diff) / (amb + key * (0.5 + 0.5 * L.y));
+	lf = 0.25 + 0.75 * lf;
+	// The painted miniature (the main session's look pass, 2026-11-19): a deeper shade on the side away from the lamp, a dark
+	// line where a form turns from the eye (the black-lining the sprites carry), the legs in the figure's own shade.
+	float shade = mix(fig_shade, 1.0, smoothstep(0.3, 0.8, diff));
+	float edge = 1.0 - abs(dot(normalize(NORMAL), normalize(VIEW)));
+	float line = mix(1.0, fig_line, smoothstep(0.6, 0.93, edge));
+	float low = mix(fig_low, 1.0, smoothstep(0.0, 0.9, v_h));
+	col *= lf * shade * line * low * fig_gain;
+	col = mix(col, vec3(1.0), 0.16 * v_metal * smoothstep(0.55, 0.9, diff));   // (the paint's varnish on the metal, a lift, no lobe)
+	float lum = dot(col, vec3(0.3, 0.59, 0.11));
+	col = mix(vec3(lum), col, sat * fig_sat);
+	col = (col - 0.5) * contrast + 0.5;
+	ALBEDO = clamp(col, 0.0, 1.0);
+#endif
+}
+
+// The lamp adds only its shadows (as the town models: lit 1.0, in shadow 0.71) and the muzzle flash's point light its share.
+void light() {
+	float att = mix(1.0, ATTENUATION, smoothstep(0.0, 0.25, dot(NORMAL, LIGHT)));
+	float reach = LIGHT_IS_DIRECTIONAL ? 1.0 : smoothstep(0.0, 0.04, ATTENUATION);
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * (0.45 + 0.29 * att) * reach;
+}

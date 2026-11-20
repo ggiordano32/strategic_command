@@ -142,6 +142,7 @@ func main() {
 	timeout := flag.Duration("timeout", 8*time.Minute, "overall timeout")
 	flag.BoolVar(&verbose, "v", false, "print every console line")
 	live := flag.Bool("live", false, "check a live co-op battle instead of the turn flow")
+	figuresOnly := flag.Bool("figures", false, "only check that ?soldiers=model draws the 3D figures (game/figures3d.gd)")
 	soldiersOnly := flag.Bool("soldiers", false, "only check that a 3D battle draws its soldiers (both paths, the automatic switch)")
 	obliqueOnly := flag.Bool("oblique", false, "only check that the oblique sheets ride in the main download (no second pack)")
 	v3dOnly := flag.Bool("v3d", false, "the same as -soldiers (the 3D view is the default flow's battle view; kept so older scripts work)")
@@ -235,6 +236,15 @@ func main() {
 	front(ctxA)
 	if *live {
 		os.Exit(runLive(ctxA, ca, newBrowser, front, phone, *url, inv, check, &fails))
+	}
+	if *figuresOnly {
+		checkFigures(ctxA, ca, phone, *url, *shots, check, regexp.MustCompile(`V3D_PROBE drawn=(\d+) men=(\d+) path=(\S+)`))
+		if fails == 0 {
+			fmt.Println("RESULT: PASS")
+			return
+		}
+		fmt.Printf("RESULT: FAIL (%d)\n", fails)
+		os.Exit(1)
 	}
 	if *v3dOnly || *soldiersOnly {
 		checkSoldiers(ctxA, ca, phone, *url, *shots, check)
@@ -345,6 +355,29 @@ func main() {
 	os.Exit(1)
 }
 
+// The 3D figures, the pilot (game/figures3d.gd): ?soldiers=model draws the musketeers as models (the bone texture is read in the vertex
+// stage, RGBA16F texelFetch): the view's probe must still see men drawn, and the figures must stay (no "FIGURES3D dropped").
+func checkFigures(ctx context.Context, c *console, phone chromedp.Action[chromedp.Void], url, shots string, check func(bool, string), probe *regexp.Regexp) {
+	c.reset()
+	if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?scenario=west_town&speed=3&battle-view=3d&soldiers=model&quality=high")); err != nil {
+		check(false, "figures: navigate: "+err.Error())
+		return
+	}
+	f := c.wait(regexp.MustCompile(`FIGURES3D on men=(\d+)`), 240*time.Second)
+	check(f != nil && atoi(f[1]) > 0, fmt.Sprintf("figures (?soldiers=model): the musketeers draw as models: %v men", idx(f, 1)))
+	m := c.wait(probe, 120*time.Second)
+	check(m != nil && atoi(m[1]) >= 50, fmt.Sprintf("figures: the probe sees %v pixels on the %v path", idx(m, 1), idx(m, 3)))
+	time.Sleep(5 * time.Second)
+	check(c.find(regexp.MustCompile(`FIGURES3D dropped`)) == nil, "figures: the figures stay (the probe did not drop them)")
+	if shots != "" {
+		if png, err := chromedp.Run(ctx, chromedp.CaptureScreenshot()); err == nil {
+			p := filepath.Join(shots, "web_figures.png")
+			os.WriteFile(p, png, 0o644)
+			fmt.Println("  screenshot", p)
+		}
+	}
+}
+
 // checkSoldiers: a battle in the browser, in the 3D view (the only battle view the web needs since 2026-11-09), draws its
 // soldiers, on both rendering paths (game/view3d.gd). The view's self-check renders only the men around the biggest unit
 // into a small offscreen viewport ~30 frames in and prints the pixels drawn and the path ("V3D_PROBE drawn=N men=M path=P"):
@@ -384,6 +417,7 @@ func checkSoldiers(ctx context.Context, c *console, phone chromedp.Action[chrome
 	}
 	run("west_town", "", "a 3D battle draws its soldiers in WebGL (vertex texture path)", "v3d-gpu", "web_v3d.png")
 	run("skirmish", "&soldiers=cpu", "a 3D battle draws its soldiers in WebGL (compatible path, forced)", "v3d-cpu", "web_v3d_cpu.png")
+	checkFigures(ctx, c, phone, url, shots, check, probe)
 	// The animation set (game/anim_pack.gd): High on the GPU path fetches anim.pck and upgrades the men; Low fetches nothing.
 	animCase := func(query, what string, wantOn bool) {
 		c.reset()

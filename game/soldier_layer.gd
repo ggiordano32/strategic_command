@@ -260,6 +260,7 @@ var order_us := 0                         # microseconds the last ordering took 
 ## The 3D view (game/view3d.gd): its MultiMeshes (TRANSFORM_3D, no custom data) take the CPU-fed buffers as they are, 12 floats
 ## an instance (the men unordered: depth sorts them); the 2D layers are not drawn. Set by the view before the first upload.
 var v3d_mm: MultiMesh = null
+var figs: Node3D = null   # the men drawn as 3D figures (game/figures3d.gd, `--soldiers=model`), or null: the cards
 var v3d_pr_mm: MultiMesh = null
 var _occ_tex: Texture2D = null            # the kit's nearness (game/kit_occluder.gd), or null
 var _occ_near := Vector2(0.0, 1.0)
@@ -1316,7 +1317,10 @@ func _upload_cpu(xs: PackedInt32Array, ys: PackedInt32Array, pxs: PackedInt32Arr
 		if BoardView.v3d:
 			_ext_cpu()
 			if v3d_mm != null:
-				v3d_mm.buffer = _cbuf.get_data().to_float32_array()
+				var vbuf := _cbuf.get_data().to_float32_array()
+				v3d_mm.buffer = vbuf
+				if figs != null:
+					figs.update(vbuf)   # (the 3D figures, game/figures3d.gd: their units' rows of the same buffer)
 		elif oblique:
 			_order_cpu()
 			_mm_cpu.buffer = _cbuf2.get_data().to_float32_array()
@@ -1581,13 +1585,15 @@ static func _launch_args() -> Array:
 	return args
 
 
-## "cpu" or "gpu" when --soldiers= forces a path, else "".
+## "cpu" or "gpu" when --soldiers= forces a path ("model" is the texture path), else "".
 static func forced_path() -> String:
 	for a in _launch_args():
 		if str(a).begins_with("--soldiers="):
 			var v := str(a).get_slice("=", 1).to_lower()
 			if v == "cpu" or v == "gpu":
 				return v
+			if v == "model":
+				return "gpu"   # (the 3D figures, game/figures3d.gd, need the vertex texture reads: the texture path, whatever the saved preference says)
 	return ""
 
 
