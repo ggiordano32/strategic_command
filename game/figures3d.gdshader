@@ -131,6 +131,7 @@ void vertex() {
 	float r4 = fract(idx * 0.2360680 + 0.71);
 	float r5 = fract(idx * 0.8660254 + 0.07);
 	bool vgone = false;
+	if (!var_on && vgrp >= 5 && vgrp <= 6) { vgone = true; }   // (variety off: the first alternative)
 	v_wear = 1.0;
 	if (vpaint == 1) {
 		v_albedo *= HAIR[var_on ? int(r1 * 5.999) : 0];
@@ -141,6 +142,8 @@ void vertex() {
 		v_wear = mix(0.84, 1.05, r3);
 		// a beard on half the men, a moustache on three in four (always under a beard), a plume on two in three
 		vgone = (vgrp == 1 && r4 < 0.5) || (vgrp == 2 && r4 < 0.5 && r5 < 0.5) || (vgrp == 3 && r5 > 0.66);
+		// groups 4 to 6 are three alternatives (a levy's assorted hats): each man shows one
+		if (vgrp >= 4 && vgrp <= 6) { vgone = int(r1 * 2.999) != vgrp - 4; }
 	}
 	v_cls = CUSTOM0.y;
 	v_metal = CUSTOM0.z;

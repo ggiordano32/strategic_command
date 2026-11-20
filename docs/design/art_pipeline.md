@@ -3222,4 +3222,13 @@ own slots in `OWN_SLOTS`, its pick kind in `KIND`, its melee guard in `GUARD`; e
 - Kit parts added for these: `bandana`, `vest`, `pistols`, `blade_part` (any blade from a centre line and half widths), `axe_part`, `rodela`; `arm_upper(cap=)` (a pauldron, a short
   sleeve), `arm_fore(cuff=None)` (a bare arm), `leg_lower(hose=, shoe=)` (bare legs, bare feet, plain shoes), `bandolier(flip=)`, `musket_local(muzzle=)`, `SEAT` (the breeches' seat
   for a figure without a coat's skirt). A figure with no entry in `POSES` keeps the rig's poses.
+- **marines** (and `marines_side`): a round hat with a band, a short sea coat with broad cuffs, a white crossbelt, a cartridge box, canvas slops, a cutlass at the belt; the
+  musket is an own slot with the musketeer's drill, and in the melee set it is slung across the back (`SLUNG`, on the posed trunk) while the cutlass (own slot) is in the fist. 1,051 / 533 / 150.
+- **grenadiers** (and `grenadiers_side`): the tall cap (a stiff front in the facing colour, a brass plate, a fur band, a tuft), coat and turn-backs, a crossbelt and a big pouch, the
+  musket slung on the back (part of the trunk), a grenade in the right fist (own slot: zero on the two frames after the throw, so it leaves the hand); the melee set draws the hanger. The throw is the rig's. 1,143 / 591 / 134.
+- **colonial_militia** (and `colonial_militia_club`): shirtsleeves and a drab vest, canvas breeches, bare shins and feet, a musket (the musketeer's drill; the melee set holds it at the
+  charge and swings the butt), and **each man one of three hats**: a farmer's straw, a slouch felt with the faction's band, a knitted cap in the faction's colour. That is variety groups 4 to 6
+  (`V_ALT`): the shader shows one of the three by the man's index (variety off: the first). 1,109 / 557 / 150.
+- **coureurs**: a fur cap with the tail behind, a fringed hide coat to the knee, the faction's sash, hide leggings and moccasins, a trade musket with a 1.4 m barrel (the musketeer's drill). 963 / 473 / 130.
+- Kit parts added: `round_hat` (crown, brim, band, droop), `soft_cap` (a knitted cap or a fur cap with a tail), `mitre`, `grenade_part`.
 

@@ -3,7 +3,7 @@ extends SceneTree
 ## (tools/sprites/export_fig3d.py's <unit>.json, before packing), posed on the CPU by its own slot matrices, drawn in rows (a frame each)
 ## of turned copies, with the game's figure light approximated (half-Lambert, the shade side, the edge line).
 ##   godot --path . --resolution 1800x1000 -s tests/figures3d_model_shot.gd -- --json=FILE --out=PNG [--lod=0] [--pal=england]
-##     [--frames=idle:0,attack:0,1/attack:1] [--yaws=8] [--pitch=35] [--zoom=1.0] [--sx=2.2] [--sz=2.6] (the copies' spacing, m)     (a frame: [variant/]action:index)
+##     [--frames=idle:0,attack:0,1/attack:1] [--yaws=8] [--pitch=35] [--zoom=1.0] [--sx=2.2] [--sz=2.6] (the copies' spacing, m) [--pick=0..2] (which of a figure's three alternatives shows; default: the row's number)     (a frame: [variant/]action:index)
 const PALS := {
 	"england": [Color(0.82, 0.12, 0.1), Color(0.96, 0.95, 0.9), Color(0.78, 0.8, 0.84)],
 	"france": [Color(0.14, 0.28, 0.72), Color(0.97, 0.97, 0.94), Color(0.78, 0.8, 0.84)],
@@ -54,6 +54,7 @@ func _run() -> void:
 	var pitch := 35.0
 	var zoom := 1.0
 	var sz_arg := 2.6
+	var y_pick := -1
 	var sx_arg := 2.2
 	for a in OS.get_cmdline_user_args():
 		var v: String = str(a).get_slice("=", 1)
@@ -66,6 +67,7 @@ func _run() -> void:
 		elif a.begins_with("--pitch="): pitch = float(v)
 		elif a.begins_with("--zoom="): zoom = float(v)
 		elif a.begins_with("--sz="): sz_arg = float(v)
+		elif a.begins_with("--pick="): y_pick = int(v)
 		elif a.begins_with("--sx="): sx_arg = float(v)
 	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 	var l: Dictionary = (d["lods"] as Array)[lod]
@@ -123,6 +125,10 @@ func _run() -> void:
 			if k > 0:
 				var pc: Color = p3[k - 1]
 				c = Color(pc.r * c.r, pc.g * c.g, pc.b * c.b)
+			var grp := ((int(l["x"][q]) / 4) % 8) if l.has("x") else 0
+			if grp >= 4 and grp <= 6 and grp - 4 != (y_pick if y_pick >= 0 else fi % 3):
+				w = Vector3(0.0, 0.0, 1.0)      # (one of three alternatives: --pick=N, or the row's number)
+				vs[q0] = Vector3(w.x, w.z, -w.y)
 			var paint := (int(l["x"][q]) % 4) if l.has("x") else 0
 			if paint == 1:
 				c = Color(0.33 * c.r, 0.2 * c.g, 0.11 * c.b)
