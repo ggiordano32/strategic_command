@@ -95,6 +95,29 @@ static func islands() -> Array:
 	return _islands
 
 
+static var _land_boxes: Array = []     # Rect2 of each lands() + islands() polygon, in that order
+static var _land_polys: Array = []
+static var _land_boxes_gen := -1
+
+
+## True when map point p lies inside a drawn land or island polygon (the coast the player sees, not the grid's cells).
+static func on_land(p: Vector2) -> bool:
+	if _land_boxes_gen != gen or _land_polys.is_empty():
+		_land_polys = lands() + islands()
+		_land_boxes = []
+		for q in _land_polys:
+			var pp: PackedVector2Array = q
+			var rc := Rect2(pp[0], Vector2.ZERO)
+			for v in pp:
+				rc = rc.expand(v)
+			_land_boxes.append(rc)
+		_land_boxes_gen = gen
+	for k in _land_polys.size():
+		if (_land_boxes[k] as Rect2).has_point(p) and Geometry2D.is_point_in_polygon(p, _land_polys[k]):
+			return true
+	return false
+
+
 ## Settlement position of region r in map pixels.
 static func site(r: int) -> Vector2:
 	var rd: Dictionary = CData.REGIONS[r]

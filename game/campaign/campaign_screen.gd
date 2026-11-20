@@ -83,6 +83,7 @@ const GameMenu := preload("res://game/campaign/game_menu.gd")
 const FogView := preload("res://game/campaign/fog_view.gd")
 const FogLayer := preload("res://game/campaign/fog_layer.gd")
 const SeaRead := preload("res://game/campaign/sea_read.gd")
+const FleetTap := preload("res://game/campaign/fleet_tap.gd")
 
 const ZOOM_MIN := 0.2
 const ZOOM_MAX := 2.5
@@ -3104,7 +3105,7 @@ func planned_voyage(id: int) -> Array:
 
 ## Order fleet id to sail to cell c (sea, or a coast to land on) or after
 ## enemy fleet tgt; the same destination again cancels the voyage.
-func set_fmove(id: int, c: int, tgt: int = -1) -> void:
+func set_fmove(id: int, c: int, tgt: int = -1, snap: bool = false) -> void:
 	var cur := planned_voyage(id)
 	var had := false
 	var keep: Array = []
@@ -3136,7 +3137,10 @@ func set_fmove(id: int, c: int, tgt: int = -1) -> void:
 		set_orders(keep + [o])
 	else:
 		add_order(o)
-	_t("campaign_input", {"what": "fleet_move"})
+	var tele := {"what": "fleet_move"}
+	if snap:
+		tele["snap"] = 1
+	_t("campaign_input", tele)
 	if not _voyage_batch:
 		var dtxt := SeaRead.danger_text(SeaRead.path_danger(ps, f, CFleet.fleet(ps, id), CFleet.plan(ps, f, id, c, tgt)))   # (the order goes; the words warn)
 		var msg := (repl + " " if repl != "" else "") + dtxt
@@ -4729,13 +4733,30 @@ func _tap_fleets(p: Vector2) -> bool:
 				order_voyage([sel_fleet], "raid", ln)
 				_after_station()
 				return true
+		var kind := "sea"
+		var snp := false
 		if tsr >= 0:
 			c = CGrid.site(tsr)   # anywhere on a town: its harbour
-		if c >= 0 and not CFleet.is_sea(c) and CGrid.passable(c):
+			kind = "sea" if CFleet.is_sea(c) else "land"
+		else:
+			# (Easier coast taps) the drawn water or shore under the finger, not the grid cell: FleetTap
+			var pl := FleetTap.plan(_map_point(p), not empty)
+			c = int(pl["cell"])
+			kind = str(pl["kind"])
+			snp = bool(pl["snapped"])
+			if kind == "none":
+				if str(pl.get("why", "")) == "":
+					return false
+				AudioFx.play("refused", 0.9, 0.0, "ui")
+				_flash(str(pl["msg"]))
+				_t("campaign_input", {"what": "fleet_tap_refused", "why": str(pl["why"])})
+				return true
+		if c >= 0 and kind == "land" and CGrid.passable(c):
 			# (Sail and land) land: the shore of the tapped region's land, an empty fleet told why
 			if empty:
 				AudioFx.play("refused", 0.9, 0.0, "ui")
 				_flash("No army aboard: board one first (tap the sea to sail empty).")
+				_t("campaign_input", {"what": "fleet_tap_refused", "why": "no_army"})
 				return true
 			c = shore_cell_for(c)
 			if c < 0:
@@ -4745,8 +4766,8 @@ func _tap_fleets(p: Vector2) -> bool:
 			if sel_fleet >= 0 and not CFleet.fleet(ps, sel_fleet).is_empty():
 				show_side(func(box): panels.fleet_panel(box, sel_fleet))
 			return true
-		if c >= 0 and CFleet.is_sea(c):
-			set_fmove(sel_fleet, c)
+		if c >= 0 and kind == "sea" and CFleet.is_sea(c):
+			set_fmove(sel_fleet, c, -1, snp)
 			if sel_fleet >= 0 and not CFleet.fleet(ps, sel_fleet).is_empty():
 				show_side(func(box): panels.fleet_panel(box, sel_fleet))
 			return true
@@ -5471,6 +5492,9 @@ func move_group(ids: Array, c: int, tgt: int = -1) -> void:
 
 ## Group sail / land: every fleet of `ids` to cell c (a sea cell: sail; a coast cell: land the troops aboard, an empty
 ## fleet stays). One ordinary fmove each.
+var _group_snap := false   # (the group's destination was snapped: telemetry)
+
+
 func fmove_group(ids: Array, c: int) -> void:
 	var landing := not CFleet.is_sea(c)
 	var todo: Array = []
@@ -5505,7 +5529,7 @@ func fmove_group(ids: Array, c: int) -> void:
 		if p.has("why"):
 			failed.append([fid, str(p["why"])])
 			continue
-		set_fmove(fid, c)
+		set_fmove(fid, c, -1, _group_snap)
 		if int(planned_voyage(fid)[0]) == c:
 			ok.append(fid)
 			units += CFleet.carried_units(CFleet.fleet(ps, fid))
@@ -5523,7 +5547,7 @@ func fmove_group(ids: Array, c: int) -> void:
 		text += (" " if text != "" else "") + "Cannot go: %s." % ", ".join(fl2)
 	if not skipped.is_empty():
 		text += " %s stay%s (nothing aboard)." % [_plural(skipped.size(), "empty fleet", "empty fleets"), "s" if skipped.size() == 1 else ""]
-	_t("campaign_input", {"what": "group_fleet_move", "ok": ok.size(), "failed": failed.size()})
+	_t("campaign_input", {"what": "group_fleet_move", "ok": ok.size(), "failed": failed.size(), "snap": 1 if _group_snap else 0})
 	show_toast(text)
 
 
@@ -5804,8 +5828,26 @@ func _tap_set(p: Vector2) -> bool:
 	var did := false
 	if tsr >= 0 and not fls.is_empty() and arm.is_empty() and _group_port(fls, tsr):
 		return true
+	var gsnap := false
+	if tsr < 0 and not fls.is_empty() and (arm.is_empty() or not Geo.on_land(_map_point(p))):
+		# (Easier coast taps) one resolution for the group: loaded when any fleet of it carries an army
+		var gl := false
+		for x in fls:
+			if not (CFleet.fleet(ps, int(x))["carry"] as Array).is_empty():
+				gl = true
+		var pl := FleetTap.plan(_map_point(p), gl)
+		if str(pl["kind"]) == "none" and str(pl.get("why", "")) != "" and arm.is_empty():
+			AudioFx.play("refused", 0.9, 0.0, "ui")
+			_flash(str(pl["msg"]))
+			_t("campaign_input", {"what": "fleet_tap_refused", "why": str(pl["why"])})
+			return true
+		if str(pl["kind"]) != "none":
+			fc = int(pl["cell"])
+			gsnap = bool(pl["snapped"])
 	if not fls.is_empty() and fc >= 0 and (CFleet.is_sea(fc) or CGrid.passable(fc)):
+		_group_snap = gsnap
 		fmove_group(fls, fc)
+		_group_snap = false
 		did = true
 	if not arm.is_empty():
 		if int(tg[0]) >= 0:

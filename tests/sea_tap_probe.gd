@@ -9,6 +9,7 @@ const CData := preload("res://campaign/cdata.gd")
 const CGrid := preload("res://campaign/cgrid.gd")
 const CFleet := preload("res://campaign/cfleet.gd")
 const MapGeo := preload("res://game/campaign/map_geo.gd")
+const FleetTap := preload("res://game/campaign/fleet_tap.gd")
 
 const S := 4          # samples a cell side
 const COAST := 1.5    # the band: drawn water within this many cells of drawn land
@@ -83,6 +84,9 @@ func _initialize() -> void:
 	var band := [0, 0, 0]   # open sea, land cell, other water
 	var band1 := [0, 0, 0]  # the same within half a cell of the drawn shore
 	var drawn_land_on_sea := 0
+	# AFTER: what the resolver (FleetTap.plan, an empty fleet) makes of the same samples: [total, sea, none, total outside other-water cells, sea there]
+	var aft0 := [0, 0, 0, 0, 0]
+	var aft1 := [0, 0, 0, 0, 0]
 	for sy in sh:
 		for sx in sw:
 			var i := sy * sw + sx
@@ -96,10 +100,26 @@ func _initialize() -> void:
 				band[k] += 1
 			if dist[i] <= S / 2:
 				band1[k] += 1
+			if dist[i] <= int(COAST * S):
+				var pl := FleetTap.plan(Vector2((sx + 0.5) * px / S, (sy + 0.5) * px / S), false)
+				var reach := FleetTap.nearest(Vector2((sx + 0.5) * px / S, (sy + 0.5) * px / S), 4.0, func(cc): return CFleet.is_sea(cc)) >= 0
+				var tabs := [aft1] if dist[i] > S / 2 else [aft1, aft0]
+				for t in tabs:
+					t[0] += 1
+					if pl["kind"] == "sea":
+						t[1] += 1
+					elif pl["kind"] == "none":
+						t[2] += 1
+					if reach and k != 2:
+						t[3] += 1
+						if pl["kind"] == "sea":
+							t[4] += 1
 	var tot := float(band[0] + band[1] + band[2])
 	var tot1 := float(band1[0] + band1[1] + band1[2])
 	print("BAND drawn water within %.1f cells of drawn land: %.0f cells' worth; in open-sea cells %.1f %%, in LAND cells %.1f %%, in other water %.1f %%" % [COAST, tot / (S * S), 100.0 * band[0] / tot, 100.0 * band[1] / tot, 100.0 * band[2] / tot])
 	print("BAND0 drawn water within 0.5 cell of the drawn shore: %.0f cells' worth; open sea %.1f %%, LAND cells %.1f %%, other water %.1f %%" % [tot1 / (S * S), 100.0 * band1[0] / tot1, 100.0 * band1[1] / tot1, 100.0 * band1[2] / tot1])
+	print("AFTER 0.5-cell band: sea destination %.1f %%, none %.1f %%; of the water with open sea within 4 cells and not on an other-water cell (lakes, lagoons, Pacific, far Atlantic left out): sea %.1f %%" % [100.0 * aft0[1] / aft0[0], 100.0 * aft0[2] / aft0[0], 100.0 * aft0[4] / maxf(1.0, aft0[3])])
+	print("AFTER 1.5-cell band: sea destination %.1f %%, none %.1f %%; of the water with open sea within 4 cells and not on an other-water cell (lakes, lagoons, Pacific, far Atlantic left out): sea %.1f %%" % [100.0 * aft1[1] / aft1[0], 100.0 * aft1[2] / aft1[0], 100.0 * aft1[4] / maxf(1.0, aft1[3])])
 	print("DRAWN LAND lying on open-sea cells: %.0f cells' worth" % [float(drawn_land_on_sea) / (S * S)])
 	# the other-water bodies (4-connected), largest first, each with the nearest region's name
 	var seen := PackedByteArray()
