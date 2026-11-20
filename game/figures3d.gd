@@ -340,6 +340,11 @@ func _show_tier(key: String) -> void:
 	var q := _eff(key, tier)
 	for i in row.size():
 		(row[i] as MultiMeshInstance3D).visible = i == q
+	# no frame blend where a man is too small to show it: the far figure, and the mid one on Graphics Low (the blend doubles the bone fetches)
+	var blend := 0.0 if (tier >= tiers - 1 or (q >= 1 and (q == row.size() - 1 or Quality.is_low()))) else 1.0
+	(mats[key] as ShaderMaterial).set_shader_parameter("fig_blend", blend)
+	if ols.has(key):
+		(ols[key] as ShaderMaterial).set_shader_parameter("fig_blend", blend)
 	if ols.has(key):
 		(mats[key] as ShaderMaterial).next_pass = ols[key] if q >= 1 or row.size() == 1 else null   # (no line round the hero figure)
 	if _last.has(key):
@@ -410,6 +415,15 @@ func tris_drawn() -> int:
 	var t := 0
 	for key in counts:
 		t += int(counts[key]) * int((_meta[key]["tris"] as Array)[_eff(key, tier)])
+	return t
+
+
+## Vertices one pass draws with the tier showing (each key's mesh of that tier x its men: the welded count; the vertex stage runs once a vertex).
+func verts_drawn() -> int:
+	var t := 0
+	for key in counts:
+		var mi := (mmis[key] as Array)[_eff(key, tier)] as MultiMeshInstance3D
+		t += int(counts[key]) * (mi.multimesh.mesh as ArrayMesh).surface_get_array_len(0)
 	return t
 
 

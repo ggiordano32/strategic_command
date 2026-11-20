@@ -502,6 +502,13 @@ func _run() -> void:
 		var bd: Array = TRI_BOUNDS.get(pk, TRI_DEFAULT)   # [hero min, hero max, mid min, mid max, far max]
 		var trs: Array = pi.get("tris", [0, 0])
 		_check(trs.size() == 3 and int(trs[0]) >= bd[0] and int(trs[0]) <= bd[1] and int(trs[1]) >= bd[2] and int(trs[1]) <= bd[3] and int(trs[2]) <= bd[4], "%s triangles: hero %d (%d to %d), mid %d (%d to %d), far %d (at most %d)" % [pk, trs[0], bd[0], bd[1], trs[1], bd[2], bd[3], trs[2], bd[4]])
+		var ixd := true
+		for sfi in pi["lods"]:
+			var ia := (Figures3D._pack as ArrayMesh).surface_get_arrays(int(sfi))
+			var ii: PackedInt32Array = ia[Mesh.ARRAY_INDEX] if ia[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+			var nvv: int = (ia[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+			ixd = ixd and ii.size() > 0 and ii.size() % 3 == 0 and nvv < ii.size()
+		_check(ixd and int((pi["tris"] as Array)[0]) * 3 == (Figures3D._pack as ArrayMesh).surface_get_arrays(int(pi["lods"][0]))[Mesh.ARRAY_INDEX].size(), "%s: every surface indexed (fewer vertices than index entries), tris still triangles" % pk)
 		var ptex: ImageTexture = pi["tex"]
 		_check(ptex.get_image().get_format() == Image.FORMAT_RGBAH, "%s: the bone texture is RGBAH %s" % [pk, str(ptex.get_size())])
 	var af: PackedFloat32Array = inf["acts"]
@@ -578,7 +585,9 @@ func _run() -> void:
 	v.figures.set_zoom(300.0, 720.0)   # (checked at once: the view's own sync_camera sets the real zoom every frame)
 	_check(v.figures.far and (v.figures.mmis["musketeers"][2] as MultiMeshInstance3D).visible and not (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).visible, "far zoom: the far figure")
 	_check(v.figures.tris_drawn() == _tris_want(v, 2), "far: %d triangles drawn" % v.figures.tris_drawn())
+	_check(float((v.figures.mats["musketeers"] as ShaderMaterial).get_shader_parameter("fig_blend")) == 0.0, "far: the frame blend is off (fig_blend 0)")
 	v.figures.set_zoom(36.0, 720.0)    # (a man 30 px tall: the game's normal zoom)
+	_check(float((v.figures.mats["musketeers"] as ShaderMaterial).get_shader_parameter("fig_blend")) == (0.0 if Quality.is_low() else 1.0), "mid: the frame blend is on (off only on Graphics Low)")
 	_check(v.figures.tier == 1 and (v.figures.mmis["musketeers"][1] as MultiMeshInstance3D).visible and v.figures.tris_drawn() == _tris_want(v, 1), "normal zoom: the mid figure (%d triangles)" % v.figures.tris_drawn())
 	v.figures.set_zoom(12.0, 720.0)
 	_check(v.figures.tier == 0 and (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).visible, "near zoom: the hero figure (%d triangles for 12 men)" % v.figures.tris_drawn())

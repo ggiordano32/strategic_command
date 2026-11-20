@@ -3,7 +3,7 @@ extends SceneTree
 ## tools/battlekit/town3d_res.gd): ONE ArrayMesh holding a surface per unit and LOD, named "<unit>/near" and "<unit>/far", each vertex with
 ## position, face normal, COLOR (the part's fixed colour, white for the team classes), CUSTOM0 (x slot, y class 0 fixed / 1 primary /
 ## 2 secondary / 3 accent, z metal, w the kit's variety value), CUSTOM1 (the rest-space position again) and UV / UV2.x (the normal again: the card shader's `world_vertex_coords`
-## leaves no model-space VERTEX / NORMAL), not indexed; and the metadata
+## leaves no model-space VERTEX / NORMAL), INDEXED (identical vertices welded, 2026-11-20; "tris" still counts triangles); and the metadata
 ##   units  unit -> {"lods": [surface, near to far] (two: near, far; three: near, mid, far; "near" / "mid" / "far" name them too), "tris": [a count each], "slots": n, "acts": PackedFloat32Array(2 variants x 12 actions x 4:
 ##          first row, count, fps, loop), "bay": the melee twin's key or "", "height": m, "tex": the unit's bone texture}
 ## Each unit's texture is one small RGBAH image (game/figures3d.gd reads it with texelFetch): x = slot * 3 + row of the slot's 3 x 4 matrix,
@@ -29,6 +29,10 @@ func _initialize() -> void:
 	names.sort()
 	var mesh := ArrayMesh.new()
 	var units := {}
+	var tot_before := 0
+	var tot_after := 0
+	var vb_unit := []
+	var va_unit := []
 	for n in names:
 		var d = JSON.parse_string(FileAccess.get_file_as_string(frames + "/" + n + ".json"))
 		if not (d is Dictionary):
@@ -75,8 +79,55 @@ func _initialize() -> void:
 				c1[q0 * 4 + 2] = v[q0].z
 				uv[q0] = Vector2(nm[q0].x, nm[q0].y)
 				uv2[q0] = Vector2(nm[q0].z, 0.0)
+			# weld identical vertices (position, normal, colour, CUSTOM0 all the same): an index array, the triangle order and winding kept
+			var wmap := {}
+			var idx := PackedInt32Array()
+			var keep := PackedInt32Array()
+			for q0 in nv:
+				var wk := "%.6f,%.6f,%.6f|%.6f,%.6f,%.6f|%.5f,%.5f,%.5f|%.4f,%.4f,%.4f,%.4f" % [v[q0].x, v[q0].y, v[q0].z, nm[q0].x, nm[q0].y, nm[q0].z, col[q0].r, col[q0].g, col[q0].b, cu[q0 * 4], cu[q0 * 4 + 1], cu[q0 * 4 + 2], cu[q0 * 4 + 3]]
+				if not wmap.has(wk):
+					wmap[wk] = keep.size()
+					keep.append(q0)
+				idx.append(int(wmap[wk]))
+			var nk := keep.size()
+			var v2 := PackedVector3Array()
+			var nm2 := PackedVector3Array()
+			var col2 := PackedColorArray()
+			var cu2 := PackedFloat32Array()
+			var c12 := PackedFloat32Array()
+			var uvw := PackedVector2Array()
+			var uv2w := PackedVector2Array()
+			v2.resize(nk)
+			nm2.resize(nk)
+			col2.resize(nk)
+			cu2.resize(nk * 4)
+			c12.resize(nk * 4)
+			uvw.resize(nk)
+			uv2w.resize(nk)
+			for k in nk:
+				var o := keep[k]
+				v2[k] = v[o]
+				nm2[k] = nm[o]
+				col2[k] = col[o]
+				uvw[k] = uv[o]
+				uv2w[k] = uv2[o]
+				for c in 4:
+					cu2[k * 4 + c] = cu[o * 4 + c]
+					c12[k * 4 + c] = c1[o * 4 + c]
+			v = v2
+			nm = nm2
+			col = col2
+			cu = cu2
+			c1 = c12
+			uv = uvw
+			uv2 = uv2w
+			tot_before += nv
+			tot_after += nk
+			vb_unit.append(nv)
+			va_unit.append(nk)
 			var arr := []
 			arr.resize(Mesh.ARRAY_MAX)
+			arr[Mesh.ARRAY_INDEX] = idx
 			arr[Mesh.ARRAY_VERTEX] = v
 			arr[Mesh.ARRAY_NORMAL] = nm
 			arr[Mesh.ARRAY_COLOR] = col
@@ -113,7 +164,11 @@ func _initialize() -> void:
 		img.convert(Image.FORMAT_RGBAH)
 		e["tex"] = ImageTexture.create_from_image(img)
 		units[n] = e
+		print("FIGV %s before %s after %s" % [n, str(vb_unit), str(va_unit)])
+		vb_unit.clear()
+		va_unit.clear()
 		print("figures3d: %s %s triangles (near to far), %d slots, %d frame rows, texture %dx%d RGBAH" % [n, str(e["tris"]), ns, rows.size(), ns * 3, rows.size()])
+	print("FIGV_TOTAL before %d after %d" % [tot_before, tot_after])
 	mesh.set_meta("units", units)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://assets/figures3d"))
 	var err := ResourceSaver.save(mesh, "res://assets/figures3d/%s.res" % pack, ResourceSaver.FLAG_COMPRESS)
