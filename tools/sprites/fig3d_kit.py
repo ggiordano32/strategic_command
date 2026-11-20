@@ -17,6 +17,11 @@ COL = {
 }
 METAL = ("steel", "gun", "brass")
 CLASS = {"primary": 1, "secondary": 2, "accent": 3}
+# Variety (a number per vertex, read by the game's shader with the man's index): the paint a man's own tone replaces (PAINT: 1 hair, 2 skin;
+# such a vertex is exported white x its shade), + 4 x a group only some men have (V_*), + 32 on the hat (each man's sits a little differently).
+PAINT = {"hair": 1, "skin": 2}
+V_BEARD, V_MOUSTACHE, V_PLUME = 1, 2, 3
+V_HAT = 32
 
 
 # ---------------------------------------------------------------- vectors
@@ -71,6 +76,7 @@ class Mesh:
 
     def __init__(self):
         self.f = []
+        self.var = 0      # the variety value of the faces added from here on (4 x group + V_HAT)
 
     def tri(self, a, b, c, mat, g=None, sh=1.0, inside=None, face=None):
         n = cross(sub(b, a), sub(c, a))
@@ -83,9 +89,9 @@ class Mesh:
         elif face is not None:
             flip = dot(n, face) < 0.0
         if flip:
-            self.f.append([a, c, b, mat, g, (s[0], s[2], s[1])])
+            self.f.append([a, c, b, mat, g, (s[0], s[2], s[1]), self.var])
         else:
-            self.f.append([a, b, c, mat, g, tuple(s)])
+            self.f.append([a, b, c, mat, g, tuple(s), self.var])
 
     def quad(self, a, b, c, d, mat, g=None, sh=1.0, inside=None, face=None):
         s = sh if isinstance(sh, (tuple, list)) else (sh, sh, sh, sh)
@@ -94,16 +100,16 @@ class Mesh:
 
     def take(self, other, fn=None):
         """Append another mesh, its points through fn (a placement)."""
-        for a, b, c, mat, g, s in other.f:
+        for a, b, c, mat, g, s, var in other.f:
             if fn:
                 a, b, c = fn(a), fn(b), fn(c)
-            self.f.append([a, b, c, mat, g, s])
+            self.f.append([a, b, c, mat, g, s, var])
 
     def verts(self):
-        """[(p, n, mat, shade)] three a triangle; normals summed over a smoothing group's faces at a point (area weighted)."""
+        """[(p, n, mat, shade, variety)] three a triangle; normals summed over a smoothing group's faces at a point (area weighted)."""
         acc = {}
         fn = []
-        for a, b, c, mat, g, s in self.f:
+        for a, b, c, mat, g, s, var in self.f:
             n = cross(sub(b, a), sub(c, a))
             fn.append(n)
             if g is not None:
@@ -111,13 +117,13 @@ class Mesh:
                     k = (g, round(p[0], 4), round(p[1], 4), round(p[2], 4))
                     acc[k] = add(acc.get(k, (0.0, 0.0, 0.0)), n)
         out = []
-        for i, (a, b, c, mat, g, s) in enumerate(self.f):
+        for i, (a, b, c, mat, g, s, var) in enumerate(self.f):
             for j, p in enumerate((a, b, c)):
                 if g is None:
                     n = norm(fn[i])
                 else:
                     n = norm(acc[(g, round(p[0], 4), round(p[1], 4), round(p[2], 4))])
-                out.append((p, n, mat, s[j]))
+                out.append((p, n, mat, s[j], var + PAINT.get(mat, 0)))
         return out
 
 
@@ -437,15 +443,20 @@ def head(m, d):
         # the eyes: two dark strokes under the brow
         for sg in (1.0, -1.0):
             m.quad((0.1185, sg * 0.03, 1.692), (0.109, sg * 0.056, 1.692), (0.108, sg * 0.056, 1.703), (0.1175, sg * 0.03, 1.703), "eye", None, face=(1.0, sg * 0.3, 0.0))
-        # the moustache and the pointed beard
+        # the moustache and the pointed beard (not every man wears them)
+        m.var = 4 * V_MOUSTACHE
         m.quad((0.106, 0.052, 1.612), (0.124, 0.0, 1.616), (0.128, 0.0, 1.634), (0.108, 0.05, 1.628), "hair", None, face=(1.0, 0.3, 0.0))
         m.quad((0.106, -0.052, 1.612), (0.124, 0.0, 1.616), (0.128, 0.0, 1.634), (0.108, -0.05, 1.628), "hair", None, face=(1.0, -0.3, 0.0))
+        m.var = 4 * V_BEARD
         bt = (0.112, 0.0, 1.49)
         for a, b in (((0.105, 0.026, 1.552), (0.105, -0.026, 1.552)), ((0.105, -0.026, 1.552), (0.066, 0.0, 1.535)), ((0.066, 0.0, 1.535), (0.105, 0.026, 1.552))):
             m.tri(a, b, bt, "hair", None, 0.95, inside=(0.09, 0.0, 1.54))
+        m.var = 0
     else:
         m.tri((0.15, 0.0, 1.65), (0.112, 0.034, 1.7), (0.112, -0.034, 1.7), "skin", None, 1.0, face=(1.0, 0.0, 0.4))
+        m.var = 4 * V_MOUSTACHE
         m.tri((0.15, 0.0, 1.65), (0.112, -0.034, 1.62), (0.112, 0.034, 1.62), "hair", None, 0.9, face=(0.5, 0.0, -1.0))
+        m.var = 0
 
 
 def tricorne(m, d):
@@ -453,6 +464,7 @@ def tricorne(m, d):
     lace, a plume swept back from the left cock."""
     zc = 1.782
     cx = -0.01
+    m.var = V_HAT
     if d == 2:
         pts = []
         for k in range(6):
@@ -463,6 +475,7 @@ def tricorne(m, d):
         top = (cx, 0.0, 1.9)
         for k in range(6):
             m.tri(top, pts[k], pts[(k + 1) % 6], "felt", None, 1.0 if k in (0, 5) else 0.85, face=(0.0, 0.0, 1.0))
+        m.var = 0
         return
     n = sides(d, 8, 6, 4)
     # the crown, its band in the facing colour
@@ -505,6 +518,7 @@ def tricorne(m, d):
     if d == 1:
         pp = [pp[0], pp[2], pp[4]]
         wd = [0.035, 0.068, 0.025]
+    m.var = V_HAT + 4 * V_PLUME
     rs = []
     for i, p in enumerate(pp):
         t = norm(sub(pp[min(i + 1, len(pp) - 1)], pp[max(i - 1, 0)]))
@@ -513,6 +527,7 @@ def tricorne(m, d):
         w = wd[i]
         rs.append([add(p, mul(side, w)), add(p, mul(upv, w * 0.45)), add(p, mul(side, -w)), add(p, mul(upv, -w * 0.3))])
     tube(m, rs, "accent", "plume", sh=[0.85] + [1.0] * (len(pp) - 1), cap1=d == 0)
+    m.var = 0
 
 
 def musket_local(d):

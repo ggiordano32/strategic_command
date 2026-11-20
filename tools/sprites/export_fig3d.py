@@ -367,20 +367,21 @@ def export_kit(uid, bay, out):
                 frames.append(row)
     lods = []
     for b in builds:
-        v, n, c, s, k, m = [], [], [], [], [], []
+        v, n, c, s, k, m, x = [], [], [], [], [], [], []
         for sname in slots:
             if sname not in b:
                 continue
-            for p, nr, mat, sh in b[sname].verts():
+            for p, nr, mat, sh, var in b[sname].verts():
                 cls = K.CLASS.get(mat, 0)
-                rgb = (1.0, 1.0, 1.0) if cls else K.COL[mat]
+                rgb = (1.0, 1.0, 1.0) if cls or mat in K.PAINT else K.COL[mat]
+                x.append(var)
                 v.extend([round(x, 4) for x in p])
                 n.extend([round(x, 3) for x in nr])
                 c.extend([round(x * sh, 3) for x in rgb])
                 s.append(slots.index(sname))
                 k.append(cls)
                 m.append(1 if mat in K.METAL else 0)
-        lods.append({"tris": len(s) // 3, "v": v, "n": n, "c": c, "s": s, "k": k, "m": m})
+        lods.append({"tris": len(s) // 3, "v": v, "n": n, "c": c, "s": s, "k": k, "m": m, "x": x})
     ymax = max(lods[0]["v"][2::3])
     meta = {"unit": uid, "bay": bay or "", "slots": slots, "lods": lods, "acts": acts, "frames": frames, "height": round(ymax, 3), "kit": 1}
     os.makedirs(out, exist_ok=True)

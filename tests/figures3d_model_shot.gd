@@ -119,6 +119,11 @@ func _run() -> void:
 			if k > 0:
 				var pc: Color = p3[k - 1]
 				c = Color(pc.r * c.r, pc.g * c.g, pc.b * c.b)
+			var paint := (int(l["x"][q]) % 4) if l.has("x") else 0
+			if paint == 1:
+				c = Color(0.33 * c.r, 0.2 * c.g, 0.11 * c.b)
+			elif paint == 2:
+				c = Color(0.93 * c.r, 0.7 * c.g, 0.52 * c.b)
 			c.a = float(l["m"][q])
 			cs[q0] = c
 		var arr := []

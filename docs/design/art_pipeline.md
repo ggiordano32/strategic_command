@@ -3187,4 +3187,8 @@ no hash, golden or pin moved; still behind `--soldiers=model` / `?soldiers=model
 - **Open.** Other units (the kit's parts are written to be reused: 43 foot sets share the rig; mounted men, engines and flags are their own work); the rammer as a part;
   blending between a fixed pick's frames (the firing and loading poses snap); per-man variety (hair, a hat's tilt); the figures' shadows (`--figures-shadow=1`, off); the
   ghost behind walls; an outline or a darker rim at the far tier (the cards' black line is what makes them pop at 15 px).
-
+- **Variety** (the owner: "Is there any way to add some variety to the models too? So the entire unit isn't identical?"). No second model: the kit marks vertices
+  (`CUSTOM0.w` = a paint a man's own tone replaces: 1 hair, 2 skin, exported white x shade; + 4 x a group only some men have: beard, moustache, plume; + 32 on the hat)
+  and `figures3d.gdshader` reads it with fractions of the man's index (view only, stable for a man through the battle): one of six hair colours and five skin tones, a beard on
+  half the men and a moustache on three in four, a plume on two in three, the hat turned up to 12 degrees and tipped back, forward or to a side, height 95 to 105 %, build 95 to
+  107 %, the faction's cloth faded or fresh (84 to 105 %). `fig_var` 0 switches it off. A missing group collapses to a point (no extra draw).

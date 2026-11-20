@@ -2,7 +2,7 @@ extends SceneTree
 ## Packs the 3D figures (tools/sprites/export_fig3d.py: <frames>/<unit>.json) into assets/figures3d/<pack>.res (the pattern of
 ## tools/battlekit/town3d_res.gd): ONE ArrayMesh holding a surface per unit and LOD, named "<unit>/near" and "<unit>/far", each vertex with
 ## position, face normal, COLOR (the part's fixed colour, white for the team classes), CUSTOM0 (x slot, y class 0 fixed / 1 primary /
-## 2 secondary / 3 accent, z metal), CUSTOM1 (the rest-space position again) and UV / UV2.x (the normal again: the card shader's `world_vertex_coords`
+## 2 secondary / 3 accent, z metal, w the kit's variety value), CUSTOM1 (the rest-space position again) and UV / UV2.x (the normal again: the card shader's `world_vertex_coords`
 ## leaves no model-space VERTEX / NORMAL), not indexed; and the metadata
 ##   units  unit -> {"lods": [surface, near to far] (two: near, far; three: near, mid, far; "near" / "mid" / "far" name them too), "tris": [a count each], "slots": n, "acts": PackedFloat32Array(2 variants x 12 actions x 4:
 ##          first row, count, fps, loop), "bay": the melee twin's key or "", "height": m, "tex": the unit's bone texture}
@@ -67,6 +67,7 @@ func _initialize() -> void:
 				cu[q0 * 4] = float((l["s"] as Array)[q])
 				cu[q0 * 4 + 1] = float((l["k"] as Array)[q])
 				cu[q0 * 4 + 2] = float((l["m"] as Array)[q])
+				cu[q0 * 4 + 3] = float((l["x"] as Array)[q]) if l.has("x") else 0.0   # (the variety value: fig3d_kit.py PAINT, V_*)
 				# (the card shader's rule: world_vertex_coords hands VERTEX and NORMAL in already transformed by the instance's buffer row, which
 				# here is the man's data, not a transform: the rest-space position rides in CUSTOM1, the normal in UV and UV2.x)
 				c1[q0 * 4] = v[q0].x

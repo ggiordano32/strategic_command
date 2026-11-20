@@ -26,6 +26,7 @@ uniform float fig_line = 0.42;
 uniform float fig_low = 0.8;
 uniform float fig_gain = 0.92;
 uniform float fig_sat = 1.22;
+uniform float fig_var = 1.0;    // 1: each man his own hair, skin, beard, plume, hat's set, height, build and wear (by his index); 0: all alike
 uniform float fig_blend = 1.0;  // 0: the card's whole frames; 1: blend the two frames an action cycles between
 uniform float alpha = 1.0;
 uniform float px_per_unit = 0.01;
@@ -41,10 +42,14 @@ uniform vec3 key_dir = vec3(-0.40, 0.77, -0.50);   // world, toward the light
 const float OB_SIN_REF = 0.7660444431;   // the stored lifts' 40 degrees (BoardView.OBLIQUE_SIN)
 const float DUEL_STRIKE = 2.0;
 const bool DUEL_GUARD_REST = true;
+// A man's own tones (the kit's PAINT vertices are white x their shade): the first of each is the kit's.
+const vec3 HAIR[6] = {vec3(0.33, 0.2, 0.11), vec3(0.14, 0.11, 0.1), vec3(0.45, 0.26, 0.13), vec3(0.66, 0.5, 0.28), vec3(0.52, 0.24, 0.12), vec3(0.6, 0.58, 0.55)};
+const vec3 SKIN[5] = {vec3(0.93, 0.7, 0.52), vec3(0.96, 0.76, 0.6), vec3(0.82, 0.58, 0.4), vec3(0.92, 0.62, 0.48), vec3(0.7, 0.48, 0.33)};
 
 varying vec3 v_albedo;
 varying vec4 v_tint;        // rgb added, a the keep factor
 varying float v_cls;
+varying float v_wear;       // the man's cloth, faded or fresh (a factor on the faction's colours)
 varying float v_metal;
 varying float v_pal;
 varying vec3 w_nrm;
@@ -113,6 +118,29 @@ void vertex() {
 	int variant = float(set) == fig_sets.y ? 1 : 0;
 	float kind = variant == 1 ? 3.0 : fig_kind;
 	v_albedo = COLOR.rgb;
+	// variety (fig3d_kit.py: CUSTOM0.w = paint + 4 x group + 32 on the hat), a few fractions of the man's index
+	float vw = floor(CUSTOM0.w + 0.5);
+	int vpaint = int(mod(vw, 4.0));
+	int vgrp = int(mod(floor(vw / 4.0), 8.0));
+	bool vhat = vw >= 32.0;
+	bool var_on = fig_var > 0.5;
+	float r1 = fract(idx * 0.7548777 + 0.31);
+	float r2 = fract(idx * 0.5698403 + 0.17);
+	float r3 = fract(idx * 0.4142136 + 0.53);
+	float r4 = fract(idx * 0.2360680 + 0.71);
+	float r5 = fract(idx * 0.8660254 + 0.07);
+	bool vgone = false;
+	v_wear = 1.0;
+	if (vpaint == 1) {
+		v_albedo *= HAIR[var_on ? int(r1 * 5.999) : 0];
+	} else if (vpaint == 2) {
+		v_albedo *= SKIN[var_on ? int(r2 * 4.999) : 0];
+	}
+	if (var_on) {
+		v_wear = mix(0.84, 1.05, r3);
+		// a beard on half the men, a moustache on three in four (always under a beard), a plume on two in three
+		vgone = (vgrp == 1 && r4 < 0.5) || (vgrp == 2 && r4 < 0.5 && r5 < 0.5) || (vgrp == 3 && r5 > 0.66);
+	}
 	v_cls = CUSTOM0.y;
 	v_metal = CUSTOM0.z;
 	v_pal = float(pal);
@@ -299,6 +327,22 @@ void vertex() {
 		SM m0 = slot_m(slot, row);
 		vec3 rest = CUSTOM1.xyz;       // (world_vertex_coords hands VERTEX and NORMAL in already placed by the buffer row: the rest-space
 		vec3 rnrm = vec3(UV, UV2.x);   // position and normal ride in CUSTOM1 and UV / UV2, tools/sprites/figures3d_res.gd)
+		if (vhat && var_on) {
+			// each man's hat sits his own way: turned a little, pushed back or pulled down, cocked to a side
+			vec3 hc = vec3(-0.01, 0.0, 1.76);
+			float ya = (r1 - 0.5) * 0.44;
+			float pa = (r3 - 0.5) * 0.2;
+			float ra = (r5 - 0.5) * 0.18;
+			vec3 q = rest - hc;
+			q = vec3(q.x * cos(ya) - q.y * sin(ya), q.x * sin(ya) + q.y * cos(ya), q.z);
+			q = vec3(q.x * cos(pa) + q.z * sin(pa), q.y, -q.x * sin(pa) + q.z * cos(pa));
+			q = vec3(q.x, q.y * cos(ra) - q.z * sin(ra), q.y * sin(ra) + q.z * cos(ra));
+			rest = hc + q;
+			vec3 qn = rnrm;
+			qn = vec3(qn.x * cos(ya) - qn.y * sin(ya), qn.x * sin(ya) + qn.y * cos(ya), qn.z);
+			qn = vec3(qn.x * cos(pa) + qn.z * sin(pa), qn.y, -qn.x * sin(pa) + qn.z * cos(pa));
+			rnrm = vec3(qn.x, qn.y * cos(ra) - qn.z * sin(ra), qn.y * sin(ra) + qn.z * cos(ra));
+		}
 		vec3 p = slot_apply(m0, rest);
 		vec3 nl = slot_rot(m0, rnrm);
 		if (fr2 >= 0.0) {
@@ -309,6 +353,14 @@ void vertex() {
 		// the model's frame (x forward, y left, z up) to the world's (x east, y up, z south: his left is -z), turned to his facing
 		float cs = cos(ang);
 		float sn = sin(ang);
+		if (var_on) {
+			// tall men and short, lean and stout (about his feet: the piece and the hat go with him)
+			p.z *= mix(0.95, 1.05, r2);
+			p.xy *= mix(0.95, 1.07, r4);
+		}
+		if (vgone) {
+			p = vec3(0.0, 0.0, 1.0);
+		}
 		vec3 g = vec3(p.x, p.z, -p.y);
 		vec3 gn = vec3(nl.x, nl.z, -nl.y);
 		vec3 wo = vec3(g.x * cs - g.z * sn, g.y, g.x * sn + g.z * cs);
@@ -344,7 +396,7 @@ void fragment() {
 	vec3 col = v_albedo;
 	int ci = int(v_cls + 0.5);
 	if (ci > 0) {
-		col = texelFetch(pal_tex, ivec2(ci - 1, int(v_pal + 0.5)), 0).rgb * v_albedo;   // (the vertex colour of a class part is its painted shade)
+		col = texelFetch(pal_tex, ivec2(ci - 1, int(v_pal + 0.5)), 0).rgb * v_albedo * v_wear;   // (the vertex colour of a class part is its painted shade)
 	}
 	col = col * v_tint.a + v_tint.rgb;
 	vec3 N = normalize(w_nrm);
