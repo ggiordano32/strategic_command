@@ -140,6 +140,8 @@ const O_NONE := 0
 const O_MOVE := 1
 const O_ATTACK := 2
 const O_WITHDRAW := 3
+const GATE_CLOSED := 1         # (BattleSim gate states)
+const GATE_BROKEN := 2
 const ORDER_MOVE := 1
 const ORDER_ATTACK := 2
 const ORDER_HALT := 3
@@ -193,6 +195,14 @@ const A_DETOUR := 11   # infantry going round a steep slope to a gentler approac
 const A_IDLE := 30     # line unit left idle by a mistake (M_IDLE) until IDLE_TICKS or attacked
 const A_RESV := 31     # Skilled: foot held in reserve behind the centre (SK_RESERVE)
 const A_WORKS := 32    # missile troops manning their camp's rampart (FW_CAMP)
+const A_CGATE := 44    # foot sent at a camp's gate to hack it (the camp assault: u_gtarget the gate)
+const A_CWAIT := 45    # foot and horse waiting outside the camp for a way in (the camp assault)
+const CG_HACK_UNITS := 2       # foot units at the assault gate at once (the nearest)
+const CG_WAIT_BACK := 22 * M   # the others wait this far outside it ...
+const CG_WAIT_STEP := 14 * M   # ... a row every this much further ...
+const CG_WAIT_LAT := 18 * M    # ... this far to either side of its line
+const CG_CAV_BACK := 55 * M    # horse wait this far out
+const CG_FACE_OFF := 3 * M     # a hacking unit standing farther than this from the gate's face is sent at it again
 ## A West army in the field (slice 2c; docs/AI.md 29): its melee foot and
 ## horse are the musket line's reserve. They do not charge a musket line
 ## that is free and shooting while the enemy still has melee of its own to
@@ -297,6 +307,8 @@ static func _army_think(sim, side: int) -> void:
 	if plan.is_empty():
 		return
 	Plays.army_think(sim, side, plan)  # (the play library, docs/AI.md 44: a play starts or is dropped)
+	if phase != P_DEPLOY and sim.cg_on != 0:
+		_camp_assault(sim, side)
 	if phase == P_DEPLOY and is_camp(sim, side):
 		_camp_deploy(sim, side)
 		sim.ai_phase[side] = P_ADVANCE
@@ -1111,6 +1123,8 @@ static func _unit_think(sim, u: int) -> void:
 				_mset(sim, u, AP.MU_X, 1)
 				_set_mode(sim, u, A_RESV)
 		mode = sim.u_ai[u]
+	if mode == A_CGATE or mode == A_CWAIT:
+		return  # (the camp assault: the army's think sends it and lets it go once there is a way in)
 	if mode == A_IDLE:
 		# Left idle (a mistake): until IDLE_TICKS have passed or it is attacked.
 		if sim.tick - sim.u_ai_t[u] < kn[AP.IDLE_TICKS] and sim.u_fighting[u] == 0 and sim.u_contact[u] == 0:
@@ -3549,6 +3563,8 @@ static func _nearest_enemy(sim, u: int, ready_only: bool) -> int:
 		var s: int = sim.u_state[o]
 		if s >= U_DESTROYED or (ready_only and s != U_READY):
 			continue
+		if _camp_cut(sim, u, o):
+			continue
 		if sim.shp_on != 0 and sim.is_ship(o):
 			continue  # (a hull on the water: nobody walks at her)
 		var d := _dist2(sim, u, o)
@@ -3563,7 +3579,8 @@ static func _nearest_not(sim, u: int, skip: int) -> int:
 	var best_d := 0
 	var side: int = sim.u_side[u]
 	for o in sim.n_units:
-		if o == skip or sim.u_side[o] == side or sim.u_state[o] != U_READY or sim.hidden_from(o, side):
+		if o == skip or sim.u_side[o] == side or sim.u_state[o] != U_READY or sim.hidden_from(o, side) \
+				or _camp_cut(sim, u, o):
 			continue
 		if sim.shp_on != 0 and sim.is_ship(o):
 			continue
@@ -3581,7 +3598,8 @@ static func _nearest(sim, u: int, cls: int, within: int) -> int:
 	var best_d := within * within
 	var side: int = sim.u_side[u]
 	for o in sim.n_units:
-		if sim.u_side[o] == side or sim.u_state[o] != U_READY or sim.u_cls[o] != cls or sim.hidden_from(o, side):
+		if sim.u_side[o] == side or sim.u_state[o] != U_READY or sim.u_cls[o] != cls or sim.hidden_from(o, side) \
+				or _camp_cut(sim, u, o):
 			continue
 		if sim.shp_on != 0 and sim.is_ship(o):
 			continue
@@ -3597,7 +3615,7 @@ static func _nearest_routing(sim, u: int, within: int) -> int:
 	var best_d := within * within
 	var side: int = sim.u_side[u]
 	for o in sim.n_units:
-		if sim.u_side[o] == side or sim.u_state[o] != U_ROUTING or sim.hidden_from(o, side):
+		if sim.u_side[o] == side or sim.u_state[o] != U_ROUTING or sim.hidden_from(o, side) or _camp_cut(sim, u, o):
 			continue
 		var d := _dist2(sim, u, o)
 		if d < best_d:
@@ -3651,10 +3669,18 @@ static func _bottom(sim, side: int) -> bool:
 	return n > 0 and sy / n > sim.field_h / M / 2
 
 
-## The gaps in the camp's front: [x, y] of each gap's middle (sim units).
+## The gaps in the camp's front: [x, y] of each gap's middle (sim units). A camp with gates (2026-11-20, sim.cg_on):
+## the gates facing the enemy, their middle on the palisade's line.
 static func camp_gaps(sim, side: int) -> Array:
-	var fr := _camp_front(sim, side)
 	var out: Array = []
+	if sim.cg_on != 0 and sim.cg_side == side:
+		var ff := 768 if _bottom(sim, side) else 256
+		for g in sim.n_gates:
+			if sim.g_dir[g] == ff:
+				out.append([sim.g_x[g], sim.g_y[g] - FM.sin_a(ff) * M / FM.TRIG_ONE])
+		out.sort_custom(func(a, b): return int(a[0]) < int(b[0]))
+		return out
+	var fr := _camp_front(sim, side)
 	for k in range(1, fr.size()):
 		var a: int = fr[k - 1]
 		var b: int = fr[k]
@@ -3676,6 +3702,8 @@ static func _camp_deploy(sim, side: int) -> void:
 	var lx: int = sim.q_x[fr[0]] - sim.q_len[fr[0]] / 2
 	var rx: int = sim.q_x[fr[fr.size() - 1]] + sim.q_len[fr[fr.size() - 1]] / 2
 	var gaps := camp_gaps(sim, side)
+	if not gaps.is_empty():
+		fy = int(gaps[0][1])  # (the front's line: at its gates)
 	var mis: Array[int] = []
 	var foot: Array[int] = []
 	var rest: Array[int] = []
@@ -3689,12 +3717,19 @@ static func _camp_deploy(sim, side: int) -> void:
 			foot.append(u)
 		else:
 			rest.append(u)
-	# Missile troops on the front rampart, two ranks, their front at its outer edge.
+	# Missile troops on the front rampart, two ranks, their front at its outer edge (a camp with gates: on the
+	# fighting walk behind the palisade, the inner half of the section under them).
 	for j in mis.size():
 		var u := mis[j]
 		var x := lx + (rx - lx) * (2 * j + 1) / (2 * mis.size())
 		var y := fy + dir * 3 * M / 2
-		if sim.works_at(x, fy, sim.EQ_COVER, side) < 0:
+		if sim.cg_on != 0:
+			var ly := _camp_line_at(sim, fr, x)
+			if ly == -1:
+				x += 8 * M  # (not in a gap)
+				ly = _camp_line_at(sim, fr, x)
+			y = (ly if ly != -1 else fy) - dir * M / 2
+		elif sim.works_at(x, fy, sim.EQ_COVER, side) < 0:
 			x += 8 * M  # (not in a gap)
 		var files := maxi(sim.u_alive[u] / 2, 4)
 		_move(sim, u, x, y, face, files * UT.stat(sim.u_type[u], "file_sp"), 0, 7)
@@ -3717,6 +3752,14 @@ static func _camp_deploy(sim, side: int) -> void:
 		var u := rest[j]
 		var x := cx + (j - (rest.size() - 1) / 2) * 35 * M
 		_move(sim, u, x, fy - dir * 70 * M, face, _width(sim, u), 0, 7)
+
+
+## The palisade's line (y) of the front section fr holding x, -1 none (a gate, a jog).
+static func _camp_line_at(sim, fr: Array, x: int) -> int:
+	for q in fr:
+		if absi(x - int(sim.q_x[q])) <= int(sim.q_len[q]) / 2 - 2 * M:
+			return sim.q_y[q]
+	return -1
 
 
 ## Hold the camp: within CAMP_HOLD and while under a third of the foot fights.
@@ -3833,6 +3876,131 @@ static func place_works(sim, side: int) -> void:
 		sim.q_state[q] = Q_FIXED
 		_count(sim, side, AP.C_WORKS)
 
+
+
+# ------------------------------------------------------- the camp assault ---
+# (docs/AI.md "The camp assault", 2026-11-20) A fortified camp with gates
+# (sim.cg_on: its palisade stops both sides, its gates open for its own).
+# Nobody goes for an enemy across the palisade while there is no way
+# through it (_camp_cut): the camp's foot and horse stay in (they fight at
+# a breach, its missile troops shoot from the walk), the attackers do not
+# stand against the palisade. The attacking army (_camp_assault, every army
+# think) picks a gate (ai_gate: the nearest to its foot, kept until it
+# falls) and sends its CG_HACK_UNITS nearest foot units at it (the gate
+# order: to its face, they hack it); the rest of its foot and its horse
+# wait outside in rows behind it (A_CWAIT), its missile troops shoot as in
+# the field. Once a gate is broken or a section burnt down every waiting
+# unit attacks: the paths take them through the way in, in column, and they
+# open out inside.
+
+## Unit u does not go for enemy o: o is across the camp's palisade and there is no way through it (melee units;
+## missile troops and batteries shoot over it).
+static func _camp_cut(sim, u: int, o: int) -> bool:
+	if sim.cg_on == 0 or sim.u_cls[u] == UT.CLS_MISSILE or sim.u_cls[u] == UT.CLS_ART:
+		return false
+	if sim.camp_in_unit(u) == sim.camp_in_unit(o):
+		return false
+	return not sim.camp_breach()
+
+
+## The attacking side's camp assault (every army think while the enemy holds a camp with gates).
+static func _camp_assault(sim, side: int) -> void:
+	if sim.cg_side == side or sim.cg_side < 0:
+		return
+	var open: bool = sim.camp_breach()
+	var foot: Array[int] = []
+	var cav: Array[int] = []
+	var shot: Array[int] = []
+	var sx := 0
+	var sy := 0
+	for u in sim.n_units:
+		if sim.u_side[u] != side or sim.u_state[u] != U_READY or sim.u_hand[u] >= 0 or is_char(sim, u) \
+				or is_wagon(sim, u) or sim.u_order[u] == O_WITHDRAW:
+			continue
+		var m: int = sim.u_ai[u]
+		if open:
+			if m == A_CGATE or m == A_CWAIT:
+				_set_mode(sim, u, A_HOLD if sim.u_cls[u] == UT.CLS_CAV else A_ATTACK)
+			continue
+		if m == A_RETIRE or sim.camp_in_unit(u):
+			continue  # (in already: it fights as it is)
+		if _is_foot(sim, u):
+			foot.append(u)
+			sx += sim.u_ax[u] / M
+			sy += sim.u_ay[u] / M
+		elif sim.u_cls[u] == UT.CLS_CAV:
+			cav.append(u)
+		elif sim.u_cls[u] == UT.CLS_MISSILE and UT.stat(sim.u_type[u], "crew") == 0 and m != A_WORKS:
+			shot.append(u)
+	if open:
+		return
+	var hack := 0
+	if foot.is_empty():
+		# (No foot to hack: shooters go at the gate with their hatchets and bayonets, the rest shoot; the strongest in
+		# hand to hand first: men x weapon damage.)
+		shot.sort_custom(func(a, b):
+			var wa: int = sim.u_alive[a] * UT.stat(sim.u_type[a], "damage")
+			var wb: int = sim.u_alive[b] * UT.stat(sim.u_type[b], "damage")
+			return wa > wb or (wa == wb and a < b))
+		for k in mini(shot.size(), CG_HACK_UNITS):
+			foot.append(shot[k])
+			sx += sim.u_ax[shot[k]] / M
+			sy += sim.u_ay[shot[k]] / M
+		hack = 1
+	if foot.is_empty() and cav.is_empty():
+		return
+	var g: int = sim.ai_gate[side]
+	if g < 0 or g >= sim.n_gates or sim.g_state[g] == GATE_BROKEN:
+		g = -1
+		var bd := 0
+		var cx: int = sx / maxi(foot.size(), 1) * M if not foot.is_empty() else sim.field_w / 2
+		var cy: int = sy / maxi(foot.size(), 1) * M if not foot.is_empty() else (sim.field_h if side == 0 else 0)
+		for k in sim.n_gates:
+			var d := _d(sim.g_ox[k] - cx, sim.g_oy[k] - cy)
+			# (A gate that faces away from the foot is the way round the camp: twice what it lies behind.)
+			var dot: int = (FM.cos_a(sim.g_dir[k]) * (cx - sim.g_ox[k]) + FM.sin_a(sim.g_dir[k]) * (cy - sim.g_oy[k])) / FM.TRIG_ONE
+			if dot < 0:
+				d -= 2 * dot
+			if g < 0 or d < bd:
+				g = k
+				bd = d
+		sim.ai_gate[side] = g
+	if g < 0:
+		return
+	var oc := FM.cos_a(sim.g_dir[g])
+	var os := FM.sin_a(sim.g_dir[g])
+	var face: int = (sim.g_dir[g] + 512) & FM.ANGLE_MASK
+	foot.sort_custom(func(a, b):
+		var da := _d(sim.u_ax[a] - sim.g_ox[g], sim.u_ay[a] - sim.g_oy[g])
+		var db := _d(sim.u_ax[b] - sim.g_ox[g], sim.u_ay[b] - sim.g_oy[g])
+		return da < db or (da == db and a < b))
+	for k in foot.size():
+		var u := foot[k]
+		if k < CG_HACK_UNITS:
+			# (Again when it is not on its way there and stands off the gate's face: its move was given up in a crowd.)
+			var gf: Vector3i = sim.gate_front(g, side)
+			var off: bool = sim.u_order[u] == O_NONE and _d(sim.u_ax[u] - gf.x, sim.u_ay[u] - gf.y) > CG_FACE_OFF
+			if sim.g_state[g] != GATE_CLOSED:
+				# (Standing open for the camp's own men: to its face; it is shut as they come, and they hack it there.)
+				_move(sim, u, gf.x, gf.y, gf.z, _width(sim, u), 0, 26)
+			elif off or not (sim.u_gtarget[u] == g and (sim.u_order[u] == O_MOVE or sim.u_order[u] == O_NONE)):
+				_order(sim, u, {"type": ORDER_ATTACK, "gate": g, "run": 0, "ground": 1, "hack": hack}, 26)
+			_set_mode(sim, u, A_CGATE)
+			continue
+		var j := k - CG_HACK_UNITS
+		var back := CG_WAIT_BACK + CG_WAIT_STEP * (j / 2)
+		var lat := CG_WAIT_LAT * (1 if j % 2 == 0 else -1)
+		var x := clampi(sim.g_ox[g] + (oc * back - os * lat) / FM.TRIG_ONE, 4 * M, sim.field_w - 4 * M)
+		var y := clampi(sim.g_oy[g] + (os * back + oc * lat) / FM.TRIG_ONE, 4 * M, sim.field_h - 4 * M)
+		_move(sim, u, x, y, face, _width(sim, u), 0, 27)
+		_set_mode(sim, u, A_CWAIT)
+	for k in cav.size():
+		var u := cav[k]
+		var lat2 := CG_WAIT_LAT * 2 * (1 if k % 2 == 0 else -1) * (1 + k / 2)
+		var x2 := clampi(sim.g_ox[g] + (oc * CG_CAV_BACK - os * lat2) / FM.TRIG_ONE, 4 * M, sim.field_w - 4 * M)
+		var y2 := clampi(sim.g_oy[g] + (os * CG_CAV_BACK + oc * lat2) / FM.TRIG_ONE, 4 * M, sim.field_h - 4 * M)
+		_move(sim, u, x2, y2, face, _width(sim, u), 0, 28)
+		_set_mode(sim, u, A_CWAIT)
 
 
 # --------------------------------------------------------- river crossings ---

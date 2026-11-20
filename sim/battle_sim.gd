@@ -879,6 +879,18 @@ const EQ_COVER: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0, 12, 0, 0]
 ## ... and % of their range more at men not on it (half walls 2-3's
 ## WALL_RANGE_PCT; walls 1 gives none, a rampart is a fighting platform).
 const EQ_RANGE: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0]
+## The camp's gates (2026-11-20): a timber gate the gap's width, field carpentry (static vars: tuning probes set them).
+static var CG_HP := 800              # its hit points (a walls-1 town gate: MapGen.GATE_HP[1] 1800)
+static var CG_HACK_PCT := 7           # % of (damage - CG_ARMOUR) a man hacking it takes off a swing (a West palisade gate: 5 of damage - 20)
+static var CG_ARMOUR := 10            # taken off each blow (a town gate: GATE_ARMOUR 20)
+const CG_OWN_R := 9 * M               # its side's men this near its middle ...
+const CG_FOE_R := 18 * M              # ... and no enemy man this near: it stands open for them
+const CG_EVERY := 5                   # ticks between the gatekeeper's looks
+const CG_REACH_MORE := 2 * M          # men this much further out than GATE_REACH hack a camp gate (its palisade is thin)
+const CG_NODE_OUT := 8 * M            # path nodes this far outside the palisade's line (beyond the ditch) ...
+const CG_NODE_IN := 6 * M             # ... and this far inside (behind the fighting walk)
+const CG_NODE_STEP := 24 * M          # ... every this much along it
+const CG_SEC := 1 << 20               # a path node's gate tag CG_SEC + q: section q's pair (open once it burnt down)
 const FW_HACKERS := 12           # men at a piece who hack at it at most ...
 const FW_HACK_STILL := M / 32    # ... standing in it (moved less than this in the tick)
 const Q_GROUND := 0              # lying where it was put down
@@ -2024,7 +2036,7 @@ var stat_impact_blocked: int = 0   # charge impacts taken on a formed front's sh
 ## [12] holds of high ground, [13] missile / artillery slots moved onto a
 ## rise, [14] deployments shifted to higher ground.
 var stat_ai := PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 ## Per-competency AI counters, side * AIProfile.N_COUNTERS + AIProfile.C_*
 ## (docs/AI.md 6: flank hits, pull-outs, units saved, spear responses,
 ## missiles caught, ammunition left at rout ...). Not hashed, never read by
@@ -2186,6 +2198,26 @@ var stat_fw_knock: int = 0          # charging riders thrown at them
 var stat_fw_hack: int = 0           # hit points hacked off stakes
 var stat_fw_cover: int = 0          # missiles stopped by a rampart's cover
 var stat_fw_climb: int = 0          # man-ticks climbing a rampart
+## The fortified camp's palisade and gates (2026-11-20; section "the camp's gates" after the field works;
+## docs/design/siege_and_towns.md "The camp's gates and trace (as built, 2026-11-20)"): on a field map with a
+## camp the obstacle grid carries the palisade (MapGen.C_PALI) and its gates are the g_* gates (C_GATE + g).
+var cg_on: int = 0                  # the field map's gates are a fortified camp's (static)
+var cg_side: int = -1               # ... whose side (static)
+var cg_closed: int = 0              # its trace goes round (1) or is open at the back by the map's edge (static)
+var cg_trace := PackedInt32Array()  # the trace's vertices, x, y interleaved in order (sim units; static)
+var cw_cell := PackedInt32Array()   # per 2 m cell: the rampart section (piece + 1) whose palisade it is, 0 none (static)
+var cg_q0: int = 0                  # the camp's rampart sections are pieces cg_q0 .. cg_q1 - 1 (static)
+var cg_q1: int = 0
+var _cg_src: Array = []             # setup scratch: the camp's gate and trace entries (Scenarios.camp) ...
+var _cg_range := Vector2i.ZERO      # ... and where its pieces are in _field_works's list
+var _ps: int = -1                   # scratch: the side a path is planned for (a camp's gates are open to its own side)
+const CG_OWN_KEY := 1 << 20         # a distance table's cache key for the camp's own side (its gates open)
+var _cin := PackedByteArray()       # scratch: per unit, its middle inside the camp's trace (1), as of tick _cin_t
+var _cin_t: int = -1
+var stat_cg_open: int = 0           # camp gates opened for their side (not hashed)
+var stat_cg_shut: int = 0           # ... shut again
+var stat_cg_burnt: int = 0          # palisade sections burnt down
+var stat_cg_tofront: int = 0        # paths sent to a camp gate's face (no way in)
 var stat_refill_shots: int = 0      # missiles and shots drawn from wagons
 var stat_forage: int = 0            # missiles made foraging
 var stat_horses_down: int = 0       # wagon horses shot down
@@ -5421,35 +5453,7 @@ func _setup_map(f: Dictionary) -> void:
 			if k0 != MapGen.C_OPEN and k0 != MapGen.C_DITCH and k0 != MapGen.C_WATER and not MapGen.is_land(k0):
 				obs_hi = 1
 				break
-		oc_w = (ob_w + 7) >> 3
-		oc_h = (ob_h + 7) >> 3
-		obs_c.resize(oc_w * oc_h)
-		obs_c.fill(0)
-		for j in ob_h:
-			var row := j * ob_w
-			var crow := (j >> 3) * oc_w
-			for i in ob_w:
-				if obs[row + i] != MapGen.C_OPEN:
-					obs_c[crow + (i >> 3)] = 1
-		obs_sat.resize((oc_w + 1) * (oc_h + 1))
-		obs_sat.fill(0)
-		for j in oc_h:
-			var acc := 0
-			for i in oc_w:
-				acc += obs_c[j * oc_w + i]
-				obs_sat[(j + 1) * (oc_w + 1) + i + 1] = obs_sat[j * (oc_w + 1) + i + 1] + acc
-		obs_cd.resize(oc_w * oc_h)
-		obs_cd.fill(0)
-		for j in oc_h:
-			for i in oc_w:
-				if obs_c[j * oc_w + i] == 0:
-					continue
-				for dj in range(-1, 2):
-					for di in range(-1, 2):
-						var jj := j + dj
-						var ii := i + di
-						if jj >= 0 and ii >= 0 and jj < oc_h and ii < oc_w:
-							obs_cd[jj * oc_w + ii] = 1
+		_obs_derive()
 	land_only = 1 if obs_on != 0 and obs_hi == 0 and city_on == 0 and riv_on == 0 else 0
 	land_sat = PackedInt32Array()
 	ls_w = 0
@@ -5633,6 +5637,41 @@ func _setup_map(f: Dictionary) -> void:
 			if ws_x0.size() > 0:
 				ctx.update(ws_x0.to_byte_array())
 		map_hash = ctx.finish().decode_u32(0)
+
+
+## The coarse grids derived from obs (16 m cells with any obstacle, their
+## summed-area table, the cells next to one): setup, and again once a
+## fortified camp's palisade is on the grid.
+func _obs_derive() -> void:
+	oc_w = (ob_w + 7) >> 3
+	oc_h = (ob_h + 7) >> 3
+	obs_c.resize(oc_w * oc_h)
+	obs_c.fill(0)
+	for j in ob_h:
+		var row := j * ob_w
+		var crow := (j >> 3) * oc_w
+		for i in ob_w:
+			if obs[row + i] != MapGen.C_OPEN:
+				obs_c[crow + (i >> 3)] = 1
+	obs_sat.resize((oc_w + 1) * (oc_h + 1))
+	obs_sat.fill(0)
+	for j in oc_h:
+		var acc := 0
+		for i in oc_w:
+			acc += obs_c[j * oc_w + i]
+			obs_sat[(j + 1) * (oc_w + 1) + i + 1] = obs_sat[j * (oc_w + 1) + i + 1] + acc
+	obs_cd.resize(oc_w * oc_h)
+	obs_cd.fill(0)
+	for j in oc_h:
+		for i in oc_w:
+			if obs_c[j * oc_w + i] == 0:
+				continue
+			for dj in range(-1, 2):
+				for di in range(-1, 2):
+					var jj := j + dj
+					var ii := i + di
+					if jj >= 0 and ii >= 0 and jj < oc_h and ii < oc_w:
+						obs_cd[jj * oc_w + ii] = 1
 
 
 ## Passability from the static cells and the gates' states.
@@ -6167,7 +6206,9 @@ func _obs_top(x: int, y: int) -> int:
 	if k == MapGen.C_TOWER:
 		return wall_h + 4 * M
 	if MapGen.is_gate(k):
-		return wall_h + M if g_state[k - MapGen.C_GATE] == GATE_CLOSED else 0
+		return wall_h + M if g_state[k - MapGen.C_GATE] == GATE_CLOSED and cg_on == 0 else 0
+	if k == MapGen.C_PALI:
+		return 0  # (a camp's palisade: shots go over it, as before)
 	return wall_h + WALL_PARAPET
 
 
@@ -6189,7 +6230,9 @@ func _cell_top(c: int, k: int) -> int:
 	if k == MapGen.C_TOWER:
 		return wall_h + 4 * M
 	if MapGen.is_gate(k):
-		return wall_h + M if g_state[k - MapGen.C_GATE] == GATE_CLOSED else 0
+		return wall_h + M if g_state[k - MapGen.C_GATE] == GATE_CLOSED and cg_on == 0 else 0
+	if k == MapGen.C_PALI:
+		return 0
 	return wall_h + WALL_PARAPET
 
 
@@ -6602,6 +6645,12 @@ func _ground_mask(u: int) -> int:
 ## Street graph node usable now (a closed gate's node is not).
 func _node_open(k: int) -> bool:
 	var g := ng_gate[k]
+	if g >= CG_SEC:
+		return q_state[g - CG_SEC] != Q_FIXED  # (a camp section's pair: through it once it burnt down)
+	if g >= 0 and cg_on != 0:
+		# (A camp gate: its side's paths go through whatever its state, the gatekeeper opens it as they come; the
+		# enemy's only once it is broken.)
+		return _ps == cg_side or g_state[g] == GATE_BROKEN
 	if g <= -2:
 		var w := -2 - g
 		if w >= ws_state.size():
@@ -6764,15 +6813,16 @@ func _dist_table(dst: int, force: bool = false) -> PackedInt32Array:
 		_dist_cache = {}
 		_dist_epoch = nav_epoch
 		_dist_have = PackedInt32Array()
-	if _dist_cache.has(dst):
-		return _dist_cache[dst]
+	var key := dst | (CG_OWN_KEY if cg_on != 0 and _ps == cg_side else 0)  # (a camp: its side's tables apart)
+	if _dist_cache.has(key):
+		return _dist_cache[key]
 	if not force:
 		if _dist_new >= DIST_PER_TICK:
 			return PackedInt32Array()
 		_dist_new += 1
-	_dist_have.append(dst)
+	_dist_have.append(key)
 	var dist := _dijkstra(dst)
-	_dist_cache[dst] = dist
+	_dist_cache[key] = dist
 	return dist
 
 
@@ -6831,6 +6881,7 @@ func _dijkstra(dst: int) -> PackedInt32Array:
 ## clear, else over the street graph (entry node near the anchor, exit node
 ## near the goal, the cheapest pair), shortcut where the line is clear.
 func _plan_path(u: int, gx: int, gy: int) -> void:
+	_ps = u_side[u]
 	var ax := u_ax[u]
 	var ay := u_ay[u]
 	var gm := _ground_mask(u)
@@ -6895,6 +6946,16 @@ func _plan_path(u: int, gx: int, gy: int) -> void:
 				bb = b
 				bi = di
 	if ba < 0:
+		if cg_on != 0 and u_side[u] != cg_side and camp_in(gx, gy) and not camp_in(ax, ay):
+			# A camp with no way in for the enemy: to the face of its gate nearest the unit (it hacks it there,
+			# _update_gates), as a town's "no way in: moving to the gate".
+			var cgt := _cg_gate_near(ax, ay)
+			if cgt >= 0:
+				var gf := gate_front(cgt, u_side[u])
+				pth_x[base] = gf.x
+				pth_y[base] = gf.y
+				stat_cg_tofront += 1
+				return
 		_rt_plan(u, gx, gy, gm)
 		return  # no way round (every gate shut): straight on
 	var dtb: PackedInt32Array = tables[bi]
@@ -7428,6 +7489,7 @@ func _rt_point(u: int, gx: int, gy: int) -> Vector2i:
 ## zones, the way round them (_rt_graph / _rt_grid) replaces it when cheaper and at most _rt_pct % longer (when the
 ## plain way goes through an enemy's box: any way round at most twice that longer). u_rtd marks a way round.
 func _rt_plan(u: int, gx: int, gy: int, gm: int) -> void:
+	_ps = u_side[u]
 	var pct := _rt_pct(u)
 	if pct <= 0 or ((gm & NAV_WATER) != 0 and amph_on != 0):
 		return
@@ -10101,7 +10163,7 @@ func gate_face(g: int) -> Vector2i:
 ## Where a unit stands to hack at gate g (outside for attackers, inside for
 ## defenders), facing it.
 func gate_front(g: int, side: int) -> Vector3i:
-	var sgn := 1 if side != city_def else -1
+	var sgn := 1 if side != gate_owner() else -1
 	var d := wall_t / 2 + M + M / 4
 	var c := FM.cos_a(g_dir[g])
 	var s := FM.sin_a(g_dir[g])
@@ -10132,11 +10194,19 @@ func _gate_hit(p: int, dmg: int) -> bool:
 ## gate); each takes off (damage - GATE_ARMOUR) x GATE_HACK_PCT% per swing.
 func _update_gates() -> void:
 	var hack_pct: int = GATE_HACK_PALISADE if city_timber != 0 else GATE_HACK_BY_WALLS[city_walls]
+	var gdef := city_def
+	var gwalls := city_walls
+	if cg_on != 0:
+		# A camp's gates (field carpentry): their own rate; its side defends them; foot at the face hack whatever
+		# their order (the palisade stops a march past), beasts batter as at a walls-1 gate.
+		hack_pct = CG_HACK_PCT
+		gdef = cg_side
+		gwalls = 1
 	for g in n_gates:
 		if g_state[g] != GATE_CLOSED:
 			continue
 		var reach_x := g_hw[g] * M + M
-		var reach_y := wall_t / 2 + GATE_REACH
+		var reach_y := wall_t / 2 + GATE_REACH + (CG_REACH_MORE if cg_on != 0 else 0)
 		var men := 0
 		var dmg := 0
 		var gx := g_x[g]
@@ -10146,23 +10216,24 @@ func _update_gates() -> void:
 			_siege_gate(g)  # (amphibious units landed inside unbar it as ladder men do)
 			if g_state[g] != GATE_CLOSED:
 				continue
-		if not gate_hackable(self, g):
+		if cg_on == 0 and not gate_hackable(self, g):
 			continue  # bound with iron: swords do nothing (a ram or artillery)
 		for u in n_units:
-			if u_side[u] == city_def or u_state[u] != U_READY or u_alive[u] <= 0:
+			if u_side[u] == gdef or u_state[u] != U_READY or u_alive[u] <= 0:
 				continue
 			var cl := u_cls[u]
-			if cl != UT.CLS_INF and cl != UT.CLS_PIKE and t_gate_w[u_otype[u]] < city_walls:
-				continue  # (foot hack; beasts batter the gates of low walls)
-			if u_order[u] == O_MOVE and u_gtarget[u] != g:
+			if cl != UT.CLS_INF and cl != UT.CLS_PIKE and t_gate_w[u_otype[u]] < gwalls \
+					and not (cg_on != 0 and cl == UT.CLS_MISSILE and u_gtarget[u] == g and t_crew[u_otype[u]] == 0):
+				continue  # (foot hack; beasts batter the gates of low walls; at a camp's gate shooters sent at it too)
+			if u_order[u] == O_MOVE and u_gtarget[u] != g and cg_on == 0:
 				continue
 			if u_maxx[u] < gx - r or u_minx[u] > gx + r or u_maxy[u] < gy - r or u_miny[u] > gy + r:
 				continue
 			var ty := u_otype[u]
 			if sg_on != 0 and u_carry[u] >= 0:
 				continue  # carrying: no hacking (the ram works the gate itself: _siege_gate)
-			var rate := maxi(t_damage[ty] - GATE_ARMOUR, 2) * hack_pct / maxi(t_cooldown[ty], 1)
-			if cl != UT.CLS_INF and cl != UT.CLS_PIKE:
+			var rate := maxi(t_damage[ty] - (CG_ARMOUR if cg_on != 0 else GATE_ARMOUR), 2) * hack_pct / maxi(t_cooldown[ty], 1)
+			if cl != UT.CLS_INF and cl != UT.CLS_PIKE and cl != UT.CLS_MISSILE:
 				rate = rate * t_gate_pct[ty] / 100
 				stat_beast_gate += 1
 			var base := u_slot_base[u]
@@ -10523,6 +10594,8 @@ func _rout_gate(u: int, wx: int = -1, wy: int = -1) -> int:
 ## The gates open now (bit g).
 func _gates_open() -> int:
 	var m := 0
+	if cg_on != 0:
+		return (1 << n_gates) - 1  # (a camp's gates open for its side's routers: the gatekeeper)
 	for g in n_gates:
 		if g_state[g] != GATE_CLOSED:
 			m |= 1 << g
@@ -12334,7 +12407,7 @@ static func _order_rule(sim, u: int, d: Dictionary, o: Dictionary) -> void:
 		if gt >= 0:
 			# At a gate: batteries shoot it, foot go to its face and hack at
 			# it; nobody else can (and only the attackers).
-			if sim.city_on == 0 or gt >= sim.n_gates or sim.u_side[u] == sim.city_def \
+			if (sim.city_on == 0 and sim.cg_on == 0) or gt >= sim.n_gates or sim.u_side[u] == sim.gate_owner() \
 					or sim.g_state[gt] != GATE_CLOSED:
 				return
 			if art:
@@ -12360,7 +12433,9 @@ static func _order_rule(sim, u: int, d: Dictionary, o: Dictionary) -> void:
 				d["gtarget"] = gt
 				d["run"] = 1 if int(o.get("run", 0)) != 0 else 0
 				return
-			if c == UT.CLS_MISSILE and carry < 0 and wallu == 0 and not mb:
+			# (A camp's gate: shooters sent with "hack" go to its face and hack it with their hatchets and bayonets.)
+			var chack: bool = sim.cg_on != 0 and c == UT.CLS_MISSILE and int(o.get("hack", 0)) != 0 and UT.stat(ty, "crew") == 0
+			if c == UT.CLS_MISSILE and carry < 0 and wallu == 0 and not mb and not chack:
 				# Missile troops shoot at it from where they stand (fire
 				# missiles set it alight; others glance off).
 				d["order"] = O_NONE
@@ -12377,7 +12452,7 @@ static func _order_rule(sim, u: int, d: Dictionary, o: Dictionary) -> void:
 				gfp = sim.gate_front(gt, sim.city_def)  # over the wall by ladders: its inside, to unbar it
 				if c == UT.CLS_CAV or c == UT.CLS_ART:
 					return
-			elif carry < 0 and not mb and (c != UT.CLS_INF and c != UT.CLS_PIKE and UT.stat(ty, "gate_walls") < sim.city_walls \
+			elif carry < 0 and not mb and not chack and (c != UT.CLS_INF and c != UT.CLS_PIKE and UT.stat(ty, "gate_walls") < sim.city_walls \
 					or not gate_hackable(sim, gt)):
 				return  # (only foot hack, beasts batter low walls' gates, and only at a gate swords can break)
 			d["order"] = O_MOVE
@@ -13107,6 +13182,8 @@ func step() -> void:
 		_update_wet()
 	if n_eq > 0:
 		_update_equip()
+	if cg_on != 0 and tick % CG_EVERY == 0:
+		_camp_gates()
 	if n_gates > 0:
 		_update_gates()
 	if mb_on != 0:
@@ -14784,6 +14861,7 @@ func _stuck_tick(u: int, want: bool) -> void:
 ## foot is a ground move and is released) nor a routing unit (it does not
 ## count).
 func _stuck_release(u: int, k: int) -> void:
+	_ps = u_side[u]
 	var st := u_stair[u]
 	if u_wall[u] > 0 or st == 1 or st == 3 or st == ST_LADDER:
 		return
@@ -14843,6 +14921,7 @@ func _stuck_release(u: int, k: int) -> void:
 ## place or comes within VIA_FAR of it. Checked once a second a man (i
 ## staggered); hashed per man and unit. Returns where he walks to now.
 func _via_goal(u: int, i: int, x: int, y: int, gx: int, gy: int, far: int = VIA_FAR) -> Vector2i:
+	_ps = u_side[u]
 	if ng_x.is_empty():
 		return Vector2i(gx, gy)
 	var v := s_via[i]
@@ -14895,6 +14974,7 @@ func _via_goal(u: int, i: int, x: int, y: int, gx: int, gy: int, far: int = VIA_
 ## Man i (a straggler, _via_goal) making for node k: on to it, or once
 ## there to the next node down the distance table of his unit's node.
 func _via_on(u: int, i: int, x: int, y: int, k: int, gx: int, gy: int) -> Vector2i:
+	_ps = u_side[u]
 	if FM.approx_len(ng_x[k] - x, ng_y[k] - y) > VIA_REACH:
 		return Vector2i(ng_x[k], ng_y[k])
 	var dst := _via_dst(u, _ground_mask(u))
@@ -14925,6 +15005,7 @@ func _via_on(u: int, i: int, x: int, y: int, k: int, gx: int, gy: int) -> Vector
 ## nearest its anchor with a clear line to it, found again once the anchor
 ## is VIA_FAR off it (or every 5 s). -1 none.
 func _via_dst(u: int, gm: int) -> int:
+	_ps = u_side[u]
 	var g := u_gnode[u] - 1
 	if g >= 0 and (tick + u) % 50 != 0 and FM.approx_len(ng_x[g] - u_ax[u], ng_y[g] - u_ay[u]) <= VIA_FAR:
 		return g
@@ -18793,6 +18874,8 @@ func _eq_wreck(q: int) -> void:
 	q_hp[q] = 0
 	q_burn[q] = 0
 	_wagon_lost(q)
+	if cg_on != 0:
+		_camp_open(q)
 
 
 ## Burning things, once a tick: each loses FIRE_CHIP per mille of its full
@@ -21521,7 +21604,7 @@ static func char_refusal(sim, o: Dictionary) -> String:
 					return ""
 			return "the engines are wrecked"
 		if gt >= 0:
-			if sim.city_on == 0 or gt >= sim.n_gates or sim.u_side[u] == sim.city_def:
+			if (sim.city_on == 0 and sim.cg_on == 0) or gt >= sim.n_gates or sim.u_side[u] == sim.gate_owner():
 				return "not an enemy gate"
 			if sim.g_state[gt] != GATE_CLOSED:
 				return "the gate is open"
@@ -22502,8 +22585,8 @@ func _cover_cell(k: int) -> int:
 		return COV_ROCK
 	if k == MapGen.C_BUILDING:
 		return COV_HOUSE  # (a town's houses too since phase C3: street fighting from cover)
-	if city_on != 0:
-		return COV_NONE
+	if city_on != 0 or cg_on != 0:
+		return COV_NONE  # (a camp's gates: its rampart's own cover, EQ_COVER)
 	if k == MapGen.C_WALL or k == MapGen.C_TOWER or k == MapGen.C_WALK or MapGen.is_gate(k):
 		return COV_WALL
 	return COV_NONE
@@ -22623,7 +22706,7 @@ func _cover_unit(u: int) -> void:
 				if ck == MapGen.C_ROCK or ck == MapGen.C_CLIFF or ck == MapGen.C_BUILDING:
 					got = true
 					break
-				if not town and (ck == MapGen.C_WALL or ck == MapGen.C_TOWER or ck == MapGen.C_WALK \
+				if not town and cg_on == 0 and (ck == MapGen.C_WALL or ck == MapGen.C_TOWER or ck == MapGen.C_WALK \
 						or (ck >= MapGen.C_GATE and ck < MapGen.C_ROCK)):
 					got = true
 					break
@@ -23452,7 +23535,8 @@ const _SNAP_SKIP := {"_lofc_w": true, "_nn_key": true, "_nn_head": true, "_nn_li
 	"ob_timber": true, "ob_adj0": true, "ob_adj": true,
 	"harb": true, "quay": true, "a_body": true, "a_bp0": true, "a_up": true, "_aroot": true, "_aroot_ep": true, "aw_x": true, "aw_y": true,
 	"aw_e0": true, "aw_to": true, "aw_w": true, "_adist": true, "_adist_ep": true,
-	"bld_g": true, "_tr_c": true, "_tr_wood": true, "clr_g": true, "clr_b": true, "cb_k": true, "cb_g": true, "cb_l": true, "cl_sat": true, "cl_sw": true, "cl_on": true, "cl_w": true, "cl_h": true}
+	"bld_g": true, "_tr_c": true, "_tr_wood": true, "clr_g": true, "clr_b": true, "cb_k": true, "cb_g": true, "cb_l": true, "cl_sat": true, "cl_sw": true, "cl_on": true, "cl_w": true, "cl_h": true,
+	"cw_cell": true, "cg_trace": true, "_ps": true, "_cin": true, "_cin_t": true}
 const _SNAP_MAGIC := 0x31534353  # "SCS1"
 
 
@@ -24005,6 +24089,7 @@ func restore(blob: PackedByteArray) -> bool:
 	for k in d:
 		set(k, d[k])
 	_destr_restore()  # (the fallen pieces' rubble on the static cells)
+	_camp_restore()  # (a camp's burnt sections' cells)
 	if t_wx != wx_t:
 		_load_types()  # (the type tables carry another weather than the snapshot's: re-derived)
 		_wx_tables()
@@ -24016,7 +24101,8 @@ func restore(blob: PackedByteArray) -> bool:
 	_dist_cache = {}
 	if _dist_epoch == nav_epoch:
 		for dst in _dist_have:
-			_dist_cache[dst] = _dijkstra(dst)
+			_ps = cg_side if (dst & CG_OWN_KEY) != 0 else -1
+			_dist_cache[dst] = _dijkstra(dst & (CG_OWN_KEY - 1))
 	_xf_restore()
 	_lofc_w = 0
 	return true
@@ -25128,6 +25214,21 @@ func _setup_equip(sc: Dictionary, units: Array, sst: Dictionary = {}) -> void:
 		q_seen[q] = (1 << q_side[q]) if EQ_HIDE[q_kind[q]] != 0 else 3
 		if EQ_H[q_kind[q]] != 0:
 			fwh_on = 1
+	# The camp's palisade and gates on the obstacle grid (its sections: the fortified scenario's rampart pieces).
+	var cgl: Array = []
+	var cgt: Array = []
+	for e in _cg_src:
+		if int(e[0]) == Scenarios.CAMP_GATE:
+			cgl.append([int(e[2]), int(e[3]), int(e[4]), int(e[5])])
+		else:
+			cgt = e
+	_cg_src = []
+	var cq0 := q0
+	var cq1 := q0
+	if not cgt.is_empty():
+		cq0 = q0 + _cg_range.x
+		cq1 = q0 + _cg_range.y
+	_camp_setup(cgl, cgt, cq0, cq1)
 	# Mantlets (any map): last, standing before their units.
 	mt_on = 1 if not mts.is_empty() else 0
 	var qm := q0 + fws.size()
@@ -25465,6 +25566,8 @@ static func climb_per(sim, q: int) -> int:
 ## or more); walls-2/3 gates are bound with iron and yield only to a ram or
 ## artillery, so foot are never sent at them (nobody hacks at a wall).
 static func gate_hackable(sim, _g: int) -> bool:
+	if sim.cg_on != 0:
+		return true  # (a camp's gate: field carpentry, CG_HACK_PCT)
 	return (GATE_HACK_PALISADE if sim.city_timber != 0 else GATE_HACK_BY_WALLS[sim.city_walls]) >= 5
 
 
@@ -25939,8 +26042,9 @@ func _siege_gate(g: int) -> void:
 	var gy := g_y[g]
 	var r := wall_t + MapGen.GATE_HW * M + RAM_REACH + 4 * M
 	var inside := 0
+	var gdef := gate_owner()
 	for u in n_units:
-		if u_side[u] == city_def or u_state[u] != U_READY or u_alive[u] <= 0:
+		if u_side[u] == gdef or u_state[u] != U_READY or u_alive[u] <= 0:
 			continue
 		var ram := sg_on != 0 and carries_ram(u)
 		if not ram and u_lq[u] < 0 and not (amph_on != 0 and t_amph[u_otype[u]] != 0):
@@ -26072,12 +26176,23 @@ func _field_works(sc: Dictionary, units: Array) -> Array:
 	if city_on != 0:
 		return out
 	var lst: Array = (sc.get("field_works", []) as Array).duplicate()
+	_cg_src = []
+	var ncw := lst.size()
 	if sc.has("fortified"):
 		var fs := int(sc["fortified"])
 		if fs == 0 or fs == 1:
-			lst.append_array(Scenarios.camp(units, field_w / M, field_h / M, fs, riv))
-	for e in lst:
+			lst.append_array(Scenarios.camp(units, field_w / M, field_h / M, fs, riv, seed_value))
+	_cg_range = Vector2i(0, 0)
+	for ei in lst.size():
+		var e: Array = lst[ei]
 		var k := int(e[0])
+		if k == Scenarios.CAMP_GATE or k == Scenarios.CAMP_TRACE:
+			_cg_src.append(e)  # (the camp's gates and trace: _camp_setup)
+			continue
+		if ei == ncw:
+			_cg_range.x = out.size()
+		if ei >= ncw:
+			_cg_range.y = out.size() + 1
 		var s := int(e[1])
 		if k <= 0 or k >= EQ_FW.size() or EQ_FW[k] == 0 or s < 0 or s > 1:
 			continue
@@ -26349,6 +26464,580 @@ func _fw_near(q: int, x: int, y: int, r: int) -> bool:
 	var f := absi((dx * c + dy * s) / FM.TRIG_ONE)
 	var l := absi((dy * c - dx * s) / FM.TRIG_ONE)
 	return f <= (EQ_FW_DEPTH[q_kind[q]] >> 1) + r and l <= (q_len[q] >> 1) + r
+
+
+# ------------------------------------------------------ the camp's gates ---
+# docs/design/siege_and_towns.md "The camp's gates and trace (as built,
+# 2026-11-20)"; the owner: "There are also no doors on the forts, it's just
+# walls all around that can be walked through slowly?". A fortified camp
+# (scenario "fortified", Scenarios.camp) is laid on the obstacle grid as a
+# palisaded town's wall is: the outer 2 m of each rampart section is
+# palisade (MapGen.C_PALI: nobody passes, shots go over it as before; the
+# inner 2 m is the fighting walk, its height and cover as before), each sally
+# gap a timber gate (the g_* gates, cells C_GATE + g). A plain map gets the
+# grid for it. The town's gate rules apply (hit points, enemy foot hacking at
+# its face, fire, artillery and the gate-attack order) with the camp's
+# numbers (CG_HP, CG_HACK_PCT). The gatekeeper (_camp_gates) opens a gate
+# while its side's men are at it and no enemy is near, and shuts it again;
+# paths take a camp gate's node whatever its state (its own side goes
+# through, the enemy's lead to its face, where they hack). A section burnt
+# down is wrecked (_eq_wreck): its palisade cells open (a gap) and the path
+# nodes through it (CG_SEC + q) with them. Everything here is static but
+# the gates' state (hashed with the map's: g_hp, g_state, g_burn) and the
+# sections' (q_state); restore() opens the burnt sections' cells again.
+
+## Lay the fortified camp on the obstacle grid (setup, after the field
+## works): `gl` its gates [x_m, y_m, facing (outward), width_m] (their
+## middle on the trace's line), `tr` its trace (Scenarios.CAMP_TRACE's
+## entry), its rampart sections pieces q0 .. q1 - 1.
+func _camp_setup(gl: Array, trace: Array, q0: int, q1: int) -> void:
+	cg_on = 0
+	cg_side = -1
+	cg_closed = 0
+	cg_trace = PackedInt32Array()
+	cw_cell = PackedInt32Array()
+	cg_q0 = q0
+	cg_q1 = q1
+	if city_on != 0 or trace.size() < 7:
+		return
+	cg_on = 1
+	cg_side = int(trace[1])
+	cg_closed = int(trace[2])
+	for k in range(3, trace.size()):
+		cg_trace.append(int(trace[k]) * M)
+	if obs_on == 0:
+		# A plain map: an empty grid for the camp.
+		ob_w = field_w / (2 * M)
+		ob_h = field_h / (2 * M)
+		obs = PackedByteArray()
+		obs.resize(ob_w * ob_h)
+		obs.fill(MapGen.C_OPEN)
+		nav = PackedByteArray()
+		nav.resize(ob_w * ob_h)
+		obs_on = 1
+		if map_on == 0:
+			map_on = 1
+			veg = PackedByteArray()
+			veg.resize(maxi(veg_w * veg_h, 0))
+			veg.fill(0)
+	# (Routers find the gates by the exit fields, as among walls.)
+	land_only = 0
+	land_sat = PackedInt32Array()
+	ls_w = 0
+	ls_h = 0
+	wall_t = 2 * M  # (the palisade's thickness: the gates' reach and faces)
+	cw_cell.resize(ob_w * ob_h)
+	cw_cell.fill(0)
+	var gline := PackedInt32Array()  # per gate: its middle on the line (x, y)
+	for gd in gl:
+		var face := int(gd[2]) & FM.ANGLE_MASK
+		var c := FM.cos_a(face)
+		var s := FM.sin_a(face)
+		var lx := int(gd[0]) * M
+		var ly := int(gd[1]) * M
+		gline.append(lx)
+		gline.append(ly)
+		g_x.append(lx + c * M / FM.TRIG_ONE)  # (the middle of the palisade: 1 m out from the line)
+		g_y.append(ly + s * M / FM.TRIG_ONE)
+		g_dir.append(face)
+		g_ox.append(lx + c * CG_NODE_OUT / FM.TRIG_ONE)
+		g_oy.append(ly + s * CG_NODE_OUT / FM.TRIG_ONE)
+		g_ix.append(lx - c * CG_NODE_IN / FM.TRIG_ONE)
+		g_iy.append(ly - s * CG_NODE_IN / FM.TRIG_ONE)
+		g_hp0.append(CG_HP * 100)
+		g_hp.append(CG_HP * 100)
+		g_state.append(GATE_CLOSED)
+		g_hit_t.append(-1000)
+		g_hw.append(maxi(int(gd[3]) / 2, 1))
+		g_cit.append(0)
+		g_bb.append(ob_w)
+		g_bb.append(ob_h)
+		g_bb.append(-1)
+		g_bb.append(-1)
+	n_gates = g_x.size()
+	# The palisade along each edge of the trace (2 m out from its line; round
+	# a convex corner 2 m further), the gates' cells where they stand.
+	var nv := cg_trace.size() / 2
+	var o := _cg_orient()
+	var ne := nv if cg_closed != 0 else nv - 1
+	for e in ne:
+		var a := e
+		var b := (e + 1) % nv
+		var ax := cg_trace[a * 2]
+		var ay := cg_trace[a * 2 + 1]
+		var bx := cg_trace[b * 2]
+		var by := cg_trace[b * 2 + 1]
+		var dx := signi(bx - ax)
+		var dy := signi(by - ay)
+		if (dx == 0) == (dy == 0):
+			continue  # (a point, or not along an axis)
+		var nx := o * dy
+		var ny := -o * dx
+		var ea := 2 * M if _cg_convex(a, o) else 0
+		var eb := 2 * M if _cg_convex(b, o) else 0
+		var x0 := mini(ax - dx * ea, bx + dx * eb)
+		var x1 := maxi(ax - dx * ea, bx + dx * eb)
+		var y0 := mini(ay - dy * ea, by + dy * eb)
+		var y1 := maxi(ay - dy * ea, by + dy * eb)
+		if dx == 0:
+			x0 = mini(ax, ax + nx * 2 * M)
+			x1 = maxi(ax, ax + nx * 2 * M)
+		else:
+			y0 = mini(ay, ay + ny * 2 * M)
+			y1 = maxi(ay, ay + ny * 2 * M)
+		var face := _cg_face(nx, ny)
+		var i0 := maxi(_cg_cell_from(x0), 0)
+		var i1 := mini(_cg_cell_from(x1), ob_w)
+		var j0 := maxi(_cg_cell_from(y0), 0)
+		var j1 := mini(_cg_cell_from(y1), ob_h)
+		for j in range(j0, j1):
+			for i in range(i0, i1):
+				var cell := j * ob_w + i
+				if obs[cell] != MapGen.C_OPEN:
+					continue
+				var cx := i * 2 * M + M
+				var cy := j * 2 * M + M
+				var t := cx if dx != 0 else cy
+				var gate := -1
+				for g in n_gates:
+					var on_line := gline[g * 2 + 1] == ay if dx != 0 else gline[g * 2] == ax
+					var gt := gline[g * 2] if dx != 0 else gline[g * 2 + 1]
+					if on_line and absi(t - gt) < g_hw[g] * M and g_dir[g] == face:
+						gate = g
+						break
+				if gate >= 0:
+					obs[cell] = MapGen.C_GATE + gate
+					var bb := gate * 4
+					g_bb[bb] = mini(g_bb[bb], i)
+					g_bb[bb + 1] = mini(g_bb[bb + 1], j)
+					g_bb[bb + 2] = maxi(g_bb[bb + 2], i)
+					g_bb[bb + 3] = maxi(g_bb[bb + 3], j)
+					continue
+				obs[cell] = MapGen.C_PALI
+				cw_cell[cell] = _cg_section(ax, ay, dx, face, clampi(t, mini(ax, bx) if dx != 0 else mini(ay, by),
+					maxi(ax, bx) if dx != 0 else maxi(ay, by))) + 1
+	for g in n_gates:
+		var bb := g * 4
+		if g_bb[bb + 2] < 0:
+			# (No cells: the gate's own middle.)
+			g_bb[bb] = clampi(g_x[g] >> 11, 0, ob_w - 1)
+			g_bb[bb + 1] = clampi(g_y[g] >> 11, 0, ob_h - 1)
+			g_bb[bb + 2] = g_bb[bb]
+			g_bb[bb + 3] = g_bb[bb + 1]
+	_rebuild_nav()
+	_obs_derive()
+	g_unbar.resize(n_gates)
+	g_unbar.fill(0)
+	g_burn.resize(n_gates)
+	g_burn.fill(0)
+	_camp_graph()
+
+
+## The first 2 m cell whose middle is at or past v (sim units).
+static func _cg_cell_from(v: int) -> int:
+	return (v - M + 2 * M - 1) >> 11 if v > M else 0
+
+
+## The trace's turn: 1 when the outside is on the left of travel with y down (a camp at the bottom), else -1.
+func _cg_orient() -> int:
+	var nv := cg_trace.size() / 2
+	var area := 0
+	for k in nv:
+		var k2 := (k + 1) % nv
+		area += (cg_trace[k * 2] / M) * (cg_trace[k2 * 2 + 1] / M) - (cg_trace[k2 * 2] / M) * (cg_trace[k * 2 + 1] / M)
+	return 1 if area >= 0 else -1
+
+
+## Vertex k of the trace is a convex corner (o: _cg_orient; an open trace's ends are not).
+func _cg_convex(k: int, o: int) -> bool:
+	var nv := cg_trace.size() / 2
+	if cg_closed == 0 and (k == 0 or k == nv - 1):
+		return false
+	var kp := (k + nv - 1) % nv
+	var kn := (k + 1) % nv
+	var cr := signi(cg_trace[k * 2] - cg_trace[kp * 2]) * signi(cg_trace[kn * 2 + 1] - cg_trace[k * 2 + 1]) \
+		- signi(cg_trace[k * 2 + 1] - cg_trace[kp * 2 + 1]) * signi(cg_trace[kn * 2] - cg_trace[k * 2])
+	return cr * o > 0
+
+
+static func _cg_face(nx: int, ny: int) -> int:
+	if nx > 0:
+		return 0
+	if nx < 0:
+		return 512
+	return 256 if ny > 0 else 768
+
+
+## The camp's rampart section on the edge through (ax, ay) along x (dx != 0) or y, facing `face`, nearest t along it.
+func _cg_section(ax: int, ay: int, dx: int, face: int, t: int) -> int:
+	var best := cg_q0
+	var bd := 1 << 40
+	for q in range(cg_q0, cg_q1):
+		if q_kind[q] != EQ_RAMPART or q_face[q] != face:
+			continue
+		if (dx != 0 and q_y[q] != ay) or (dx == 0 and q_x[q] != ax):
+			continue
+		var m := q_x[q] if dx != 0 else q_y[q]
+		var d := maxi(absi(t - m) - q_len[q] / 2, 0)
+		if d < bd:
+			bd = d
+			best = q
+	return best
+
+
+## The camp's path nodes and edges, added to the map's own graph (if any): each
+## gate's outside, gate and inside nodes (the gate's node tagged g), a ring of
+## nodes outside the palisade and one inside every CG_NODE_STEP and at the
+## corners, a pair through each section (tagged CG_SEC + q: shut while it
+## stands); the map's edges that cross the palisade dropped.
+func _camp_graph() -> void:
+	var nx := PackedInt32Array()
+	var ny := PackedInt32Array()
+	var ng := PackedInt32Array()
+	var old_n := ng_x.size()
+	for k in old_n:
+		nx.append(ng_x[k] / M)
+		ny.append(ng_y[k] / M)
+		ng.append(ng_gate[k])
+	var forced: Array = []
+	for g in n_gates:
+		var a := _cg_node(nx, ny, ng, g_ox[g] / M, g_oy[g] / M, -1)
+		var b := _cg_node(nx, ny, ng, g_x[g] / M, g_y[g] / M, g)
+		var c := _cg_node(nx, ny, ng, g_ix[g] / M, g_iy[g] / M, -1)
+		if a >= 0 and b >= 0:
+			forced.append([a, b])
+		if b >= 0 and c >= 0:
+			forced.append([b, c])
+	for q in range(cg_q0, cg_q1):
+		if q_kind[q] != EQ_RAMPART:
+			continue
+		var c := FM.cos_a(q_face[q])
+		var s := FM.sin_a(q_face[q])
+		var ox := (q_x[q] + c * CG_NODE_OUT / FM.TRIG_ONE) / M
+		var oy := (q_y[q] + s * CG_NODE_OUT / FM.TRIG_ONE) / M
+		var ix := (q_x[q] - c * CG_NODE_IN / FM.TRIG_ONE) / M
+		var iy := (q_y[q] - s * CG_NODE_IN / FM.TRIG_ONE) / M
+		if _cg_open_m(ox, oy) and _cg_open_m(ix, iy) and q_len[q] >= 6 * M:
+			var a := nx.size()
+			nx.append(ox)
+			ny.append(oy)
+			ng.append(CG_SEC + q)
+			nx.append(ix)
+			ny.append(iy)
+			ng.append(CG_SEC + q)
+			forced.append([a, a + 1])
+	# The rings: along each edge, outside and inside; round each corner.
+	var nv := cg_trace.size() / 2
+	var o := _cg_orient()
+	var ne := nv if cg_closed != 0 else nv - 1
+	for e in ne:
+		var a := e
+		var b := (e + 1) % nv
+		var ax := cg_trace[a * 2]
+		var ay := cg_trace[a * 2 + 1]
+		var bx := cg_trace[b * 2]
+		var by := cg_trace[b * 2 + 1]
+		var dx := signi(bx - ax)
+		var dy := signi(by - ay)
+		var enx := o * dy
+		var eny := -o * dx
+		var ln := absi(bx - ax) + absi(by - ay)
+		var steps := maxi((ln + CG_NODE_STEP - 1) / CG_NODE_STEP, 1)
+		for k in range(0, steps + 1):
+			var px := ax + dx * ln * k / steps
+			var py := ay + dy * ln * k / steps
+			if k == 0 or k == steps:
+				# (A corner: the outside of a convex one, the inside of a concave one, off both lines.)
+				var kk := a if k == 0 else b
+				var kp := (kk + nv - 1) % nv
+				var kn := (kk + 1) % nv
+				if cg_closed == 0 and (kk == 0 or kk == nv - 1):
+					continue
+				var mx := o * signi(cg_trace[kn * 2 + 1] - cg_trace[kk * 2 + 1]) + o * signi(cg_trace[kk * 2 + 1] - cg_trace[kp * 2 + 1])
+				var my := -o * signi(cg_trace[kn * 2] - cg_trace[kk * 2]) - o * signi(cg_trace[kk * 2] - cg_trace[kp * 2])
+				var dd := CG_NODE_OUT if _cg_convex(kk, o) else -CG_NODE_IN
+				_cg_node(nx, ny, ng, (px + mx * dd) / M, (py + my * dd) / M, -1)
+				continue
+			_cg_node(nx, ny, ng, (px + enx * CG_NODE_OUT) / M, (py + eny * CG_NODE_OUT) / M, -1)
+			_cg_node(nx, ny, ng, (px - enx * CG_NODE_IN) / M, (py - eny * CG_NODE_IN) / M, -1)
+	# Edges: the map's own that keep clear of the camp, then each new node to
+	# every node near it over a clear 3 m line (a gate's cells for its own
+	# node), and the forced ones.
+	var nn := nx.size()
+	var adj: Array = []
+	for k in nn:
+		adj.append([])
+	for k in old_n:
+		for e in range(ng_e0[k], ng_e0[k + 1]):
+			var to := ng_to[e]
+			if not _cg_crosses(nx[k], ny[k], nx[to], ny[to]):
+				(adj[k] as Array).append([to, ng_w[e]])
+	# (Buckets of EDGE_MAX metres.)
+	var bw := (field_w / M) / MapGen.EDGE_MAX + 1
+	var bh := (field_h / M) / MapGen.EDGE_MAX + 1
+	var buck: Array = []
+	buck.resize(bw * bh)
+	for k in bw * bh:
+		buck[k] = []
+	for k in nn:
+		var bi := clampi(nx[k] / MapGen.EDGE_MAX, 0, bw - 1) + clampi(ny[k] / MapGen.EDGE_MAX, 0, bh - 1) * bw
+		(buck[bi] as Array).append(k)
+	for a in range(old_n, nn):
+		var ci := clampi(nx[a] / MapGen.EDGE_MAX, 0, bw - 1)
+		var cj := clampi(ny[a] / MapGen.EDGE_MAX, 0, bh - 1)
+		for bj in range(maxi(cj - 1, 0), mini(cj + 2, bh)):
+			for bi in range(maxi(ci - 1, 0), mini(ci + 2, bw)):
+				for b in buck[bj * bw + bi]:
+					if b >= a and b >= old_n:
+						continue  # (each new pair once: from the later node)
+					var ddx := nx[b] - nx[a]
+					var ddy := ny[b] - ny[a]
+					var l2 := ddx * ddx + ddy * ddy
+					if l2 > MapGen.EDGE_MAX * MapGen.EDGE_MAX or l2 == 0:
+						continue
+					# (A clear 3 m line over the passable cells as they stand, the gates shut: a gate's node is joined to its
+					# outside and inside points only, by the forced edges; fords and bridges as the map's own graph.)
+					if not _los_fat(nx[a] * M, ny[a] * M, nx[b] * M, ny[b] * M, MapGen.NAV_GROUND):
+						continue
+					var w := FM.isqrt(l2 * 64)
+					(adj[a] as Array).append([b, w])
+					(adj[b] as Array).append([a, w])
+	for fe in forced:
+		var a: int = fe[0]
+		var b: int = fe[1]
+		var linked := false
+		for x in adj[a]:
+			if int(x[0]) == b:
+				linked = true
+				break
+		if linked or a == b:
+			continue
+		var ddx := nx[b] - nx[a]
+		var ddy := ny[b] - ny[a]
+		var w := FM.isqrt((ddx * ddx + ddy * ddy) * 64)
+		(adj[a] as Array).append([b, w])
+		(adj[b] as Array).append([a, w])
+	ng_x = PackedInt32Array()
+	ng_y = PackedInt32Array()
+	ng_e0 = PackedInt32Array()
+	ng_to = PackedInt32Array()
+	ng_w = PackedInt32Array()
+	for k in nn:
+		ng_x.append(nx[k] * M)
+		ng_y.append(ny[k] * M)
+		ng_e0.append(ng_to.size())
+		for x in adj[k]:
+			ng_to.append(int(x[0]))
+			ng_w.append(int(x[1]))
+	ng_e0.append(ng_to.size())
+	ng_gate = ng
+	_nn_key = -1
+	_dist_cache = {}
+	_dist_epoch = -1
+	_dist_have = PackedInt32Array()
+
+
+## A path node at (x, y) (m) for the camp: a gate's (tag g) always, else on open ground on the field and none within
+## 4 m (that one is used). Its index, -1 none.
+func _cg_node(nx: PackedInt32Array, ny: PackedInt32Array, ng: PackedInt32Array, x: int, y: int, tag: int) -> int:
+	if tag < 0:
+		if not _cg_open_m(x, y):
+			return -1
+		for q in nx.size():
+			if absi(nx[q] - x) < 4 and absi(ny[q] - y) < 4 and (ng[q] < 0 or ng[q] >= n_gates and ng[q] < CG_SEC):
+				return q
+	nx.append(x)
+	ny.append(y)
+	ng.append(tag)
+	return nx.size() - 1
+
+
+## (x, y) (m) is open ground on the field, 4 m from its edges.
+func _cg_open_m(x: int, y: int) -> bool:
+	if x < 4 or y < 4 or x > field_w / M - 4 or y > field_h / M - 4:
+		return false
+	return obs[mini(y / 2, ob_h - 1) * ob_w + mini(x / 2, ob_w - 1)] == MapGen.C_OPEN
+
+
+## The 3 m line (m) from (ax, ay) to (bx, by) crosses the camp's palisade or one of its gates.
+func _cg_crosses(ax: int, ay: int, bx: int, by: int) -> bool:
+	var dx := bx - ax
+	var dy := by - ay
+	var l := maxi(FM.isqrt(dx * dx + dy * dy), 1)
+	var ox := -dy * 150 / l
+	var oy := dx * 150 / l
+	for q in l + 1:
+		var x := ax * 100 + dx * 100 * q / l
+		var y := ay * 100 + dy * 100 * q / l
+		for s in 3:
+			var sx := x + ox * (s - 1)
+			var sy := y + oy * (s - 1)
+			if sx < 0 or sy < 0:
+				continue
+			var i := sx / 200
+			var j := sy / 200
+			if i >= ob_w or j >= ob_h:
+				continue
+			var k := obs[j * ob_w + i]
+			if k == MapGen.C_PALI or MapGen.is_gate(k):
+				return true
+	return false
+
+
+## The gatekeeper (every CG_EVERY ticks): a camp gate that is not broken stands
+## open while its side's men (any, routers too) are within CG_OWN_R of its
+## middle and no enemy man is within CG_FOE_R, else it is shut (not on men in
+## the gateway). Gates in index order, units in index order.
+func _camp_gates() -> void:
+	for g in n_gates:
+		if g_state[g] == GATE_BROKEN:
+			continue
+		var gx := g_x[g]
+		var gy := g_y[g]
+		var own := false
+		var foe := false
+		for u in n_units:
+			if u_alive[u] <= 0 or u_state[u] >= U_DESTROYED:
+				continue
+			var mine := u_side[u] == cg_side
+			if mine and own:
+				continue
+			var r := CG_OWN_R if mine else CG_FOE_R
+			if u_maxx[u] < gx - r or u_minx[u] > gx + r or u_maxy[u] < gy - r or u_miny[u] > gy + r:
+				continue
+			var base := u_slot_base[u]
+			for s in u_alive[u]:
+				var i := slot_soldier[base + s]
+				if state[i] < S_DEAD and absi(pos_x[i] - gx) <= r and absi(pos_y[i] - gy) <= r \
+						and FM.approx_len(pos_x[i] - gx, pos_y[i] - gy) <= r:
+					if mine:
+						own = true
+					else:
+						foe = true
+					break
+			if foe:
+				break
+		var want := GATE_OPEN if own and not foe else GATE_CLOSED
+		if want == g_state[g] or (want == GATE_CLOSED and gate_busy(g)):
+			continue
+		g_state[g] = want
+		if want == GATE_OPEN:
+			stat_cg_open += 1
+		else:
+			stat_cg_shut += 1
+		_cg_cells(g)
+
+
+## Camp gate g opened or shut by the gatekeeper: its cells' passability (paths
+## do not change: a camp gate's node is open whatever its state).
+func _cg_cells(g: int) -> void:
+	var b := g * 4
+	for j in range(g_bb[b + 1], g_bb[b + 3] + 1):
+		for i in range(g_bb[b], g_bb[b + 2] + 1):
+			var c := j * ob_w + i
+			if obs[c] == MapGen.C_GATE + g:
+				nav[c] = _nav_of(obs[c])
+
+
+## Rampart section q of the camp is gone (burnt down): its palisade cells open,
+## paths are planned again (its pair of nodes opens), routers' exit fields too.
+func _camp_open(q: int) -> void:
+	if cg_on == 0 or q < cg_q0 or q >= cg_q1 or cw_cell.is_empty():
+		return
+	for c in cw_cell.size():
+		if cw_cell[c] == q + 1 and obs[c] == MapGen.C_PALI:
+			obs[c] = MapGen.C_OPEN
+			nav[c] = _nav_of(MapGen.C_OPEN)
+	stat_cg_burnt += 1
+	nav_epoch += 1
+	_xf_restart()
+
+
+## restore(): the burnt sections' cells open again (obs is not in snapshots).
+func _camp_restore() -> void:
+	if cg_on == 0 or cw_cell.is_empty():
+		return
+	for c in cw_cell.size():
+		var q := cw_cell[c] - 1
+		if q >= 0 and q_state[q] != Q_FIXED and obs[c] == MapGen.C_PALI:
+			obs[c] = MapGen.C_OPEN
+
+
+## (x, y) lies inside the camp's trace (an open trace closed along its back); false without a camp. Integers, the
+## vertical edges' crossings to the right.
+func camp_in(x: int, y: int) -> bool:
+	if cg_on == 0:
+		return false
+	var nv := cg_trace.size() / 2
+	var inside := false
+	for k in nv:
+		var k2 := (k + 1) % nv
+		var ax := cg_trace[k * 2]
+		var ay := cg_trace[k * 2 + 1]
+		var by := cg_trace[k2 * 2 + 1]
+		if ax != cg_trace[k2 * 2] or ay == by:
+			continue
+		if ax > x and ((ay <= y and y < by) or (by <= y and y < ay)):
+			inside = not inside
+	return inside
+
+
+## Unit u's middle lies inside the camp (computed for every unit once a tick, on first ask; a pure function of the
+## units' middles).
+func camp_in_unit(u: int) -> bool:
+	if cg_on == 0:
+		return false
+	if _cin_t != tick or _cin.size() != n_units:
+		_cin_t = tick
+		_cin.resize(n_units)
+		for o in n_units:
+			_cin[o] = 1 if camp_in(u_cx[o], u_cy[o]) else 0
+	return _cin[u] != 0
+
+
+## The camp's shut gate whose outside point is nearest (x, y), -1 none.
+func _cg_gate_near(x: int, y: int) -> int:
+	var best := -1
+	var bd := 0
+	for g in n_gates:
+		if g_state[g] == GATE_BROKEN:
+			continue
+		var d := FM.approx_len(g_ox[g] - x, g_oy[g] - y)
+		if best < 0 or d < bd:
+			best = g
+			bd = d
+	return best
+
+
+## The camp has a way in for the enemy: a gate broken or a section burnt down.
+func camp_breach() -> bool:
+	if cg_on == 0:
+		return false
+	for g in n_gates:
+		if g_state[g] == GATE_BROKEN:
+			return true
+	for q in range(cg_q0, cg_q1):
+		if q_kind[q] == EQ_RAMPART and q_state[q] != Q_FIXED:
+			return true
+	return false
+
+
+## The side whose gates these are: a town's defenders, a camp's side (-1 none).
+func gate_owner() -> int:
+	return city_def if city_on != 0 else (cg_side if cg_on != 0 else -1)
+
+
+## View: camp gate g's state for drawing: 0 shut, 1 open (its side passing), 2 broken (hacked, burnt or battered);
+## -1 not a camp gate.
+func camp_gate_state(g: int) -> int:
+	if cg_on == 0 or g < 0 or g >= n_gates:
+		return -1
+	return 2 if g_state[g] == GATE_BROKEN else (1 if g_state[g] == GATE_OPEN else 0)
+
+
+## View: the camp's rampart section q stands (its palisade blocks), false once burnt down (or not the camp's).
+func camp_section_stands(q: int) -> bool:
+	return cg_on != 0 and q >= cg_q0 and q < cg_q1 and q_kind[q] == EQ_RAMPART and q_state[q] == Q_FIXED
 
 
 # --------------------------------------------------------------- mantlets ---

@@ -5499,3 +5499,31 @@ The rules are `docs/design/sea.md` "Sea battles: boarding together, the dead zon
   (brigantines under the guns too): 0 / 0 / 0. `DECK_BREAK_ATT` 30 instead of 45: 1 / 0 / 0. Both: 0 / 0 / 0. Raking x1 for every
   shot: 1 / 0 / 0. Men killed per round-shot hit halved: 4 / 0 / 0. Both of the last: 0 / 0 / 0. The wall is the approach (crews
   shot down and parties arriving one by one) and the galleons boarding the hurt brigantines themselves, not the 45 % rule.
+
+## 91. The camp assault (as built, 2026-11-20)
+
+A fortified camp now has a palisade that stops both sides and gates (docs/design/siege_and_towns.md "The camp's
+gates and trace"); `sim/battle_ai.gd` section "the camp assault", every level, no knob. **Targets:** no melee unit
+(missile troops and batteries shoot over the palisade) goes for an enemy across it while there is no way through
+(`_camp_cut` in `_nearest_enemy`, `_nearest_not`, `_nearest`, `_nearest_routing`): the camp's foot and horse stay in
+and fight at a breach, the attackers do not stand against the palisade. **Defenders** (`_camp_deploy`, as section
+22): missile troops on the front sections' fighting walk (behind the palisade's line, the section under them), foot
+just inside the front gates (`camp_gaps`: the gates facing the enemy), the rest behind; the gatekeeper opens a gate
+for their own men while no enemy is near it, so they sally through it while the field in front of it is clear.
+**Attackers** (`_camp_assault`, every army think while the enemy holds a camp with gates): the assault gate
+(`ai_gate`, the gate nearest the foot's middle, one that faces away from it counted twice as far as it lies behind,
+kept until it falls), the `CG_HACK_UNITS` 2 nearest foot units sent
+at it (the gate order: to its face, they hack it; a gate standing open for the defenders: a move to its face, it
+shuts as they come; sent again when its move was given up off the face, `CG_FACE_OFF` 3 m; mode `A_CGATE` 44), every
+other foot unit and the horse waiting
+in rows outside it (`CG_WAIT_BACK` 22 m, a row every `CG_WAIT_STEP` 14 m, `CG_WAIT_LAT` 18 m either side; horse
+`CG_CAV_BACK` 55 m; mode `A_CWAIT` 45); an army with no foot sends its two strongest shooters (men x damage) to hack
+with "hack". Missile troops skirmish as in the field. Once a gate is broken or a section burnt down every waiting
+unit attacks (A_ATTACK, horse A_HOLD): the paths take them through the way in, in column, and they open out inside.
+Seen in the probes (`tests/unit_probe.gd --scene=camp --camp-trace=N`, `tests/camp_gate_probe.gd --sc=big
+--pic=...`): the hacking column at the front gate, the rest in two files behind it out of the gate's mouth, the
+defenders' archers on the walk shooting the hackers; the first gate down after a median of 2.5 to 4 minutes from the
+start, then the waiting units file in through it. Balance and the stalemate count: siege_and_towns.md. Gaps: one gate at a
+time; no fire or guns on the gate on purpose; the defenders do not sally to clear the hackers (no way out past
+enemies at the gate: the gatekeeper keeps it shut); after a breach the attackers' shooters never go in, so an army
+whose melee foot is spent at the gate draws (the native pair).

@@ -40,6 +40,27 @@ const CAMP_GAP := 10
 const CAMP_DEPTH := 4
 const CAMP_EDGE := 12
 const CAMP_SECTION := 20  # palisade sections at most this long (one burnt down opens a gap)
+## The camp's trace and gates (2026-11-20, docs/design/siege_and_towns.md "The camp's gates and trace (as built,
+## 2026-11-20)"; the owner: "There are also no doors on the forts ... I want the fort to look more lived in ... not
+## just be a perfect empty rectangle"): every sally gap holds a gate (camp() entries of kind CAMP_GATE: [CAMP_GATE,
+## side, x_m, y_m, facing (outward), width_m], the gap's middle on the trace's line), the trace itself comes as one
+## entry of kind CAMP_TRACE: [CAMP_TRACE, side, closed (1: round, 0: open at the back), x0, y0, x1, y1, ...] (m, in
+## order, outside on the left of travel when the camp is at the bottom). Each corner is notched in CAMP_STEP_LO to
+## CAMP_STEP_HI m (seed; none where a unit's box would come within CAMP_ROOM of the line), each face longer than
+## CAMP_JOG_FACE m gets one jog of CAMP_JOG_LO to CAMP_JOG_HI m (its shorter run stands out; a front at a river steps
+## in instead) and the gate nearest it beside it (CAMP_JOG_KEEP m of palisade between).
+const CAMP_GATE := -1
+const CAMP_TRACE := -2
+const CAMP_ROOM := 6
+const CAMP_STEP_LO := 4
+const CAMP_STEP_HI := 8
+const CAMP_JOG_FACE := 50
+const CAMP_JOG_LO := 3
+const CAMP_JOG_HI := 5
+const CAMP_JOG_KEEP := 4
+const CAMP_RUN_END := 4     # a gate's edge stays this far from the ends of its run (a corner's notch, a jog)
+const CAMP_DITCH_OUT := 6   # the ditch runs on this far past a convex corner (round it) ...
+const CAMP_DITCH_IN := 2    # ... and stops this short of a concave one (clear of the next rampart)
 ## River crossings (river_units): the camp's front rampart this far from the
 ## crossing's exit on the bank, and at least this far from the water all
 ## along it (its ditch dry); units no nearer the water than RIV_KEEP; the
@@ -819,22 +840,25 @@ static func works_allowance(workshop: int, fortified: bool) -> Array[int]:
 	return out
 
 
-## The ditch and rampart of a fortified camp round side `side`'s units
-## (scenario "fortified": BattleSim builds it at setup; docs/DESIGN.md
-## "Field works and the fortified camp"): a rampart CAMP_PAD m beyond the
-## box of its units on the front and both flanks, and behind them when
-## there is room before its map edge; open sally gaps (no gates: two in the
-## front, one in the back if there is a back); the rampart (a wooden
-## palisade on an earth bank) in sections of at most CAMP_SECTION m, each
-## of which can burn down on its own; the ditch just outside it (round the
-## front corners). Returns [[kind (BattleSim EQ_*), side, x_m, y_m, facing,
-## len_m], ...] (the scenario's "field_works" form); integers only, the
-## units in order.
+## The ditch, rampart and gates of a fortified camp round side `side`'s units
+## (scenario "fortified": BattleSim builds it at setup; docs/design/siege_and_towns.md
+## "Field works and the fortified camp" and "The camp's gates and trace"): the
+## rampart's line CAMP_PAD m beyond the box of its units on the front and both
+## flanks, and behind them when there is room before its map edge; its corners
+## notched and its long faces jogged (CAMP_STEP_*, CAMP_JOG_*, from `seed_v`);
+## a gate in every sally gap (two in the front, one in the back if there is a
+## back; at a crossing none in the front facing the water, one in each flank);
+## the rampart (a wooden palisade on an earth bank) in sections of at most
+## CAMP_SECTION m, each of which can burn down on its own; the ditch just
+## outside it (round the convex corners), stopping at the gates. Returns
+## [[kind (BattleSim EQ_*), side, x_m, y_m, facing, len_m], ...] (the
+## scenario's "field_works" form: the rampart sections, then the ditch), then
+## the gates (CAMP_GATE) and the trace (CAMP_TRACE); integers only, the units
+## in order.
 ## river: the crossing's geometry (MapGen.river_geom) when the camp stands
 ## at a crossing (the side holds the far bank; river_units brought its line
-## up to the mouth): no sally gaps in the front facing the water, one in
-## each flank instead.
-static func camp(units: Array, w_m: int, h_m: int, side: int, river: Dictionary = {}) -> Array:
+## up to the mouth).
+static func camp(units: Array, w_m: int, h_m: int, side: int, river: Dictionary = {}, seed_v: int = 0) -> Array:
 	var x0 := 1 << 30
 	var x1 := -(1 << 30)
 	var y0 := 1 << 30
@@ -862,17 +886,330 @@ static func camp(units: Array, w_m: int, h_m: int, side: int, river: Dictionary 
 	var back := by <= h_m - CAMP_EDGE if bottom else by >= CAMP_EDGE
 	if not back:
 		by = h_m - CAMP_EDGE if bottom else CAMP_EDGE
-	var ff := FACE_UP if bottom else FACE_DOWN
-	var fb := FACE_DOWN if bottom else FACE_UP
-	var dn := -1 if bottom else 1  # the front's outward direction along y
 	var at_river := not river.is_empty() and int(river["bank"]) == side
-	# Front (the ditch round the corners), flanks, back.
-	_camp_face(out, side, lx, fy, rx, fy, ff, 0, dn, 0 if at_river else 2, CAMP_DEPTH)
-	_camp_face(out, side, lx, fy, lx, by, FACE_LEFT, -1, 0, 1 if at_river else 0, 0)
-	_camp_face(out, side, rx, fy, rx, by, FACE_RIGHT, 1, 0, 1 if at_river else 0, 0)
-	if back:
-		_camp_face(out, side, lx, by, rx, by, fb, 0, -dn, 1, CAMP_DEPTH)
+	# The local frame: x as on the map, v inward from the front's line (down the
+	# map when the camp is at the bottom). Faces in order of travel (outside on
+	# the left): front (+x), right flank (+v), back (-x), left flank (-v).
+	var vin := 1 if bottom else -1
+	var dd := (by - fy) * vin
+	var ww := rx - lx
+	var bv0 := (y0 - fy) if bottom else (fy - y1)
+	var bv1 := (y1 - fy) if bottom else (fy - y0)
+	# Room between each face's line and the units' box: front, right, back, left.
+	var room: Array[int] = [bv0, rx - x1, dd - bv1, x0 - lx]
+	var flen: Array[int] = [ww, dd, ww, dd]
+	var faces: Array[int] = [0, 1, 2, 3]
+	if not back:
+		faces = [3, 0, 1]
+	var ngate: Array[int] = [0 if at_river else 2, 1 if at_river else 0, 1, 1 if at_river else 0]
+	# The seed's draws, all made in a fixed order whatever is used.
+	var rs := PackedInt32Array([((seed_v & 0x7FFFFFFF) * 7919 + side * 104729 + 0x3C6E) & 0x7FFFFFFF])
+	var jt: Array[int] = []
+	var jd: Array[int] = []
+	var notch: Array[int] = []
+	for f in 4:
+		jt.append(_camp_rand(rs, 1000))
+		jd.append(CAMP_JOG_LO + _camp_rand(rs, CAMP_JOG_HI - CAMP_JOG_LO + 1))
+	for c in 4:
+		notch.append(CAMP_STEP_LO + _camp_rand(rs, CAMP_STEP_HI - CAMP_STEP_LO + 1))
+	# Jogs: [t, offset of the run before it, offset of the run after it] (offset outward, m).
+	var jog: Array = [[], [], [], []]
+	for f in faces:
+		if flen[f] <= CAMP_JOG_FACE:
+			continue
+		var lo := CAMP_STEP_HI + 16
+		var hi := flen[f] - CAMP_STEP_HI - 16
+		if hi < lo:
+			continue
+		var t := lo + (hi - lo) * jt[f] / 999
+		var d := jd[f]
+		if f == 0 and at_river:
+			d = -d  # (the front at the water steps in: it stays RIV_CAMP from the crossing, its ditch dry)
+		# The shorter run is the one that moves (out: it stands forward of the gate beside it).
+		var after := t > flen[f] / 2
+		if not _camp_line_ok(f, d, lx, rx, fy, by, vin, w_m, h_m):
+			continue
+		jog[f] = [t, 0 if after else d, d if after else 0]
+	# Corner notches: corner c joins face c (ending) to face (c + 1) % 4 (starting); none at an open back.
+	var cs: Array[int] = [0, 0, 0, 0]
+	for c in 4:
+		var fa := c
+		var fb := (c + 1) % 4
+		if not back and (fa == 1 or fa == 2):
+			continue
+		var oa := _camp_off(jog[fa], flen[fa])
+		var ob := _camp_off(jog[fb], 0)
+		var s := notch[c]
+		# (The notch's inner corner stays CAMP_ROOM clear of the units' box on at least one of its two lines.)
+		while s >= CAMP_STEP_LO and s - oa > room[fa] - CAMP_ROOM and s - ob > room[fb] - CAMP_ROOM:
+			s -= 1
+		cs[c] = s if s >= CAMP_STEP_LO else 0
+	# Each face's runs ([t0, t1, offset]) and gates (t of the middle). A face
+	# whose gates do not fit between its notches loses them (and all is laid
+	# again).
+	var runs: Array = [[], [], [], []]
+	var gts: Array = [[], [], [], []]
+	for attempt in 6:
+		var redo := false
+		for f in faces:
+			var r := _camp_runs(f, flen, cs, jog, ngate, back, runs, gts)
+			if r == 1:
+				redo = true  # (a jog dropped: its neighbours' corners move)
+			elif r == 2 and (cs[(f + 3) % 4] > 0 or cs[f] > 0):
+				cs[(f + 3) % 4] = 0
+				cs[f] = 0
+				redo = true
+		if not redo:
+			break
+
+	# The trace's vertices (local frame), with each one's turn: 1 convex, -1 concave, 0 an open end.
+	var vx := PackedInt32Array()
+	var vv := PackedInt32Array()
+	for f in faces:
+		var rl: Array = runs[f]
+		if f == faces[0] and not back:
+			var p0 := _camp_pt(f, int(rl[0][0]), int(rl[0][2]), lx, rx, dd)
+			vx.append(p0.x)
+			vv.append(p0.y)
+		for k in rl.size():
+			var r: Array = rl[k]
+			if k > 0:
+				var pj := _camp_pt(f, int(r[0]), int(r[2]), lx, rx, dd)
+				vx.append(pj.x)
+				vv.append(pj.y)
+			var pe := _camp_pt(f, int(r[1]), int(r[2]), lx, rx, dd)
+			if k + 1 < rl.size() or (not back and f == 1):
+				vx.append(pe.x)
+				vv.append(pe.y)
+				continue
+			# The corner at the face's end (notched or not).
+			var fn := (f + 1) % 4
+			var on := _camp_off(jog[fn], 0)
+			if cs[f] > 0:
+				var q := _camp_pt(f, int(r[1]), int(r[2]) - cs[f], lx, rx, dd)
+				vx.append(pe.x)
+				vv.append(pe.y)
+				vx.append(q.x)
+				vv.append(q.y)
+				var pb := _camp_pt(fn, cs[f] - int(r[2]), on, lx, rx, dd)
+				vx.append(pb.x)
+				vv.append(pb.y)
+			else:
+				var pc := _camp_pt(f, int(r[1]), int(r[2]), lx, rx, dd)
+				vx.append(pc.x)
+				vv.append(pc.y)
+	var nv := vx.size()
+	var turn := PackedInt32Array()
+	turn.resize(nv)
+	for k in nv:
+		if not back and (k == 0 or k == nv - 1):
+			turn[k] = 0
+			continue
+		var kp := (k + nv - 1) % nv
+		var kn := (k + 1) % nv
+		var cr := (vx[k] - vx[kp]) * (vv[kn] - vv[k]) - (vv[k] - vv[kp]) * (vx[kn] - vx[k])
+		turn[k] = 1 if cr > 0 else -1
+	# Gates on the map: [x, y, facing, width].
+	var gates: Array = []
+	for f in faces:
+		for g in gts[f]:
+			var r := _camp_run_of(runs[f], int(g) - CAMP_GAP / 2, int(g) + CAMP_GAP / 2)
+			var off := int(runs[f][r][2]) if r >= 0 else 0
+			var p := _camp_pt(f, int(g), off, lx, rx, dd)
+			gates.append([p.x, fy + vin * p.y, _camp_face_out(f, vin), CAMP_GAP])
+	# Edges: the rampart's sections between the gates, then the ditch (round the convex corners).
+	var ditch: Array = []
+	var ne := nv if back else nv - 1
+	for e in ne:
+		var a := e
+		var b := (e + 1) % nv
+		var ax := vx[a]
+		var ay := fy + vin * vv[a]
+		var bx := vx[b]
+		var by2 := fy + vin * vv[b]
+		var horiz := ay == by2
+		var sa := ax if horiz else ay
+		var sb := bx if horiz else by2
+		var dir := 1 if sb > sa else -1
+		var ln := absi(sb - sa)
+		if ln <= 0:
+			continue
+		# Outward: left of travel in the local frame.
+		var dxl := signi(vx[b] - vx[a])
+		var dvl := signi(vv[b] - vv[a])
+		var nx := dvl
+		var ny := -dxl * vin
+		var face := _face_of(nx, ny)
+		var line := ay if horiz else ax
+		var cuts: Array = []
+		for g in gates:
+			var gx := int(g[0])
+			var gy := int(g[1])
+			var on_line := gy == ay if horiz else gx == ax
+			var gt := gx if horiz else gy
+			if on_line and (gt - sa) * dir > 0 and (sb - gt) * dir > 0:
+				cuts.append((gt - sa) * dir)
+		cuts.sort()
+		var segs: Array = []
+		var t := 0
+		for c in cuts:
+			segs.append([t, int(c) - CAMP_GAP / 2])
+			t = int(c) + CAMP_GAP / 2
+		segs.append([t, ln])
+		for sg in segs:
+			var r0 := int(sg[0])
+			var r1 := int(sg[1])
+			if r1 - r0 <= 0:
+				continue
+			var ns := (r1 - r0 + CAMP_SECTION - 1) / CAMP_SECTION
+			for j in ns:
+				var s0 := r0 + (r1 - r0) * j / ns
+				var s1 := r0 + (r1 - r0) * (j + 1) / ns
+				var sm := sa + dir * (s0 + s1) / 2
+				if horiz:
+					out.append([EQ_RAMPART, side, sm, line, face, s1 - s0])
+				else:
+					out.append([EQ_RAMPART, side, line, sm, face, s1 - s0])
+		var ea := (CAMP_DITCH_OUT if turn[a] > 0 else -CAMP_DITCH_IN) if turn[a] != 0 else 0
+		var eb := (CAMP_DITCH_OUT if turn[b] > 0 else -CAMP_DITCH_IN) if turn[b] != 0 else 0
+		var dsegs: Array = []
+		t = -ea
+		for c in cuts:
+			dsegs.append([t, int(c) - CAMP_GAP / 2])
+			t = int(c) + CAMP_GAP / 2
+		dsegs.append([t, ln + eb])
+		for sg in dsegs:
+			var d0 := int(sg[0])
+			var d1 := int(sg[1])
+			if d1 - d0 <= 0:
+				continue
+			var dm := sa + dir * (d0 + d1) / 2
+			if horiz:
+				ditch.append([EQ_DITCH, side, dm, line + ny * CAMP_DEPTH, face, d1 - d0])
+			else:
+				ditch.append([EQ_DITCH, side, line + nx * CAMP_DEPTH, dm, face, d1 - d0])
+	out.append_array(ditch)
+	for g in gates:
+		out.append([CAMP_GATE, side, int(g[0]), int(g[1]), int(g[2]), int(g[3])])
+	var trace: Array = [CAMP_TRACE, side, 1 if back else 0]
+	for k in nv:
+		trace.append(vx[k])
+		trace.append(fy + vin * vv[k])
+	out.append(trace)
 	return out
+
+
+## Face f's runs ([t0, t1, offset]) and gates into runs[f] / gts[f] (camp()): 0, or 1 its jog was dropped (its gates
+## did not fit with it), 2 a gate does not fit without one either.
+static func _camp_runs(f: int, flen: Array[int], cs: Array[int], jog: Array, ngate: Array[int], back: bool,
+		runs: Array, gts: Array) -> int:
+	var t0 := 0
+	var t1 := flen[f]
+	var cp := (f + 3) % 4  # (the corner at its start)
+	if back or f != 3:
+		t0 = cs[cp] - _camp_off(jog[cp], flen[cp]) if cs[cp] > 0 else -_camp_off(jog[cp], flen[cp])
+	if back or f != 1:
+		var on := _camp_off(jog[(f + 1) % 4], 0)
+		t1 = flen[f] + on - cs[f]
+	var j: Array = jog[f]
+	var rl: Array = []
+	if j.is_empty():
+		rl.append([t0, t1, 0])
+	else:
+		rl.append([t0, int(j[0]), int(j[1])])
+		rl.append([int(j[0]), t1, int(j[2])])
+	var gl: Array = []
+	var hw := CAMP_GAP / 2
+	for k in ngate[f]:
+		gl.append(flen[f] * (k + 1) / (ngate[f] + 1))
+	if not j.is_empty() and not gl.is_empty():
+		# The gate nearest the jog beside it, in the run that stands back.
+		var jt0 := int(j[0])
+		var back_run := 0 if int(j[1]) <= int(j[2]) else 1
+		var near := 0
+		for k in gl.size():
+			if absi(int(gl[k]) - jt0) < absi(int(gl[near]) - jt0):
+				near = k
+		var gt := jt0 - CAMP_JOG_KEEP - hw if back_run == 0 else jt0 + CAMP_JOG_KEEP + hw
+		gl[near] = gt
+		for k in gl.size():
+			if k != near and absi(int(gl[k]) - gt) < CAMP_GAP + 2 * CAMP_RUN_END:
+				var other: Array = rl[1 - back_run]
+				gl[k] = (int(other[0]) + int(other[1])) / 2
+	# Every gate within a run, clear of its ends; else the gates where they were, without the jog.
+	var ok := true
+	for g in gl:
+		if _camp_run_of(rl, int(g) - hw, int(g) + hw) < 0:
+			ok = false
+	runs[f] = rl
+	gts[f] = gl
+	if not ok and not j.is_empty():
+		jog[f] = []
+		return 1
+	return 0 if ok else 2
+
+
+static func _camp_rand(rs: PackedInt32Array, n: int) -> int:
+	rs[0] = (rs[0] * 1103515245 + 12345) & 0x7FFFFFFF
+	return (rs[0] >> 8) % maxi(n, 1)
+
+
+## The offset (m, outward) of face jog j's run at t (0: its start, else its end).
+static func _camp_off(j: Array, t: int) -> int:
+	if j.is_empty():
+		return 0
+	return int(j[1]) if t == 0 else int(j[2])
+
+
+## Face f's line moved d m outward stays on the field (4 m from its edge).
+static func _camp_line_ok(f: int, d: int, lx: int, rx: int, fy: int, by: int, vin: int, w_m: int, h_m: int) -> bool:
+	if f == 1:
+		return rx + d <= w_m - 4
+	if f == 3:
+		return lx - d >= 4
+	var y := (fy - vin * d) if f == 0 else (by + vin * d)
+	return y >= 4 and y <= h_m - 4
+
+
+## The point t m along face f with its line `off` m outward (the local frame: Vector2i(x, v)).
+static func _camp_pt(f: int, t: int, off: int, lx: int, rx: int, dd: int) -> Vector2i:
+	match f:
+		0:
+			return Vector2i(lx + t, -off)
+		1:
+			return Vector2i(rx + off, t)
+		2:
+			return Vector2i(rx - t, dd + off)
+	return Vector2i(lx - off, dd - t)
+
+
+## The run (index) of runs holding [a, b] at least CAMP_RUN_END from its ends, -1 none.
+static func _camp_run_of(runs: Array, a: int, b: int) -> int:
+	for k in runs.size():
+		var r: Array = runs[k]
+		if a >= int(r[0]) + CAMP_RUN_END and b <= int(r[1]) - CAMP_RUN_END:
+			return k
+	return -1
+
+
+## Face f's outward facing on the map (vin: 1 when the camp is at the bottom).
+static func _camp_face_out(f: int, vin: int) -> int:
+	match f:
+		0:
+			return FACE_UP if vin > 0 else FACE_DOWN
+		1:
+			return FACE_RIGHT
+		2:
+			return FACE_DOWN if vin > 0 else FACE_UP
+	return FACE_LEFT
+
+
+static func _face_of(nx: int, ny: int) -> int:
+	if nx > 0:
+		return FACE_RIGHT
+	if nx < 0:
+		return FACE_LEFT
+	return FACE_DOWN if ny > 0 else FACE_UP
 
 
 ## The box a scenario unit stands in (m): [x0, y0, x1, y1].
@@ -968,50 +1305,6 @@ static func river_units(units: Array, w_m: int, _h_m: int, g: Dictionary, fort: 
 			c2["y_m"] = int(ud["y_m"]) + push
 			out[k] = c2
 	return out
-
-
-## One face of a camp from (ax, ay) to (bx, by) (m, axis-aligned), facing
-## `face` (outward unit (nx, ny)), with `gaps` sally gaps evenly spaced: the
-## rampart's runs between them and the ditch's CAMP_DEPTH m further out
-## (its outer runs `ext` m longer at the ends).
-static func _camp_face(out: Array, side: int, ax: int, ay: int, bx: int, by: int, face: int,
-		nx: int, ny: int, gaps: int, ext: int) -> void:
-	var horiz := ay == by
-	var a := ax if horiz else ay
-	var b := bx if horiz else by
-	if b < a:
-		var t := a
-		a = b
-		b = t
-	var cuts: Array = [a]
-	for k in gaps:
-		var g := a + (b - a) * (k + 1) / (gaps + 1)
-		cuts.append(g - CAMP_GAP / 2)
-		cuts.append(g + CAMP_GAP / 2)
-	cuts.append(b)
-	var line := ay if horiz else ax
-	for k in range(0, cuts.size(), 2):
-		var r0: int = cuts[k]
-		var r1: int = cuts[k + 1]
-		if r1 - r0 < CAMP_DEPTH:
-			continue
-		var d0 := r0 - (ext if k == 0 else 0)
-		var d1 := r1 + (ext if k + 2 >= cuts.size() else 0)
-		var dmid := (d0 + d1) / 2
-		# The palisade in sections (each burns on its own), then the ditch.
-		var ns := (r1 - r0 + CAMP_SECTION - 1) / CAMP_SECTION
-		for j in ns:
-			var s0 := r0 + (r1 - r0) * j / ns
-			var s1 := r0 + (r1 - r0) * (j + 1) / ns
-			var sm := (s0 + s1) / 2
-			if horiz:
-				out.append([EQ_RAMPART, side, sm, line, face, s1 - s0])
-			else:
-				out.append([EQ_RAMPART, side, line, sm, face, s1 - s0])
-		if horiz:
-			out.append([EQ_DITCH, side, dmid, line + ny * CAMP_DEPTH, face, d1 - d0])
-		else:
-			out.append([EQ_DITCH, side, line + nx * CAMP_DEPTH, dmid, face, d1 - d0])
 
 
 # ------------------------------------------------------------ settlements ---

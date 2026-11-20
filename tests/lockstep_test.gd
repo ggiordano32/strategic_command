@@ -200,6 +200,11 @@ func _init() -> void:
 		print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
 		quit(0 if _ok else 1)
 		return
+	if OS.get_cmdline_user_args().has("--only=camp"):
+		_test_camp()
+		print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
+		quit(0 if _ok else 1)
+		return
 	if OS.get_cmdline_user_args().has("--only=shore"):
 		_test_lockstep_shore()
 		print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
@@ -237,6 +242,7 @@ func _init() -> void:
 	_test_wx()
 	_test_file()
 	_test_bld()
+	_test_camp()
 	print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
 	quit(0 if _ok else 1)
 
@@ -372,6 +378,81 @@ func _eng_shot(sim, u: int) -> int:
 ## both sides AI: the levels are in the state hash (the same battle with no level hashes otherwise from the first
 ## tick), a copy restored from a snapshot at 60 s carries them and runs on hash-equal for 30 s, and a battle with no
 ## level keeps vet_on 0 (u_vet out of the hash: every golden stays).
+## 20. The camp's gates (2026-11-20; "--only=camp"; docs/design/siege_and_towns.md "The camp's gates and trace"): a
+## fortified field battle, both sides the battle AI. The gates' hit points and states are in the hash; a copy restored
+## (on a fresh setup) from a snapshot taken while a gate is half hacked down runs on hash-equal for 60 s, its obstacle
+## grid as the original's; a section burnt down (wrecked) before a snapshot comes back open on the restored copy.
+func _test_camp() -> void:
+	var units := [Scenarios.unit(1, UT.HEAVY, 100, 150, 120, Scenarios.FACE_DOWN),
+		Scenarios.unit(1, UT.HEAVY, 100, 250, 120, Scenarios.FACE_DOWN),
+		Scenarios.unit(1, UT.ARCHER, 80, 200, 135, Scenarios.FACE_DOWN),
+		Scenarios.unit(0, UT.HEAVY, 100, 120, 320, Scenarios.FACE_UP),
+		Scenarios.unit(0, UT.HEAVY, 100, 200, 320, Scenarios.FACE_UP),
+		Scenarios.unit(0, UT.HEAVY, 100, 280, 320, Scenarios.FACE_UP),
+		Scenarios.unit(0, UT.ARCHER, 80, 200, 290, Scenarios.FACE_UP)]
+	var scen := {"width_m": 400, "height_m": 420, "ai_sides": [0, 1], "units": units, "orders": [], "fortified": 1}
+	var a := BattleSim.new()
+	a.setup(scen.duplicate(true), 2024)
+	if a.cg_on != 1 or a.n_gates < 2:
+		_fail("camp: no camp gates (cg_on %d, %d gates)" % [a.cg_on, a.n_gates])
+		return
+	var h0 := a.state_hash()
+	a.g_hp[0] -= 100
+	var h1 := a.state_hash()
+	a.g_hp[0] += 100
+	if h0 == h1:
+		_fail("camp: a gate's hit points are not in the hash")
+		return
+	var half := -1
+	while a.tick < 6000 and a.winner < 0:
+		a.step()
+		for g in a.n_gates:
+			if a.g_state[g] == BattleSim.GATE_CLOSED and a.g_hp[g] * 10 < a.g_hp0[g] * 8 and a.g_hp[g] * 10 > a.g_hp0[g] * 2:
+				half = g
+		if half >= 0:
+			break
+	if half < 0:
+		_fail("camp: no gate was hacked half down in 600 s")
+		return
+	var t_snap := a.tick
+	var hp_snap: int = a.g_hp[half] / 100
+	var b := BattleSim.new()
+	b.setup(scen.duplicate(true), 2024)
+	if not b.restore(a.snapshot()) or b.state_hash() != a.state_hash() or b.obs != a.obs:
+		_fail("camp: restore with gate %d at %d / %d did not reproduce the hash and the grid" % [half, a.g_hp[half] / 100, a.g_hp0[half] / 100])
+		return
+	var bad := 0
+	for t in 600:
+		a.step()
+		b.step()
+		if a.state_hash() != b.state_hash():
+			bad += 1
+	if bad > 0 or a.obs != b.obs:
+		_fail("camp: the restored copy diverged (%d of 600 ticks)" % bad)
+		return
+	# A section burnt down: its palisade open again on a restored copy.
+	var c := BattleSim.new()
+	c.setup(scen.duplicate(true), 2024)
+	for t in 50:
+		c.step()
+	var q := c.cg_q0
+	while q < c.cg_q1 and c.q_kind[q] != BattleSim.EQ_RAMPART:
+		q += 1
+	var open0 := 0
+	for cc in c.obs.size():
+		if c.cw_cell[cc] == q + 1 and c.obs[cc] == MapGen.C_PALI:
+			open0 += 1
+	c._eq_wreck(q)
+	var d := BattleSim.new()
+	d.setup(scen.duplicate(true), 2024)
+	if not d.restore(c.snapshot()) or d.obs != c.obs or d.nav != c.nav or d.state_hash() != c.state_hash() or open0 == 0 \
+			or not c.camp_breach() or not d.camp_breach():
+		_fail("camp: a burnt section's %d cells did not come back open on a restored copy" % open0)
+		return
+	print("PASS camp: gates' hit points in the hash; restored at %.1f s with gate %d at %d of %d hp, 600 ticks hash-equal and the same grid; a burnt section's %d palisade cells open on a restored copy" % [
+		t_snap / 10.0, half, hp_snap, a.g_hp0[half] / 100, open0])
+
+
 func _test_vet() -> void:
 	var scen: Dictionary = Scenarios.make("battle_2000")
 	scen["ai_sides"] = [0, 1]

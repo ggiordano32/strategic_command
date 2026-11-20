@@ -1,0 +1,175 @@
+{
+ "probe": "unit_probe",
+ "seeds": 16,
+ "chunk": 4,
+ "cells": [
+  {
+   "name": "rome/line/eq",
+   "args": [
+    "--scene=camp",
+    "--pack=rome",
+    "--att-mix=heavy:2,archer:1,cav:1",
+    "--def-mix=heavy:2,archer:1,cav:1",
+    "--att-gold=3600",
+    "--def-gold=3600"
+   ],
+   "focus": "heavy",
+   "side": 0,
+   "group": "rome/eq"
+  },
+  {
+   "name": "rome/line/x15",
+   "args": [
+    "--scene=camp",
+    "--pack=rome",
+    "--att-mix=heavy:2,archer:1,cav:1",
+    "--def-mix=heavy:2,archer:1,cav:1",
+    "--att-gold=5400",
+    "--def-gold=3600"
+   ],
+   "focus": "heavy",
+   "side": 0,
+   "group": "rome/x15"
+  },
+  {
+   "name": "rome/hoplite/eq",
+   "args": [
+    "--scene=camp",
+    "--pack=rome",
+    "--att-mix=hoplites:2,cretans:1,equites:1",
+    "--def-mix=principes:2,archer:1,spear:1",
+    "--att-gold=3600",
+    "--def-gold=3600"
+   ],
+   "focus": "hoplites",
+   "side": 0,
+   "group": "rome/eq"
+  },
+  {
+   "name": "rome/hoplite/x15",
+   "args": [
+    "--scene=camp",
+    "--pack=rome",
+    "--att-mix=hoplites:2,cretans:1,equites:1",
+    "--def-mix=principes:2,archer:1,spear:1",
+    "--att-gold=5400",
+    "--def-gold=3600"
+   ],
+   "focus": "hoplites",
+   "side": 0,
+   "group": "rome/x15"
+  },
+  {
+   "name": "rome/gaul/eq",
+   "args": [
+    "--scene=camp",
+    "--pack=rome",
+    "--att-mix=warband:3,slinger:1,gallic_horse:1",
+    "--def-mix=heavy:2,spear:1,archer:1",
+    "--att-gold=3600",
+    "--def-gold=3600"
+   ],
+   "focus": "warband",
+   "side": 0,
+   "group": "rome/eq"
+  },
+  {
+   "name": "rome/gaul/x15",
+   "args": [
+    "--scene=camp",
+    "--pack=rome",
+    "--att-mix=warband:3,slinger:1,gallic_horse:1",
+    "--def-mix=heavy:2,spear:1,archer:1",
+    "--att-gold=5400",
+    "--def-gold=3600"
+   ],
+   "focus": "warband",
+   "side": 0,
+   "group": "rome/x15"
+  },
+  {
+   "name": "west/line/eq",
+   "args": [
+    "--scene=camp",
+    "--pack=west",
+    "--att-mix=musketeers:2,w_pikemen:1",
+    "--def-mix=musketeers:2,w_pikemen:1",
+    "--att-gold=3600",
+    "--def-gold=3600"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": "west/eq"
+  },
+  {
+   "name": "west/line/x15",
+   "args": [
+    "--scene=camp",
+    "--pack=west",
+    "--att-mix=musketeers:2,w_pikemen:1",
+    "--def-mix=musketeers:2,w_pikemen:1",
+    "--att-gold=5400",
+    "--def-gold=3600"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": "west/x15"
+  },
+  {
+   "name": "west/mixed/eq",
+   "args": [
+    "--scene=camp",
+    "--pack=west",
+    "--att-mix=musketeers:2,rodeleros:1,lancers:1",
+    "--def-mix=musketeers:2,rodeleros:1,w_pikemen:1",
+    "--att-gold=3600",
+    "--def-gold=3600"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": "west/eq"
+  },
+  {
+   "name": "west/mixed/x15",
+   "args": [
+    "--scene=camp",
+    "--pack=west",
+    "--att-mix=musketeers:2,rodeleros:1,lancers:1",
+    "--def-mix=musketeers:2,rodeleros:1,w_pikemen:1",
+    "--att-gold=5400",
+    "--def-gold=3600"
+   ],
+   "focus": "musketeers",
+   "side": 0,
+   "group": "west/x15"
+  },
+  {
+   "name": "west/native/eq",
+   "args": [
+    "--scene=camp",
+    "--pack=west",
+    "--att-mix=native_warriors:2,native_bowmen:1,musketeers:1",
+    "--def-mix=musketeers:1,colonial_militia:1,w_pikemen:1",
+    "--att-gold=3600",
+    "--def-gold=3600"
+   ],
+   "focus": "native_warriors",
+   "side": 0,
+   "group": "west/eq"
+  },
+  {
+   "name": "west/native/x15",
+   "args": [
+    "--scene=camp",
+    "--pack=west",
+    "--att-mix=native_warriors:2,native_bowmen:1,musketeers:1",
+    "--def-mix=musketeers:1,colonial_militia:1,w_pikemen:1",
+    "--att-gold=5400",
+    "--def-gold=3600"
+   ],
+   "focus": "native_warriors",
+   "side": 0,
+   "group": "west/x15"
+  }
+ ]
+}

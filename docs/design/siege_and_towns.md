@@ -1045,6 +1045,118 @@ tables `EQ_*` and the section "field works" at the end), `sim/scenarios.gd`
   where two overlap); the palisade does not block movement (the climb and
   the ditch do the work) and nobody can be ordered "onto" it like a wall.
 
+### The camp's gates and trace (as built, 2026-11-20)
+
+The owner, after a fortified field battle: "There are also no doors on the forts, it's just walls all around that can
+be walked through slowly? This needs work, and I want the fort to look more lived in for a small time, not just be a
+perfect empty rectangle." This pass is the sim's part (the palisade blocks, gates, the trace, the AI); the lived-in
+look (tents, fires, gear, worn ground) is view work that follows. Code: `sim/scenarios.gd` (`camp`, `CAMP_*`),
+`sim/battle_sim.gd` (section "the camp's gates" after the field works; `_update_gates`, `_node_open`, `_dist_table`,
+`_plan_path`, the gate order rule), `sim/mapgen.gd` (`C_PALI`), `sim/battle_ai.gd` (section "the camp assault",
+`_camp_deploy`), `game/camp3d.gd` (a closed-gate placeholder), tests `tests/camp_gate_probe.gd`,
+`tests/camp_hack_probe.gd`, `tests/unit_probe.gd --scene=camp`, `tests/lockstep_test.gd --only=camp`, balance plan
+`tools/balance/plans/camp_field.json`.
+
+- **Mapping.** The town wall machinery carries the camp: on the field map the obstacle grid (made for the camp when
+  the map has none) gets the palisade as cells of a new kind `MapGen.C_PALI` (nobody passes, as a town wall's body)
+  and each sally gap a real gate of the g_* tables (cells `C_GATE + g`). So blocking per man (`_slide` on `nav`),
+  melee only over clear ground (`_reach_ok`: no blows through the palisade), formations filing through a gateway (the
+  flow layout), paths over a graph, the gates' hit points, hacking, fire, artillery and the gate-attack order all come
+  from the towns'. The sections stay field-work pieces (their height, cover, range and fire as before); a section is
+  the outer 2 m of its 4 m rampart (the palisade cells), the inner 2 m stays its fighting walk (ground, `EQ_H` +2 m,
+  `EQ_COVER` 12 %, `EQ_RANGE` 8 %). Shots pass over the palisade and the camp's gates (`_obs_top` 0: line of fire
+  ignores the works, as before); the camp's cells give no wall cover (`_cover_cell`). Town palisade stretches (ws_*)
+  were not used for the sections: they are walkways with stairs, ladders, wall units and breaches (rubble), a
+  second wall system the camp does not need; and ordinary foot cannot hack a town palisade stretch (only the torch
+  raiders' batter and guns), so camp sections cannot be hacked either (point 3 of the brief: left).
+- **Trace** (`Scenarios.camp(units, w, h, side, river, seed)`): the rectangle of before (CAMP_PAD 14 m beyond the
+  box of the side's units; a back when there is room) with each corner notched in `CAMP_STEP_LO`-`HI` 4-8 m (from
+  the battle's seed; smaller or none where the notch would come within `CAMP_ROOM` 6 m of the units' box on both its
+  lines) and each face over `CAMP_JOG_FACE` 50 m given one jog of `CAMP_JOG_LO`-`HI` 3-5 m at a seed-picked place
+  (its shorter run stands out; a front at a river steps in instead, so it stays RIV_CAMP from the crossing and its
+  ditch dry); the gate nearest a jog stands beside it in the run that stands back, `CAMP_JOG_KEEP` 4 m of palisade
+  between (a face whose gates do not fit with the jog loses the jog, one that does not fit between its notches loses
+  the notches). Gates where the gaps were: two in the front, one in the back (at a river none in the front, one in
+  each flank). Sections of at most 20 m along each edge between the gates; the ditch 4 m outside each edge, 6 m
+  longer round a convex corner and 2 m short of a concave one, stopping at the gates (a causeway). The camp's list:
+  the sections, the ditch, the gates (`CAMP_GATE` entries) and the trace (`CAMP_TRACE`: its vertices in order).
+- **Gates.** A camp gate (`CG_HP` 800 hit points: a walls-1 town gate has 1,800) is shut to the enemy. Enemy foot
+  standing at its face (within GATE_REACH 2 m, GATE_HACKERS 10 men at most) hack it, whatever their order (the
+  palisade stops a march past): each man (damage - `CG_ARMOUR` 10) x `CG_HACK_PCT` 7 % / cooldown a tick (a town
+  gate: damage - 20, 5 % a West palisade's); beasts batter it as a walls-1 gate. Unopposed, one unit from its first
+  blow (`tests/camp_hack_probe.gd`): heavy 40 s, light 40 s, rodeleros 38 s, warband 33 s, native warriors 40 s,
+  hoplites 57 s, spear 67 s, pikemen 73 s, musketeers 80 s, colonial militia 114 s. Shooters sent at it (the order
+  with "hack", the AI's when it has no melee foot) hack it too, with hatchets and bayonets. Fire (a fire missile at
+  its face) burns it as a section burns (FIRE_CHIP 6 per mille a second: GATE_FIRE_CHIP[0]); artillery ordered at it
+  shoots it; a ram would work it as a town's (field battles bring none). Broken: open for good. A section burnt
+  down opens its palisade cells (a gap).
+- **Its own side** passes as through a town gate it holds, without an order (the field battle has no gate taps for
+  the defenders yet): the gatekeeper (every `CG_EVERY` 5 ticks) opens a gate while men of its side stand within
+  `CG_OWN_R` 9 m of it and no enemy man is within `CG_FOE_R` 18 m, and shuts it when they have gone or an enemy
+  comes near (never on men in the gateway). Paths: a camp gate's node is open to its side's planning whatever its
+  state (the gate opens as they come), to the enemy's only once broken; a section's pair of nodes (inside, outside)
+  opens when it burns. An enemy unit sent at a place inside with no way in walks to the face of the shut gate
+  nearest it (and hacks there), as a town's "no way in: to the gate". Men hack a camp gate from up to
+  `CG_REACH_MORE` 2 m further out than a town's (GATE_REACH + 2 m from its middle). Routers find the gates by the exit fields
+  (land_only off with a camp; the exit fields take the camp's gates as open).
+- **State.** The camp's cells, trace and graph are static (rebuilt by setup, out of snapshots); the gates' hit
+  points, states and fire are the town gates' (hashed with the map, `g_hp`, `g_state`, `g_burn`), the sections'
+  states are `q_state`; restore opens burnt sections' cells again (`_camp_restore`). Battles without a camp hash as
+  before.
+- **For the view** (`sim/battle_sim.gd`): `cg_on`, `cg_side`, `cg_closed`, `cg_trace` (the trace's vertices, sim units,
+  in order); `n_gates` and per gate `g_x / g_y` (the middle of its palisade, 1 m out from the line), `g_dir` (its
+  outward facing), `g_hw` (half its width, m), `g_hp / g_hp0`, `g_burn`, `camp_gate_state(g)` (0 shut, 1 open for its
+  side passing, 2 broken); per section `camp_section_stands(q)` (the sections are pieces `cg_q0` to `cg_q1 - 1` of
+  kind EQ_RAMPART); `camp_in(x, y)`, `camp_breach()`.
+- **AI** (docs/AI.md 91). The defenders deploy as before (missile troops now on the fighting walk, behind the
+  palisade's line; foot just inside the front gates) and hold; nobody goes for an enemy across the palisade while there
+  is no way through it. The attackers pick a gate, send their two nearest foot units at it and keep the rest of their
+  foot and their horse waiting in rows outside it; once a gate is broken or a section burnt, all go in.
+- **Balance** (`tools/balance/plans/camp_field.json`: fortified field battles, AI against AI, three army pairs a pack,
+  the attacker at the defender's cost (3,600) and 1.5 times it, 16 seeds; main `ac915dd9c4`, this `5196d0cf03`;
+  attacker win %; "no way in" = draws at the time limit with no gate broken and no section burnt):
+
+  | cell | main | gates | draws | no way in | first breach (median s) |
+  |---|---|---|---|---|---|
+  | rome line (heavy 2, archer, cav) eq | 56 | 31 | 0 | 0 | 177 |
+  | rome line x1.5 | 100 | 100 | 0 | 0 | 184 |
+  | rome hoplite (hoplites 2, cretans, equites v principes 2, archer, spear) eq | 0 | 0 | 0 | 0 | 193 |
+  | rome hoplite x1.5 | 25 | 6 | 0 | 0 | 196 |
+  | rome gaul (warband 3, slinger, horse v heavy 2, spear, archer) eq | 0 | 0 | 0 | 0 | 151 |
+  | rome gaul x1.5 | 0 | 6 | 0 | 0 | 148 |
+  | west line (musketeers 2, pikemen) eq | 62 | 0 | 6 | 0 | 235 |
+  | west line x1.5 | 100 | 100 | 0 | 0 | 234 |
+  | west mixed (musketeers 2, rodeleros, lancers v musketeers 2, rodeleros, pikemen) eq | 12 | 37 | 1 | 0 | 178 |
+  | west mixed x1.5 | 100 | 100 | 0 | 0 | 176 |
+  | west native (warriors 2, bowmen, musketeers v musketeers, militia, pikemen) eq | 0 | 0 | 10 | 0 | 168 |
+  | west native x1.5 | 68 | 37 | 9 | 0 | 160 |
+  | pooled eq | 21 ±8 | 11 ±6 | | | |
+  | pooled x1.5 | 65 ±9 | 58 ±10 | | | |
+
+  At equal cost the camp takes 10 points off the attacker (bar: at most 20); at 1.5 times it wins 58 % (bar: at
+  least half). No battle in 192 ends with the attackers shut out (a gate always falls); the draws are attrition
+  after the breach (the West musket line at equal cost and the native pair: melee foot spent at the gate, the
+  shooters do not go in; main drew 10 and 5 of 16 in the native cells).
+- **Tried and dropped.** Gate hit points 1,100 and 500 (with the graph bug below the pooled results moved by at most
+  4 points between 500 and 1,100: the fight in the gateway decides, not the gate; 800 keeps "a line unit breaks one
+  in 60-90 s" for the West's musketeers and pikemen and Rome's spears and hoplites, Rome's heavy foot 40 s). The
+  town gate's armour (20) made the spread between unit rows 3:1 (heavy 46 s, spear 110 s at 1,100 hp): armour 10.
+  The town gate's reach (GATE_REACH 2 m beyond a 2 m palisade): a unit pressed at the face in a crowd stood its front
+  rank just out of it and never hacked (draws with the attackers shut out): `CG_REACH_MORE` 2 m more. A gate the
+  gatekeeper held open for the defenders refused the gate order: the AI now sends its hackers to the face of an open
+  gate (it shuts as they come). Keeping the field map's light obstacle mode (land_only) for a camp: routers went
+  straight at the palisade instead of the gates and the attackers did worse (eq 0 %, x1.5 44 %, measured with the
+  bug below): the camp turns it off, which costs (see STATUS). A camp gate's path node open to both sides: enemy
+  units walked to shut gates they were not sent at and stood. No target rule across the palisade: both sides stood
+  face to face at it to the time limit. (A bug found by the river set piece: the camp's graph edges were built into
+  copies of their buckets and lost, so the camp had only its forced gate links; every number above is after the fix.)
+- **Not done / gaps.** The defenders have no gate taps in the view and the field AI no ORDER_GATE (the gatekeeper does
+  it); no ladders or poles on a field rampart (a town rule only); sections cannot be hacked (as a town palisade); the
+  attacking AI goes at one gate at a time and does not use fire or artillery on purpose; the camp is drawn as before
+  plus a plain closed-gate panel (`game/camp3d.gd`), the lived-in look is the view pass that follows.
+  Cost: a fortified field battle (5 units a side, AI against AI) 2.2 ms a tick against main's 1.5 (+45 %): the
+  obstacle grid's per-man checks near the palisade and the routers' exit fields (land_only off).
+
 ### Mantlets (as built, 2026-10-09)
 
 A moveable wooden missile screen (STATUS item 4f, point 4): a plank

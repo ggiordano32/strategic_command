@@ -175,6 +175,7 @@ func setup(p_view, theme_over := "", low_over := -1) -> bool:
 	_rng.seed = (int(sim.seed_value) * 2654435761 + 0x5CA3F) & 0x7FFFFFFF
 	_layout()
 	_build()
+	_gate_doors()
 	_weather()
 	_hide_flat(true)
 	_build_ditch()
@@ -459,12 +460,14 @@ func _gate_dress() -> void:
 		var inward: Vector2 = -(g["f"] as Vector2)
 		var mid: Vector2 = g["mid"]
 		for sgn in [-1.0, 1.0]:
-			var lp: Vector2 = mid + a * sgn * (LANE_HALF + 0.9) + inward * (RIM + 0.6)
-			_put(lk, lp, -a * sgn, "light", 0.4)
+			for dep in [0.6, 3.0]:  # (behind the fighting walk if men stand on it there: the sim's camp gates, 2026-11-20)
+				var lp: Vector2 = mid + a * sgn * (LANE_HALF + 0.9) + inward * (RIM + dep)
+				if _put(lk, lp, -a * sgn, "light", 0.4):
+					break
 		var s0 := 1.0 if _rng.randi() % 2 == 0 else -1.0
 		var std_side := 0.0
 		for sgn in [s0, -s0]:
-			for dep in [3.0, 5.0, 7.0]:
+			for dep in [3.0, 5.0, 7.0, 9.0]:
 				var sp: Vector2 = mid + a * sgn * (LANE_HALF + rs + 0.7) + inward * (RIM + dep + rs)
 				if _put(sk, sp, -a * sgn, "std", rs, false):
 					std_side = sgn
@@ -908,6 +911,7 @@ func update() -> void:
 	_sections_check()
 	if ditch != null:
 		ditch.refresh()
+	_doors_check()
 	var now := Time.get_ticks_msec()
 	if now - _occ_t >= OCC_MS:
 		_occ_t = now
@@ -967,3 +971,49 @@ func drawn() -> int:
 
 func flat_count() -> int:
 	return _down.size()
+
+
+# ------------------------------------------------------------------------------------------------------------ gate doors
+
+## A plain closed-gate placeholder in each opening that holds one of the sim's camp gates (2026-11-20, sim/battle_sim.gd "the
+## camp's gates": BattleSim.camp_gate_state), shown while the gate is shut, gone while it stands open for its side or once
+## it is broken. A stand-in until the gate is modelled.
+var doors: Array = []                 # {node, g}
+
+
+func _gate_doors() -> void:
+	doors.clear()
+	if sim.cg_on == 0:
+		return
+	var mt := StandardMaterial3D.new()
+	mt.albedo_color = Color(0.36, 0.25, 0.15)
+	for gp in gaps:
+		var mid: Vector2 = gp["mid"]
+		var best := -1
+		var bd := 4.0
+		for g in sim.n_gates:
+			var d := (Vector2(sim.g_x[g], sim.g_y[g]) / M).distance_to(mid)
+			if d < bd:
+				bd = d
+				best = g
+		if best < 0:
+			continue
+		var bm := BoxMesh.new()
+		bm.size = Vector3(float(gp["w"]), 1.6 * CAMP_SCALE, 0.25)
+		var mi := MeshInstance3D.new()
+		mi.mesh = bm
+		mi.material_override = mt
+		var f: Vector2 = gp["f"]
+		var a: Vector2 = gp["a"]
+		var p: Vector2 = mid + f * work_off
+		mi.transform = Transform3D(Basis(Vector3(a.x, 0, a.y), Vector3.UP, Vector3(f.x, 0, f.y)), _v3(p, 0.8 * CAMP_SCALE))
+		mi.name = "camp3d_door_%d" % best
+		add_child(mi)
+		doors.append({"node": mi, "g": best})
+	_doors_check()
+
+
+## Each door shows while its gate is shut.
+func _doors_check() -> void:
+	for d in doors:
+		(d["node"] as Node3D).visible = sim.camp_gate_state(int(d["g"])) == 0

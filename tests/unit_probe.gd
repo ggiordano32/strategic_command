@@ -21,6 +21,10 @@ extends SceneTree
 ##   siege1    tests/town_balance.gd west_town at walls 1 (Cartagena's plan, WEST_DEF unless --def; attackers three
 ##             ladder sets and a ram): the attackers are WEST_ATT with its two musketeer units dropped plus the
 ##             --att list in their place (default musketeers:3, the standard army's three musket units).
+##   camp      the open field with the defenders fortified (scenario "fortified": 1, their camp round their layout);
+##             per battle also the camp's gates broken, sections burnt, the first breach (s), and at the end the
+##             attackers' men ready (not routing) and how many of them stand inside the camp's box (the stalemate check).
+##   --pack=west|rome (the campaign data pack; default west).
 const BattleSim := preload("res://sim/battle_sim.gd")
 const Scenarios := preload("res://sim/scenarios.gd")
 const UT := preload("res://sim/unit_types.gd")
@@ -39,6 +43,8 @@ var gap := 180
 var support := "w_pikemen:2,rodeleros:2"
 var equip_s := "ladders:3,ram:1"
 var att_charge := false
+var pack_key := "west"
+var camp_trace := 0
 var _b_idx := -1
 
 
@@ -76,6 +82,10 @@ func _initialize() -> void:
 			equip_s = a.get_slice("=", 1)
 		elif a == "--att-charge":
 			att_charge = true
+		elif a.begins_with("--pack="):
+			pack_key = a.get_slice("=", 1)
+		elif a.begins_with("--camp-trace="):
+			camp_trace = int(a.get_slice("=", 1))
 		elif a.begins_with("--gap="):
 			gap = int(a.get_slice("=", 1))
 		elif a.begins_with("--weather="):
@@ -97,7 +107,7 @@ func _initialize() -> void:
 			_list()
 			quit(0)
 			return
-	CData.use_pack("west")
+	CData.use_pack(pack_key)
 	var att := _army(att_s, att_mix, att_gold if att_gold >= 0 else gold)
 	var dfn := _army(def_s, def_mix, def_gold if def_gold >= 0 else gold)
 	if scene == "siege1" and att_s == "":
@@ -204,6 +214,9 @@ func _scenario(att: Array, dfn: Array) -> Dictionary:
 	match scene:
 		"open":
 			sc = _open(att, dfn)
+		"camp":
+			sc = _open(att, dfn)
+			sc["fortified"] = 1
 		"palisade":
 			var terr := {"kind": Terrain.K_FLAT, "seed": 11 * 7 + 3, "forest": MapGen.PALETTE_FOREST[MapGen.PAL_DRY],
 				"ground": MapGen.PAL_DRY}
@@ -355,12 +368,65 @@ func _run(att: Array, dfn: Array, s: int) -> Dictionary:
 			gu.append(u)
 			ammo0.append(sim.u_ammo[u])
 			dry_tick.append(-1)
+	# The camp (scene camp): its box from the defenders' rampart sections (as on main, which has no trace).
+	var cb := [1 << 40, 1 << 40, -(1 << 40), -(1 << 40)]
+	for q in sim.n_eq:
+		if sim.q_kind[q] == BattleSim.EQ_RAMPART and sim.q_side[q] == 1:
+			cb[0] = mini(cb[0], sim.q_x[q] - 3 * M)
+			cb[1] = mini(cb[1], sim.q_y[q] - 3 * M)
+			cb[2] = maxi(cb[2], sim.q_x[q] + 3 * M)
+			cb[3] = maxi(cb[3], sim.q_y[q] + 3 * M)
+	var breach_t := -1
 	while sim.tick < sim.time_limit + 10 and sim.winner < 0:
 		sim.step()
 		for k in gu.size():
 			var u: int = gu[k]
 			if dry_tick[k] < 0 and sim.u_ammo[u] <= 0 and sim.u_alive[u] > 0:
 				dry_tick[k] = sim.tick
+		if camp_trace > 0 and sim.tick % camp_trace == 0:
+			var ln := "T %d gates" % sim.tick
+			for g in sim.n_gates:
+				ln += " %d:%d/%d" % [g, sim.g_state[g], sim.g_hp[g] / 100]
+				if sim.tick == camp_trace:
+					var gf: Vector3i = sim.gate_front(g, 0)
+					ln += " (at %d,%d dir %d front %d,%d)" % [sim.g_x[g] / M, sim.g_y[g] / M, sim.g_dir[g], gf.x / M, gf.y / M]
+			print(ln)
+			for u in sim.n_units:
+				if sim.u_alive[u] <= 0:
+					continue
+				var inn: bool = sim.u_cx[u] > cb[0] and sim.u_cx[u] < cb[2] and sim.u_cy[u] > cb[1] and sim.u_cy[u] < cb[3]
+				print("  u%d s%d %s st%d ord%d ai%d gt%d alive%d at %d,%d %s fight%d stuck%d tgt%d" % [u, sim.u_side[u],
+					UT.TYPES[sim.u_type[u]]["key"], sim.u_state[u], sim.u_order[u], sim.u_ai[u], sim.u_gtarget[u], sim.u_alive[u],
+					sim.u_cx[u] / M, sim.u_cy[u] / M, "IN" if inn else "out", sim.u_fighting[u], sim.u_stuck[u], sim.u_target[u]])
+		if scene == "camp" and breach_t < 0 and sim.tick % 10 == 0:
+			for g in sim.n_gates:
+				if sim.g_state[g] == BattleSim.GATE_BROKEN:
+					breach_t = sim.tick
+			if breach_t < 0 and sim.get("stat_cg_burnt") != null and int(sim.get("stat_cg_burnt")) > 0:
+				breach_t = sim.tick
+	var camp_out := {}
+	if scene == "camp":
+		var ready := 0
+		var inside := 0
+		for u in sim.n_units:
+			if sim.u_side[u] != 0 or sim.u_state[u] != BattleSim.U_READY or sim.u_alive[u] <= 0:
+				continue
+			var base: int = sim.u_slot_base[u]
+			for s2 in sim.u_alive[u]:
+				var i: int = sim.slot_soldier[base + s2]
+				if sim.state[i] >= BattleSim.S_DEAD:
+					continue
+				ready += 1
+				if sim.pos_x[i] > cb[0] and sim.pos_x[i] < cb[2] and sim.pos_y[i] > cb[1] and sim.pos_y[i] < cb[3]:
+					inside += 1
+		var gb := 0
+		for g in sim.n_gates:
+			if sim.g_state[g] == BattleSim.GATE_BROKEN:
+				gb += 1
+		camp_out = {"camp_gates": sim.n_gates, "camp_gates_broken": gb,
+			"camp_burnt": int(sim.get("stat_cg_burnt")) if sim.get("stat_cg_burnt") != null else 0,
+			"camp_breach_s": breach_t / 10.0 if breach_t >= 0 else -1.0, "att_ready_end": ready, "att_inside_end": inside,
+			"camp_hack": sim.stat_gate_hack / 100, "camp_climb": sim.stat_fw_climb}
 	var res := sim.result()
 	var lost := [{}, {}]
 	var kills := [{}, {}]
@@ -409,4 +475,4 @@ func _run(att: Array, dfn: Array, s: int) -> Dictionary:
 		"gren_dry_s": dry_s,
 		"gren_thrown": [sim.stat_aoe_thrown[0], sim.stat_aoe_thrown[1]],
 		"gren_kills": [sim.stat_aoe_kills[0], sim.stat_aoe_kills[1]],
-		"gren_held": sim.stat_gren_held, "gren_gate": sim.stat_gren_gate}
+		"gren_held": sim.stat_gren_held, "gren_gate": sim.stat_gren_gate, "camp": camp_out}
