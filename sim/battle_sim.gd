@@ -293,6 +293,7 @@ const ENGINE_NEAR := 2 * M       # enemy soldiers this close wreck an engine
 const ENGINE_WRECK := 3          # engine hp per tick per enemy soldier (max 6)
 const ENGINE_R := 1100           # shots passing this close hit the engine
 const PACKED_TURN := 8           # battery wheel rate per tick when packed up
+const ENG_ROOM := 3 * M           # a packed piece in a street keeps this clear of a house beside it (_eng_abreast)
 const ALIGN := 9                 # engine within this of the bearing may shoot
 const SHOT_STOP := 25            # a shot with less energy left stops
 const BOLT_SKIP := 3 * M         # bolts clear the engine's own crew
@@ -13065,6 +13066,59 @@ func _working_engines(u: int) -> PackedInt32Array:
 	return w
 
 
+## Batteries in streets (2026-11-20): how many of battery u's pieces fit abreast across its facing at its
+## anchor (packed, among houses or walls, not on a wall, a stair, a tower or a ship), each outer piece ENG_ROOM
+## clear of a house or a wall (its crew stand beside it): all of them where the whole line fits (laid out as
+## always), else at least 1 (the rest follow in file, _update_artillery; _eng_abreast does the measuring).
+func _eng_files(u: int) -> int:
+	var ne := u_neng[u]
+	if obs_on == 0 or u >= _u_obs.size() or _u_obs[u] == 0 or u_wall[u] != 0 or u_stair[u] != 0 or t_fixed[u_type[u]] != 0:
+		return ne
+	var esp := t_fsp[u_type[u]]
+	if u_order[u] == O_MOVE or u_order[u] == O_WITHDRAW:
+		# On the march a battery once in file stays in file (a piece more than 3/4 of its spacing behind the
+		# anchor's line): a junction or a wider stretch does not open it out and close it again; it opens out at
+		# its goal, or where it leaves the houses.
+		var c := FM.cos_a(u_face[u])
+		var s := FM.sin_a(u_face[u])
+		var e0 := u_eng0[u]
+		for k in ne:
+			if e_state[e0 + k] == E_OK and ((e_x[e0 + k] - u_ax[u]) * c + (e_y[e0 + k] - u_ay[u]) * s) / FM.TRIG_ONE < -esp * 3 / 4:
+				return 1
+	return _eng_abreast(u, ne, esp)
+
+
+## The newest waypoint on battery u's trail that its piece e has a clear way to ((-1, -1) none): where a
+## piece following in file goes when a house corner stands between it and the piece ahead.
+func _eng_trail(u: int, e: int) -> Vector2i:
+	var base := u * TRAIL
+	var k := u_trn[u] - 1
+	while k >= 0:
+		if _way_clear(e_x[e], e_y[e], tr_x[base + k], tr_y[base + k], MapGen.NAV_GROUND):
+			return Vector2i(tr_x[base + k], tr_y[base + k])
+		k -= 1
+	return Vector2i(-1, -1)
+
+
+func _eng_abreast(u: int, ne: int, esp: int) -> int:
+	var need := (ne - 1) * esp / 2 + ENG_ROOM
+	var ax := u_ax[u]
+	var ay := u_ay[u]
+	if (nav_at(ax, ay) & MapGen.NAV_GROUND) == 0:
+		return ne
+	var c := FM.cos_a(u_face[u])
+	var s := FM.sin_a(u_face[u])
+	var room := need
+	for sd: int in [1, -1]:
+		var f := 0
+		while f < room and (nav_at(ax + sd * s * (f + M) / FM.TRIG_ONE, ay - sd * c * (f + M) / FM.TRIG_ONE) & MapGen.NAV_GROUND) != 0:
+			f += M
+		room = mini(room, f)
+	if room >= need:
+		return ne
+	return clampi(1 + 2 * (room - ENG_ROOM) / esp, 1, ne)
+
+
 ## Crew slots of battery u: slot s works engine W[s % nw] and stands round
 ## it (relative to where the engine actually is and how it is turned).
 func _art_offsets(u: int) -> void:
@@ -14243,6 +14297,10 @@ func _update_units() -> void:
 				and u_stair[u] == 0 and u_bnd[u] == 0:
 			# (Not in a bound: half its men stand back on purpose.)
 			lag = FM.approx_len(u_cx[u] - u_ax[u], u_cy[u] - u_ay[u]) - unit_depth(u) / 2
+			if lag > LAG_CUT and u_neng[u] > 0 and u_depl[u] == 0:
+				var enf := _eng_files(u)
+				if enf < u_neng[u]:
+					lag -= ((u_neng[u] + enf - 1) / enf - 1) * t_fsp[ty] / 2  # (a battery in file up a street: half its column)
 		if lag > LAG_CUT:
 			# Among walls and houses: slow down for the men strung out
 			# behind (they follow the trail of waypoints the anchor passed);
@@ -14666,6 +14724,8 @@ func _update_units() -> void:
 				u_srx[u] = u_cx[u]
 				u_sry[u] = u_cy[u]
 			elif want or u_stair[u] != 0 or u_stuck[u] != 0:
+				if want and u_neng[u] > 0 and order == O_MOVE and lag <= LAG_CUT and moved * 4 >= aspeed * 3 and moved > 0:
+					want = false  # (a battery whose anchor steps on freely with its men up is not stuck, however slowly it goes: batteries in streets, 2026-11-20)
 				_stuck_tick(u, want)
 			else:
 				u_srx[u] = u_cx[u]  # (nothing to get on with: the counter rests)
@@ -19390,15 +19450,74 @@ func _update_artillery() -> void:
 			tyy = u_cy[ft]
 		var moving := 0
 		var changed := false
+		# Packed in a street (batteries in streets, 2026-11-20): as many pieces abreast as fit across the
+		# street at the anchor (_eng_abreast), the rest each following the piece ahead of it in its file.
+		var nf := _eng_files(u) if packed else ne
+		var col := PackedInt32Array()
+		if nf < ne:
+			# (the file's order: the first nf working pieces abreast at the anchor, the rest nearest the anchor
+			# first, so a column folded by a turn or a regroup straightens out from the front)
+			var cd := PackedInt32Array()
+			for k in ne:
+				if e_state[e0 + k] != E_OK:
+					continue
+				var dk := FM.approx_len(e_x[e0 + k] - u_ax[u], e_y[e0 + k] - u_ay[u]) if col.size() >= nf else -1
+				var j := col.size()
+				col.append(e0 + k)
+				cd.append(dk)
+				while j > 0 and cd[j - 1] > dk:
+					col[j] = col[j - 1]
+					cd[j] = cd[j - 1]
+					j -= 1
+				col[j] = e0 + k
+				cd[j] = dk
 		for k in ne:
 			var e := e0 + k
 			e_crew[e] = 0
 			if e_state[e] != E_OK:
 				continue
 			if packed:
-				var lat := ((2 * k - (ne - 1)) * esp) / 2
-				var sx := u_ax[u] + ((-lat * sn) / FM.TRIG_ONE)
-				var sy := u_ay[u] + ((lat * c) / FM.TRIG_ONE)
+				var ef := face
+				var sx := 0
+				var sy := 0
+				if nf >= ne:
+					var lat := ((2 * k - (ne - 1)) * esp) / 2
+					sx = u_ax[u] + ((-lat * sn) / FM.TRIG_ONE)
+					sy = u_ay[u] + ((lat * c) / FM.TRIG_ONE)
+				elif col.find(e) < nf:
+					var lat := ((2 * col.find(e) - (nf - 1)) * esp) / 2
+					sx = u_ax[u] + ((-lat * sn) / FM.TRIG_ONE)
+					sy = u_ay[u] + ((lat * c) / FM.TRIG_ONE)
+				else:
+					# (its leader: the working piece nf ahead; it closes to esp behind it along the way it came,
+					# turned toward it, so its crew stand behind it in the street)
+					var ld := col[col.find(e) - nf]
+					var bx := e_x[e] - e_x[ld]
+					var by := e_y[e] - e_y[ld]
+					var bl := FM.approx_len(bx, by)
+					sx = e_x[e]
+					sy = e_y[e]
+					if bl > M and bl < esp:
+						# (closer than its spacing, after a regroup: it opens out back along its file, so the whole
+						# column moves on with the anchor; a slow battery's men's middle otherwise crept and the
+						# stuck release pulled its anchor back, again and again)
+						var ox := e_x[ld] + bx * esp / bl
+						var oy := e_y[ld] + by * esp / bl
+						if (nav_at(ox, oy) & MapGen.NAV_GROUND) != 0:
+							sx = ox
+							sy = oy
+					elif bl > esp:
+						sx = e_x[ld] + bx * esp / bl
+						sy = e_y[ld] + by * esp / bl
+						if not _way_clear(e_x[e], e_y[e], e_x[ld], e_y[ld], MapGen.NAV_GROUND):
+							var tp := _eng_trail(u, e)  # (a corner between: by the waypoint its anchor passed there)
+							if tp.x >= 0:
+								sx = tp.x
+								sy = tp.y
+								bx = e_x[e] - sx
+								by = e_y[e] - sy
+								bl = FM.approx_len(bx, by)
+					ef = FM.atan2_a(-by, -bx) if bl > M else e_face[e]
 				var dx := sx - e_x[e]
 				var dy := sy - e_y[e]
 				if dx != 0 or dy != 0:
@@ -19411,8 +19530,8 @@ func _update_artillery() -> void:
 						e_y[e] += dy * spd / d
 						moving += 1
 					changed = true
-				if e_face[e] != face:
-					e_face[e] = face
+				if e_face[e] != ef:
+					e_face[e] = ef
 					changed = true
 			elif u_rprog[u] == 0:
 				# Traverse toward the target, within the arc of the battery.
@@ -19429,6 +19548,8 @@ func _update_artillery() -> void:
 		u_emove[u] = moving
 		if changed:
 			_art_offsets(u)
+		if moving > 0 and obs_on != 0:
+			u_settled[u] = 0  # (pieces still drawing up, opening out from a file at its goal: their crews follow them)
 		# Manning: crew standing (not fighting) at their engine work it.
 		var w := _working_engines(u)
 		var nw := w.size()

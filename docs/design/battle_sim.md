@@ -3798,6 +3798,52 @@ release's "no way" rule) when its nearest node in sight is in that piece; not re
 that already hung on one defender standing at a place in the gate's cells for 700 ticks (u17 of the set piece, HEAD
 and after alike); whatever brings the attackers there sooner tips it. No AI rule changed (docs/AI.md not touched).
 
+### Batteries in streets (as built, 2026-11-20)
+
+Batteries and engines (cannon, mortars, bolt throwers, scorpions, stone throwers) ordered through a town's streets
+never finished the move: on `tests/gap_probe.gd --town` every town map's "guns" rows failed (West open town, fort
+town, castrum: 0 of 4 arrived on most cases). Code: `sim/battle_sim.gd` `_eng_files`, `_eng_abreast`, `_eng_trail`,
+`ENG_ROOM`, the packed branch of `_update_artillery`, the battery lines in `_update_units` (the lag and the stuck
+count); no new state (the file is worked out each tick from the pieces' places), no AI rule changed.
+
+**The cause.** A packed battery's pieces glide straight to their places in a line abreast across its anchor
+(`t_fsp` apart: 18-28 m wide) and nothing kept that line out of the houses: the squeeze (`_squeeze`) skips
+batteries (`not art`: its file arithmetic is a man a file, a battery's files are its pieces) and the pieces pass
+through walls. In a 6-10 m street the outer pieces stood inside houses, their crews' places (round each piece,
+`_art_offsets`) with them; a crewman pressed on the house face 5-10 m from his place, under `VIA_FAR`, steered
+straight at it and never got round, so the move never counted as done (the castrum: the anchor at its goal, 6 crewmen
+on a house face). Three more things turned up once the pieces kept to the street: the lag rule measured the men's
+middle against the anchor less half a line's depth, so a battery in file "lagged" and was regrouped back every 10 s;
+a slow battery (heavy guns and mortars walk 40, 0.035 m a tick) moved its men's middle less than the stuck count's
+2 m in 150 ticks and the stuck release pulled its anchor back to them, again and again; and a battery settled at its
+goal did not move its men when its pieces then opened out (`u_settled`: crews left 20 m from their places).
+
+**The rule.** Packed, among houses or walls (`_u_obs`), not on a wall, a stair, a tower or a ship: as many pieces
+abreast as fit across the facing at the anchor with `ENG_ROOM` (3 m) clear of a house beyond each outer piece
+(`_eng_abreast`, a metre at a time on `NAV_GROUND`); where the whole line fits it is laid out exactly as before. The
+rest follow in file: the first pieces abreast at the anchor (in their own order), each other working piece (nearest
+the anchor first) closes to its spacing behind the piece that many ahead of it, along the line from that piece to
+itself (opening out to the spacing if closer, after a regroup), and turned toward it so its crew stand behind it in
+the street; with a house corner between them it goes by the newest waypoint of its unit's trail it has a clear way
+to (`_eng_trail`). On the march a battery once in file (a piece more than 3/4 of its spacing behind the anchor's
+line) stays in file through junctions and squares; it opens out as the ground allows at its goal or where it leaves
+the houses. The lag rule takes half the file's depth off for a battery in file; a battery on a move whose anchor
+steps on freely (at least 3/4 of its pace) with its men up is not counted stuck; a battery whose pieces are still
+moving among houses is not settled. Untouched: the open field (`obs_on` 0: the old code path; a battery-heavy
+custom battle's hash stream and every flat-map golden identical), batteries on walls and in towers (`u_wall`,
+`t_fixed`), ships, deployment (`_deploy_step` places the pieces), the carry patterns of siege pieces (carried by foot,
+no engines of their own), set-up batteries (their pieces do not move) and every unit without engines.
+
+**Measured** (`gap_probe --town`, 4 seeds; the non-artillery rows identical to HEAD): West open town street / stop 0 -> 4 of 4 (1.10 / 1.22 x the way at march pace), the fort town across / into the fort / street / stop 4 / 3 / 0 / 0 -> 4 / 4 / 4 / 4 (1.06-1.19 x; across 0.25 x: the battery broken under fire on two seeds, walking on as men), the castrum street / stop 0 -> 4 of 4 (1.13 / 1.17 x), the polis across / street 0 -> 0 (the hill, below), stop 0 -> 4 (1.99 x). More types (a copy of
+the probe with more rows, 2 seeds, and a "plaza" case from the street's far end back into the square): field guns, heavy guns (walk 40) and mortars 26 of 28 runs on the West maps at 1.07-1.39 x (the fort town's heavy guns into the fort 0 of 2, not looked into); stone throwers 8 of 10 (polis stop 0 of 2, the hill) at 1.01-1.85 x; scorpions 14 of 14 at 0.98-1.52 x. After
+arriving every battery that was not shot at set up and crewed all its pieces within 20 s, its farthest crewman 0-3 m
+from his place. Cost: bench_4000_castrum 7.41 -> 7.40 ms a tick, bench_4000_polis 9.03 -> 9.08 ms (identical battles: their batteries never stand packed in a street); the extra work runs only for a packed battery among houses. Balance (16 seeds): west_walls (768 battles) identical battle for battle; rome_walls (288) 56 / 5 / 7 -> 57 / 5 / 8 % for walls 1 / 2 / 3; open_town (48) 83 -> 90 % (75 -> 81, 94 -> 100, 81 -> 88 by town); nothing beyond its interval.
+
+**Open.** The polis on its hill: the bolt battery across the town and along its street (0 of 4) climbs a 21 % grade
+at artillery's floor of 20 % of its pace (`TER_MIN_FAC_ART`); 220 m at 0.14 m/s is 26 minutes, past the probe's
+limit; not a street matter. The fort town's probe runs put the battery under the far enemy's muskets on some ways
+(crews shot, the battery broken; its engines left); the probe's numbers there are partly fights.
+
 ### Town paths: cut-off yards, the last leg, stake gaps (as built, 2026-11-16)
 
 The owner, from a Brethren campaign battle at Santiago de los Caballeros: "They have an incredibly difficult time
