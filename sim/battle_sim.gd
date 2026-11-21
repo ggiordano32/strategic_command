@@ -556,6 +556,7 @@ const VIS_PEEK := 12 * M  # an observer sees out through this much of the woods 
 const VIS_EYE := 1741     # the observer's eye, 1.7 m up (aimed at a man's body, LOF_BODY)
 const SPOT_SIGHT_ON := 1   # a unit at cover spots sees from its men there (_spot_sight; cover from the ground up, piece 1)
 const SPOT_SIGHT_N := 4    # ... at most this many of its men's sight lines a look
+const SPOT_SHOT_ON := 1    # whoever a man at a cover spot can shoot can shoot him (_spot_leans; cover from the ground up, piece 2)
 const VIS_BUILD_H := 5 * M  # a building's height on maps that give none (field maps' blocks)
 const AMBUSH_HID := 50    # a unit hidden at least this long (5 s) and then seen ...
 const AMBUSH_T := 100     # ... ambushes for this long (10 s): the first volley or charge it lands on a unit ...
@@ -1909,6 +1910,7 @@ var u_poison_by := PackedInt32Array() # ... the unit whose arrow poisoned it las
 var stat_poison_hits: int = 0         # men poisoned (struck, not killed)
 var stat_poison_dead: int = 0         # men dead of poison
 var stat_lean: int = 0                # shots fired leaning out round a cover spot
+var stat_spot_shot: int = 0           # shots fired at a man of a unit at cover spots where he leans out (piece 2)
 var bk_x := PackedInt32Array()        # view: where the last BK_N blocked shots stopped (ring; diagnostics, not hashed)
 var bk_y := PackedInt32Array()
 var bk_n: int = 0                     # ... blocked shots so far (the ring's write count)
@@ -4402,6 +4404,21 @@ func lof_units(u: int, t: int) -> bool:
 						dm * t_m_apex[ty] / 100, 0, stride, maxi(_skip0(u), pk.y), sk1, pk.x) < 0:
 					ok = true
 					break
+	if not ok and SPOT_SHOT_ON != 0 and u_cvb[t] >= 0 and u_cls[u] != UT.CLS_ART \
+			and not (occ_on != 0 and u_occ[t] > 0):
+		# (Cover from the ground up, piece 2, 2026-11-21: unit t at cover spots is a target where its men lean out to
+		# shoot at u (_spot_leans, the mirror of _spot_sight): traced from u's middle to each lean point.)
+		var lt := _spot_leans(t, u_cx[u], u_cy[u], 0, SPOT_SIGHT_N)
+		var q := 0
+		while q < lt.size() and not ok:
+			x1 = lt[q + 1]
+			y1 = lt[q + 2]
+			q += 3
+			d = FM.approx_len(x1 - x0, y1 - y0)
+			stat_lofu_tr += 1
+			if lof_block(x0, y0, u_h[u] + LOF_EYE, x1, y1, u_h[t] + LOF_BODY,
+					d * t_m_apex[ty] / 100, 0, stride, maxi(_skip0(u), pk.y), _skip1(t), pk.x) < 0:
+				ok = true
 	if ck >= 0:
 		_lofc[ck] = (stamp << 1) | (1 if ok else 0)
 	return ok
@@ -18773,7 +18790,8 @@ func _shot_kind(i: int, ks: int, kstd: int, pref: bool) -> int:
 
 func _fire(i: int, u: int, ft: int, ty: int, ak: int = -1, aim: int = -1) -> void:
 	var talive := u_alive[ft]
-	var j := aim if aim >= 0 else slot_soldier[u_slot_base[ft] + _rand() % talive]
+	var js := _rand() % talive if aim < 0 else -1
+	var j := aim if aim >= 0 else slot_soldier[u_slot_base[ft] + js]
 	if aim < 0 and occ_on != 0 and u_occ[ft] > 0:
 		j = _occ_aim(ft, j, pos_x[i], pos_y[i])  # (a unit in a building: at a man at a window facing him)
 	var sx := pos_x[i]
@@ -18793,6 +18811,8 @@ func _fire(i: int, u: int, ft: int, ty: int, ak: int = -1, aim: int = -1) -> voi
 	var dy := ay - sy
 	var dist := FM.approx_len(dx, dy)
 	var rp := t_k_range[ak] if ak >= 0 else 100
+	var tlx := 0  # (piece 2: from the man aimed at to where he leans, when the shot is traced there)
+	var tly := 0
 	var heroed := ch_on != 0 and (u_aura[u] & AU_MIS) != 0
 	if heroed:
 		rp = rp * (100 + t_chv[CV_RNG]) / 100
@@ -18809,20 +18829,46 @@ func _fire(i: int, u: int, ft: int, ty: int, ak: int = -1, aim: int = -1) -> voi
 		var sk1 := _skip1(ft)
 		if not _shot_ok(sx, sy, ax, ay, dist, ty, pk.y, sk1, wb, rp, pk.x):
 			# A man at a cover spot leans out round his cover to shoot (phase C0).
-			if ft_on == 0 or (u_cvb[u] < 0 and _bnd_still(u) < 0):
-				return
-			var lp := _lean(sx, sy, ax, ay, _ground_mask(u))
-			if lp.x < 0:
-				return
-			var ld := FM.approx_len(ax - lp.x, ay - lp.y)
-			if ld <= 0 or not _shot_ok(lp.x, lp.y, ax, ay, ld, ty, pk.y, sk1, wb, rp, pk.x):
-				return
-			sx = lp.x
-			sy = lp.y
-			dx = ax - sx
-			dy = ay - sy
-			dist = ld
-			stat_lean += 1
+			var leant := false
+			if ft_on != 0 and (u_cvb[u] >= 0 or _bnd_still(u) >= 0):
+				var lp := _lean(sx, sy, ax, ay, _ground_mask(u))
+				if lp.x >= 0:
+					var ld := FM.approx_len(ax - lp.x, ay - lp.y)
+					if ld > 0 and _shot_ok(lp.x, lp.y, ax, ay, ld, ty, pk.y, sk1, wb, rp, pk.x):
+						sx = lp.x
+						sy = lp.y
+						dx = ax - sx
+						dy = ay - sy
+						dist = ld
+						stat_lean += 1
+						leant = true
+			if not leant:
+				# (Cover from the ground up, piece 2, 2026-11-21: a unit at cover spots is shot at its men who lean
+				# out to shoot this way, aimed at the man, the line traced to where he leans (_spot_leans); _land's
+				# _flat_block then stops the ball at his cover unless he is up and leaning, EXPOSE_T.)
+				if js < 0 or SPOT_SHOT_ON == 0 or ft_on == 0 or u_cvb[ft] < 0 or t_m_arc[ty] != 0 \
+						or (occ_on != 0 and u_occ[ft] > 0):
+					return
+				var lt := _spot_leans(ft, sx, sy, js, SPOT_SIGHT_N)
+				var q := 0
+				while q < lt.size():
+					var ld := FM.approx_len(lt[q + 1] - sx, lt[q + 2] - sy)
+					if ld > 0 and _shot_ok(sx, sy, lt[q + 1], lt[q + 2], ld, ty, pk.y, sk1, wb, rp, pk.x):
+						break
+					q += 3
+				if q >= lt.size():
+					return
+				j = lt[q]
+				ax = pos_x[j]
+				ay = pos_y[j]
+				tlx = lt[q + 1] - ax
+				tly = lt[q + 2] - ay
+				dx = ax - sx
+				dy = ay - sy
+				dist = FM.approx_len(dx, dy)
+				if dist <= 0:
+					return
+				stat_spot_shot += 1
 	if vis_on != 0:
 		_shot_seen(u)  # (a shot gives the shooter away)
 	if ft_on != 0:
@@ -18863,7 +18909,7 @@ func _fire(i: int, u: int, ft: int, ty: int, ak: int = -1, aim: int = -1) -> voi
 		# Buildings block a flat shot (2026-11-06): a ball scattered into a
 		# house, wall or tower ends its flight there (it was drawn through
 		# to land beyond).
-		var cb := lof_works_block(u, sx, sy, lx, ly)
+		var cb := lof_works_block(u, sx, sy, lx + tlx, ly + tly)  # (piece 2: the flight to where he leans)
 		if cb >= 0:
 			var ld := maxi(FM.approx_len(lx - sx, ly - sy), 1)
 			lx = sx + (lx - sx) * cb / ld
@@ -23268,7 +23314,10 @@ func _sight(o: int, t: int) -> bool:
 	stat_vis_rays += 1
 	if sight_line(u_cx[o], u_cy[o], u_h[o] + VIS_EYE, u_cx[t], u_cy[t], u_h[t] + LOF_BODY):
 		return true
-	return SPOT_SIGHT_ON != 0 and u_cvb[o] >= 0 and _spot_sight(o, t)
+	if SPOT_SIGHT_ON != 0 and u_cvb[o] >= 0 and _spot_sight(o, t):
+		return true
+	# (Piece 2: seen as he sees, where his men lean out to shoot at o.)
+	return SPOT_SHOT_ON != 0 and u_cvb[t] >= 0 and _spot_sight(t, o)
 
 
 ## Cover from the ground up, piece 1 (2026-11-21): a man at a cover spot sees
@@ -23307,6 +23356,40 @@ func _spot_sight(o: int, t: int) -> bool:
 		if nl >= SPOT_SIGHT_N:
 			break
 	return false
+
+
+## Cover from the ground up, piece 2 (2026-11-21): whoever a man at a cover
+## spot can shoot can shoot him. The men of unit t (at cover spots, with a
+## missile and ammunition, (ox, oy) within its range, as _spot_sight) who
+## stand behind cover toward (ox, oy) (something within LEAN_LOOK of them
+## that way) and lean out round it there (_lean, as their shot): soldier,
+## lean x, lean y of up to `cap` of them, in slot order from slot s0 round.
+func _spot_leans(t: int, ox: int, oy: int, s0: int, cap: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if u_ammo[t] <= 0 or t_m_range[u_type[t]] <= 0 or u_alive[t] <= 0:
+		return out
+	if FM.approx_len(ox - u_cx[t], oy - u_cy[t]) > mrange(t):
+		return out
+	var base := u_slot_base[t]
+	var gm := _ground_mask(t)
+	var z := u_h[t] + VIS_EYE
+	var nal := u_alive[t]
+	for k in nal:
+		var i := slot_soldier[base + (s0 + k) % nal]
+		var x := pos_x[i]
+		var y := pos_y[i]
+		var d := FM.approx_len(ox - x, oy - y)
+		if d <= LEAN_LOOK or _trace(x, y, z, x + (ox - x) * LEAN_LOOK / d, y + (oy - y) * LEAN_LOOK / d, z, 0, 0, 0, 0, 0) < 0:
+			continue  # (nothing stands before him: his place is the mark)
+		var lp := _lean(x, y, ox, oy, gm)
+		if lp.x < 0:
+			continue  # (in the lee: no line out)
+		out.append(i)
+		out.append(lp.x)
+		out.append(lp.y)
+		if out.size() >= cap * 3:
+			break
+	return out
 
 
 ## An ambush strikes unit t (by unit `by`'s first volley or charge after

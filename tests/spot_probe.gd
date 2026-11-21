@@ -6,7 +6,9 @@ extends SceneTree
 ## fires at will. Control: the same unit on bare ground at the same range. Hit points, morale and ammunition of both
 ## sides are topped up every tick so the same men can be followed for the whole run (no one falls, routs or runs dry).
 ##   godot --headless --path . -s tests/spot_probe.gd -- [--only=wcorner,...] [--threat=cov,open,absent,turn]
-##     [--secs=600] [--men] [--dump=FILE]
+##     [--secs=600] [--men] [--dump=FILE] [--loss]
+## --loss (piece 2): for the cov threat and the controls a second run with real hit points (morale and ammunition still
+## topped up): the men each side loses in the measured minutes.
 ## Cases (geometry): wcorner (a house corner in a street of the West open town), wlee (the lee of a long house face,
 ## same town), wall (a 20 m yard wall 1.3 m high on a flat field), rock (a 2.5 m rock on a flat field), rubble (a
 ## fallen house's heap in the West open town), polis (a street corner of the Rome polis), castrum (a castrum corner);
@@ -36,6 +38,8 @@ const BIG_HP := 1000000
 var secs := 600
 var show_men := false
 var dump := ""
+var loss := false
+var ctl_loss := {}  # control losses by pack: [ours lost, enemy lost, ours at the start, measured minutes]
 var ctl := {}  # control results by pack: {"hl": hits per landing, "spm": shots a minute a man, "hpm": hits a minute a man}
 
 
@@ -51,6 +55,8 @@ func _init() -> void:
 			threats = a.substr(9).split(",")
 		elif a.begins_with("--secs="):
 			secs = int(a.substr(7))
+		elif a == "--loss":
+			loss = true
 		elif a == "--men":
 			show_men = true
 		elif a.begins_with("--dump="):
@@ -60,6 +66,10 @@ func _init() -> void:
 		var r := _run(c, g, "cov")
 		ctl[g["pack"]] = r
 		_report(c, g, "cov", r)
+		if loss:
+			var lr := _run_loss(g, "cov")
+			ctl_loss[g["pack"]] = lr
+			_report_loss(c, "cov", g, lr)
 	for c in ["wcorner", "wlee", "wall", "rock", "rubble", "polis", "castrum"]:
 		if not only.is_empty() and not only.has(c):
 			continue
@@ -82,6 +92,8 @@ func _init() -> void:
 				continue
 			var r := _run(c, g, th)
 			_report(c, g, th, r)
+			if loss and th == "cov":
+				_report_loss(c, th, g, _run_loss(g, th))
 	quit(0)
 
 
@@ -545,6 +557,8 @@ func _run(_c: String, g: Dictionary, th: String) -> Dictionary:
 	var pure_land := 0
 	var mixed := 0
 	var stops0 := 0
+	var pure_flat := 0
+	var pure_cov := 0
 	var hp_prev := {}
 	for i in men:
 		hp_prev[i] = BIG_HP
@@ -562,6 +576,8 @@ func _run(_c: String, g: Dictionary, th: String) -> Dictionary:
 			turned = true
 			turn_tick = sim.tick
 			teleport(sim, 1, g["e2"], bcov)
+		var flat_before: int = sim.stat_flat_block
+		var cov_before: int = sim.stat_cover_stop
 		var stops_before: int = sim.stat_flat_block + sim.stat_cover_stop + sim.stat_ground_stop + sim.stat_line_stop + sim.stat_veg_stop + sim.stat_rubble_stop
 		sim.step()
 		_top_up(sim, ours)
@@ -624,6 +640,8 @@ func _run(_c: String, g: Dictionary, th: String) -> Dictionary:
 		if measuring and stops_after != stops_before:
 			if landed_ours > 0 and landed_other == 0:
 				pure_stop += stops_after - stops_before
+				pure_flat += sim.stat_flat_block - flat_before
+				pure_cov += sim.stat_cover_stop - cov_before
 			else:
 				mixed += 1
 		if measuring:
@@ -707,7 +725,7 @@ func _run(_c: String, g: Dictionary, th: String) -> Dictionary:
 		var d: Dictionary = st[i]
 		d["shots"] = _shots_since(int(d["shots0"]), sim.ammo[i])
 		d["kind"] = _kind(sim, u, i, th, g)
-	var r := {"st": st, "men": men, "aimed": aimed, "pure_stop": pure_stop, "pure_land": pure_land, "mixed": mixed,
+	var r := {"st": st, "men": men, "aimed": aimed, "pure_stop": pure_stop, "pure_flat": pure_flat, "pure_cov": pure_cov, "pure_land": pure_land, "mixed": mixed,
 		"mins": maxf(meas_t / 60.0, 0.01), "arrived": arrived, "stat_lean": sim.stat_lean, "cvb": sim.u_cvb[u]}
 	r["cover_kind"] = _ckind(sim, u, men, th)
 	var ce := 0
@@ -785,8 +803,9 @@ func _report(c: String, g: Dictionary, th: String, r: Dictionary) -> void:
 	var fd := []
 	var chg := 0
 	var turn_ts := []
-	print("CASE %s %s: arrived %.1f s, %d balls aimed at the unit in %.1f min (landed on a man %d, stopped on clean ticks %d, mixed ticks %d), leans %d" % [
-		c, th, r["arrived"] / 10.0, r["aimed"], mins, _sum(st, men, "land"), r["pure_stop"], r["mixed"], r["stat_lean"]])
+	print("CASE %s %s: arrived %.1f s, %d balls aimed at the unit in %.1f min (landed on a man %d, stopped on clean ticks %d (on the way %d, by his cover %d), mixed ticks %d, hits %d), leans %d" % [
+		c, th, r["arrived"] / 10.0, r["aimed"], mins, _sum(st, men, "land"), r["pure_stop"], r["pure_flat"], r["pure_cov"], r["mixed"],
+		_sum(st, men, "hit"), r["stat_lean"]])
 	for i in men:
 		var d: Dictionary = st[i]
 		tl += int(d["land"])
@@ -858,6 +877,57 @@ func _report(c: String, g: Dictionary, th: String, r: Dictionary) -> void:
 		p4 += "; turned: %d of %d men (seconds from the turn / the walk to the new spot) %s; covered toward the threat at the end %d of %d" % [turn_ts.size(), men.size(), str(turn_ts), r["cov_end"], men.size()]
 	print("SUMMARY %s %s | P1 %s | P2 %s | P3 %s | P4 %s | hits a minute a man %.2f, shots a minute a man %.2f" % [c, th,
 		"MET" if p1_bad.is_empty() else "NOT MET " + ", ".join(p1_bad), p2, p3, p4, th_ / mins / men.size(), tshots / mins / men.size()])
+
+
+## Piece 2: the same set piece with real hit points (morale, fright and ammunition topped up), from the start until
+## `secs` after the unit's arrival: [ours lost, enemy lost, ours at the start, enemy at the start, minutes since the
+## arrival, minutes since the arrival when half of ours were lost (-1 never)].
+func _run_loss(g: Dictionary, th: String) -> Array:
+	var sim = _new_sim(g, th)
+	var ours := [0]
+	for o in range(1, sim.n_units):
+		if sim.u_state[o] == BattleSim.U_READY:
+			ours.append(o)
+	var arrived := -1
+	var moving := false
+	var a0 := -1
+	var e0 := -1
+	var t0 := -1
+	var ticks := secs * 10 + SETTLE + 400
+	a0 = sim.u_alive[0]
+	e0 = sim.u_alive[1]
+	var half := -1.0
+	for k in ticks:
+		sim.step()
+		if half < 0 and arrived >= 0 and sim.u_alive[0] * 2 <= a0:
+			half = (sim.tick - arrived) / 600.0
+		for u: int in ours:
+			sim.u_morale[u] = 1000
+			sim.u_fright[u] = 0
+			var base: int = sim.u_slot_base[u]
+			for s in sim.u_alive[u]:
+				var i: int = sim.slot_soldier[base + s]
+				if sim.ammo[i] < 20:
+					sim.ammo[i] += 100
+					sim.u_ammo[u] += 100
+		if sim.u_order[0] == BattleSim.O_MOVE:
+			moving = true
+		if arrived < 0 and (moving or sim.tick >= 4) and sim.u_order[0] == BattleSim.O_NONE:
+			arrived = sim.tick
+		if arrived >= 0 and t0 < 0:
+			t0 = sim.tick
+		if t0 >= 0 and sim.tick - t0 >= secs * 10:
+			break
+	if t0 < 0:
+		return [0, 0, a0, e0, 0.0, -1.0]
+	return [a0 - sim.u_alive[0], e0 - sim.u_alive[1], a0, e0, (sim.tick - t0) / 600.0, half]
+
+
+func _report_loss(c: String, th: String, g: Dictionary, lr: Array) -> void:
+	var cl: Array = ctl_loss.get(g["pack"], [])
+	print("LOSS %s %s: the cover unit lost %d of %d (half at %.1f min), the enemy %d of %d, from the start to %.1f min after arrival%s" % [
+		c, th, lr[0], lr[2], lr[5], lr[1], lr[3], lr[4], ("" if cl.is_empty() or c.begins_with("open_") else
+		" (control in the open: lost %d of %d (half at %.1f min), the enemy %d of %d)" % [cl[0], cl[2], cl[5], cl[1], cl[3]])])
 
 
 ## The binomial standard deviation of a rate p over n trials.

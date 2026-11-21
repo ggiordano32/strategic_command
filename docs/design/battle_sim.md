@@ -3917,6 +3917,82 @@ him, 0.57 hits a minute a man, 3.32 shots a minute a man (slingers 0.43)):
 - *The picture:* men at spots stand upright (no crouch or lean pose); a man at the open side keeps his back to the
   enemy; nothing in the view marks which side covers him.
 
+### Cover from the ground up, piece 2: who can shoot you can be shot (as built, 2026-11-21)
+
+Piece 1's first open item: a unit at cover spots whose men lean out round a house corner to shoot could not be shot
+back (probe, West house corner: its corner men 3.36 shots a minute, the musket line 80 m down the street 0 balls at it
+in 15 minutes). The enemy chose a target by the unit's middle (`lof_units`, behind the house), `_fire` needed a line to
+the man's own place (behind the house) and the ball's flight was cut at the house (`lof_works_block`). This piece is
+the mirror of piece 1's `_spot_sight`; nothing else changed. Code: `sim/battle_sim.gd` `SPOT_SHOT_ON` (1; 0 runs the
+old code), `_spot_leans`, `lof_units`, `_sight`, `_fire`; `stat_spot_shot`. No new state.
+
+**The contract:**
+1. *Sight is mutual.* If a unit at cover spots can fire at an enemy unit through its men's lean points, that enemy can
+   pick it as a fire target and fire at it at the same range rules. A unit wholly in a lee, no man able to shoot, stays
+   out of sight.
+2. *The balls go at the exposed men,* and the flight to a man at his lean point is not cut by the house he leans round.
+3. *His cover still counts:* from the covered bearing the existing stop rule (`_flat_block`: the ball is traced to his
+   body behind his cover, and to where he leans only within `EXPOSE_T` of his own shot); from his open side as a man
+   in the open.
+4. *A man deep in the lee is not hit by direct fire;* arcing weapons keep their own rule.
+5. *No free lunch:* the corner unit loses fewer men than the same unit in the open, and more than none.
+
+**The rule** (`_spot_leans(t, ox, oy, s0, cap)`: the men of unit t at cover spots, with ammunition and (ox, oy) within
+its range, who have something standing within `LEAN_LOOK` toward (ox, oy) and an open lean point (`_lean`) that way;
+up to `cap` of them in slot order from slot s0; the same men and points `_spot_sight` looks from):
+- `lof_units(u, t)`: when no line is found the old way and t is at cover spots (u not artillery, t not holding a
+  building), u's middle traced to t's men's lean points toward u's middle (at most `SPOT_SIGHT_N` 4). The fire target
+  choice, return fire (`_return_shooter`, `_lof_under_fire`) and the order panel read it.
+- `_sight(o, t)`: also true when t is at cover spots and `_spot_sight(t, o)` (o sees the men who see it).
+- `_fire`: with no line to the man drawn (`js`, the same random draw) nor from the shooter's own lean, a flat shot at
+  a unit at cover spots goes at the first of its men from the drawn slot on (at most 4) whose lean point toward the
+  shooter has a line (`_shot_ok`): aimed at the man, the flight cut only where the same scatter carried to his lean
+  point meets a house or wall (`lof_works_block` to the landing point moved by his lean). `_land` and `_flat_block`
+  are unchanged: the ball lands where he stands; it reaches him only while he is up and leaning (`EXPOSE_T`, traced to
+  his lean point), otherwise his house, rock or wall stops it on the way.
+- Not used: a shot with its own target man (`aim`, the per-man fire `_pm_unit`), arcing weapons, artillery, a unit in a
+  building (its own rule, `_occ_marks`).
+
+**Measured** (`tests/spot_probe.gd --threat=cov,open --secs=900 --loss`, seed 7; `--loss` (new) runs the same set
+piece with real hit points, morale and ammunition topped up, and counts the men each side loses from the start to 15
+minutes after the unit's arrival; the CASE line now splits the stops into on the way and by his cover):
+
+| case (cov) | balls at the unit | landed on a man | hits | hit / landed vs open (bound) | lost, cover unit | lost, enemy |
+|---|---|---|---|---|---|---|
+| open West (control) | 2300 | 126 | 105 | 100 % | 12 of 12 (half at 0.7 min) | 10 of 30 |
+| house corner | 0 -> 589 | 0 -> 3 | 0 -> 1 | - -> 40 % (50 %) | 0 -> 1 | 10 -> 7 |
+| lee | 0 -> 0 | 0 | 0 | - (no man shoots: point 1) | 0 -> 0 | 0 -> 0 |
+| yard wall | 1020 -> 1020 | 48 -> 48 | 9 -> 9 | 22 % -> 22 % (40 %) | 3 -> 3 | 27 -> 27 |
+| rock | 692 -> 1020 | 42 -> 49 | 13 -> 10 | 37 % -> 24 % (40 %) | 5 -> 5 | 22 -> 21 |
+| rubble | 796 -> 1005 | 28 -> 39 | 14 -> 13 | 60 % -> 40 % (100 %) | 5 -> 5 | 24 -> 18 |
+| open Rome (control) | 2300 | 122 | 96 | 100 % | 12 of 12 (half at 0.7 min) | 2 of 30 |
+| polis corner | 897 -> 1595 | 12 -> 32 | 5 -> 4 | 53 % -> 16 % (50 %) | 0 -> 3 | 30 -> 30 |
+| castrum corner | 229 -> 2271 | 3 -> 35 | 1 -> 3 | 42 % -> 11 % (50 %) | 0 -> 1 | 30 -> 30 |
+
+From the open side (the probe's `open` threat) the house corner (106 %), lee (94 %), yard wall (94 %) and rock (103 %
+of the open man's hit per ball landed) are unchanged; rubble 83 -> 77 % (balls 966 -> 1004, landed 23 -> 25, hits 16
+and 16: two more landings, both stopped; the probe's two-sigma test now reads NOT MET by a hair). Of the balls aimed at a
+man's lean point (5 min, debug count) none at the house corner and 3 of 786 at the castrum corner were cut within 3 m
+of him: the cuts are the street's other house faces, which the scatter meets 30-50 m down a narrow street (house
+corner: 171 of 213 cut there, 42 reached him or his corner). The lee men stayed silent and unhit in every case.
+
+**Elsewhere:** `tests/sim_hash_trace.gd` all 12 streams equal to main (no unit stands at cover spots there);
+balance, 16 seeds, attacker wins: open_town 92 -> 83 % (Havana 88 -> 69 %, no cell beyond its interval), west_walls
+pooled 53 -> 50 % (walls 0 67 -> 64, 1 47 -> 39, 2 46 -> 46; beyond the interval Santiago de Cuba walls 1 75 -> 44 %,
+New Orleans walls 2 50 -> 12 %): measured only, the cause not traced (both sides' units at spots are now seen and shot
+where they lean); campaign pins MATCH; cost on the town benches within noise.
+
+**Open, for later pieces:**
+- *The house corner is fired at but seldom reached:* 589 balls, 3 landed on a man in 15 minutes; the street's faces
+  take the scattered balls (above). Whether a narrow street should shelter the shooter's own target that much is the
+  scatter's question, not the spot's.
+- *The lee case has no edge:* the probe's lee unit stands wholly in the long face's lee and never shoots (0 shots main
+  and here), so by point 1 it stays unseen; the lee with an edge man is not in the probe.
+- *Rome:* the slingers at the polis and castrum corners lose 1-3 men and kill all 30 archers in 15 minutes (main: 0
+  lost); the archers' arcing fire is its own rule.
+- *The per-man fire (`_pm_unit`) and artillery* do not aim at lean points: a cover unit firing man by man at a corner
+  man, or a gun, does not see him by this rule.
+
 ### A man's way back to his unit (as built, 2026-11-21)
 
 The owner: "The soldier that gets pushed out of place by a house or narrow street to the point of not being able to
