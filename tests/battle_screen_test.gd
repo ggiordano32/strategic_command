@@ -586,6 +586,16 @@ func _v3d_cases(b) -> void:
 		"3D: the men fed from the CPU-fed buffer (%d instances), no 2D probe fallback" % (sl.v3d_mm.instance_count if sl.v3d_mm != null else -1))
 	_check(not sl.visible and not b.terrain.visible and not b.trees.visible and b.overlay.visible and b.hud.visible,
 		"3D: the 2D world layers hidden, the overlay and the HUD drawn")
+	# the order preview's man markers: three textures behind one switch, the fill colour from one place, a dark rim in each
+	for ms in 3:
+		var mtx: Texture2D = b.overlay.marker_texture(ms)
+		var mi := mtx.get_image()
+		var mc := mi.get_pixel(mi.get_width() / 2, mi.get_height() / 2)
+		var me := mi.get_pixel(mi.get_width() / 2, int(mi.get_height() * 0.92))
+		_check(mtx != null and mc.a > 0.9 and mc.v > 0.8 and me.v < 0.45,
+			"preview markers: style %d is a light disc with a dark rim (centre %s, rim %s)" % [ms, str(mc), str(me)])
+	_check(b.overlay.marker_col == Color(1, 1, 1) and b.overlay.has_method("_marker_dot"),
+		"preview markers: one helper, the default fill colour in one static")
 	var v = b.view3d
 	_check(v.terrain_mi != null and v.terrain_mi.mesh != null and v.cam != null and v.cam.projection == Camera3D.PROJECTION_ORTHOGONAL,
 		"3D: the board mesh and the orthographic camera")

@@ -811,6 +811,16 @@ func _dstr(pos: Vector2, text: String, align: HorizontalAlignment, width: float,
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
+## _dstr with a dark outline, for the preview's labels (they must read on snow as on grass).
+func _dstr_o(pos: Vector2, text: String, align: HorizontalAlignment, fs: int, col: Color) -> void:
+	var dark := Color(0, 0, 0, 0.8)
+	if BoardView.oblique and not _up_on:
+		draw_set_transform_matrix(BoardView.up_xf(pos))
+	draw_string_outline(ThemeDB.fallback_font, pos, text, align, -1, fs, 4, dark)
+	draw_string(ThemeDB.fallback_font, pos, text, align, -1, fs, col)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
 ## How far above a unit's centre its marker floats (world px; r the marker radius): over the figures in the oblique view.
 static func marker_dy(r: float) -> float:
 	return r * 2.2 + (FIG_LIFT_M * BoardView.px_per_m if BoardView.oblique else 0.0)
@@ -2801,6 +2811,106 @@ func _draw_withdraw(u: int, from: Vector2, col: Color, w: float) -> void:
 		HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size(12.0), col)
 
 
+# ---------------------------------------------- the men's position markers (view only) ---
+# The dot of one man's future place in an order preview (the drag preview, the placement ghost, a wall plan), readable on
+# snow and sand as on grass. One textured quad per man from a small texture made once (three looks behind `marker_style`):
+# 0 outline (a light disc, thin near-black rim), 1 shadow (a light disc, a soft drop shadow down-right, a hairline edge),
+# 2 pog (a little token seen from the battle camera: lit top with a highlight, a darker side band, a dark edge, a contact
+# shadow). The quad is tinted by `modulate`: the fill (white) takes the colour, the rim / side / shadow are near-black grey
+# and stay dark under any tint. Below MARKER_MIN_PX screen px of radius every style falls back to the plain outlined dot.
+# The default fill colour is this one place; a settings entry will set it later (a player-chosen marker colour and style).
+static var marker_col := Color(1, 1, 1)
+static var marker_style := 2      # 0 outline | 1 shadow | 2 pog
+const MARKER_OPACITY := 0.85      # the default fill's alpha (applied at the draw site)
+const MARKER_MIN_PX := 2.5        # screen px of dot radius under which shadow and pog draw as the outline
+const MARKER_F := [0.8, 0.66, 0.58]   # each texture: the fill's radius as a share of the quad's half width
+const MARKER_SCALE := [1.0, 1.0, 1.2] # the fill's drawn radius, times the dot's radius
+static var _marker_tex: Array = [null, null, null]
+
+
+static func _mk_over(dst: Color, src: Color) -> Color:
+	# straight-alpha "over"
+	var a := src.a + dst.a * (1.0 - src.a)
+	if a <= 0.0:
+		return Color(0, 0, 0, 0)
+	var c := (Vector3(src.r, src.g, src.b) * src.a + Vector3(dst.r, dst.g, dst.b) * dst.a * (1.0 - src.a)) / a
+	return Color(c.x, c.y, c.z, a)
+
+
+static func _mk_ell(x: float, y: float, cx: float, cy: float, rx: float, ry: float) -> float:
+	return sqrt(((x - cx) / rx) * ((x - cx) / rx) + ((y - cy) / ry) * ((y - cy) / ry))
+
+
+## One sample of a marker texture at (x, y) in [-1, 1] (straight alpha).
+static func _mk_sample(style: int, x: float, y: float) -> Color:
+	var out := Color(0, 0, 0, 0)
+	if style == 0:
+		var d := Vector2(x, y).length()
+		if d <= 1.0:
+			out = Color(1, 1, 1, 1) if d <= MARKER_F[0] else Color(0.04, 0.04, 0.04, 1)
+	elif style == 1:
+		var f: float = MARKER_F[1]
+		var ds := Vector2(x - 0.15, y - 0.15).length()
+		var sa := 0.6 * clampf((f * 1.05 + 0.13 - ds) / 0.26, 0.0, 1.0)
+		out = Color(0, 0, 0, sa)
+		var d := Vector2(x + 0.08, y + 0.08).length()
+		if d <= f:
+			out = _mk_over(out, Color(0.06, 0.06, 0.06, 1) if d > f - 0.07 else Color(1, 1, 1, 1))
+	else:
+		var f: float = MARKER_F[2]
+		var ry := f                          # (the oblique view squashes the overlay itself: no squash here)
+		var ty := -0.16                      # the top's centre, the bottom's is 0.26 lower
+		var by := ty + 0.26
+		var ss := _mk_ell(x, y, 0.03, 0.11, f + 0.14, ry + 0.14)
+		out = Color(0, 0, 0, 0.55 * clampf((1.0 - ss) / 0.3, 0.0, 1.0))
+		var dt := _mk_ell(x, y, 0.0, ty, f, ry)
+		var db := _mk_ell(x, y, 0.0, by, f, ry)
+		var in_side := dt <= 1.0 or db <= 1.0 or (absf(x) <= f and y >= ty and y <= by)
+		if in_side:
+			var dark := Color(0.07, 0.07, 0.07, 1)
+			var col := Color(0.36, 0.36, 0.36, 1)
+			if db > 0.86 and y > ty and (db <= 1.0 or dt <= 1.0 or absf(x) <= f):
+				col = dark if (db > 0.86 and (db <= 1.0)) or absf(x) > f - 0.07 else col
+			out = _mk_over(out, col)
+		if dt <= 1.0:
+			var col := Color(0.96, 0.96, 0.96, 1)
+			var ang := Vector2(x, y - ty).normalized()
+			if dt > 0.9:
+				col = Color(0.07, 0.07, 0.07, 1)
+			elif dt > 0.66 and dt < 0.84 and ang.dot(Vector2(-0.7, -0.7)) > 0.55:
+				col = Color(1, 1, 1, 1)
+			out = _mk_over(out, col)
+	return out
+
+
+static func marker_texture(style: int = 0) -> ImageTexture:
+	if _marker_tex[style] == null:
+		var n := 48
+		var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+		for py in n:
+			for px in n:
+				var acc := Color(0, 0, 0, 0)    # premultiplied sum over 3 x 3 samples
+				for sy in 3:
+					for sx in 3:
+						var c := _mk_sample(style, ((px + (sx + 0.5) / 3.0) / n) * 2.0 - 1.0, ((py + (sy + 0.5) / 3.0) / n) * 2.0 - 1.0)
+						acc += Color(c.r * c.a, c.g * c.a, c.b * c.a, c.a)
+				acc /= 9.0
+				img.set_pixel(px, py, Color(acc.r / acc.a, acc.g / acc.a, acc.b / acc.a, acc.a) if acc.a > 0.0 else Color(0, 0, 0, 0))
+		img.generate_mipmaps()
+		_marker_tex[style] = ImageTexture.create_from_image(img)
+	return _marker_tex[style]
+
+
+## One man's marker at p (world px) with fill colour col (alpha = its opacity); r = the plain dot's radius.
+func _marker_dot(p: Vector2, r: float, col: Color) -> void:
+	var st := marker_style
+	if r * zoom < MARKER_MIN_PX:
+		st = 0
+	var fr: float = r * float(MARKER_SCALE[st])
+	var half := maxf(fr / float(MARKER_F[st]), fr + 1.0 / zoom)   # (the rim never under 1 screen px)
+	draw_texture_rect(marker_texture(st), Rect2(p - Vector2(half, half), Vector2(half, half) * 2.0), false, col)
+
+
 func _draw_preview(lw: float) -> void:
 	var col := Color(1, 1, 1, 0.9) if preview_ok else Color(1, 1, 1, 0.4)
 	_dl(preview_a, preview_b, Color(0, 0, 0, 0.35), lw * 3.5)
@@ -2812,10 +2922,11 @@ func _draw_preview(lw: float) -> void:
 		if preview_clamped:
 			draw_circle(e, cap, Color(1, 0.85, 0.35, 0.95))
 		else:
+			draw_arc(e, cap, 0, TAU, 14, Color(0, 0, 0, 0.45), lw * 3.0)   # (a dark underlay, as the line has)
 			draw_arc(e, cap, 0, TAU, 14, col, lw)
 	if preview_clamped:
-		_dstr(preview_b + Vector2(cap * 1.5, -cap), "ONE RANK",
-			HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size(12.0), Color(1, 0.85, 0.35))
+		_dstr_o(preview_b + Vector2(cap * 1.5, -cap), "ONE RANK",
+			HORIZONTAL_ALIGNMENT_LEFT, _font_size(12.0), Color(1, 0.85, 0.35))
 	if not preview_ok or selected_units.is_empty():
 		return
 	var dot_r := maxf(1.5, px_per_m * 0.25)
@@ -2847,8 +2958,8 @@ func _draw_preview(lw: float) -> void:
 				no_way = rt["blocked"]
 				_draw_route(rt["pts"], COL_NOWAY if no_way else COL_ROUTE, lw, false)
 				if no_way:
-					_dstr(centre + Vector2(px_per_m * 1.5, -px_per_m * 2.0), "No way through",
-						HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size(13.0), COL_NOWAY)
+					_dstr_o(centre + Vector2(px_per_m * 1.5, -px_per_m * 2.0), "No way through",
+						HORIZONTAL_ALIGNMENT_LEFT, _font_size(13.0), COL_NOWAY)
 		var pfiles: int = p["files"]
 		if sim.u_carry[u] >= 0 and BattleSim.carry_files(sim, u, sim.u_carry[u]) > 0:
 			pfiles = BattleSim.carry_files(sim, u, sim.u_carry[u])  # (carrying: the ghost of its carry pattern)
@@ -2856,7 +2967,7 @@ func _draw_preview(lw: float) -> void:
 		var feat: bool = sim.map_on != 0
 		for k in range(0, offs.size(), 2):
 			var dp := centre + Vector2(offs[k], offs[k + 1]) * (px_per_m / M)
-			var dc := Color(1, 1, 1, 0.55)
+			var dc := Color(marker_col, MARKER_OPACITY)
 			if no_way:
 				dc = COL_NOWAY
 			elif feat:
@@ -2867,12 +2978,13 @@ func _draw_preview(lw: float) -> void:
 					dc = COL_BLOCK_CELL
 				elif sim.veg_d(sx, sy) > 0:
 					dc = Color(COL_WOODS, 0.8)
-			draw_circle(dp, dot_r, dc)
+			_marker_dot(dp, dot_r, dc)
 		if sim.u_wall[u] > 0:
 			_dstr(centre + Vector2(0, -px_per_m * 4.0), "holds its stretch of wall",
 				HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size(12.0), Color(1, 0.9, 0.6))
 		var ang := face * TAU / 1024.0
 		var fwd := Vector2(cos(ang), sin(ang))
+		draw_line(centre, centre + fwd * px_per_m * 5.0, Color(0, 0, 0, 0.4), lw * 3.5)   # (underlay: it must read on snow)
 		draw_line(centre, centre + fwd * px_per_m * 5.0, Color(1, 1, 0.6, 0.9), lw * 1.5)
 		if feat and not no_way:
 			_draw_dest_cover(u, centre, face, pfiles)
@@ -3166,7 +3278,7 @@ func _draw_wall_plan(u: int, wp: Dictionary, lw: float, primary: bool) -> void:
 				_draw_stretch(s2, lw, 0.6)  # the line goes on through a tower onto it
 	var dot := maxf(1.2, px_per_m * 0.3)
 	for k in range(0, slots.size(), 2):
-		draw_circle(to_px(slots[k], slots[k + 1]), dot, Color(1, 1, 0.75, 0.85))
+		_marker_dot(to_px(slots[k], slots[k + 1]), dot, Color(marker_col.lerp(Color(1, 1, 0.75), 0.5), 0.85))
 	var route: PackedInt32Array = wp["route"]
 	if route.size() >= 4:
 		var pts := PackedVector2Array()
