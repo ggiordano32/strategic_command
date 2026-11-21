@@ -7863,7 +7863,10 @@ func _check_fort_fallback() -> void:
 	# (2026-11-16, town paths: seed 53000 became a battle whose streets fall at 7.6 min with no shooter given the
 	# fallback (it was already a race: on HEAD seed 53001 had none either); 53004 falls back on HEAD (2, 1 on the walk)
 	# and after (2, both on the walk).)
-	sim.setup(_west_town("havana", 1, false, FB_ATT_MULT), 53004)
+	# (2026-11-21, cover piece 1: on seeds 53000-53007 a shooter is given the fallback in 8 of 8 battles before and 5 of 8
+	# after, one reaching the walk in 7 and 4; 53004 became one with no shooter free when the streets fall; 53000 falls
+	# back before (2, both on the walk) and after (1, on the walk).)
+	sim.setup(_west_town("havana", 1, false, FB_ATT_MULT), 53000)
 	var dside: int = sim.city_def
 	var fell := {}
 	var holders := {}

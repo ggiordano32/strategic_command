@@ -554,6 +554,8 @@ const LIN_EARNED := -1    # u_lin: an enemy's eyes saw it since its last hiding 
 const LIN_SPENT := -1000  # u_lin: none earned (start, or a hiding spent it with no linger)
 const VIS_PEEK := 12 * M  # an observer sees out through this much of the woods round him
 const VIS_EYE := 1741     # the observer's eye, 1.7 m up (aimed at a man's body, LOF_BODY)
+const SPOT_SIGHT_ON := 1   # a unit at cover spots sees from its men there (_spot_sight; cover from the ground up, piece 1)
+const SPOT_SIGHT_N := 4    # ... at most this many of its men's sight lines a look
 const VIS_BUILD_H := 5 * M  # a building's height on maps that give none (field maps' blocks)
 const AMBUSH_HID := 50    # a unit hidden at least this long (5 s) and then seen ...
 const AMBUSH_T := 100     # ... ambushes for this long (10 s): the first volley or charge it lands on a unit ...
@@ -2409,6 +2411,8 @@ const VIA_FAR := 12 * M            # a man this far from his place with no clear
 const VIA_LAG_FAR := 24 * M        # ... this far while his unit is on the go and waits for him (u_lagt; stragglers' following)
 const VIA_REACH := 3 * M           # ... a node counts as reached this close
 const VIA_ART_FAR := 8 * M         # a man's way back (rejoin): a packed battery's crewman this far from his place by his piece, no clear line
+const CS_VIA_ON := 1               # ... and a man of a standing unit at cover spots this far from his spot (cover from the ground up, piece 1) ...
+const CS_VIA_FAR := 2 * M          # ... CS_VIA_FAR
 const RJ_CAP := 6400               # ... a unit's way-back field covers at most this many 2 m cells (160 m square; men beyond: the street graph)
 const RJ_PAD := 8                  # ... its box: the anchor, its trail and its cut-off men, this many cells more each way
 const RJ_EVERY := 25               # ... built again at most this often a unit (ticks), at most one build a tick in all
@@ -16093,6 +16097,11 @@ func _update_soldiers() -> void:
 			# his way back on the move too (not an attack), from VIA_ART_FAR.)
 			vgo = ob and u_wall[u] == 0 and (u_moved[u] == 0 or u_order[u] != O_ATTACK)
 			vfar = VIA_ART_FAR
+		if rjon and CS_VIA_ON != 0 and u_cvb[u] >= 0 and u_moved[u] == 0:
+			# (Cover from the ground up, piece 1, 2026-11-21: a man given a cover spot with a house between him and it
+			# walks round by his unit's way-back field from CS_VIA_FAR; pressed on the corner he stood for good, 4 m
+			# short of it: the probe's polis.)
+			vfar = CS_VIA_FAR
 		var navg := nav
 		var obw := ob_w
 		var obw1 := ob_w - 1
@@ -23251,12 +23260,53 @@ func _seen(t: int) -> bool:
 	return false
 
 
-## Unit o's men see unit t (centroid to centroid, o's eye to t's body).
+## Unit o's men see unit t (centroid to centroid, o's eye to t's body; a
+## unit at cover spots also from its men there, _spot_sight).
 func _sight(o: int, t: int) -> bool:
 	if wx_sight > 0 and FM.approx_len(u_cx[t] - u_cx[o], u_cy[t] - u_cy[o]) > wx_sight:
 		return false  # (the weather: beyond the sight)
 	stat_vis_rays += 1
-	return sight_line(u_cx[o], u_cy[o], u_h[o] + VIS_EYE, u_cx[t], u_cy[t], u_h[t] + LOF_BODY)
+	if sight_line(u_cx[o], u_cy[o], u_h[o] + VIS_EYE, u_cx[t], u_cy[t], u_h[t] + LOF_BODY):
+		return true
+	return SPOT_SIGHT_ON != 0 and u_cvb[o] >= 0 and _spot_sight(o, t)
+
+
+## Cover from the ground up, piece 1 (2026-11-21): a man at a cover spot sees
+## what he shoots at. Unit o at cover spots (a missile unit, t within its
+## range) whose middle has no sight of unit t sees it when one of its men
+## behind cover (something stands within LEAN_LOOK toward t) does from where
+## he leans out round it (_lean, as his shot): at most SPOT_SIGHT_N such
+## lines, men in slot order. (Its middle behind a rock or a house's back
+## face, its men at the edges saw nothing and never shot: the probe's rock.)
+func _spot_sight(o: int, t: int) -> bool:
+	if u_ammo[o] <= 0 or t_m_range[u_type[o]] <= 0:
+		return false
+	var tx := u_cx[t]
+	var ty := u_cy[t]
+	if FM.approx_len(tx - u_cx[o], ty - u_cy[o]) > mrange(o):
+		return false
+	var base := u_slot_base[o]
+	var gm := _ground_mask(o)
+	var tz := u_h[t] + LOF_BODY
+	var z := u_h[o] + VIS_EYE
+	var nl := 0
+	for s in u_alive[o]:
+		var i := slot_soldier[base + s]
+		var x := pos_x[i]
+		var y := pos_y[i]
+		var d := FM.approx_len(tx - x, ty - y)
+		if d <= LEAN_LOOK or _trace(x, y, z, x + (tx - x) * LEAN_LOOK / d, y + (ty - y) * LEAN_LOOK / d, z, 0, 0, 0, 0, 0) < 0:
+			continue  # (nothing stands before him: what he sees, his unit's middle sees)
+		var lp := _lean(x, y, tx, ty, gm)
+		if lp.x < 0:
+			continue
+		stat_vis_rays += 1
+		if sight_line(lp.x, lp.y, z, tx, ty, tz):
+			return true
+		nl += 1
+		if nl >= SPOT_SIGHT_N:
+			break
+	return false
 
 
 ## An ambush strikes unit t (by unit `by`'s first volley or charge after

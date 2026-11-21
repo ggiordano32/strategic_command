@@ -3845,6 +3845,78 @@ enemy's muskets on some ways (crews shot, the battery broken; its engines left);
 fights. Heavy guns into the fort town's fort: shot and broken by the fort's own guns on the walk up (not a movement
 fault). Pieces move muzzle first with no limbers (figure work).
 
+### Cover from the ground up, piece 1: one man at one spot (as built, 2026-11-21)
+
+The owner: "I want the cover to work right, but I want it to built from the ground up. Small pieces stack to make a
+good larger system." The first piece checks one man at one cover spot (`_cover_places`' spots, unchanged) against a
+contract, measures it with a probe and fixes what fails at that level only. How a unit shares out spots, men without a
+spot, rotation, forming up when charged, doctrine defaults, the AI, orders and HUD are later pieces.
+
+**The contract of a spot** (a place by a piece of cover with a threat on one side):
+1. *He gets there:* by walking (round the house if need be) in no more than 1.3 x the walk, on open ground (not in a
+   wall, not nearer a drawn house face than `CLR_MIN`).
+2. *It protects him from that side:* fired at from the covered bearing he is hit no more than (100 - `COVER_STOP` of
+   that kind) % as often as a man in the open at the same range; from his open side as often as the man in the open.
+3. *He can fight from it, or he knows he cannot:* at an edge spot he has a line of fire (leaning round, `_lean`) and
+   shoots at 80 % or more of the open man's rate; in the middle of a lee (no line) he does not shoot (flat weapons) and
+   direct fire does not hit him.
+4. *He faces the threat;* when its bearing turns past `CS_TURN` he moves to the side that now covers him within a few
+   seconds; with a steady threat at most one change of spot a man a minute.
+5. *It reads:* in the 3D view a man at a corner is close to it, facing out, not clipped into the house.
+
+**The probe** (`tests/spot_probe.gd`; `tests/spot_shot.gd` the 3D shots): 12 buccaneers (West) or slingers (Rome)
+ordered from 12-30 m back to stand beside a West open town house corner (`wcorner`), the lee of a long house face
+(`wlee`), a 20 m yard wall 1.3 m high (`wall`), a 2.5 m rock (`rock`), a fallen house's heap (`rubble`), a polis and a
+castrum street corner; 30 musketeers (Rome: archers) 80 m off on the covered bearing (`cov`), on the open side with
+the spots held to the covered bearing by the probe (`open`), absent, or moved from one side to the other after 90 s
+(`turn`); controls on bare ground; 15 minutes measured, hit points, morale and ammunition topped up so the same men are
+followed. Per man and a summary per case against the five points.
+
+**Fixed** (both are rules of one man at his spot; nothing else changed):
+- *A man at a cover spot sees what he shoots at* (`_sight`, `_spot_sight`; `SPOT_SIGHT_ON`, `SPOT_SIGHT_N` 4). Sight
+  was centroid to centroid: a unit whose middle stood behind a rock (or a house's back face) saw nothing, its men at the
+  rock's edges never shot, and the enemy never saw them either (rock, `cov`: 0 shots a minute at the edges against
+  3.32 in the open, no ball fired at the unit in 15 min). Now a missile unit at cover spots, its target within range,
+  whose middle has no sight sees it when one of its men behind cover sees it from where he leans out (at most 4 such
+  lines a look): edge men 3.38 shots a minute (102 %); fired back at, hit per ball landed on him 37 % of the open man's
+  (bound 40 % for a rock), 12 % as often a minute.
+- *A man given a spot behind a house walks round to it* (`CS_VIA_ON`, `CS_VIA_FAR` 2 m). Within `VIA_FAR` 12 m a man
+  only stepped straight at his place; with a house corner between he stood pressed on it for good (polis: one man 4.2
+  m short of his spot for 15 minutes). A man of a standing unit at cover spots more than 2 m from his spot with no
+  clear way to it now takes the way back (the unit's field, "A man's way back to his unit"): he reaches it in 7.9 s
+  against a 5.7 s walk. In the turn cases the men reach the far side of the yard wall in 7-10 s (main 7-31 s), every
+  man at the house corner and the lee covered again (12 of 12, main 11 of 12).
+
+**Measured, main -> this** (`tests/spot_probe.gd`, 900 s, seed 7; the open control: 0.833 of balls landed on a man hit
+him, 0.57 hits a minute a man, 3.32 shots a minute a man (slingers 0.43)):
+- Point 1 met at every spot but sub-metre walks (polis: 2.3 s for 0.3 m, the unit's own settling) and the polis man
+  above (never -> 7.9 s against 5.7 s); on open ground and clear of house faces at every sample.
+- Point 2 from the covered bearing: yard wall 22 % of the open man's hit rate a ball (bound 40 %), rubble 60 %
+  (rubble's line kind has no `COVER_STOP`: bound 100 %), rock unmeasured -> 37 % (bound 40 %), polis and castrum
+  unmeasured -> 53 % / 42 % (12 and 6 landings; bound 50 %); the house corner and the lee: no ball fired at the unit in
+  15 minutes on main and here (below). From the open side the hit rate is the open man's within the sampling (83-106 %; main 71-106 %).
+- Point 3: edge men at the house corner 101 %, yard wall 100 %, rubble 100 %, rock 0 -> 102 %, polis 163 %, castrum
+  191 % of the open rate; lee men behind a house never shoot a flat weapon (slingers lob from the lee: arcing weapons
+  need no line, by design).
+- Point 4: facing 0-3 degrees off the threat; 0 changes of spot a man a minute with a steady threat; after the turn
+  covered toward the new side: house corner 11 -> 12 of 12, lee 11 -> 12, yard wall 11 -> 12 (7-10 s), rubble 11, rock
+  6 of 12 (its six spots a side; the others have none: a later piece).
+- Point 5: the shots are taken (session scratchpad); what reads wrong is listed below.
+
+**Not met, for later pieces** (numbers from the probe):
+- *Nobody can shoot back at a man at a house corner.* The enemy picks a target by its middle (`lof_units`): at the
+  corner and the lee the unit's middle is behind the house, so the musket line never fired at the unit in 15 minutes
+  (0 balls) while its corner men shot 3.36 a minute. Even with the middle in sight, `_fire` needs a line to the man's
+  own place (behind the house) and the ball's flight is cut at the house (`lof_works_block`), so his lean (`EXPOSE_T`)
+  is never shot at. Point 2 holds only because he is never fired at. The next piece: aim at a leaning man's lean point
+  while he is up (the target end of `lof_units` and `_fire`), with the cover's share stopped there.
+- *The threat is the unit's fire target, not who shoots it:* with the first line still standing but silent and a
+  second firing from behind, 0 of 12 men changed sides in 60 s (main's first turn case).
+- *Rows behind an edge* (`CS_DEEP`): two men stand in file behind each corner man; they do not shoot a flat weapon
+  and read as a queue in the 3D view.
+- *The picture:* men at spots stand upright (no crouch or lean pose); a man at the open side keeps his back to the
+  enemy; nothing in the view marks which side covers him.
+
 ### A man's way back to his unit (as built, 2026-11-21)
 
 The owner: "The soldier that gets pushed out of place by a house or narrow street to the point of not being able to
