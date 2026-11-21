@@ -3839,10 +3839,80 @@ the probe with more rows, 2 seeds, and a "plaza" case from the street's far end 
 arriving every battery that was not shot at set up and crewed all its pieces within 20 s, its farthest crewman 0-3 m
 from his place. Cost: bench_4000_castrum 7.41 -> 7.40 ms a tick, bench_4000_polis 9.03 -> 9.08 ms (identical battles: their batteries never stand packed in a street); the extra work runs only for a packed battery among houses. Balance (16 seeds): west_walls (768 battles) identical battle for battle; rome_walls (288) 56 / 5 / 7 -> 57 / 5 / 8 % for walls 1 / 2 / 3; open_town (48) 83 -> 90 % (75 -> 81, 94 -> 100, 81 -> 88 by town); nothing beyond its interval.
 
-**Open.** The polis on its hill: the bolt battery across the town and along its street (0 of 4) climbs a 21 % grade
-at artillery's floor of 20 % of its pace (`TER_MIN_FAC_ART`); 220 m at 0.14 m/s is 26 minutes, past the probe's
-limit; not a street matter. The fort town's probe runs put the battery under the far enemy's muskets on some ways
-(crews shot, the battery broken; its engines left); the probe's numbers there are partly fights.
+**Open.** (Updated 2026-11-21 by "A man's way back to his unit", below: the polis rows now arrive, 4 of 4 for bolts
+and stone throwers on every way; no stacked pieces at rest.) The fort town's probe runs put the battery under the far
+enemy's muskets on some ways (crews shot, the battery broken; its engines left); the probe's numbers there are partly
+fights. Heavy guns into the fort town's fort: shot and broken by the fort's own guns on the walk up (not a movement
+fault). Pieces move muzzle first with no limbers (figure work).
+
+### A man's way back to his unit (as built, 2026-11-21)
+
+The owner: "The soldier that gets pushed out of place by a house or narrow street to the point of not being able to
+follow should just path to their unit. The problem seems that soldiers don't have their own pathing?" Units planned
+their ways; men only steered at their places, with the stragglers' walk along the street graph (`_via_goal`, junction
+nodes) as the one fallback, and artillery crews left out of it. Scenario key `rejoin` (default 1; 0 runs the old code
+byte for byte, `tests/sim_hash_trace.gd --rejoin=0` equal to main on all 12 streams); only where the street graph
+exists (settlement, fort and camp battles). Code: `sim/battle_sim.gd` `_rj_goal`, `_rj_way`, `_rj_pass`, `_rj_build`,
+`_rj_clear`, `_rj_tmask`, `RJ_*`, `VIA_ART_FAR`, `ENG_PUSH`, `_eng_rows`.
+
+- **The way back.** A man who today would take the street graph (his place more than `VIA_FAR` / `VIA_LAG_FAR` off,
+  no clear line, a second without getting a metre nearer) walks down his unit's field instead: a distance field over
+  the 2 m nav cells his unit may walk (`_ground_mask`, shut gates closed), 10 a cell straight, 14 diagonal, no corner
+  cut between two closed cells, cells under a drawn house face (`_xf_tight`) 20 dearer; flooded with Dial's buckets
+  from the places of the unit's cut-off men (the anchor's cell when none is open ground) until every cut-off man's
+  cell is final and 10 cells more. He steps to the farthest of the next 4 cells down it that he has a quarter-metre
+  clear line to, until he has a clear line to his place or is within the far distance (checked once a second). One
+  field a unit, over a box round its anchor, its trail's waypoints, its cut-off men and their places plus 16 m, at
+  most `RJ_CAP` 6,400 cells (160 m square); a man who would make it bigger walks the street graph as before, as does
+  one the flood never reached inside the box (the way out may leave it). Built when a man asks (no field, the anchor
+  4 m or more from where it was built, `nav_epoch` changed, he is not in it, or he reached its bottom with no line to
+  his place: the places moved), at most every 2.5 s a unit and one build a tick in all, round robin in unit order at
+  the start of `_update_soldiers`. A man with no way by the field nor the graph stands (`RJ_WALL`) and does not count
+  as holding his piece up. Sim state: the fields (`rj_d`, one slot of `RJ_CAP` cells a unit that ever needed one)
+  and their boxes, build tick, anchor and epoch are script variables (snapshots carry them; `lockstep_test` PASS);
+  the per-unit arrays are hashed once a field was built (`rj_used`).
+  Tried and dropped: seeding from the anchor alone (men reached the anchor with no line to their places and stood:
+  the West open town's horse at the stop 4 -> 0 of 4); the trail's waypoints as seeds at the trail's length (each a
+  bottom of its own: polis stone crews stood at a corner); `_way_clear`'s metre steps for the look-ahead (it clipped
+  a house corner and the man was slid back each tick); tight cells closed outright (a narrow way ran through them).
+- **Crews.** A packed battery's crewmen take the way back on the move too (not on an attack), from `VIA_ART_FAR` 8 m
+  (their places are beside their pieces).
+- **A piece is pushed by its crew.** In a town a packed piece does not move on while fewer than half its living crew
+  (a walled-off man not counted) stand within `ENG_PUSH` 6 m of their places by it; it counts as moving (the battery
+  does not set up). A battery whose crewmen are walking back (`u_rjn`) is not regrouped by the lag rule and its stuck
+  counter rests.
+- **No stacked pieces.** A battery at rest (not on a move or withdrawal) that opened out only partly puts its
+  following pieces in rows of its front row's width behind it along its facing, the spacing kept both ways, each row
+  `ENG_ROOM` clear of houses (and where its crews stand), stepping back a spacing at a time (else along the way its
+  anchor came) (`_eng_rows`, from the last artillery agent's draft); a piece with no row place keeps its spacing from
+  every other piece.
+- **The slope floor** `TER_MIN_FAC_ART` 200 -> 400 (the owner: "agreed on the field guns, raise the floor"); 200 with
+  `rejoin` 0.
+
+**Measured** (main ed6baab -> this; `tests/gap_probe.gd --town --stone` 4 seeds, new columns: the least distance
+between two pieces at rest and the farthest man from his place then): polis bolts across 0 -> 4 of 4 (1.25 x the
+way), along the street 0 -> 4 (1.49 x), at the stop 1.99 -> 1.62 x; polis stone throwers across 1.59 -> 1.25 x,
+street 1.83 -> 1.45 x, stop 0 -> 4 of 4 (1.68 x); every other guns row the same time; least piece gap at rest bolts
+0.1-6.8 -> 7.0 m (spacing 7), stone 3.1-9.6 -> 10.0 (10), light guns 0.1-5.8 -> 6.0 (6); farthest crewman 101.8 / 11.3
+-> 1.4 / 1.5 m on the polis bolt rows, 0.0-1.8 m on every arrived row. Foot and horse rows 173 -> 174 of 176
+arrivals (the fort town's skirmishers across 2 -> 3 of 4; across and along its street they still fail, as on main);
+slower than main by more than 2 %: polis street horse 94.1 -> 103.1 s, the fort town's fort horse 109.0 -> 113.2 s and
+skirmishers 143.8 -> 151.5 s. Native gate 1 (`gap_probe --only=native`): identical to main (lancers 4 of 4, buccaneers
+3 of 4). `tests/town_path_probe.gd`: Santiago's 27 formerly cut-off spots, men's middle more than 12 m off 6 -> 3
+(more than 8 m 7 -> 3), the 40 yard spots 2 -> 2; Port Royal solo and group 25 -> 25 of 32. Cost
+(`tests/benchmark.gd`, different battles now): bench_4000_city 6.08 -> 5.51 ms a tick (worst 15.8 -> 15.5),
+bench_4000_polis 8.56 -> 8.73 (23.3 -> 23.3), bench_4000_castrum 6.97 -> 6.78 (18.0 -> 18.3), bench_west_muskets 2.51 ->
+2.68 (12.6 -> 11.8); one unit through the polis street (3,000 ticks): stone throwers 0.19 -> 0.22 ms, heavy foot 0.26
+-> 0.29, horse 0.20 -> 0.21; worst tick 4.1 ms (a field build) against 1.5. Balance (west_walls, 16 seeds, 768
+battles, the floor and the way back together): walls 0 / 1 / 2 68.8 / 46.9 / 42.2 -> 63.3 / 47.3 / 45.7 %, pooled
+52.6 -> 52.1, every pooled row within its interval; six cells beyond theirs (Santo Domingo w1 19 -> 50, Campeche w2 38
+-> 69, St Augustine w0 62 -> 25, San Juan w2 31 -> 62, Maracaibo w2 56 -> 25, Santiago de Cuba w2 25 -> 75).
+
+**Open.** determinism_test's breach set piece (`destr`, walls 1, seed 31) fails: the heavy foot sent through the
+breach lose the fight in it and rout at about 1,350 ticks (32 left) where on main the 44 left got in at 1,300 (the
+runs part from about tick 500; at 100-tick samples none of the attackers was on the way back); the set piece is the
+merge's decision. The open-field battle `bench_4000_hills` moves with the slope floor alone. Not looked at on a
+device.
 
 ### Town paths: cut-off yards, the last leg, stake gaps (as built, 2026-11-16)
 

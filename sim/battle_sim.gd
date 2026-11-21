@@ -294,6 +294,7 @@ const ENGINE_WRECK := 3          # engine hp per tick per enemy soldier (max 6)
 const ENGINE_R := 1100           # shots passing this close hit the engine
 const PACKED_TURN := 8           # battery wheel rate per tick when packed up
 const ENG_ROOM := 3 * M           # a packed piece in a street keeps this clear of a house beside it (_eng_abreast)
+const ENG_PUSH := 6 * M           # a man's way back (rejoin, 2026-11-21): in a town a packed piece moves only with half its crew this close (its crew push it)
 const ALIGN := 9                 # engine within this of the bearing may shoot
 const SHOT_STOP := 25            # a shot with less energy left stops
 const BOLT_SKIP := 3 * M         # bolts clear the engine's own crew
@@ -381,7 +382,8 @@ const TER_DOWN_FULL := 410       # downhill speed bonus is full at 10% ...
 const TER_DOWN_BONUS := 50       # ... +5% (per mille)
 const TER_DOWN_STEEP := 1000     # per mille slower per 100% of grade past steep, downhill
 const TER_MIN_FAC := 300         # never below 30% of flat speed (per mille) ...
-const TER_MIN_FAC_ART := 200     # ... 20% for artillery
+const TER_MIN_FAC_ART := 400     # ... 40% for artillery (2026-11-21, was 20%: TER_MIN_FAC_ART0; the scenario key rejoin 0 keeps the old floor)
+const TER_MIN_FAC_ART0 := 200
 const STEEP_DIS_GAIN := 4        # disorder per tick moving on steep ground (decay 2)
 const STEEP_DIS_CAP := 30        # ... up to this (pikes lose the wall, spears the brace)
 const PIKE_STEEP_DIS := 150      # % of disorder from hits on a pike block on steep ground
@@ -2406,6 +2408,18 @@ const FACE_DB := 34               # facing deadband among obstacles in a fight (
 const VIA_FAR := 12 * M            # a man this far from his place with no clear line to it walks the street graph (_via_goal) ...
 const VIA_LAG_FAR := 24 * M        # ... this far while his unit is on the go and waits for him (u_lagt; stragglers' following)
 const VIA_REACH := 3 * M           # ... a node counts as reached this close
+const VIA_ART_FAR := 8 * M         # a man's way back (rejoin): a packed battery's crewman this far from his place by his piece, no clear line
+const RJ_CAP := 6400               # ... a unit's way-back field covers at most this many 2 m cells (160 m square; men beyond: the street graph)
+const RJ_PAD := 8                  # ... its box: the anchor, its trail and its cut-off men, this many cells more each way
+const RJ_EVERY := 25               # ... built again at most this often a unit (ticks), at most one build a tick in all
+const RJ_MOVE := 4 * M             # ... stale once its anchor has moved this far since (or nav_epoch changed)
+const RJ_SLACK := 100              # ... flooded this far (10 a cell straight, 14 diagonal) past its farthest cut-off man
+const RJ_INF := 1 << 29            # ... a cell not reached
+const RJ_TIGHT := 20               # ... extra cost of a cell under a drawn house face (_xf_tight; the clearance push works there)
+const RJ_NB := 35                  # ... the flood's buckets (the dearest step + 1)
+const RJ_DONE := 1 << 28           # ... u_rjl of a field flooded to its end (its unreached cells walled off)
+const RJ_V := 1 << 28              # s_via: a man walking down his unit's field
+const RJ_WALL := RJ_V + 1          # s_via: a man with no way to his unit (he stands)
 const GUARD_T := 20               # the step guard (_step_guard): a man whose slid step would undo his last one stands, at most this many ticks
 const SEP_SLOT := M / 2           # men following their places near obstacles keep this far apart (a quarter push)
 const _DX8 := [1, 1, 0, -1, -1, -1, 0, 1]   # 8 directions: E SE S SW W NW N NE (y down)
@@ -2444,6 +2458,25 @@ var stat_wf: int = 0              # wall-follow holds started (slide memory)
 var stat_guard: int = 0           # diagnostics: steps the step guard held (_step_guard)
 var stat_gather: int = 0          # diagnostics: stragglers' trails laid by the stuck release (_gather)
 var stat_via: int = 0             # diagnostics: stragglers sent along the street graph (_via_goal)
+# A man's way back to his unit (rejoin, 2026-11-21; docs/design/battle_sim.md): a cut-off man walks down a distance
+# field over the 2 m nav cells flooded from his unit's cut-off men's places (_rj_build, _rj_way). Hashed once rj_used.
+var rejoin_on: int = 1            # scenario key "rejoin" (0: the street-graph walk and the old artillery rules, as before)
+var rj_used: int = 0              # a field was built in this battle
+var rj_rr: int = 0                # the unit the next build pass looks at first (round robin)
+var rj_d := PackedInt32Array()    # the fields: RJ_CAP cells a unit that ever needed one, at (u_rjo - 1) * RJ_CAP
+var u_rjo := PackedInt32Array()   # per unit: its slot in rj_d + 1 (0 none)
+var u_rjx0 := PackedInt32Array()  # ... its field's box (cells): first column, first row, width, height
+var u_rjy0 := PackedInt32Array()
+var u_rjw := PackedInt32Array()
+var u_rjh := PackedInt32Array()
+var u_rjl := PackedInt32Array()   # ... the cost up to which its cells are final (RJ_DONE: all of them)
+var u_rjt := PackedInt32Array()   # ... tick it was built (-1 never)
+var u_rjax := PackedInt32Array()  # ... its anchor then
+var u_rjay := PackedInt32Array()
+var u_rje := PackedInt32Array()   # ... nav_epoch then
+var u_rjq := PackedInt32Array()   # ... 1: a man asked for it (again)
+var u_rjn := PackedInt32Array()   # ... its men walking down it or walled off, last tick
+var _rj_tm := PackedByteArray()   # derived, static (skipped in snapshots): 1 for a cell the fields leave out (_xf_tight's), built on first use
 var stat_asl: int = 0             # diagnostics: anchor steps along an obstacle refused as undoing the last (_asl_step)
 var stat_ai_wd: int = 0           # diagnostics: orders planned again by the settlement AI's stuck watchdog (SiegeAI._watchdog)
 
@@ -2557,6 +2590,7 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 
 	time_limit = maxi(int(scenario.get("time_limit", TIME_LIMIT / TICKS_PER_SECOND)), 60) * TICKS_PER_SECOND
 	rt_human = maxi(int(scenario.get("rt_human", RT_DETOUR_HUMAN)), 0)
+	rejoin_on = 1 if int(scenario.get("rejoin", 1)) != 0 else 0
 	var units: Array = scenario["units"]
 	if riv_on != 0:
 		# Off the water; the far bank's holder faces the crossing (fortified:
@@ -2706,6 +2740,14 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	s_ls.fill(0)
 	s_via.resize(n)
 	s_via.fill(0)
+	for arr in [u_rjo, u_rjx0, u_rjy0, u_rjw, u_rjh, u_rjl, u_rjax, u_rjay, u_rje, u_rjq, u_rjn]:
+		arr.resize(n_units)
+		arr.fill(0)
+	u_rjt.resize(n_units)
+	u_rjt.fill(-1)
+	rj_d.resize(0)
+	rj_used = 0
+	rj_rr = 0
 	s_shot.resize(n)
 	s_shot.fill(-1000)
 	s_tgt.resize(n)
@@ -3585,7 +3627,7 @@ func _fac_for(u: int, s: int) -> int:
 		fac = 1000 + mini(g, TER_DOWN_FULL) * TER_DOWN_BONUS / TER_DOWN_FULL
 		if g > TER_STEEP:
 			fac -= (g - TER_STEEP) * TER_DOWN_STEEP / FM.TRIG_ONE * (2 if u_cls[u] == UT.CLS_CAV else 1)
-	var lo := TER_MIN_FAC_ART if u_cls[u] == UT.CLS_ART else TER_MIN_FAC
+	var lo := ((TER_MIN_FAC_ART if rejoin_on != 0 else TER_MIN_FAC_ART0) if u_cls[u] == UT.CLS_ART else TER_MIN_FAC)
 	return clampi(fac, lo, 1000 + TER_DOWN_BONUS)
 
 
@@ -13100,6 +13142,90 @@ func _eng_trail(u: int, e: int) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
+## Battery u at rest, partly opened out (no stacked pieces, rejoin 2026-11-21): the places of the pieces past the front row (index j >= nf
+## of its file order; the first nf the front row abreast at the anchor), x, y in out[2 (j - nf)], in rows of nf
+## behind the front row along the battery's facing, the spacing kept both ways, the last row centred; a row whose
+## places are not all ENG_ROOM clear of houses (and half a spacing behind, where the crews stand), or with a house between it and the anchor, steps back a spacing
+## more (at most 3 times; then, within 6, any row on open ground), and the next row starts behind it. -1, -1: no
+## place (that piece keeps to its file).
+func _eng_rows(u: int, nf: int, cnt: int, esp: int) -> PackedInt32Array:
+	var a := _eng_rows_dir(u, nf, cnt, esp, FM.cos_a(u_face[u]), FM.sin_a(u_face[u]))
+	if a.find(-1) < 0:
+		return a
+	# (Not every piece placed: the street behind it does not run back along its facing (the facing ordered, across
+	# the street's end): rows back along the way its anchor came, from the newest waypoint of its trail a spacing or
+	# more off, whichever places more pieces.)
+	var base := u * TRAIL
+	var k := u_trn[u] - 1
+	while k >= 0:
+		var dx := u_ax[u] - tr_x[base + k]
+		var dy := u_ay[u] - tr_y[base + k]
+		var d := FM.isqrt(dx * dx + dy * dy)
+		if d >= esp:
+			var b := _eng_rows_dir(u, nf, cnt, esp, dx * FM.TRIG_ONE / d, dy * FM.TRIG_ONE / d)
+			if b.count(-1) < a.count(-1):
+				return b
+			break
+		k -= 1
+	return a
+
+
+func _eng_rows_dir(u: int, nf: int, cnt: int, esp: int, c: int, s: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	out.resize(2 * maxi(cnt - nf, 0))
+	out.fill(-1)
+	var back := 0
+	var r := 1
+	while r * nf < cnt:
+		var nr := mini(nf, cnt - r * nf)
+		var got := false
+		# (first ENG_ROOM clear beside each piece; failing that within 6 spacings, any row whose pieces and crews
+		# stand on open ground: a narrow street's end)
+		for pass_k in 2:
+			var b2 := back
+			for tries in (4 if pass_k == 0 else 6):
+				b2 += 1
+				var bx := u_ax[u] - c * b2 * esp / FM.TRIG_ONE
+				var by := u_ay[u] - s * b2 * esp / FM.TRIG_ONE
+				var ok := _way_clear(u_ax[u], u_ay[u], bx, by, MapGen.NAV_GROUND)
+				for q in nr:
+					var lq := ((2 * q - (nr - 1)) * esp) / 2
+					for room: int in ([-ENG_ROOM, 0, ENG_ROOM] if pass_k == 0 else [0]):
+						var l := lq + room
+						for bk: int in [0, esp / 2]:  # (and behind it, where its crew stand)
+							if ok and (nav_at(bx - l * s / FM.TRIG_ONE - bk * c / FM.TRIG_ONE, by + l * c / FM.TRIG_ONE - bk * s / FM.TRIG_ONE) & MapGen.NAV_GROUND) == 0:
+								ok = false
+				if ok and (c != FM.cos_a(u_face[u]) or s != FM.sin_a(u_face[u])):
+					# (rows back along the trail: each place a spacing or more from every place of the front row)
+					var fc := FM.cos_a(u_face[u])
+					var fs := FM.sin_a(u_face[u])
+					for q in nr:
+						var lq3 := ((2 * q - (nr - 1)) * esp) / 2
+						var px := bx - lq3 * s / FM.TRIG_ONE
+						var py := by + lq3 * c / FM.TRIG_ONE
+						for f in nf:
+							var lf := ((2 * f - (nf - 1)) * esp) / 2
+							var fx := u_ax[u] - lf * fs / FM.TRIG_ONE - px
+							var fy := u_ay[u] + lf * fc / FM.TRIG_ONE - py
+							if FM.isqrt(fx * fx + fy * fy) < esp:
+								ok = false
+				if ok:
+					for q in nr:
+						var lq2 := ((2 * q - (nr - 1)) * esp) / 2
+						var jj := r * nf + q - nf
+						out[2 * jj] = bx - lq2 * s / FM.TRIG_ONE
+						out[2 * jj + 1] = by + lq2 * c / FM.TRIG_ONE
+					back = b2
+					got = true
+					break
+			if got:
+				break
+		if not got:
+			break
+		r += 1
+	return out
+
+
 func _eng_abreast(u: int, ne: int, esp: int) -> int:
 	var need := (ne - 1) * esp / 2 + ENG_ROOM
 	var ax := u_ax[u]
@@ -14316,7 +14442,9 @@ func _update_units() -> void:
 				# (fight jitter pass, 2026-10-16); it waits for them, a quarter
 				# pace past LAG_HOLD, and regroups once they stop.)
 				u_lagt[u] = REGROUP
-			elif u_lagt[u] >= REGROUP and tick - u_rft[u] >= REFORM_QUIET:
+			elif u_lagt[u] >= REGROUP and tick - u_rft[u] >= REFORM_QUIET \
+					and not (rejoin_on != 0 and u_neng[u] > 0 and u_rjn[u] > 0):
+				# (A battery whose crewmen are finding their way back to it (rejoin, 2026-11-21) is not pulled back.)
 				_regroup(u)
 		elif u_lagt[u] != 0:
 			u_lagt[u] = 0
@@ -14726,6 +14854,8 @@ func _update_units() -> void:
 			elif want or u_stair[u] != 0 or u_stuck[u] != 0:
 				if want and u_neng[u] > 0 and order == O_MOVE and lag <= LAG_CUT and moved * 4 >= aspeed * 3 and moved > 0:
 					want = false  # (a battery whose anchor steps on freely with its men up is not stuck, however slowly it goes: batteries in streets, 2026-11-20)
+				if want and rejoin_on != 0 and u_neng[u] > 0 and u_rjn[u] > 0:
+					want = false  # (its crewmen finding their way back to it: no stuck release, rejoin 2026-11-21)
 				_stuck_tick(u, want)
 			else:
 				u_srx[u] = u_cx[u]  # (nothing to get on with: the counter rests)
@@ -14984,6 +15114,8 @@ func _via_goal(u: int, i: int, x: int, y: int, gx: int, gy: int, far: int = VIA_
 	_ps = u_side[u]
 	if ng_x.is_empty():
 		return Vector2i(gx, gy)
+	if rejoin_on != 0:
+		return _rj_goal(u, i, x, y, gx, gy, far)
 	var v := s_via[i]
 	if (tick + i) % 10 != 0:
 		if v <= 0:
@@ -15007,13 +15139,19 @@ func _via_goal(u: int, i: int, x: int, y: int, gx: int, gy: int, far: int = VIA_
 		# straggler.)
 		s_via[i] = -(gd / M + 1)
 		return Vector2i(gx, gy)
+	return _via_pick(u, i, x, y, gx, gy, v, gm)
+
+
+## A straggler's first node on the street graph (_via_goal): the near node (_near_nodes) with the shortest way to
+## his unit's node (_via_dst); s_via set to it. Returns where he walks to now.
+func _via_pick(u: int, i: int, x: int, y: int, gx: int, gy: int, v: int, gm: int) -> Vector2i:
 	var dst := _via_dst(u, gm)
 	if dst < 0:
 		s_via[i] = 0
 		return Vector2i(gx, gy)
 	var dt := _dist_table(dst)
 	if dt.is_empty():
-		return Vector2i(gx, gy) if v <= 0 else Vector2i(ng_x[v - 1], ng_y[v - 1])
+		return Vector2i(gx, gy) if v <= 0 or v >= RJ_V else Vector2i(ng_x[v - 1], ng_y[v - 1])
 	var best := -1
 	var bc := PATH_INF
 	for a in _near_nodes(x, y, 3, gm):
@@ -15073,6 +15211,362 @@ func _via_dst(u: int, gm: int) -> int:
 	g = nn[0] if not nn.is_empty() else -1
 	u_gnode[u] = g + 1
 	return g
+
+
+## A man's way back to his unit (rejoin, 2026-11-21; the owner: "The soldier that gets pushed out of place by a house
+## or narrow street to the point of not being able to follow should just path to their unit"). _via_goal with the
+## scenario key rejoin 1: man i of unit u at (x, y), his place (gx, gy) more than `far` off with no clear line to it,
+## once a second without getting a metre nearer (as before), walks down his unit's field (_rj_build: the 2 m cells
+## he may walk, flooded from the places of its cut-off men) a cell at a time, 8 ways, never cutting a house corner,
+## until he has a clear line to his place or comes within `far` of it (checked once a second). Outside the field
+## (its box capped, RJ_CAP) or unreached inside its box he walks the street graph as before; with no way by either he
+## stands (RJ_WALL) and is not counted near his piece (_update_artillery's push).
+## Returns where he walks to now.
+func _rj_goal(u: int, i: int, x: int, y: int, gx: int, gy: int, far: int) -> Vector2i:
+	var v := s_via[i]
+	if v >= RJ_V:
+		u_rjn[u] += 1
+	if (tick + i) % 10 != 0:
+		if v <= 0:
+			return Vector2i(gx, gy)
+		if v < RJ_V:
+			return _via_on(u, i, x, y, v - 1, gx, gy)
+		if v == RJ_WALL:
+			return Vector2i(x, y)
+		var w0 := _rj_way(u, x, y)
+		if w0.x >= 0:
+			return w0
+		if w0.x != -3:
+			u_rjq[u] = 1
+		return Vector2i(gx, gy)
+	# (Once a second: still cut off? is his field fresh?)
+	var gd := FM.approx_len(gx - x, gy - y)
+	var gm := _ground_mask(u)
+	if gd <= far or _way_clear(x, y, gx, gy, gm):
+		s_via[i] = 0
+		return Vector2i(gx, gy)
+	if v == 0 or (v < 0 and gd < (-v - 1) * M):
+		s_via[i] = -(gd / M + 1)
+		return Vector2i(gx, gy)
+	var fresh := u_rjt[u] >= 0 and u_rje[u] == nav_epoch \
+			and FM.approx_len(u_ax[u] - u_rjax[u], u_ay[u] - u_rjay[u]) <= RJ_MOVE
+	if not fresh:
+		u_rjq[u] = 1
+	if v < RJ_V:
+		stat_via += 1
+	var wy := _rj_way(u, x, y) if u_rjt[u] >= 0 else Vector2i(-1, -1)
+	if wy.x >= 0:
+		s_via[i] = RJ_V
+		return wy
+	if wy.x == -3:
+		# (At the field's bottom, a cut-off man's place as it was, and still no line to his own: the places have moved
+		# (a formation laid out again at the goal): the field asked for again, he goes straight at his place meanwhile.)
+		s_via[i] = RJ_V
+		u_rjq[u] = 1
+		return Vector2i(gx, gy)
+	# (Not in the field (beyond its box, past its flood, or no field yet: asked for), or no way to his unit inside its
+	# box (the way out may leave the box): the street graph, as before.)
+	if wy.x == -1:
+		u_rjq[u] = 1
+	if v > 0 and v < RJ_V and _way_clear(x, y, ng_x[v - 1], ng_y[v - 1], gm):
+		return _via_on(u, i, x, y, v - 1, gx, gy)
+	var gp := _via_pick(u, i, x, y, gx, gy, RJ_V, gm)
+	if s_via[i] == 0:
+		if wy.x == -2 and fresh:
+			s_via[i] = RJ_WALL  # (no way to his unit by the field nor by the graph: he stands, and does not hold it up)
+			return Vector2i(x, y)
+		s_via[i] = RJ_V  # (he presses on toward his place until the field is built)
+	return gp
+
+
+## Down unit u's field from (x, y): the farthest of the next 4 cells down it (each a neighbour with a smaller
+## distance, 8 ways, no corner cut between two closed cells; ties in _DX8's order) he has a clear line to, its
+## middle. (-1, -1) not in the field (outside its box, or past its flood); (-2, -2) no way (a field flooded to its
+## end that never reached his cell); (-3, -3) at the field's bottom (a seed: a cut-off man's place, or the anchor).
+func _rj_way(u: int, x: int, y: int) -> Vector2i:
+	if u_rjo[u] == 0 or u_rjt[u] < 0:
+		return Vector2i(-1, -1)
+	var w := u_rjw[u]
+	var h := u_rjh[u]
+	var x0 := u_rjx0[u]
+	var y0 := u_rjy0[u]
+	var ci := (x >> 11) - x0
+	var cj := (y >> 11) - y0
+	if x < 0 or y < 0 or ci < 0 or cj < 0 or ci >= w or cj >= h:
+		return Vector2i(-1, -1)
+	var o := (u_rjo[u] - 1) * RJ_CAP
+	var lim := u_rjl[u]
+	var gm := _ground_mask(u)
+	var navg := nav
+	var obw := ob_w
+	var tm := _rj_tmask()
+	var dcur := rj_d[o + cj * w + ci]
+	if dcur > lim:
+		dcur = RJ_INF  # (his own cell past the flood or closed: any reached neighbour will do)
+	var out := Vector2i(-3, -3)
+	for stp in 4:
+		var bi := -1
+		var bj := -1
+		var bv := dcur
+		for k in 8:
+			var ni: int = ci + _DX8[k]
+			var nj: int = cj + _DY8[k]
+			if ni < 0 or nj < 0 or ni >= w or nj >= h:
+				continue
+			var nv := rj_d[o + nj * w + ni]
+			if nv >= bv or nv > lim:
+				continue
+			var ca := (y0 + cj) * obw + x0 + ni
+			var cb := (y0 + nj) * obw + x0 + ci
+			if (k & 1) != 0 and ((navg[ca] & gm) == 0 or (navg[cb] & gm) == 0):
+				continue  # (a diagonal past a closed cell: no corner cut)
+			bi = ni
+			bj = nj
+			bv = nv
+		if bi < 0:
+			break
+		var px := ((x0 + bi) << 11) + M
+		var py := ((y0 + bj) << 11) + M
+		if stp > 0 and not _rj_clear(x, y, px, py, gm, tm):
+			break
+		out = Vector2i(px, py)
+		ci = bi
+		cj = bj
+		dcur = bv
+	if out.x == -3 and dcur >= RJ_INF:
+		return Vector2i(-2, -2) if lim >= RJ_DONE else Vector2i(-1, -1)
+	return out
+
+
+## Every quarter metre from (x0, y0) to (x1, y1) in a cell open for `gm` and not left out of the fields (tm): a way
+## down the field that does not clip a house corner (_way_clear's metre steps can).
+func _rj_clear(x0: int, y0: int, x1: int, y1: int, gm: int, tm: PackedByteArray) -> bool:
+	var nk := FM.approx_len(x1 - x0, y1 - y0) / (M / 4) + 1
+	for k in range(1, nk + 1):
+		var x := x0 + (x1 - x0) * k / nk
+		var y := y0 + (y1 - y0) * k / nk
+		if x < 0 or y < 0:
+			return false
+		var i := x >> 11
+		var j := y >> 11
+		if i >= ob_w or j >= ob_h:
+			return false
+		var c := j * ob_w + i
+		if (nav[c] & gm) == 0 or tm[c] != 0:
+			return false
+	return true
+
+
+## The cells the fields leave out besides closed ones (_rj_tm): those whose middle is nearer a drawn house face than
+## CLR_MIN (_xf_tight: the clearance push keeps a man off them, so a way through one pinned him at a house corner).
+func _rj_tmask() -> PackedByteArray:
+	if _rj_tm.size() != ob_w * ob_h:
+		_rj_tm = PackedByteArray()
+		_rj_tm.resize(ob_w * ob_h)
+		_rj_tm.fill(0)
+		if cl_on != 0:
+			if _xf_tdone == 0:
+				_xf_tight_build()
+			for c in _xf_tight:
+				_rj_tm[c] = 1
+	return _rj_tm
+
+
+## The build pass (start of _update_soldiers, a town battle with rejoin on): the first unit from rj_rr on, in unit
+## order, whose men asked for a field (u_rjq) and whose last one is RJ_EVERY ticks old or more gets it built; one a
+## tick at most.
+func _rj_pass() -> void:
+	u_rjn.fill(0)
+	var nu := n_units
+	for q in nu:
+		var u := (rj_rr + q) % nu
+		if u_rjq[u] == 0:
+			continue
+		if u_alive[u] <= 0 or u_state[u] != U_READY:
+			u_rjq[u] = 0
+			continue
+		if u_rjt[u] >= 0 and tick - u_rjt[u] < RJ_EVERY:
+			continue
+		_rj_build(u)
+		u_rjq[u] = 0
+		rj_rr = (u + 1) % nu
+		return
+
+
+## Unit u's field: over a box of 2 m cells round its anchor, the waypoints of its trail and its cut-off men and their
+## places (RJ_PAD cells more each way; a man who would make it more than RJ_CAP cells is left out: he walks the street
+## graph), the cost (10 a cell straight, 14 diagonal, no corner cut; RJ_TIGHT more under a drawn house face) from the
+## places of its cut-off men (0; the anchor's cell if none is open) over the cells its men may walk (_ground_mask:
+## shut gates and houses closed), flooded (Dial's buckets) until every such man's cell is final and RJ_SLACK more
+## (u_rjl), or to the end (RJ_DONE).
+func _rj_build(u: int) -> void:
+	var gm := _ground_mask(u)
+	var ax := clampi(u_ax[u], 0, field_w - 1)
+	var ay := clampi(u_ay[u], 0, field_h - 1)
+	var bx0 := ax >> 11
+	var by0 := ay >> 11
+	var bx1 := bx0
+	var by1 := by0
+	var tb := u * TRAIL
+	var k := u_trn[u] - 1
+	while k >= 0:
+		var ti := clampi(tr_x[tb + k], 0, field_w - 1) >> 11
+		var tj := clampi(tr_y[tb + k], 0, field_h - 1) >> 11
+		if (mini(maxi(bx1, ti) + RJ_PAD, ob_w - 1) - maxi(mini(bx0, ti) - RJ_PAD, 0) + 1) \
+				* (mini(maxi(by1, tj) + RJ_PAD, ob_h - 1) - maxi(mini(by0, tj) - RJ_PAD, 0) + 1) <= RJ_CAP:
+			bx0 = mini(bx0, ti)
+			bx1 = maxi(bx1, ti)
+			by0 = mini(by0, tj)
+			by1 = maxi(by1, tj)
+		k -= 1
+	# Its cut-off men (walking down the field, walled off, or on the street graph): each with his place, if the box
+	# with both stays within RJ_CAP cells.
+	var mp := PackedInt32Array()  # (man cell i, j, place cell i, j)
+	var base := u_slot_base[u]
+	for s in u_alive[u]:
+		var i := slot_soldier[base + s]
+		if s_via[i] <= 0 or state[i] >= S_DEAD:
+			continue
+		var mi := clampi(pos_x[i], 0, field_w - 1) >> 11
+		var mj := clampi(pos_y[i], 0, field_h - 1) >> 11
+		var qi := clampi(u_ax[u] + off_x[base + s], 0, field_w - 1) >> 11
+		var qj := clampi(u_ay[u] + off_y[base + s], 0, field_h - 1) >> 11
+		var nx0 := mini(bx0, mini(mi, qi))
+		var nx1 := maxi(bx1, maxi(mi, qi))
+		var ny0 := mini(by0, mini(mj, qj))
+		var ny1 := maxi(by1, maxi(mj, qj))
+		if (mini(nx1 + RJ_PAD, ob_w - 1) - maxi(nx0 - RJ_PAD, 0) + 1) * (mini(ny1 + RJ_PAD, ob_h - 1) - maxi(ny0 - RJ_PAD, 0) + 1) > RJ_CAP:
+			continue
+		bx0 = nx0
+		bx1 = nx1
+		by0 = ny0
+		by1 = ny1
+		mp.append(mi)
+		mp.append(mj)
+		mp.append(qi)
+		mp.append(qj)
+	bx0 = maxi(bx0 - RJ_PAD, 0)
+	by0 = maxi(by0 - RJ_PAD, 0)
+	bx1 = mini(bx1 + RJ_PAD, ob_w - 1)
+	by1 = mini(by1 + RJ_PAD, ob_h - 1)
+	var w := bx1 - bx0 + 1
+	var h := by1 - by0 + 1
+	if u_rjo[u] == 0:
+		u_rjo[u] = rj_d.size() / RJ_CAP + 1
+		rj_d.resize(rj_d.size() + RJ_CAP)
+	var o := (u_rjo[u] - 1) * RJ_CAP
+	var d := rj_d
+	for c in w * h:
+		d[o + c] = RJ_INF
+	var navg := nav
+	var obw := ob_w
+	var tm := _rj_tmask()
+	# Seeds, all 0: the places of its cut-off men (where his unit is meant to be: a field from the anchor alone left
+	# men at the anchor with no line to their places), or its anchor's cell when none of them is open ground. (The
+	# trail's waypoints as seeds at the trail's length from the anchor were tried too: each is a bottom of its own.)
+	var sc := PackedInt32Array()
+	var sv := PackedInt32Array()
+	var tgt := PackedByteArray()
+	tgt.resize(w * h)
+	for q in mp.size() / 4 + 1:
+		var ci := (ax >> 11) - bx0
+		var cj := (ay >> 11) - by0
+		if q < mp.size() / 4:
+			ci = mp[4 * q + 2] - bx0
+			cj = mp[4 * q + 3] - by0
+		elif not sc.is_empty():
+			break
+		if (navg[(by0 + cj) * obw + bx0 + ci] & gm) == 0 or tm[(by0 + cj) * obw + bx0 + ci] != 0 or tgt[cj * w + ci] != 0:
+			continue
+		tgt[cj * w + ci] = 1
+		sc.append(cj * w + ci)
+		sv.append(0)
+	# Targets: the cells of its cut-off men.
+	tgt.fill(0)
+	var left := 0
+	for q in mp.size() / 4:
+		var ci := mp[4 * q] - bx0
+		var cj := mp[4 * q + 1] - by0
+		if tgt[cj * w + ci] == 0:
+			tgt[cj * w + ci] = 1
+			left += 1
+	# Dial's buckets (RJ_NB: the dearest step is 14 + RJ_TIGHT), each a list through en.
+	var hd := PackedInt32Array()
+	hd.resize(RJ_NB)
+	hd.fill(-1)
+	var ec := PackedInt32Array()
+	var en := PackedInt32Array()
+	var live := 0
+	var si := 0
+	var cur := 0
+	var stop := -1
+	var lim := RJ_DONE
+	while true:
+		if live == 0:
+			if si >= sc.size():
+				break  # (flooded to the end)
+			cur = maxi(cur, sv[si])
+		while si < sc.size() and sv[si] <= cur:
+			var c0 := sc[si]
+			if sv[si] < d[o + c0]:
+				d[o + c0] = sv[si]
+				var b0 := sv[si] % RJ_NB
+				ec.append(c0)
+				en.append(hd[b0])
+				hd[b0] = ec.size() - 1
+				live += 1
+			si += 1
+		var b := cur % RJ_NB
+		while hd[b] >= 0:
+			var e := hd[b]
+			hd[b] = en[e]
+			live -= 1
+			var c := ec[e]
+			if d[o + c] != cur:
+				continue  # (a stale entry)
+			if tgt[c] != 0:
+				left -= 1
+			var ci := c % w
+			var cj := c / w
+			for kk in 8:
+				var ni: int = ci + _DX8[kk]
+				var nj: int = cj + _DY8[kk]
+				if ni < 0 or nj < 0 or ni >= w or nj >= h:
+					continue
+				var gc := (by0 + nj) * obw + bx0 + ni
+				if (navg[gc] & gm) == 0:
+					continue
+				var nd := cur + 10
+				if (kk & 1) != 0:
+					if (navg[(by0 + cj) * obw + bx0 + ni] & gm) == 0 or (navg[(by0 + nj) * obw + bx0 + ci] & gm) == 0:
+						continue
+					nd = cur + 14
+				if tm[gc] != 0:
+					nd += RJ_TIGHT  # (under a house's drawn face: dear, not closed, a narrow way may run through it)
+				var nc := nj * w + ni
+				if nd < d[o + nc]:
+					d[o + nc] = nd
+					var bn := nd % RJ_NB
+					ec.append(nc)
+					en.append(hd[bn])
+					hd[bn] = ec.size() - 1
+					live += 1
+		if left <= 0 and stop < 0:
+			stop = cur + RJ_SLACK
+		if stop >= 0 and cur >= stop:
+			lim = cur
+			break
+		cur += 1
+	u_rjx0[u] = bx0
+	u_rjy0[u] = by0
+	u_rjw[u] = w
+	u_rjh[u] = h
+	u_rjl[u] = lim
+	u_rjt[u] = tick
+	u_rjax[u] = u_ax[u]
+	u_rjay[u] = u_ay[u]
+	u_rje[u] = nav_epoch
+	rj_used = 1
 
 
 ## Stragglers (fight jitter pass, 2026-10-16): unit u stuck, some of its
@@ -15563,6 +16057,9 @@ func _update_soldiers() -> void:
 	var clw1 := cl_w - 1
 	var clh1 := cl_h - 1
 	var clim := _clr_lim(CLR_MIN)
+	var rjon := rejoin_on != 0 and obs_on != 0 and not ng_x.is_empty()
+	if rjon:
+		_rj_pass()  # (a man's way back: at most one unit's field built this tick)
 	for k_u in nu:
 		var u := nu - 1 - k_u if flip else k_u
 		var alive := u_alive[u]
@@ -15591,6 +16088,11 @@ func _update_soldiers() -> void:
 		# creeps on. Stragglers' following, 2026-11-12.)
 		var vgo := ob and u_wall[u] == 0 and (u_moved[u] == 0 or (u_lagt[u] != 0 and u_order[u] == O_MOVE and u_cls[u] != UT.CLS_ART))
 		var vfar := VIA_FAR if u_moved[u] == 0 else VIA_LAG_FAR
+		if rjon and u_cls[u] == UT.CLS_ART and u_neng[u] > 0 and u_depl[u] == 0:
+			# (A man's way back, 2026-11-21: a packed battery's crewman cut off from his piece, its place beside it, finds
+			# his way back on the move too (not an attack), from VIA_ART_FAR.)
+			vgo = ob and u_wall[u] == 0 and (u_moved[u] == 0 or u_order[u] != O_ATTACK)
+			vfar = VIA_ART_FAR
 		var navg := nav
 		var obw := ob_w
 		var obw1 := ob_w - 1
@@ -19471,6 +19973,55 @@ func _update_artillery() -> void:
 					j -= 1
 				col[j] = e0 + k
 				cd[j] = dk
+		# (At rest, partly opened out (rejoin 2026-11-21): the pieces past the front row stand in rows of nf behind it
+		# along the battery's facing, the spacing kept both ways, never on the line to their leader, which can cross
+		# the front row (_eng_rows); each row place in turn to the nearest follower not yet placed, so a piece on its
+		# place keeps it.)
+		var rest := rejoin_on != 0 and nf < ne and u_order[u] != O_MOVE and u_order[u] != O_WITHDRAW
+		var rows := _eng_rows(u, nf, col.size(), esp) if rest else PackedInt32Array()
+		var rsl := PackedInt32Array()
+		if rest:
+			rsl.resize(col.size())
+			rsl.fill(-1)
+			for rq in col.size() - nf:
+				if rows[2 * rq] < 0:
+					continue
+				var bj := -1
+				var bd := 0
+				for cj in range(nf, col.size()):
+					if rsl[cj] >= 0:
+						continue
+					var qd := FM.approx_len(e_x[col[cj]] - rows[2 * rq], e_y[col[cj]] - rows[2 * rq + 1])
+					if bj < 0 or qd < bd:
+						bj = cj
+						bd = qd
+				if bj >= 0:
+					rsl[bj] = rq
+		# (A piece is pushed by its crew (rejoin 2026-11-21): in a town a packed piece does not move on while fewer than
+		# half its living crew (a man walled off from it not counted) are within ENG_PUSH of their places by it.)
+		var push := rejoin_on != 0 and packed and obs_on != 0 and not ng_x.is_empty() and u_wall[u] == 0 \
+				and u_stair[u] == 0 and t_fixed[ty] == 0
+		var pw := PackedInt32Array()
+		var pnr := PackedInt32Array()
+		var ptot := PackedInt32Array()
+		if push:
+			pw = _working_engines(u)
+			var nw0 := pw.size()
+			pnr.resize(nw0)
+			pnr.fill(0)
+			ptot.resize(nw0)
+			ptot.fill(0)
+			var pb := u_slot_base[u]
+			var pcap := _crew_cap(u)
+			for slot in u_alive[u]:
+				if slot / nw0 >= pcap:
+					continue
+				var i := slot_soldier[pb + slot]
+				if s_via[i] == RJ_WALL:
+					continue
+				ptot[slot % nw0] += 1
+				if FM.approx_len(u_ax[u] + off_x[pb + slot] - pos_x[i], u_ay[u] + off_y[pb + slot] - pos_y[i]) <= ENG_PUSH:
+					pnr[slot % nw0] += 1
 		for k in ne:
 			var e := e0 + k
 			e_crew[e] = 0
@@ -19488,6 +20039,9 @@ func _update_artillery() -> void:
 					var lat := ((2 * col.find(e) - (nf - 1)) * esp) / 2
 					sx = u_ax[u] + ((-lat * sn) / FM.TRIG_ONE)
 					sy = u_ay[u] + ((lat * c) / FM.TRIG_ONE)
+				elif rest and rsl[col.find(e)] >= 0:
+					sx = rows[2 * rsl[col.find(e)]]
+					sy = rows[2 * rsl[col.find(e)] + 1]
 				else:
 					# (its leader: the working piece nf ahead; it closes to esp behind it along the way it came,
 					# turned toward it, so its crew stand behind it in the street)
@@ -19518,8 +20072,31 @@ func _update_artillery() -> void:
 								by = e_y[e] - sy
 								bl = FM.approx_len(bx, by)
 					ef = FM.atan2_a(-by, -bx) if bl > M else e_face[e]
+					if rest:
+						# (at rest with no row place: it keeps its spacing from every other piece, measured exactly; three
+						# rounds, as a step away from one piece can bring it near another)
+						ef = face
+						for o2k in 3 * col.size():
+							var o2 := col[o2k % col.size()]
+							if o2 == e:
+								continue
+							var qx := sx - e_x[o2]
+							var qy := sy - e_y[o2]
+							var qd := FM.isqrt(qx * qx + qy * qy)
+							if qd > 0 and qd < esp:
+								var nx := e_x[o2] + qx * esp / qd
+								var ny := e_y[o2] + qy * esp / qd
+								if (nav_at(nx, ny) & MapGen.NAV_GROUND) != 0:
+									sx = nx
+									sy = ny
 				var dx := sx - e_x[e]
 				var dy := sy - e_y[e]
+				if push and (dx != 0 or dy != 0):
+					var pq := pw.find(e)
+					if pq >= 0 and pnr[pq] * 2 < ptot[pq]:
+						dx = 0  # (its crew not up with it: it waits for them)
+						dy = 0
+						moving += 1
 				if dx != 0 or dy != 0:
 					var d := FM.approx_len(dx, dy)
 					if d <= spd:
@@ -23639,7 +24216,7 @@ func _press_n(u: int, o: int) -> int:
 ## Left out of snapshots: rebuilt identically by setup() from the same
 ## scenario and seed (the unit type tables t_*, the terrain grid) or
 ## view-only diagnostics that are large.
-const _SNAP_SKIP := {"_lofc_w": true, "_nn_key": true, "_nn_head": true, "_nn_list": true, "_nn_piece": true, "stk_c": true, "_nn_x0": true, "_nn_y0": true, "_nn_w": true, "_nn_h": true, "ter_h": true, "ter_gx": true, "ter_gy": true, "ter_info": true, "_xf_tight": true, "_xf_tdone": true,
+const _SNAP_SKIP := {"_rj_tm": true, "_lofc_w": true, "_nn_key": true, "_nn_head": true, "_nn_list": true, "_nn_piece": true, "stk_c": true, "_nn_x0": true, "_nn_y0": true, "_nn_w": true, "_nn_h": true, "ter_h": true, "ter_gx": true, "ter_gy": true, "ter_info": true, "_xf_tight": true, "_xf_tdone": true,
 	"ob_ok": true, "ob_z": true, "ob_flat": true, "ob_dx": true, "ob_dy": true, "ob_ix": true, "ob_iy": true, "ob_face": true,
 	"ob_s0": true, "ob_sn": true, "sp_x": true, "sp_y": true, "sp_f": true, "sp_k": true, "occ_bg": true,
 	"dbg_impacted": true, "veg": true, "obs": true, "obs_c": true, "obs_cd": true, "obs_sat": true, "land_sat": true, "map_info": true,
@@ -24338,6 +24915,11 @@ func state_hash() -> int:
 			ctx.update(s_wf)
 			ctx.update(s_ls.to_byte_array())
 			ctx.update(s_via.to_byte_array())
+			if rj_used != 0:
+				# (A man's way back, 2026-11-21: only once a field was built.)
+				for arr in [u_rjo, u_rjx0, u_rjy0, u_rjw, u_rjh, u_rjl, u_rjt, u_rjax, u_rjay, u_rje, u_rjq, u_rjn]:
+					ctx.update((arr as PackedInt32Array).to_byte_array())
+				ctx.update(PackedInt64Array([rj_rr, rj_d.size()]).to_byte_array())
 			ctx.update(PackedInt64Array([xf_t0, xf_gp, xf_gl]).to_byte_array())
 			if wt_on != 0:
 				# (A West town: the routers' stillness decides who gives up.)

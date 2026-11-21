@@ -21,6 +21,10 @@ extends SceneTree
 ## --trace: per 5 s of the first two seeds the order, files, gap, anchor and the men outside / off their places.
 ## --png=DIR: top views every 15 s of the first two seeds.
 ## --men (with --trace, --town): per 10 s up to six men more than 20 m off their places (where, his straggler state).
+## --town, batteries (a man's way back, 2026-11-21): "piece gap" the least distance between two of the battery's working
+## pieces at rest (after arriving, once no piece has moved for 2 s, at most 90 s more; at the run's end if it never
+## arrived), exact, the worst seed; "crew far" the farthest any of its men then stands from his place, the worst seed.
+## --stone (with --town): the Rome maps also run stone throwers (row "guns2"; measured, not checked, as "guns").
 const BattleSim := preload("res://sim/battle_sim.gd")
 const Scenarios := preload("res://sim/scenarios.gd")
 const UT := preload("res://sim/unit_types.gd")
@@ -46,6 +50,7 @@ var png := ""
 var trace := false
 var town := false
 var men := false
+var stone := false
 
 
 func _init() -> void:
@@ -71,6 +76,8 @@ func _init() -> void:
 			town = true
 		elif a == "--men":
 			men = true
+		elif a == "--stone":
+			stone = true
 		elif a == "--check":
 			check = true
 	if town:
@@ -491,8 +498,8 @@ func _town_sc(mp: String) -> Dictionary:
 
 func _town_main(only: String, type_only: String, seeds: int, md: String, check: bool) -> void:
 	var lines := PackedStringArray()
-	lines.append("| map | case | way m (waypoints, narrowest m) | unit | files | arrived | time s (mean, worst) | way at march s | x way | left behind @120 s | ball max | ball @60 s | end | t90 s | stuck (mean max, worst) | stuck at end |")
-	lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+	lines.append("| map | case | way m (waypoints, narrowest m) | unit | files | arrived | time s (mean, worst) | way at march s | x way | left behind @120 s | ball max | ball @60 s | end | t90 s | stuck (mean max, worst) | stuck at end | piece gap m (least, at rest) | crew far m (worst) |")
+	lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 	for mp in TOWN_MAPS:
 		if only != "" and only != mp:
 			continue
@@ -503,8 +510,11 @@ func _town_main(only: String, type_only: String, seeds: int, md: String, check: 
 		g.setup(sc.duplicate(true), 1)
 		var cases := _town_cases(g, mp)
 		var pack: String = "rome" if mp == "polis" or mp == "castrum" else "west"
+		var tys: Array = (TYPES[pack] as Array).duplicate()
+		if stone and pack == "rome":
+			tys.append(["guns2", "stone", 0])
 		for cs in cases:
-			for ty in TYPES[pack]:
+			for ty in tys:
 				if type_only != "" and type_only != ty[0]:
 					continue
 				var rs: Array = []
@@ -513,7 +523,7 @@ func _town_main(only: String, type_only: String, seeds: int, md: String, check: 
 				var line := _town_row(mp, cs, ty, rs)
 				lines.append(line)
 				print(line)
-				if check and ty[0] != "guns" and str(cs["name"]) != "stop":
+				if check and not str(ty[0]).begins_with("guns") and str(cs["name"]) != "stop":
 					for r in rs:
 						if r["t"] < 0:
 							_bad.append("%s %s %s: not arrived (behind %d)" % [mp, cs["name"], ty[0], r["behind"]])
@@ -777,7 +787,31 @@ func _town_run(sc0: Dictionary, cs: Dictionary, ty: Array, sd: int, mp: String) 
 			break
 	if arrived < 0 and behind == 0:
 		behind = _off(sim, 20 * M)
-	return {"t": arrived, "straight": st, "behind": behind, "bmax": bmax, "b60": b60, "files": files,
+	var pgap := -1
+	var cfar := -1
+	if sim.u_neng[0] > 0:
+		if arrived >= 0:
+			var still := 0
+			for k3 in 900:
+				sim.step()
+				still = still + 1 if sim.u_emove[0] == 0 else 0
+				if still >= 20:
+					break
+		var e0g: int = sim.u_eng0[0]
+		for ka in sim.u_neng[0]:
+			for kb in range(ka + 1, sim.u_neng[0]):
+				if sim.e_state[e0g + ka] == BattleSim.E_OK and sim.e_state[e0g + kb] == BattleSim.E_OK:
+					var dgx := float(sim.e_x[e0g + ka] - sim.e_x[e0g + kb])
+					var dgy := float(sim.e_y[e0g + ka] - sim.e_y[e0g + kb])
+					var dg := int(sqrt(dgx * dgx + dgy * dgy))
+					pgap = dg if pgap < 0 else mini(pgap, dg)
+		var cb: int = sim.u_slot_base[0]
+		for q: int in sim.u_alive[0]:
+			var i: int = sim.slot_soldier[cb + q]
+			var fx := float(sim.u_ax[0] + sim.off_x[cb + q] - sim.pos_x[i])
+			var fy := float(sim.u_ay[0] + sim.off_y[cb + q] - sim.pos_y[i])
+			cfar = maxi(cfar, int(sqrt(fx * fx + fy * fy)))
+	return {"pgap": pgap, "cfar": cfar, "t": arrived, "straight": st, "behind": behind, "bmax": bmax, "b60": b60, "files": files,
 		"end_files": sim.files_of(0), "sq": sim.u_sq[0], "lim": lim,
 		"t90": int(mon.get("t90", -1)), "stk_max": int(mon.get("stk_max", 0)), "stk_end": int(mon.get("stk", 0)) if arrived < 0 else 0}
 
@@ -812,7 +846,18 @@ func _town_row(mp: String, cs: Dictionary, ty: Array, rs: Array) -> String:
 	var endtxt := "files %s" % ef.strip_edges()
 	return "| %s | %s | %d (%d, %d) | %s %s | %d | %d / %d | %s | %.1f | %s | %.1f | %d | %.1f | %s |" % [mp, cs["name"], w["len"],
 		(w["pts"] as Array).size() - 2, w["nar"], ty[0], ty[1], files, arr, n, tm, st / 10.0,
-		("%.2f" % (float(mean) / maxi(st, 1))) if arr > 0 else "-", beh / float(n), bmax, b60 / float(n), endtxt] + _mon_cols(rs)
+		("%.2f" % (float(mean) / maxi(st, 1))) if arr > 0 else "-", beh / float(n), bmax, b60 / float(n), endtxt] + _mon_cols(rs) + _pgap_cols(rs)
+
+
+## Batteries: the least piece gap at rest over the seeds and the farthest man from his place then (m), or "-".
+func _pgap_cols(rs: Array) -> String:
+	var g := -1
+	var f := -1
+	for r in rs:
+		if int(r["pgap"]) >= 0:
+			g = int(r["pgap"]) if g < 0 else mini(g, int(r["pgap"]))
+		f = maxi(f, int(r["cfar"]))
+	return " %s | %s |" % ["%.1f" % (g / float(M)) if g >= 0 else "-", "%.1f" % (f / float(M)) if f >= 0 else "-"]
 
 
 ## Per 1 s of a run (st: a monitor dictionary, rel ticks after the order): "t90" the first time the order is done
