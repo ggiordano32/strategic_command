@@ -55,6 +55,7 @@ extends Node2D
 signal exit_requested
 
 const Quality := preload("res://game/quality.gd")
+const RenderScale := preload("res://game/render_scale.gd")
 const SeaSim := preload("res://sim/sea_sim.gd")
 const ST := preload("res://sim/sea_types.gd")
 const FM := preload("res://sim/fixed_math.gd")
@@ -261,6 +262,9 @@ func _ready() -> void:
 		v3 = SeaView3D.new()
 		add_child(v3)
 		v3.setup(self)
+		RenderScale.apply(get_viewport())
+		if RenderScale.want_governor():
+			_rs_gov = RenderScale.Governor.new(RenderScale.session)
 	else:
 		_water = Node2D.new()
 		_water.draw.connect(_draw_water)
@@ -295,7 +299,39 @@ func _ready() -> void:
 	_refresh_bar()
 
 
+## Auto 3D resolution (game/render_scale.gd), as the land battle's: measured once the Graphics check has decided, while the clock runs.
+func _rs_step(delta: float) -> void:
+	var live := _q_state >= 2 and speed_q != 0 and sim.ended == 0
+	if coop != null and live:
+		live = coop.ls.paused == 0
+	var from := _rs_gov.scale
+	var to := _rs_gov.tick(delta, live, not _rs_focus, RenderScale.real_pixels(get_window()))
+	if to > 0:
+		RenderScale.session = to
+		RenderScale.apply(get_viewport())
+		var undo := _rs_gov.why == "no_gain"
+		print("render scale: %d%% -> %d%% (%.1f fps, %s)" % [from, to, _rs_gov.last_fps, _rs_gov.why])
+		var d := {"from": from / 100.0, "to": to / 100.0, "fps": _rs_gov.last_fps, "why": _rs_gov.why}
+		if undo:
+			RenderScale.auto_off = true
+			d["fps_before"] = _rs_gov.fps_before
+		var tele := get_node_or_null("/root/Telemetry")
+		if tele != null:
+			tele.event("render_scale_auto", d)
+		if not undo:
+			_msg("3D resolution lowered to %d%% for speed: change in Settings" % to, Color(1, 0.9, 0.5))
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_rs_focus = false
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		_rs_focus = true
+
+
 func _exit_tree() -> void:
+	if v3 != null:
+		RenderScale.reset(get_viewport())
 	AudioFx.leave_battle()
 
 
@@ -335,6 +371,8 @@ func _process(delta: float) -> void:
 		_probe_3d()
 	if v3 != null and _q_state < 2:
 		_quality_measure(delta)
+	if _rs_gov != null and _rs_gov.enabled:
+		_rs_step(delta)
 	if coop != null:
 		_coop_step(delta)
 	else:
@@ -438,6 +476,8 @@ func _wind_to() -> Vector2:
 ## Quality Auto in the 3D view (the land's lives in terrain_layer.gd): after a half second's warm-up the first 3 s of frames are counted;
 ## under Quality.AUTO_FPS on average turns Low on for the session (the setting stays Auto) and the view drops its swell, bob and wakes.
 var _q_state := 0
+var _rs_gov: RenderScale.Governor = null   # Auto 3D resolution (null: hand-set, or no 3D view)
+var _rs_focus := true
 var _q_t := 0.0
 var _q_frames := 0
 

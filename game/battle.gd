@@ -20,6 +20,7 @@ const BattleMenu := preload("res://game/battle_menu.gd")
 const BattleLoading := preload("res://game/battle_loading.gd")
 const OrderPreview := preload("res://game/order_preview.gd")
 const Quality := preload("res://game/quality.gd")
+const RenderScale := preload("res://game/render_scale.gd")
 const TerrainLayer := preload("res://game/terrain_layer.gd")
 const TrackLayer := preload("res://game/track_layer.gd")
 const Weather := preload("res://game/weather.gd")
@@ -265,6 +266,10 @@ var _tele: Node = null
 var _win_frames := PackedFloat64Array()
 var _win_sim := PackedFloat64Array()
 var _win_time := 0.0
+var _win_proc := 0.0          # the window's process time, summed (s) and its frames, for process_ms
+var _win_proc_n := 0
+var _rs_gov: RenderScale.Governor = null   # Auto 3D resolution (game/render_scale.gd); null: a hand-set scale or no 3D view
+var _rs_focus := true
 var _input_counts := {}
 var _orders_by_type := {}
 var _player_orders := 0
@@ -1456,8 +1461,11 @@ func _process(delta: float) -> void:
 			_look_n += 1
 			if _look_t >= LOOK_SAMPLE_SEC:
 				_send_look()
+		_win_proc += Performance.get_monitor(Performance.TIME_PROCESS)
+		_win_proc_n += 1
 		if _win_time >= TELEMETRY_SAMPLE_SEC:
 			_send_perf_sample()
+	_rs_step(delta)
 
 	_card_timer -= delta
 	if _card_timer <= 0.0:
@@ -1682,6 +1690,8 @@ func _reset_window() -> void:
 	_win_frames = PackedFloat64Array()
 	_win_sim = PackedFloat64Array()
 	_win_time = 0.0
+	_win_proc = 0.0
+	_win_proc_n = 0
 	_input_counts = {}
 	_orders_by_type = {}
 
@@ -1700,6 +1710,7 @@ func _send_look() -> void:
 		v3d_path = view3d.path_name()
 	_t("battle_view", {"scenario": scenario_id, "view": "3d" if BoardView.v3d else ("oblique" if BoardView.oblique else "top"),
 		"v3d_path": v3d_path, "quality": "low" if Quality.is_low() else "high", "quality_pref": Quality.load_pref(),
+		"render_scale": RenderScale.percent() / 100.0, "scale_pref": RenderScale.load_pref(),
 		"fps_first10": _look_n / maxf(_look_t, 0.001), "frames": _look_n, "seconds": _look_t,
 		"prints_off": BoardView.v3d and BoardView.vtf_off, "soldiers": sim.n})
 
@@ -1729,6 +1740,10 @@ func _send_perf_sample() -> void:
 		"frame_ms_max": fmax * 1000.0,
 		"ticks": sims.size(), "sim_ms_mean": smean, "sim_ms_max": smax,
 		"upload_ms": _upload_ms, "speed": speed_q / 4.0, "paused": paused,
+		"render_scale": RenderScale.percent() / 100.0, "scale_pref": RenderScale.load_pref(),
+		"process_ms": _win_proc * 1000.0 / maxi(_win_proc_n, 1),
+		"draw_calls": int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		"prims": int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
 		"zoom": camera.zoom.x, "input": _input_counts.duplicate(),
 		"orders": _orders_by_type.duplicate(),
 	})
@@ -1764,7 +1779,52 @@ func _on_page_hiding() -> void:
 		"hash_tick": sim.tick - sim.tick % 10, "player_orders": _player_orders})
 
 
+## Auto 3D resolution (game/render_scale.gd): the scale in force goes on the window's 3D at once; Auto also starts the governor.
+func _rs_start() -> void:
+	RenderScale.apply(get_viewport())
+	print("RENDER_SCALE pref=%s percent=%d viewport=%.2f" % [RenderScale.load_pref(), RenderScale.percent(), get_viewport().scaling_3d_scale])
+	_rs_gov = null
+	if RenderScale.want_governor():
+		_rs_gov = RenderScale.Governor.new(RenderScale.session)
+
+
+func _rs_step(delta: float) -> void:
+	if _rs_gov == null or not _rs_gov.enabled:
+		return
+	var live := not paused and not _ended and sim.ended == 0 and sim.phase == BattleSim.PHASE_BATTLE and not (terrain != null and terrain.measuring())
+	if coop != null and live:
+		live = coop.ls.paused == 0
+	var from := _rs_gov.scale
+	var to := _rs_gov.tick(delta, live, not _rs_focus, RenderScale.real_pixels(get_window()))
+	if to > 0:
+		_rs_changed(from, to)
+
+
+## The governor changed the scale: lower is a step (a toast), higher is the undo of a step that did not help (silent; Auto is off for the session).
+func _rs_changed(from: int, to: int) -> void:
+	RenderScale.session = to
+	RenderScale.apply(get_viewport())
+	var undo := _rs_gov.why == "no_gain"
+	print("render scale: %d%% -> %d%% (%.1f fps, %s)" % [from, to, _rs_gov.last_fps, _rs_gov.why])
+	var d := {"from": from / 100.0, "to": to / 100.0, "fps": _rs_gov.last_fps, "why": _rs_gov.why}
+	if undo:
+		RenderScale.auto_off = true
+		d["fps_before"] = _rs_gov.fps_before
+	_t("render_scale_auto", d)
+	if not undo and terrain != null:
+		terrain._toast("3D resolution lowered to %d%% for speed: change in Settings" % to)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_rs_focus = false
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		_rs_focus = true
+
+
 func _exit_tree() -> void:
+	if view3d != null:
+		RenderScale.reset(get_viewport())
 	Weather.neutral()   # (the weather's shader globals back to a clear day for the menu and the next battle)
 	if Tips.presenter == Callable(self, "_show_tip"):
 		Tips.presenter = _prev_presenter
@@ -4481,6 +4541,7 @@ func _v3d_build(board: Node2D) -> void:
 	view3d = View3D.new()
 	add_child(view3d)
 	view3d.setup(self, sim, PX_PER_M)
+	_rs_start()
 	# The battle opens facing the player's side: an army deployed in the north half turns the table half round.
 	var cy := 0.0
 	var nn := 0

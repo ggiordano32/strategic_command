@@ -32,6 +32,7 @@ const UiScale := preload("res://game/ui_scale.gd")
 const Kit3D := preload("res://game/kit3d.gd")
 const KitAtlas := preload("res://game/battlekit_atlas.gd")
 const Quality := preload("res://game/quality.gd")
+const RenderScale := preload("res://game/render_scale.gd")
 const SoldierLayer := preload("res://game/soldier_layer.gd")
 const Scenarios := preload("res://sim/scenarios.gd")
 const UT := preload("res://sim/unit_types.gd")
@@ -165,6 +166,8 @@ func _run() -> void:
 			u = k
 			break
 	_check(u >= 0, "a player unit in skirmish")
+	# (the 3D resolution in force reaches the window's viewport: run with `-- --render-scale=50` and every tap and drag check below runs at half size)
+	_check(is_equal_approx(root.scaling_3d_scale, RenderScale.percent() / 100.0), "the window's 3D scale is the setting's (%.2f)" % root.scaling_3d_scale)
 	var cases := [[0.0, 40.0], [120.0, 40.0], [240.0, 30.0]]
 	for cse in cases:
 		BoardView.set_view(deg_to_rad(float(cse[0])), float(cse[1]))

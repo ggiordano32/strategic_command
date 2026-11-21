@@ -146,6 +146,11 @@ func apply_quality() -> void:
 			v3.apply_quality()
 
 
+## True while Graphics Auto's first-seconds check has not decided yet (the 3D resolution governor waits for it).
+func measuring() -> bool:
+	return _measuring
+
+
 ## The auto check's window starts again (the battle is playable: the setup's own slow frames never count against the device).
 func restart_measure() -> void:
 	_measure_from = Time.get_ticks_msec()

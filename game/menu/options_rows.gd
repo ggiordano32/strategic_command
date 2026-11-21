@@ -16,6 +16,7 @@ const Kit := preload("res://game/campaign/ui_kit.gd")
 const AudioFx := preload("res://game/audio.gd")
 const UiScale := preload("res://game/ui_scale.gd")
 const Quality := preload("res://game/quality.gd")
+const RenderScale := preload("res://game/render_scale.gd")
 const SoldierLayer := preload("res://game/soldier_layer.gd")
 const BattleLook := preload("res://game/battle_look.gd")
 const BoardView := preload("res://game/board_view.gd")
@@ -61,6 +62,14 @@ func build(parent: Control, o: Dictionary) -> void:
 		"Graphics", "Auto picks Low on devices that need the compatible soldiers path or run a battle slowly, else High. Low: a plainer ground, " \
 		+ "no grass or scrub, a still sea. Takes effect at the next battle; the map on the next open.", func(v):
 			Quality.save_pref(str(v))
+			refresh())
+	# 3D resolution beside Graphics, on the same row (game/render_scale.gd); its one help line is the tip.
+	_beside("quality", "render_scale", [["Auto", "auto"], ["100%", "100"], ["75%", "75"], ["60%", "60"], ["50%", "50"]], RenderScale.load_pref(), "3D resolution",
+		"Lower it if battles run slowly; text and buttons stay sharp. How sharp the battle's 3D picture is drawn (the buttons, labels and order markers " \
+		+ "always draw at full size). Auto starts at 100% and steps down by itself (75, 60, 50) if a battle runs slowly, never back up in the same session. " \
+		+ "Takes effect at once.", func(v):
+			RenderScale.save_pref(str(v))
+			RenderScale.apply(_win())
 			refresh())
 	_choice(parent, "soldiers", "Soldiers", "How the soldiers are drawn. Compatible works on every device.", [["Auto", "auto"], ["Compatible", "cpu"]],
 		SoldierLayer.load_pref(), "Soldiers", "Auto: the fast way, switching by itself to compatible if this device shows no soldiers. " \
@@ -362,6 +371,7 @@ func refresh() -> void:
 	put.call("ui_size", UiScale.size_name())
 	put.call("confirm_orders", ConfirmOrders.pref())
 	put.call("quality", Quality.load_pref())
+	put.call("render_scale", RenderScale.load_pref())
 	put.call("soldiers", SoldierLayer.load_pref())
 	put.call("fullscreen", 1 if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else 0)
 	put.call("battle_look", BattleLook.pref())
