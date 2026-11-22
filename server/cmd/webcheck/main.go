@@ -623,11 +623,13 @@ func checkOblique(ctx context.Context, c *console, phone chromedp.Action[chromed
 // and hidden around each own unit in the open of the skirmish: "GHOST_PROBE units=N worst_frac=F changed=C control_changed=K" (F: share of a unit's
 // patch that the ghost changed; 0 when the stencil works). ?soldiers=gpu forces the vertex texture path (swiftshader may fall to
 // the compatible path, where the ghost is dropped and the probe prints nothing).
+// &soldiers=cards (2026-11-22, the figures are the default): the ghost is the cards' pass; the figures have none yet, so the probe's
+// positive control (the men's pass hidden, the ghost drawn) is checked on the cards.
 func checkGhost(ctx context.Context, c *console, phone chromedp.Action[chromedp.Void], url, shots string, check func(bool, string)) {
 	for _, g := range []string{"1", "0"} {
 		c.reset()
 		t0 := time.Now()
-		if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?scenario=skirmish&speed=3&battle-view=3d&soldiers=gpu&quality=high&ghost="+g+"&ghost-probe")); err != nil {
+		if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?scenario=skirmish&speed=3&battle-view=3d&soldiers=gpu&soldiers=cards&quality=high&ghost="+g+"&ghost-probe")); err != nil {
 			check(false, "ghost="+g+": navigate: "+err.Error())
 			return
 		}
