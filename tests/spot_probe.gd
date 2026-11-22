@@ -13,6 +13,14 @@ extends SceneTree
 ## same town), wall (a 20 m yard wall 1.3 m high on a flat field), rock (a 2.5 m rock on a flat field), rubble (a
 ## fallen house's heap in the West open town), polis (a street corner of the Rome polis), castrum (a castrum corner);
 ## open_w / open_r the controls on bare ground.
+## Piece 3: --threat=behind,both: two enemy lines, the first (unit 1) on the covered bearing firing for TURN_T after the
+## arrival while the second (unit 2) stands far off out of the fight with its fire held; at the switch it is moved to
+## the open side (80 m, facing the unit) and then "behind": the first holds its fire (standing,
+## silent) and the second opens fire from the far side; "both": the second opens fire too. Measured for SECS2 after
+## that switch: seconds until N men are covered (cover_rating >= 1) against the second line (and the first), each man's
+## changes of side (covered against only one line: that side) and the fewest seconds between two of them, the unit's
+## changes of cover bearing (u_cvb) and the fewest seconds between two, the balls each line aimed at the unit, the
+## unit's own shots at each line; a second run with real hit points from the switch: the men lost in SECS2.
 ## Threats: cov (the enemy on the covered bearing), open (on the other side: the spots held to the covered bearing by
 ## the probe, so the man is shot from his open side), absent (no enemy in sight), turn (cov for 90 s, then the line on
 ## the other side opens fire and the first stops).
@@ -34,6 +42,7 @@ const RANGE := 80
 const SETTLE := 200       # ticks after the unit's arrival before measuring (20 s)
 const TURN_T := 900       # turn: the second line opens fire this long after arrival (90 s)
 const BIG_HP := 1000000
+const SECS2 := 300        # piece 3: seconds measured after the switch
 
 var secs := 600
 var show_men := false
@@ -62,6 +71,8 @@ func _init() -> void:
 		elif a.begins_with("--dump="):
 			dump = a.substr(7)
 	for c in ["open_w", "open_r"]:
+		if not (threats.has("cov") or threats.has("open") or threats.has("absent") or threats.has("turn")):
+			break  # (piece 3's two-line cases need no control)
 		var g := _geo(c)
 		var r := _run(c, g, "cov")
 		ctl[g["pack"]] = r
@@ -87,8 +98,12 @@ func _init() -> void:
 				"e2": [g["e2"].x, g["e2"].y], "s": [g["s"].x, g["s"].y], "p": [g["p"].x, g["p"].y]}))
 			df.close()
 		for th in threats:
-			if int(g.get("pass", 0)) == 2 and (th == "open" or th == "turn"):
+			if int(g.get("pass", 0)) == 2 and (th == "open" or th == "turn" or th == "behind" or th == "both"):
 				print("CASE %s %s: skipped (no open ground with a line to the spot 80 m on its open side)" % [c, th])
+				continue
+			if th == "behind" or th == "both":
+				g["case"] = c
+				_report2(c, th, _run2(g, th, false), _run2(g, th, true))
 				continue
 			var r := _run(c, g, th)
 			_report(c, g, th, r)
@@ -345,6 +360,9 @@ func scen(g: Dictionary, th: String) -> Dictionary:
 			units.append(Scenarios.unit(1, foe, 4, far.x, far.y, 0, 4))
 		"turn":
 			units.append(Scenarios.unit(1, foe, FOE_N, e.x / M, e.y / M, (b + 512) & 1023, 10))
+		"behind", "both":
+			units.append(Scenarios.unit(1, foe, FOE_N, e.x / M, e.y / M, (b + 512) & 1023, 10))
+			units.append(Scenarios.unit(1, foe, FOE_N, far.x, far.y, b, 10))  # (moved to e2 at the switch)
 	sc["units"] = units
 	sc["ai_sides"] = []
 	sc["deploy_time"] = 0
@@ -370,7 +388,7 @@ func _new_sim(g: Dictionary, th: String) -> Object:
 	sim.queue_order(BattleSim.make_move_order(2, 0, p.x, p.y, b, 4 * UT.stat(mine, "file_sp"), 0))
 	sim.queue_order(BattleSim.make_fire_order(0, 0, 1))
 	for f in range(1, units.size()):
-		sim.queue_order(BattleSim.make_fire_order(0, f, 0 if th == "absent" else 1))
+		sim.queue_order(BattleSim.make_fire_order(0, f, 0 if th == "absent" or f == 2 else 1))
 	return sim
 
 
@@ -940,3 +958,155 @@ func _sum(st: Dictionary, men: PackedInt32Array, key: String) -> int:
 	for i in men:
 		n += int(st[i][key])
 	return n
+
+
+# --------------------------------------------------- piece 3: two lines ---
+
+## Two enemy lines (threat "behind" or "both", see the header). real_hp: our men keep their real hit points from the
+## switch on (morale, fright and ammunition still topped up) and the result counts the men lost.
+func _run2(g: Dictionary, th: String, real_hp: bool) -> Dictionary:
+	var sim = _new_sim(g, th)
+	var u := 0
+	var men := _men(sim, u)
+	var hp0 := {}
+	for i in men:
+		hp0[i] = sim.hp[i]
+		sim.hp[i] = BIG_HP
+	for o in [1, 2]:
+		for i in _men(sim, o):
+			sim.hp[i] = BIG_HP
+	var arrived := -1
+	var moving := false
+	var sw := -1
+	var a_sw := 0
+	var side := {}
+	var chg := {}
+	for i in men:
+		side[i] = 0
+		chg[i] = PackedInt32Array()
+	var cvb_last := -2
+	var cvb_chg := PackedInt32Array()
+	var t_n := {}  # "B11" etc.: seconds after the switch when that many were covered against B (A)
+	var aimed := [0, 0, 0]
+	var ours_at := [0, 0, 0]
+	var first := 11 if not String(g.get("case", "")).begins_with("rock") else 6
+	var ticks := 400 + TURN_T + SECS2 * 10
+	var covA_end := 0
+	var covB_end := 0
+	var pre_a := 0
+	var ft_end := -1
+	for k in ticks:
+		sim.step()
+		_top_up(sim, [0, 1, 2])
+		if not real_hp or sw < 0:
+			for i in men:
+				if sim.hp[i] > 0:
+					sim.hp[i] = BIG_HP
+		for o in [1, 2]:
+			for i in _men(sim, o):
+				sim.hp[i] = BIG_HP
+		if sim.u_order[u] == BattleSim.O_MOVE:
+			moving = true
+		if arrived < 0 and (moving or sim.tick >= 4) and sim.u_order[u] == BattleSim.O_NONE:
+			arrived = sim.tick
+		if arrived >= 0 and sw < 0 and sim.tick - arrived >= TURN_T:
+			sw = sim.tick
+			for i in _men(sim, u):
+				var ba0 := FM.atan2_a(sim.u_cy[1] - sim.pos_y[i], sim.u_cx[1] - sim.pos_x[i]) & FM.ANGLE_MASK
+				pre_a += 1 if sim.cover_rating(sim.pos_x[i], sim.pos_y[i], ba0, sim.cover_who(u)) >= 1 else 0
+			teleport(sim, 2, g["e2"], g["b"])
+			if th == "behind":
+				sim.queue_order(BattleSim.make_fire_order(sim.tick, 1, 0))
+			sim.queue_order(BattleSim.make_fire_order(sim.tick, 2, 1))
+			if real_hp:
+				for i in men:
+					if sim.hp[i] > 0:
+						sim.hp[i] = int(hp0[i])
+				a_sw = sim.u_alive[u]
+			cvb_last = sim.u_cvb[u]
+			continue
+		if sw < 0:
+			continue
+		var rel: int = sim.tick - sw
+		for p in sim.pr_t0.size():
+			if sim.pr_t1[p] < 0 or sim.pr_t0[p] != sim.tick - 1:
+				continue
+			var pu: int = sim.pr_unit[p]
+			var pt: int = sim.pr_tu[p]
+			if pt == u and (pu == 1 or pu == 2):
+				aimed[pu] += 1
+			elif pu == u and (pt == 1 or pt == 2):
+				ours_at[pt] += 1
+		if sim.u_cvb[u] != cvb_last:
+			cvb_last = sim.u_cvb[u]
+			cvb_chg.append(rel)
+		if rel % 10 != 0 or real_hp:
+			continue
+		var cur_men := _men(sim, u)
+		var na := 0
+		var nb := 0
+		for i in cur_men:
+			var x: int = sim.pos_x[i]
+			var y: int = sim.pos_y[i]
+			var ba := FM.atan2_a(sim.u_cy[1] - y, sim.u_cx[1] - x) & FM.ANGLE_MASK
+			var bb := FM.atan2_a(sim.u_cy[2] - y, sim.u_cx[2] - x) & FM.ANGLE_MASK
+			var ca: bool = sim.cover_rating(x, y, ba, sim.cover_who(u)) >= 1
+			var cb: bool = sim.cover_rating(x, y, bb, sim.cover_who(u)) >= 1
+			na += 1 if ca else 0
+			nb += 1 if cb else 0
+			var sd := 1 if ca and not cb else (2 if cb and not ca else 0)
+			if sd != 0 and side.has(i):
+				if int(side[i]) != 0 and int(side[i]) != sd:
+					var cl: PackedInt32Array = chg[i]
+					cl.append(rel)
+					chg[i] = cl
+				side[i] = sd
+		for n in [first, 6, 12]:
+			if nb >= n and not t_n.has("B%d" % n):
+				t_n["B%d" % n] = rel / 10.0
+			if na >= n and not t_n.has("A%d" % n):
+				t_n["A%d" % n] = rel / 10.0
+		covA_end = na
+		covB_end = nb
+		ft_end = sim.u_ftarget[u]
+	# per man: changes of side, the most in any 30 s, the fewest seconds between two
+	var tot := 0
+	var most30 := 0
+	var gap := -1
+	for i in men:
+		var cl: PackedInt32Array = chg[i]
+		tot += cl.size()
+		for a in cl.size():
+			var n := 0
+			for b in range(a, cl.size()):
+				if cl[b] - cl[a] < 300:
+					n += 1
+			most30 = maxi(most30, n)
+			if a > 0 and (gap < 0 or cl[a] - cl[a - 1] < gap):
+				gap = cl[a] - cl[a - 1]
+	var cgap := -1
+	var c20 := 0
+	for a in cvb_chg.size():
+		if a > 0 and (cgap < 0 or cvb_chg[a] - cvb_chg[a - 1] < cgap):
+			cgap = cvb_chg[a] - cvb_chg[a - 1]
+		var n := 0
+		for b in range(a, cvb_chg.size()):
+			if cvb_chg[b] - cvb_chg[a] < 200:
+				n += 1
+		c20 = maxi(c20, n)
+	return {"first": first, "t_n": t_n, "side_chg": tot, "most30": most30, "gap": gap / 10.0 if gap >= 0 else -1.0,
+		"cvb_chg": cvb_chg.size(), "cvb_20": c20, "cvb_gap": cgap / 10.0 if cgap >= 0 else -1.0, "aimed": aimed,
+		"ours_at": ours_at, "covA": covA_end, "covB": covB_end, "ft": ft_end, "lost": a_sw - sim.u_alive[u], "sw": sw, "pre_a": pre_a}
+
+
+func _report2(c: String, th: String, r: Dictionary, lr: Dictionary) -> void:
+	var tn: Dictionary = r["t_n"]
+	var f: int = r["first"]
+	print("TWO %s %s: at the switch %d of 12 covered vs the 1st line" % [c, th, r["pre_a"]])
+	print("TWO %s %s: covered vs 2nd line %d of 12 at %s s, 6 at %s s, 12 at %s s; vs 1st line 6 at %s s; at the end vs 1st %d, vs 2nd %d" % [
+		c, th, f, str(tn.get("B%d" % f, "never")), str(tn.get("B6", "never")), str(tn.get("B12", "never")),
+		str(tn.get("A6", "never")), r["covA"], r["covB"]])
+	print("TWO %s %s: side changes %d (most a man in 30 s %d, fewest s between two %.1f); cover bearing changes %d (most in 20 s %d, fewest s between %.1f)" % [
+		c, th, r["side_chg"], r["most30"], r["gap"], r["cvb_chg"], r["cvb_20"], r["cvb_gap"]])
+	print("TWO %s %s: balls at the unit from 1st %d, 2nd %d; its shots at 1st %d, 2nd %d; fire target at the end %d; lost in %d s (real hp from the switch) %d of 12" % [
+		c, th, r["aimed"][1], r["aimed"][2], r["ours_at"][1], r["ours_at"][2], r["ft"], SECS2, lr["lost"]])

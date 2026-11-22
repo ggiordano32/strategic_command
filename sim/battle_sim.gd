@@ -1810,6 +1810,22 @@ var u_cov := PackedInt32Array()       # cover units: its men in cover at the las
 var u_gnd := PackedInt32Array()       # cover units: checks still in cover running (GROUND_STILL: gone to ground)
 var u_rise := PackedInt32Array()      # cover units: getting up until this tick (the anchor waits)
 var u_cvb := PackedInt32Array()       # cover units: the threat's bearing its men's cover spots face (-1: formation places)
+# Cover, piece 3 (2026-11-21): the threat is whoever shoots at you. A unit at cover spots keeps a record of the enemy
+# unit whose shots at it count most (u_ctu + 1, 0 none; its score u_ctn, its last shot u_ctl, the tick it became the
+# threat u_ctt) and one challenger (u_ccu + 1, score u_ccn): each shot at it CT_SHOT, the scores 7/8 each second
+# (_ct_update). Hashed once a shot was recorded (ct_used); in the snapshot as every script variable.
+static var CT_ON := 1            # 0: the old rule (the threat its fire target, else the nearest enemy it sees)
+const CT_SHOT := 16              # a shot at the unit adds this to its shooter's score
+const CT_HOLD := 300             # a recorded threat is kept at least this long (30 s) ...
+const CT_QUIET := 300            # ... unless it has not shot at the unit for this long (30 s: a musket line volleys every 20-25 s) or is gone
+const CT_MORE := 150             # ... after it, a challenger with this % of its score takes over
+var u_ctu := PackedInt32Array()
+var u_ctn := PackedInt32Array()
+var u_ctl := PackedInt32Array()
+var u_ctt := PackedInt32Array()
+var u_ccu := PackedInt32Array()
+var u_ccn := PackedInt32Array()
+var ct_used: int = 0
 var ft_on: int = 0                    # flat shots traced on the obstacle grid (static: a map with walls, houses, rocks or cliffs, "los" not 0)
 var cs_on: int = 0                    # ... and a unit with the cover trait: its men take cover spots (static)
 var s_shot := PackedInt32Array()      # per man: the tick of his last shot (ft_on: hashed then)
@@ -2689,6 +2705,10 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 		arr.fill(0)
 	u_cvb.resize(n_units)
 	u_cvb.fill(-1)
+	ct_used = 0
+	for arr in _ct_arrays():
+		arr.resize(n_units)
+		arr.fill(0)
 	stn_on = 0
 	for arr in _stn_arrays():
 		arr.resize(n_units)
@@ -3196,6 +3216,11 @@ func _unit_arrays() -> Array:
 		u_kills, u_otype, u_eg, u_oammo, u_sk, u_akind, u_burn, u_forage, u_racc, u_rptr,
 		u_scare, u_amok, u_calm, u_kill, u_awe, u_led, u_cmdgone,
 		u_hx, u_hy, u_vx, u_vy, u_chase, u_rft, u_ptarget]
+
+
+## Cover, piece 3: the record of who shoots at a unit at cover spots (hashed once ct_used).
+func _ct_arrays() -> Array:
+	return [u_ctu, u_ctn, u_ctl, u_ctt, u_ccu, u_ccn]
 
 
 ## Per-unit arrays of woods and settlement maps (hashed only on those maps,
@@ -5431,6 +5456,17 @@ func _shot_note(t: int, u: int) -> void:
 		u_sbt1[t] = u_sbt0[t]
 		u_sbu0[t] = u + 1
 	u_sbt0[t] = tick
+	if CT_ON != 0 and t < u_cvb.size() and u_cvb[t] >= 0:
+		# (Cover, piece 3: the shooters of a unit at cover spots counted.)
+		ct_used = 1
+		if u_ctu[t] == u + 1:
+			u_ctn[t] += CT_SHOT
+			u_ctl[t] = tick
+		elif u_ccu[t] == u + 1:
+			u_ccn[t] += CT_SHOT
+		else:
+			u_ccu[t] = u + 1
+			u_ccn[t] = CT_SHOT
 
 
 ## The view's question (the cover chip): the enemy units that shot at unit u within the last `within` ticks and are
@@ -23819,7 +23855,10 @@ func _cover_seek(u: int) -> void:
 		if u_cvb[u] >= 0:
 			u_cvb[u] = -1
 			u_dirty[u] = 1
+			_ct_clear(u)
 		return
+	if u_ctu[u] != 0 or u_ccu[u] != 0:
+		_ct_update(u)
 	var nb := _cs_threat(u)
 	if nb < 0:
 		return  # (the threat out of sight a moment: the spots stand)
@@ -23831,6 +23870,49 @@ func _cover_seek(u: int) -> void:
 		# an edge the fallen left free (men at their spots keep them: nearest
 		# first), and spots another unit took since are given up.
 		u_dirty[u] = 1
+
+
+## Cover, piece 3: once a second (_cover_seek) unit u's shooters' scores fall to 7/8 and the challenger becomes the
+## threat when the threat is none, gone or quiet (no shot at u within CT_QUIET), or when the threat has been held
+## CT_HOLD and the challenger's score is CT_MORE % of its or more; the old threat, still shooting, is the challenger.
+func _ct_update(u: int) -> void:
+	u_ctn[u] = u_ctn[u] * 7 / 8
+	u_ccn[u] = u_ccn[u] * 7 / 8
+	var ch := u_ccu[u] - 1
+	if ch < 0:
+		return
+	if ch >= n_units or u_state[ch] != U_READY or u_alive[ch] <= 0 or u_ccn[u] < CT_SHOT / 2:
+		u_ccu[u] = 0  # (the challenger gone or not shooting lately)
+		u_ccn[u] = 0
+		return
+	if _ct_live(u) >= 0 and not (tick - u_ctt[u] >= CT_HOLD and u_ccn[u] * 100 >= u_ctn[u] * CT_MORE):
+		return
+	var old := u_ctu[u]
+	var on := u_ctn[u]
+	var live := _ct_live(u) >= 0
+	u_ctu[u] = ch + 1
+	u_ctn[u] = u_ccn[u]
+	u_ctl[u] = tick
+	u_ctt[u] = tick
+	u_ccu[u] = old if live else 0
+	u_ccn[u] = on if live else 0
+
+
+## Cover, piece 3: unit u off its cover spots forgets who shot at it there.
+func _ct_clear(u: int) -> void:
+	if u < u_ctu.size() and (u_ctu[u] != 0 or u_ccu[u] != 0):
+		for arr in _ct_arrays():
+			arr[u] = 0
+
+
+## Cover, piece 3: the recorded threat of unit u (the enemy unit whose shots at it count most, still ready and
+## shooting at it within CT_QUIET), -1 none.
+func _ct_live(u: int) -> int:
+	var th := u_ctu[u] - 1
+	if th < 0 or th >= n_units or u_state[th] != U_READY or u_alive[th] <= 0 or u_side[th] == u_side[u] \
+			or tick - u_ctl[u] > CT_QUIET:
+		return -1
+	return th
 
 
 ## Unit u is a line fighting from cover (LINE_COVER_ON): missile foot in the Line stance with shot left, standing
@@ -23887,14 +23969,18 @@ func _cs_ok(u: int) -> bool:
 	return o == O_ATTACK and u_cls[u] == UT.CLS_MISSILE and u_ammo[u] > 0 and u_moved[u] == 0
 
 
-## The bearing (from unit u's anchor) of the threat it takes cover from: its
-## fire target, else the nearest enemy unit it sees within CS_THREAT
-## (centroids; index order on ties); -1 none.
+## The bearing (from unit u's anchor) of the threat it takes cover from: the
+## enemy unit whose shots at it count most (piece 3: _ct_live, kept while it
+## shoots), else its fire target, else the nearest enemy unit it sees within
+## CS_THREAT (centroids; index order on ties); -1 none.
 func _cs_threat(u: int) -> int:
 	var t := u_ftarget[u]
 	if u_order[u] == O_ATTACK:
 		t = u_target[u]
-	if u_stance[u] == STANCE_LINE and u_sbu0[u] > 0 and tick - u_sbt0[u] <= LINE_COVER_HOLD:
+	var rt := _ct_live(u) if u < u_ctu.size() else -1
+	if rt >= 0:
+		t = rt
+	elif u_stance[u] == STANCE_LINE and u_sbu0[u] > 0 and tick - u_sbt0[u] <= LINE_COVER_HOLD:
 		# (A line fighting from cover: the cover toward the unit shooting at it, fourth pass.)
 		var sh := u_sbu0[u] - 1
 		if sh < n_units and u_state[sh] == U_READY and u_alive[sh] > 0 and u_side[sh] != u_side[u]:
@@ -24183,6 +24269,7 @@ func _bound_set(u: int, b: int) -> void:
 			u_cvb[u] = nb
 	elif u_cvb[u] >= 0 and not _cs_ok(u):
 		u_cvb[u] = -1
+		_ct_clear(u)
 
 
 ## Something stands up (CS_H) within 6 m of unit u's anchor: a bound may
@@ -24590,6 +24677,7 @@ func _occ_enter(u: int) -> void:
 	u_sq[u] = 0
 	u_pn[u] = 0
 	u_cvb[u] = -1
+	_ct_clear(u)
 	u_bnd[u] = 0
 	u_settled[u] = 0
 	_occ_offsets(u)
@@ -24993,6 +25081,10 @@ func state_hash() -> int:
 	if wx_on != 0:
 		# Weather (2026-11-09): only in a battle with some weather rule.
 		ctx.update(wx_t.to_byte_array())
+	if ct_used != 0:
+		# Cover, piece 3 (2026-11-21): only once a shot at a unit at cover spots was recorded.
+		for arr in _ct_arrays():
+			ctx.update((arr as PackedInt32Array).to_byte_array())
 	if sup_used != 0:
 		# Suppression (2026-11-06): only once a unit gained some.
 		for arr in [u_sup, u_sus, u_sut, u_suc, u_sct, u_sfb, u_suh, u_spv, u_sst]:

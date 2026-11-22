@@ -3993,6 +3993,66 @@ where they lean); campaign pins MATCH; cost on the town benches within noise.
 - *The per-man fire (`_pm_unit`) and artillery* do not aim at lean points: a cover unit firing man by man at a corner
   man, or a gun, does not see him by this rule.
 
+### Cover from the ground up, piece 3: the threat is whoever shoots at you (as built, 2026-11-21)
+
+Piece 1's second open item: a unit at cover spots chose the side of its cover against its fire target (else the
+nearest enemy it sees), not against who was shooting it. With the first line standing silent and a second firing from
+behind, the men kept their backs to it (probe, below: 0 of 12 covered against the firer in 5 minutes at the house
+corner, the yard wall and the rock). The owner: troops "try to fight from cover and protect themselves". This piece
+changes only which bearing the spots are chosen against; how they are chosen, the pace of the turn, the fire target
+and aiming are unchanged. Code: `sim/battle_sim.gd` `CT_ON` (1; 0 runs the old rule byte for byte), `_shot_note`,
+`_ct_update`, `_ct_live`, `_ct_clear`, `_cs_threat`.
+
+**The contract:**
+1. *The threat is whoever is hurting the unit:* the enemy unit whose shots at it count most over the last several
+   seconds; else its fire target (an attack order's target); else the nearest enemy it sees, as before.
+2. *The men turn to it:* past `CS_TURN` from the spots' bearing, the spots are chosen again by the existing mechanism.
+3. *No dithering:* two lines firing from opposite sides, the unit covers against one and stays: no man changes side
+   more than once in 30 s, the threat changes no more than once in 20 s unless it stops firing or is gone.
+4. *Its orders stand:* the fire target (`u_ftarget`, an attack order's `u_target`) is not written by this piece.
+5. *Nothing else moves:* a unit not at cover spots, or shot at only by the threat it had, behaves as before.
+
+**The rule** (new state, hashed once a shot was recorded (`ct_used`), in the snapshot as every script variable): a
+unit at cover spots (`u_cvb` set) keeps a threat (`u_ctu`: unit + 1; its score `u_ctn`, last shot `u_ctl`, the tick it
+became the threat `u_ctt`) and one challenger (`u_ccu`, `u_ccn`). Each shot at it (`_shot_note`, a ball or an arrow
+launched with it as the target) adds `CT_SHOT` 16 to its shooter's score (a third shooter replaces the challenger).
+Once a second (`_cover_seek`, `_ct_update`) both scores fall to 7/8; the challenger becomes the threat when the threat
+is none, gone, or has not shot at the unit for `CT_QUIET` 30 s (a musket line volleys every 20-25 s: at 10 s the
+threat lapsed between volleys and the wall case changed bearing 35 times in 5 minutes), or when the threat has been
+held `CT_HOLD` 30 s and the challenger's score is `CT_MORE` 150 % of it or more; a challenger not shooting lately (score
+under half a shot) is dropped. `_cs_threat` takes the recorded threat first (`_ct_live`), then the old order (the
+fourth pass's line clause, the fire target, the nearest enemy seen). The record is cleared whenever the unit leaves
+its spots (`_ct_clear`).
+
+**Measured** (`tests/spot_probe.gd --threat=behind,both`, new; seed 7: the first line, 30 musketeers 80 m off on the
+covered bearing, fires for 90 s after the unit's arrival while a second stands far off; then the second is put 80 m
+on the open side and opens fire, and in `behind` the first holds its fire (standing, silent), in `both` both fire;
+5 minutes measured; the men lost in a second run with real hit points from the switch):
+
+| case | covered vs the firer (11 of 12; rock 6) | changes of side, a man / 30 s | threat changes | lost in 5 min |
+|---|---|---|---|---|
+| house corner, behind | never -> 9 s (12 at 10 s) | 0 -> 13 (most 3) | 0 -> 1 | 5 -> 6 of 12 |
+| yard wall, behind | never -> 9 s | 0 -> 12 (most 1) | 0 -> 1 | 8 -> 3 |
+| rock, behind | never -> 6 at 7 s | 0 -> 4 (most 1) | 0 -> 1 | 12 -> 7 |
+| yard wall, both (360 / 370 balls) | stays on the first -> turns to the second at 9 s and stays | 0 -> 12 (most 1) | 0 -> 1 | 11 -> 9 |
+
+Its own fire is unchanged in kind: at the wall and the rock the unit kept shooting at the silent first line (its fire
+target, 216 shots, none at the firer); at the house corner its fire target became the firer by the existing choice
+(the men there have no line to the first line from their new side).
+
+**Elsewhere:** `tests/sim_hash_trace.gd`: with `CT_ON` 0 all 12 streams equal to main; with it on skirmish,
+bench_4000_city and bench_west_muskets differ by the new arrays' hash only (equal with them left out of the hash),
+bench_4000_polis, bench_4000_castrum and west_town play differently (units at spots there are shot by others than
+their fire target). Balance and cost: the history row of 2026-11-21.
+
+**Open, for later pieces:**
+- *Fire at will keeps a silent line as its target* while another shoots the unit from behind (wall, rock: 216 shots
+  at the silent line, 0 at the firer, in 5 minutes): the target choice's question, not the spot's.
+- *A man at the house corner changes side three times in 30 s* after the one turn (3 s apart; the unit's bearing changed
+  once): how a unit shares out spots when they are laid out again.
+- *Two equal shooters:* which one the unit covers against is decided by the moment the 30 s hold runs out (the yard
+  wall turned to the second line, 370 against 360 balls); a third shooter only competes as the challenger.
+
 ### A man's way back to his unit (as built, 2026-11-21)
 
 The owner: "The soldier that gets pushed out of place by a house or narrow street to the point of not being able to
