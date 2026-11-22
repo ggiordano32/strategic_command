@@ -523,6 +523,14 @@ const CS_H_LINE := 2 * M     # heavy cover (cover_rating): a rock this tall stop
 const CS_R_TAKE := 13 * M    # Take cover standing with no order: men take spots this near their places (CS_R moving or shooting; 2026-11-06: about 12 m from the front, was about 6)
 const CS_DEEP := 2           # cover spots: rows behind each spot in the same lee for the men with none (C2) ...
 const CS_ROW := 1229         # ... this far apart (1.2 m)
+# Cover from the ground up, piece 4 (2026-11-21): a line of men along a low wall. A covering cell lower than CS_LOW
+# (the hand a flat shot leaves, LOF_EYE 1.5 m: a man shoots over it) gives spots along its face at the unit's file
+# spacing (one beside the other, on a lattice along the threat's perpendicular so cells join up), each with that cell
+# before it; no edge or lee spot of its own; the rows behind them come after every wall spot (CS_LOW_ROW). Taller
+# cells as before. 0 runs the old layout.
+const CS_LOW_ON := 1
+const CS_LOW := LOF_EYE
+const CS_LOW_ROW := 256 * M
 const CS_RELAY := 50         # a unit holding cover spots lays them out again this often (5 s): face men to the edges the fallen left
 # Lines fight from cover (fourth pass of cover, 2026-11-06; the third evaluation's gap 1: 0 of 81 walks ended in
 # cover, 12 of 2,538 serving spots had any): a line of missile foot (the Line stance) standing under fire (at its
@@ -24070,6 +24078,8 @@ func _cover_places(u: int) -> void:
 	var pdj := 0 if absi(fc) * 1000 < FM.TRIG_ONE * 383 else (1 if fc > 0 else -1)
 	var sp := PackedInt32Array()
 	var sp_t := PackedInt32Array()
+	var fsp := maxi(t_fsp[u_type[u]], 256)
+	var lw_q := PackedInt32Array()  # (piece 4: the low-wall spots laid so far, their indices in sp / 2)
 	for j in range(j0, j1 + 1):
 		var row := j * ob_w
 		for i in range(i0, i1 + 1):
@@ -24078,6 +24088,9 @@ func _cover_places(u: int) -> void:
 				continue
 			var cx := (i << 11) + 1024 + bkx
 			var cy := (j << 11) + 1024 + bky
+			if CS_LOW_ON != 0 and _cell_top(row + i, k) < CS_LOW:
+				_cs_low_spots(cx, cy, fc, fs, fsp, gm, city, ra, line, k, sp, sp_t, lw_q)
+				continue
 			var edge := 0
 			for sd in 3:
 				var lt := 0
@@ -24171,6 +24184,81 @@ func _cover_places(u: int) -> void:
 		if got >= alive or got >= nsp:
 			break
 	stat_cs_men += got
+
+
+## Cover from the ground up, piece 4 (2026-11-21): the spots along a low
+## covering cell (lower than CS_LOW: a man shoots over it) for _cover_places:
+## (cx, cy) CS_BACK behind its middle away from the threat (fc, fs); spots on
+## the line through it across the threat at the lattice p = n * fsp of the
+## threat's perpendicular (fsp the unit's file spacing; neighbouring cells'
+## spots join at the same spacing), each with a covering low cell CS_BACK
+## before it (none beside the wall's end), on open ground of the unit's mask
+## and reach, clear of house faces (stepped back as the other spots), none
+## within 3/4 of a file of a low spot already laid (lw_q); then, not for a
+## line, CS_DEEP rows behind each, after every wall spot (CS_LOW_ROW).
+func _cs_low_spots(cx: int, cy: int, fc: int, fs: int, fsp: int, gm: int, city: bool, ra: int, line: bool, k: int,
+		sp: PackedInt32Array, sp_t: PackedInt32Array, lw_q: PackedInt32Array) -> void:
+	var px0 := -fs
+	var py0 := fc
+	var pc := (px0 * cx + py0 * cy) / FM.TRIG_ONE  # (the cell's spot line across the threat, its middle's place on it)
+	var lo := pc - 1024
+	var nl := lo / fsp
+	if nl * fsp < lo:
+		nl += 1
+	var bkx := -fc * CS_BACK / FM.TRIG_ONE
+	var bky := -fs * CS_BACK / FM.TRIG_ONE
+	var stx := -fc * 256 / FM.TRIG_ONE
+	var sty := -fs * 256 / FM.TRIG_ONE
+	var near := fsp * 3 / 4
+	while nl * fsp < pc + 1024:
+		var o := nl * fsp - pc
+		nl += 1
+		var px := cx + px0 * o / FM.TRIG_ONE
+		var py := cy + py0 * o / FM.TRIG_ONE
+		var fx := px - bkx
+		var fy := py - bky
+		var fi := fx >> 11
+		var fj := fy >> 11
+		if fx < 0 or fy < 0 or fi >= ob_w or fj >= ob_h:
+			continue
+		var fk := obs[fj * ob_w + fi]
+		var ft := _cell_top(fj * ob_w + fi, fk) if fk != MapGen.C_OPEN else 0
+		if ft < CS_H or ft >= CS_LOW:
+			continue  # (beside the wall's end, or a taller cell before him: not this wall)
+		if (nav_at(px, py) & gm) == 0 or (city and reach_at(px, py) != ra):
+			continue
+		if line and k == MapGen.C_RUBBLE and obs_kind(px, py) == MapGen.C_RUBBLE:
+			continue  # (fourth pass: in the heap itself it is his footing, not his cover)
+		if cl_on != 0:
+			var q := 0
+			while q < 4 and not _clr_ok(px, py, CLR_MIN):
+				px += stx
+				py += sty
+				q += 1
+			if q == 4 or (nav_at(px, py) & gm) == 0:
+				continue
+		var dup := false
+		for q in lw_q:
+			if absi(sp[q * 2] - px) < near and absi(sp[q * 2 + 1] - py) < near and FM.approx_len(sp[q * 2] - px, sp[q * 2 + 1] - py) < near:
+				dup = true
+				break
+		if dup:
+			continue
+		lw_q.append(sp.size() / 2)
+		sp.append(px)
+		sp.append(py)
+		sp_t.append(0)
+		if line:
+			continue
+		for dr in range(1, CS_DEEP + 1):
+			var qx := px + bkx * dr * CS_ROW / CS_BACK
+			var qy := py + bky * dr * CS_ROW / CS_BACK
+			if (nav_at(qx, qy) & gm) == 0 or (city and reach_at(qx, qy) != ra) \
+					or (cl_on != 0 and not _clr_ok(qx, qy, CLR_MIN)):
+				break
+			sp.append(qx)
+			sp.append(qy)
+			sp_t.append(CS_LOW_ROW + CS_LEE + dr * M)
 
 
 ## Cover men shoot out of their own woods' edge and past the rock or house

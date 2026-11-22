@@ -4053,6 +4053,75 @@ their fire target). Balance and cost: the history row of 2026-11-21.
 - *Two equal shooters:* which one the unit covers against is decided by the moment the 30 s hold runs out (the yard
   wall turned to the second line, 370 against 360 balls); a third shooter only competes as the challenger.
 
+### Cover from the ground up, piece 4: a line of men along a low wall (as built, 2026-11-21)
+
+The owner: "I want the cover to work right, but I want it to built from the ground up", and of the troops: "try to
+fight from cover and protect themselves". Piece 1's open item: at a low wall the men stood in files of three 1-2 m
+behind it (`CS_DEEP` rows behind each spot). Twelve men, twenty metres of wall, and they queued. This piece changes
+only how spots are laid out along a low covering cell; how a man shoots and is shot is unchanged (it already held).
+Code: `sim/battle_sim.gd` `CS_LOW_ON` (1; 0 runs the old layout byte for byte), `CS_LOW`, `CS_LOW_ROW`,
+`_cs_low_spots` (called from `_cover_places`). No new state.
+
+**The contract** (a low wall: a covering cell at least `CS_H` 1.2 m tall and lower than `CS_LOW`, the hand a flat
+shot leaves, `LOF_EYE` 1.5 m: a yard wall, field wall, line of low rocks, rubble):
+1. *They line it:* each man within 0.8 m of its face on the side away from the threat, one beside the other at the
+   unit's file spacing, from the stretch nearest the unit's place as far along as the reach (`CS_R`) allows.
+2. *Every man at the wall shoots over it* at 80 % or more of the open man's rate, without leaning round an end.
+3. *The wall covers every one of them:* from the far side hit no more than (100 - `COVER_STOP`) % as often per ball
+   landed as a man in the open; from his own side as often.
+4. *Rows only when the wall is used up* (men the wall has no room for within reach).
+5. *Tall cover is untouched* (a house, a 2.5 m rock, a wall of `CS_H_LINE` or more: edges that lean, the lee).
+6. *It reads:* in the 3D view a row at the wall, facing over it, none inside it.
+
+**The rule** (replaces, for low cells only, the edge spots at the cell's ends, the lee spot in its middle and the
+rows behind both): a low covering cell gives spots on the line `CS_BACK` behind its middle (0.5 m off a face across
+the threat), at the points of a lattice n x the unit's file spacing along the threat's perpendicular (so neighbouring
+cells' spots join at the same spacing), each with a low covering cell `CS_BACK` before it (none beside the wall's
+end), on open ground of the unit's mask and reach and clear of house faces as the other spots; a spot within 3/4 of
+a file of a low spot already laid is dropped (oblique walls). Cost 0, as an edge. The `CS_DEEP` rows behind each
+(not for a line) cost `CS_LOW_ROW` 256 m more, so the greedy match fills every wall spot a man can reach before any
+row: a man is put in a row only when no wall spot within his reach is free. Shooting needed no change: a cover man's
+line of fire skips what stands within `COVER_PEEK_OBS` 5 m of him, a man of the line skips a rock or heap within
+`LAND_NEAR`; `_flat_block` traces the ball to his body behind the wall unless he shot within `EXPOSE_T`.
+
+**Measured** (`tests/spot_probe.gd --wall --secs=600`, new: the yard wall, the rubble heap, a straight field wall of
+low rocks 30 m (`fwall30`) and 12 m (`fwall12`) long with 24 buccaneers; the open control: 3.29 shots a minute, 0.795
+hit per ball landed; losses from a 5-minute run with real hit points), main -> this:
+
+| case | men at the wall / in rows / elsewhere | wall used | neighbour at the wall (median) | wall men firing from their place, rate | hit per ball landed vs open (bound 40 %) | lost in 5 min (ours / enemy) |
+|---|---|---|---|---|---|---|
+| yard wall, 12 men | 4 / 8 / 0 -> 12 / 0 / 0 | 22.9 (two ends) -> 19.8 m | 10.1 -> 1.7 m (file 1.8 m) | 4 of 4 -> 12 of 12, 100 % | 18 % (7 landed) -> 31 % (24) | 2 / 20 -> 1 / 19 |
+| rubble heap, 12 men | 8 / 4 / 0 -> 12 / 0 / 0 | 15.2 -> 13.8 m | 2.4 -> 1.9 m | 6 of 8, 75 % -> 11 of 12, 92 % | 31 % -> 24 % | 4 / 10 -> 4 / 15 |
+| field wall 30 m, 24 men | 6 / 18 / 0 -> 13 / 11 / 0 | 10.0 -> 21.6 m | 1.9 -> 1.7 m | 6 of 6 -> 13 of 13, 100 % | 0 % (13) -> 48 % (21; within two sigma) | 7 / 25 -> 7 / 25 |
+| field wall 12 m, 24 men | 6 / 12 / 6 -> 6 / 12 / 6 | 10.9 -> 9.0 m | 1.9 -> 1.7 m | 6 of 6 -> 6 of 6, 100 % | 0 % (7) -> 17 % (15) | 9 / 18 -> 7 / 25 |
+
+Pooled over the four cases the wall men are hit 22 of 92 balls landed on them (30 % of the open man). The men in rows
+(the 30 m wall's 11, the 12 m wall's 12) shoot too, as on main: they stand 1.7-2.9 m back and the peek skips the wall.
+From the open side (old probe, `open`): the yard wall 94 -> 92 % of the open man's hit per ball. Old cases: the house
+corner's and the lee's house spots, the rock, the polis and the castrum are laid out as on main (identical places);
+the West town has a few 1.3 m rocks within reach of the house-corner and lee units, whose men there are now laid along
+them, so those cases' random streams differ (house corner, cov: 3 -> 10 balls landed, 1 -> 0 hits, 1 -> 0 men lost;
+after the turn in `behind`, the lee 12 -> 10 of 12 covered against the second line by `cover_rating`).
+
+**Elsewhere:** `tests/sim_hash_trace.gd`: 9 of 12 streams equal to main; bench_4000_polis, bench_west_muskets and
+west_town move (units at cover spots there have low cells, the polis's and the West town's low rocks and heaps, in
+reach); with `CS_LOW_ON` 0 all three equal to main. Balance and cost: the history row of 2026-11-21.
+
+**Open, for later pieces:**
+- *Reach, not the wall, ends the line:* a 24-man unit in 4 files reaches 13 spots of the 30 m wall (21.6 m), 11 men
+  stand in rows behind the middle with 2-3 m of free wall at each end; the reach is from each man's formation place
+  (`CS_R` 10 m), so a deep column cannot spread along a long wall (forming up).
+- *The heap:* men stand on the heap's cells in up to three lines 2 m apart (each line of low cells is a wall); one man
+  of 12 never reached his spot in 15 minutes (standing on ground the probe counts as not open); a house face's own
+  spots beside the heap are not spaced against the wall spots (two men 0.5 m apart).
+- *Rubble, open side:* with the men laid along the heap the musket line behind them never fired in 15 minutes (main
+  1,004 balls): fire at will holds a volley beyond volley range unless shot lately or the target is coming on, and on
+  main a jittering man counted as coming on. The volley-hold rule's question.
+- *The drawn rocks:* a hand-placed 1 m rock takes the cells within 1.5 m of its middle, so the men stand 0.5 m off the
+  grid's face and about 1.5 m off the drawn boulder.
+- *Oblique walls and `cover_rating`:* along a thin low wall struck at an angle the 2 m / 4 m samples can miss it (the
+  lee unit after the turn, 2 of 12).
+
 ### A man's way back to his unit (as built, 2026-11-21)
 
 The owner: "The soldier that gets pushed out of place by a house or narrow street to the point of not being able to

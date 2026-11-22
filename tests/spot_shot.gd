@@ -3,7 +3,8 @@ extends SceneTree
 ## spot"): tests/spot_probe.gd's set pieces in the battle view (windowed), the unit ordered to the spot, the enemy line
 ## firing; after --secs the view is paused and centred on the man nearest the case's spot.
 ##   godot --path . --resolution 1280x720 -s tests/spot_shot.gd -- --out=DIR [--cases=wcorner:cov,wcorner:open,wall:cov,polis:cov]
-##       [--secs=40] [--zoom=6.0] [--yaw=-1 (the threat's bearing turned a quarter: from the side)]
+##       [--secs=40] [--zoom=6.0] [--yaw=-1 (the threat's bearing turned a quarter: from the side)] [--elev=-1 (the view's own)]
+## Cases as tests/spot_probe.gd's (piece 4: fwall30, fwall12, the field wall with 24 men).
 ## Saves DIR/spot_<case>_<threat>.png and prints the men near the spot (place, facing against the threat's bearing).
 const Battle := preload("res://game/battle.gd")
 const BattleSim := preload("res://sim/battle_sim.gd")
@@ -17,6 +18,7 @@ var cases := ["wcorner:cov", "wcorner:open", "wall:cov", "polis:cov"]
 var secs := 40
 var zoom := 6.0
 var yaw := -1.0
+var elev := -1.0
 var b
 
 
@@ -28,6 +30,7 @@ func _initialize() -> void:
 		elif a.begins_with("--secs="): secs = int(v)
 		elif a.begins_with("--zoom="): zoom = float(v)
 		elif a.begins_with("--yaw="): yaw = float(v)
+		elif a.begins_with("--elev="): elev = float(v)
 	BoardView.force = "3d"
 	_run.call_deferred()
 
@@ -102,7 +105,7 @@ func _shot(c: String, th: String, g: Dictionary) -> void:
 			best = i
 	var bb: int = g["b"]
 	var ya := yaw if yaw >= 0.0 else fmod(bb * 360.0 / 1024.0 + 90.0 + 360.0, 360.0)
-	BoardView.set_view(deg_to_rad(ya), BoardView.elev_deg)
+	BoardView.set_view(deg_to_rad(ya), elev if elev > 0.0 else BoardView.elev_deg)
 	var cpt := Vector2(s.pos_x[best], s.pos_y[best]) / float(M)
 	b.camera.zoom = Vector2(zoom, zoom)
 	b._cam_to(cpt * Battle.PX_PER_M)

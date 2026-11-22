@@ -21,6 +21,13 @@ extends SceneTree
 ## changes of side (covered against only one line: that side) and the fewest seconds between two of them, the unit's
 ## changes of cover bearing (u_cvb) and the fewest seconds between two, the balls each line aimed at the unit, the
 ## unit's own shots at each line; a second run with real hit points from the switch: the men lost in SECS2.
+## Piece 4: --wall: the "wall line" report (a line of men along a low wall) for the yard wall, the rubble heap and a
+## straight field wall of low rocks 1.3 m high, 30 m long (fwall30) and 12 m long (fwall12), with a 24-man unit; the cov
+## threat. Per man: his distance to the wall's face (along the threat's bearing to the first 2 m cell rising CS_H; the
+## grid's face), to his nearest neighbour, his line of fire to the enemy's middle (own: from where he stands; lean:
+## only leaning; none), his shots a minute and his hits per ball landed on him against the open control; per case:
+## men at the wall (within 0.8 m of its face), in a second row (0.8-4 m), elsewhere, the length of wall used (the
+## spread of the wall men along it), and the men each side lost in 5 minutes (a run with real hit points).
 ## Threats: cov (the enemy on the covered bearing), open (on the other side: the spots held to the covered bearing by
 ## the probe, so the man is shot from his open side), absent (no enemy in sight), turn (cov for 90 s, then the line on
 ## the other side opens fire and the first stops).
@@ -48,6 +55,7 @@ var secs := 600
 var show_men := false
 var dump := ""
 var loss := false
+var wall_mode := false
 var ctl_loss := {}  # control losses by pack: [ours lost, enemy lost, ours at the start, measured minutes]
 var ctl := {}  # control results by pack: {"hl": hits per landing, "spm": shots a minute a man, "hpm": hits a minute a man}
 
@@ -66,10 +74,16 @@ func _init() -> void:
 			secs = int(a.substr(7))
 		elif a == "--loss":
 			loss = true
+		elif a == "--wall":
+			wall_mode = true
 		elif a == "--men":
 			show_men = true
 		elif a.begins_with("--dump="):
 			dump = a.substr(7)
+	if wall_mode:
+		_wall_main(only)
+		quit(0)
+		return
 	for c in ["open_w", "open_r"]:
 		if not (threats.has("cov") or threats.has("open") or threats.has("absent") or threats.has("turn")):
 			break  # (piece 3's two-line cases need no control)
@@ -126,6 +140,12 @@ static func town_sc(c: String) -> Dictionary:
 	if c == "wall":
 		for x in range(140, 161, 2):
 			rk.append([x, 150, 1, 13])
+	elif c == "fwall30":
+		for x in range(135, 164, 2):
+			rk.append([x, 150, 1, 13])  # (odd metres: one 2 m column each, cells 134-164 m)
+	elif c == "fwall12":
+		for x in range(145, 156, 2):
+			rk.append([x, 150, 1, 13])  # (cells 144-156 m)
 	elif c == "rock":
 		rk.append([150, 150, 2, 25])
 	return {"width_m": 300, "height_m": 300, "ai_sides": [], "orders": [], "los": 1, "time_limit": 100000,
@@ -139,9 +159,11 @@ func _geo(c: String) -> Dictionary:
 	var sc := town_sc(c)
 	var pack := "r" if c in ["polis", "castrum", "open_r"] else "w"
 	var g := {}
-	if c in ["open_w", "open_r", "wall", "rock"]:
+	if c in ["open_w", "open_r", "wall", "rock", "fwall30", "fwall12"]:
 		var spot := Vector2i(150 * M, 152 * M)
 		g = {"spot": spot, "b": Scenarios.FACE_UP}
+		if c.begins_with("fwall"):
+			g["men"] = 24
 	else:
 		var sim := BattleSim.new()
 		var sc1: Dictionary = sc.duplicate(true)
@@ -349,7 +371,7 @@ func scen(g: Dictionary, th: String) -> Dictionary:
 	var s: Vector2i = g["s"]
 	var e: Vector2i = g["e"]
 	var e2: Vector2i = g["e2"]
-	var units := [Scenarios.unit(0, mine, MEN, s.x / M, s.y / M, b, 4)]
+	var units := [Scenarios.unit(0, mine, int(g.get("men", MEN)), s.x / M, s.y / M, b, 4)]
 	var far := Vector2i(20, 20) if e.x > 100 * M or e.y > 100 * M else Vector2i(int(sc.get("width_m", 300)) - 20, int(sc.get("height_m", 300)) - 20)
 	match th:
 		"cov":
@@ -753,6 +775,8 @@ func _run(_c: String, g: Dictionary, th: String) -> Dictionary:
 			if sim.cover_rating(sim.pos_x[i], sim.pos_y[i], br, sim.cover_who(u)) >= 1:
 				ce += 1
 	r["cov_end"] = ce
+	if wall_mode:
+		r["wl"] = _wall_men(sim, u, men, g)
 	return r
 
 
@@ -1110,3 +1134,139 @@ func _report2(c: String, th: String, r: Dictionary, lr: Dictionary) -> void:
 		c, th, r["side_chg"], r["most30"], r["gap"], r["cvb_chg"], r["cvb_20"], r["cvb_gap"]])
 	print("TWO %s %s: balls at the unit from 1st %d, 2nd %d; its shots at 1st %d, 2nd %d; fire target at the end %d; lost in %d s (real hp from the switch) %d of 12" % [
 		c, th, r["aimed"][1], r["aimed"][2], r["ours_at"][1], r["ours_at"][2], r["ft"], SECS2, lr["lost"]])
+
+
+# ------------------------------------------------ piece 4: the wall line ---
+
+func _wall_main(only: Array) -> void:
+	var gc := _geo("open_w")
+	var rc := _run("open_w", gc, "cov")
+	ctl["w"] = rc
+	var cst: Dictionary = rc["st"]
+	var cm: PackedInt32Array = rc["men"]
+	print("WALLCTL open_w: shots a minute a man %.2f, hit per ball landed %.3f (%d / %d)" % [_sum(cst, cm, "shots") / maxf(float(rc["mins"]), 0.01) / cm.size(),
+		_sum(cst, cm, "hit") / maxf(_sum(cst, cm, "land"), 1.0), _sum(cst, cm, "hit"), _sum(cst, cm, "land")])
+	for c in ["wall", "rubble", "fwall30", "fwall12"]:
+		if not only.is_empty() and not only.has(c):
+			continue
+		var g := _geo(c)
+		if g.is_empty():
+			print("WALL %s: no geometry" % c)
+			continue
+		var r := _run(c, g, "cov")
+		var s0 := secs
+		secs = 300
+		var lr := _run_loss(g, "cov")
+		secs = s0
+		_wall_report(c, g, r, lr)
+
+
+## Per man at the end of the run: [face distance (sim units, -1 no wall within 4 m), his place, projection along
+## the wall, line of fire ("own", "lean", "none")].
+func _wall_men(sim, u: int, men: PackedInt32Array, g: Dictionary) -> Dictionary:
+	var b: int = g["b"]
+	var fc := FM.cos_a(b)
+	var fs := FM.sin_a(b)
+	var out := {}
+	var tu := 1
+	var ax: int = sim.u_cx[tu]
+	var ay: int = sim.u_cy[tu]
+	var ty: int = sim.u_type[u]
+	var pk: Vector2i = sim._peek(u)
+	var sk1: int = sim._skip1(tu)
+	for i in men:
+		var x: int = sim.pos_x[i]
+		var y: int = sim.pos_y[i]
+		var fd := -1
+		var k := 0
+		while k <= 4 * M:
+			var qx := x + fc * k / FM.TRIG_ONE
+			var qy := y + fs * k / FM.TRIG_ONE
+			if _tall(sim, qx >> 11, qy >> 11, BattleSim.CS_H):
+				fd = k
+				break
+			k += 32
+		var d := FM.approx_len(ax - x, ay - y)
+		var lof := "none"
+		if sim._shot_ok(x, y, ax, ay, d, ty, pk.y, sk1, 0, 100, pk.x):
+			lof = "own"
+		else:
+			var lp: Vector2i = sim._lean(x, y, ax, ay, sim._ground_mask(u))
+			if lp.x >= 0 and sim._shot_ok(lp.x, lp.y, ax, ay, FM.approx_len(ax - lp.x, ay - lp.y), ty, pk.y, sk1, 0, 100, pk.x):
+				lof = "lean"
+		out[i] = [fd, Vector2i(x, y), (-fs * x + fc * y) / FM.TRIG_ONE, lof]
+	return out
+
+
+func _wall_report(c: String, _g: Dictionary, r: Dictionary, lr: Array) -> void:
+	var st: Dictionary = r["st"]
+	var men: PackedInt32Array = r["men"]
+	var wl: Dictionary = r["wl"]
+	var mins: float = r["mins"]
+	var cl: Dictionary = ctl["w"]
+	var cst: Dictionary = cl["st"]
+	var cm: PackedInt32Array = cl["men"]
+	var cspm := _sum(cst, cm, "shots") / maxf(float(cl["mins"]), 0.01) / cm.size()
+	var chl := _sum(cst, cm, "hit") / maxf(_sum(cst, cm, "land"), 1.0)
+	var n_wall := 0
+	var n_row := 0
+	var n_off := 0
+	var pmin := 1 << 30
+	var pmax := -(1 << 30)
+	var wall_spm := 0.0
+	var wall_land := 0
+	var wall_hit := 0
+	var n_own := 0
+	var nbs := []
+	print("WALL %s: %d men, %.1f min measured (neighbour: the nearest man at the wall for a man at the wall, else the nearest man)" % [c, men.size(), mins])
+	var at_w := {}
+	var nbd := {}
+	for i in men:
+		var fd0: int = (wl[i] as Array)[0]
+		at_w[i] = fd0 >= 0 and fd0 <= 819
+	for i in men:
+		var nb := 1 << 30
+		var pi: Vector2i = (wl[i] as Array)[1]
+		for j in men:
+			if j != i and (not at_w[i] or at_w[j]):
+				var pj: Vector2i = (wl[j] as Array)[1]
+				nb = mini(nb, FM.approx_len(pj.x - pi.x, pj.y - pi.y))
+		nbd[i] = nb
+	for i in men:
+		var d: Dictionary = st[i]
+		var w: Array = wl[i]
+		var fd: int = w[0]
+		var kind := "off"
+		if fd >= 0 and fd <= 819:
+			kind = "wall"
+		elif fd > 819:
+			kind = "row"
+		var spm: float = int(d["shots"]) / mins
+		var land: int = d["land"]
+		var hit: int = d["hit"]
+		match kind:
+			"wall":
+				n_wall += 1
+				pmin = mini(pmin, int(w[2]))
+				pmax = maxi(pmax, int(w[2]))
+				wall_spm += spm
+				wall_land += land
+				wall_hit += hit
+				nbs.append(int(nbd[i]))
+				if w[3] == "own":
+					n_own += 1
+			"row":
+				n_row += 1
+			_:
+				n_off += 1
+		print("  man %4d %-4s face %5s m  neighbour %4.1f m  along %6.1f m  fire %-4s  shots/min %5.2f (%3.0f %% of open)  landed %3d hit %3d (hit/landed %s)" % [
+			i, kind, ("%.2f" % (fd / float(M))) if fd >= 0 else "-", int(nbd[i]) / float(M), int(w[2]) / float(M), w[3], spm,
+			spm / maxf(cspm, 0.001) * 100.0, land, hit, ("%.2f = %.0f %% of open" % [hit / float(land), hit / float(land) / maxf(chl, 0.001) * 100.0]) if land > 0 else "-"])
+	nbs.sort()
+	var used := (pmax - pmin) / float(M) if n_wall > 1 else 0.0
+	var whl := wall_hit / maxf(wall_land, 1.0)
+	print("WALLSUM %s | at the wall %d, second row %d, elsewhere %d | wall used %.1f m | neighbour at the wall median %.1f m (min %.1f, max %.1f) | wall men firing from their place %d of %d, %.2f shots/min (%.0f %% of open %.2f) | wall men hit/landed %.3f (%d / %d) = %.0f %% of open %.3f | lost in 5 min: ours %d of %d, enemy %d of %d" % [
+		c, n_wall, n_row, n_off, used, (int(nbs[nbs.size() / 2]) / float(M)) if not nbs.is_empty() else 0.0,
+		(int(nbs[0]) / float(M)) if not nbs.is_empty() else 0.0, (int(nbs[-1]) / float(M)) if not nbs.is_empty() else 0.0,
+		n_own, n_wall, wall_spm / maxf(n_wall, 1), wall_spm / maxf(n_wall, 1) / maxf(cspm, 0.001) * 100.0, cspm,
+		whl, wall_hit, wall_land, whl / maxf(chl, 0.001) * 100.0, chl, lr[0], lr[2], lr[1], lr[3]])
