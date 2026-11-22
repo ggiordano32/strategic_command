@@ -28,6 +28,13 @@ extends SceneTree
 ## only leaning; none), his shots a minute and his hits per ball landed on him against the open control; per case:
 ## men at the wall (within 0.8 m of its face), in a second row (0.8-4 m), elsewhere, the length of wall used (the
 ## spread of the wall men along it), and the men each side lost in 5 minutes (a run with real hit points).
+## Piece 5: --wall also runs fwall50 (a 50 m field wall, 24 men) and reports the free wall at each end of the line and
+## the men who stood on the wall's enemy side at any time since the order; --stack: the "stack" report for the tall
+## corners (wcorner, polis, castrum; 12 men, cov): per man his distance to the face (as the wall line's), whether a man
+## stands between him and the face (within 0.6 m across the bearing, 0.4 m or more nearer the face), his place along
+## the face counted from the edge man; then the edge man is removed (killed by the probe) and the run goes on 30 s:
+## the seconds until a man stands within 0.6 m of his place, that man's rank along the face, the men who moved.
+## Every case: spot changes a man in any 30 s (STACK and WALLSUM lines; TWO lines after the switch).
 ## Threats: cov (the enemy on the covered bearing), open (on the other side: the spots held to the covered bearing by
 ## the probe, so the man is shot from his open side), absent (no enemy in sight), turn (cov for 90 s, then the line on
 ## the other side opens fire and the first stops).
@@ -56,6 +63,7 @@ var show_men := false
 var dump := ""
 var loss := false
 var wall_mode := false
+var stack_mode := false
 var ctl_loss := {}  # control losses by pack: [ours lost, enemy lost, ours at the start, measured minutes]
 var ctl := {}  # control results by pack: {"hl": hits per landing, "spm": shots a minute a man, "hpm": hits a minute a man}
 
@@ -76,12 +84,18 @@ func _init() -> void:
 			loss = true
 		elif a == "--wall":
 			wall_mode = true
+		elif a == "--stack":
+			stack_mode = true
 		elif a == "--men":
 			show_men = true
 		elif a.begins_with("--dump="):
 			dump = a.substr(7)
 	if wall_mode:
 		_wall_main(only)
+		quit(0)
+		return
+	if stack_mode:
+		_stack_main(only)
 		quit(0)
 		return
 	for c in ["open_w", "open_r"]:
@@ -143,6 +157,9 @@ static func town_sc(c: String) -> Dictionary:
 	elif c == "fwall30":
 		for x in range(135, 164, 2):
 			rk.append([x, 150, 1, 13])  # (odd metres: one 2 m column each, cells 134-164 m)
+	elif c == "fwall50":
+		for x in range(127, 176, 2):
+			rk.append([x, 150, 1, 13])  # (cells 126-176 m)
 	elif c == "fwall12":
 		for x in range(145, 156, 2):
 			rk.append([x, 150, 1, 13])  # (cells 144-156 m)
@@ -159,7 +176,7 @@ func _geo(c: String) -> Dictionary:
 	var sc := town_sc(c)
 	var pack := "r" if c in ["polis", "castrum", "open_r"] else "w"
 	var g := {}
-	if c in ["open_w", "open_r", "wall", "rock", "fwall30", "fwall12"]:
+	if c in ["open_w", "open_r", "wall", "rock", "fwall30", "fwall12", "fwall50"]:
 		var spot := Vector2i(150 * M, 152 * M)
 		g = {"spot": spot, "b": Scenarios.FACE_UP}
 		if c.begins_with("fwall"):
@@ -590,7 +607,9 @@ func _run(_c: String, g: Dictionary, th: String) -> Dictionary:
 	for i in men:
 		st[i] = {"pos0": Vector2i(sim.pos_x[i], sim.pos_y[i]), "trail": PackedInt32Array(), "asg": -1, "asg_pos": Vector2i.ZERO, "place": Vector2i(-1, -1), "arr": -1, "t": -1.0, "wk": -1.0,
 			"chg": 0, "land": 0, "hit": 0, "shots0": sim.ammo[i], "shots": 0, "fdiff": 0, "fn": 0, "line": 0, "ln": 0,
-			"cr": [0, 0, 0], "bad": 0, "kind": "", "turn_t": -1.0, "turn_place": Vector2i(-1, -1)}
+			"cr": [0, 0, 0], "bad": 0, "kind": "", "turn_t": -1.0, "turn_place": Vector2i(-1, -1),
+			"chg_t": PackedInt32Array(), "cross": 0}
+	var wline := ((150 * M) * FM.cos_a(bcov) + (151 * M) * FM.sin_a(bcov)) / FM.TRIG_ONE  # (fwall: the wall's middle line along the bearing)
 	var arrived := -1
 	var aimed := 0
 	var pure_stop := 0
@@ -700,6 +719,9 @@ func _run(_c: String, g: Dictionary, th: String) -> Dictionary:
 				if old.x < 0 or FM.approx_len(pl.x - old.x, pl.y - old.y) > M:
 					if old.x >= 0 and sim.tick - arrived >= SETTLE and (turn_tick < 0 or sim.tick < turn_tick):
 						d["chg"] += 1
+						var ctl_: PackedInt32Array = d["chg_t"]
+						ctl_.append(sim.tick)
+						d["chg_t"] = ctl_
 					d["place"] = pl
 					d["asg"] = sim.tick
 					d["asg_pos"] = cur
@@ -734,6 +756,8 @@ func _run(_c: String, g: Dictionary, th: String) -> Dictionary:
 						d["turn_t"] = (sim.tick - turn_tick) / 10.0
 						var twl := _walk_len(sim, d["asg_pos"], pl)
 						d["turn_wk"] = twl / float(walk) / 10.0 if twl >= 0 else -1.0
+			if wall_mode and sim.tick >= order_t and (cur.x * FM.cos_a(bcov) + cur.y * FM.sin_a(bcov)) / FM.TRIG_ONE > wline + M:
+				d["cross"] = 1  # (on the wall's enemy side)
 			if measuring and sim.tick % 10 == 0:
 				meas_t += 1 if i == men[0] else 0
 				var tu := _threat(sim, th, sim.tick - arrived)
@@ -775,9 +799,38 @@ func _run(_c: String, g: Dictionary, th: String) -> Dictionary:
 			if sim.cover_rating(sim.pos_x[i], sim.pos_y[i], br, sim.cover_who(u)) >= 1:
 				ce += 1
 	r["cov_end"] = ce
-	if wall_mode:
+	if wall_mode or stack_mode:
 		r["wl"] = _wall_men(sim, u, men, g)
+		var wj := (151 * M) >> 11
+		var wi0 := -1
+		var wi1 := -1
+		for wi in sim.ob_w:
+			if _tall(sim, wi, wj, BattleSim.CS_H):
+				wi1 = wi
+				if wi0 < 0:
+					wi0 = wi
+		r["wext"] = Vector2i(wi0 << 11, (wi1 + 1) << 11) if wi0 >= 0 else Vector2i(-1, -1)
+		var ncross := 0
+		for i in men:
+			ncross += int(st[i]["cross"])
+		r["cross"] = ncross
+	if stack_mode:
+		r["sim"] = sim
 	return r
+
+
+## The most changes of spot any man made in any 30 s (st: the run's per-man dict).
+func _most30(st: Dictionary, men: PackedInt32Array) -> int:
+	var most := 0
+	for i in men:
+		var cl: PackedInt32Array = st[i]["chg_t"]
+		for a in cl.size():
+			var n := 0
+			for b in range(a, cl.size()):
+				if cl[b] - cl[a] < 300:
+					n += 1
+			most = maxi(most, n)
+	return most
 
 
 ## Shots from an ammo count that is topped up by 100 whenever it falls under 20.
@@ -1010,6 +1063,10 @@ func _run2(g: Dictionary, th: String, real_hp: bool) -> Dictionary:
 		chg[i] = PackedInt32Array()
 	var cvb_last := -2
 	var cvb_chg := PackedInt32Array()
+	var plc := {}
+	var pchg := {}
+	for i in men:
+		pchg[i] = PackedInt32Array()
 	var t_n := {}  # "B11" etc.: seconds after the switch when that many were covered against B (A)
 	var aimed := [0, 0, 0]
 	var ours_at := [0, 0, 0]
@@ -1064,6 +1121,14 @@ func _run2(g: Dictionary, th: String, real_hp: bool) -> Dictionary:
 		if sim.u_cvb[u] != cvb_last:
 			cvb_last = sim.u_cvb[u]
 			cvb_chg.append(rel)
+		if not real_hp:
+			for i in _men(sim, u):
+				var pl := _place(sim, u, i)
+				if plc.has(i) and FM.approx_len(pl.x - (plc[i] as Vector2i).x, pl.y - (plc[i] as Vector2i).y) > M:
+					var pcl: PackedInt32Array = pchg[i]
+					pcl.append(rel)
+					pchg[i] = pcl
+				plc[i] = pl
 		if rel % 10 != 0 or real_hp:
 			continue
 		var cur_men := _men(sim, u)
@@ -1108,6 +1173,17 @@ func _run2(g: Dictionary, th: String, real_hp: bool) -> Dictionary:
 			most30 = maxi(most30, n)
 			if a > 0 and (gap < 0 or cl[a] - cl[a - 1] < gap):
 				gap = cl[a] - cl[a - 1]
+	var p30 := 0
+	var ptot := 0
+	for i in men:
+		var cl: PackedInt32Array = pchg[i]
+		ptot += cl.size()
+		for a in cl.size():
+			var n := 0
+			for b in range(a, cl.size()):
+				if cl[b] - cl[a] < 300:
+					n += 1
+			p30 = maxi(p30, n)
 	var cgap := -1
 	var c20 := 0
 	for a in cvb_chg.size():
@@ -1120,7 +1196,7 @@ func _run2(g: Dictionary, th: String, real_hp: bool) -> Dictionary:
 		c20 = maxi(c20, n)
 	return {"first": first, "t_n": t_n, "side_chg": tot, "most30": most30, "gap": gap / 10.0 if gap >= 0 else -1.0,
 		"cvb_chg": cvb_chg.size(), "cvb_20": c20, "cvb_gap": cgap / 10.0 if cgap >= 0 else -1.0, "aimed": aimed,
-		"ours_at": ours_at, "covA": covA_end, "covB": covB_end, "ft": ft_end, "lost": a_sw - sim.u_alive[u], "sw": sw, "pre_a": pre_a}
+		"ours_at": ours_at, "covA": covA_end, "covB": covB_end, "ft": ft_end, "lost": a_sw - sim.u_alive[u], "sw": sw, "pre_a": pre_a, "spot_chg": ptot, "spot30": p30}
 
 
 func _report2(c: String, th: String, r: Dictionary, lr: Dictionary) -> void:
@@ -1132,6 +1208,7 @@ func _report2(c: String, th: String, r: Dictionary, lr: Dictionary) -> void:
 		str(tn.get("A6", "never")), r["covA"], r["covB"]])
 	print("TWO %s %s: side changes %d (most a man in 30 s %d, fewest s between two %.1f); cover bearing changes %d (most in 20 s %d, fewest s between %.1f)" % [
 		c, th, r["side_chg"], r["most30"], r["gap"], r["cvb_chg"], r["cvb_20"], r["cvb_gap"]])
+	print("TWO %s %s: spot changes after the switch %d (most a man in 30 s %d)" % [c, th, r["spot_chg"], r["spot30"]])
 	print("TWO %s %s: balls at the unit from 1st %d, 2nd %d; its shots at 1st %d, 2nd %d; fire target at the end %d; lost in %d s (real hp from the switch) %d of 12" % [
 		c, th, r["aimed"][1], r["aimed"][2], r["ours_at"][1], r["ours_at"][2], r["ft"], SECS2, lr["lost"]])
 
@@ -1146,7 +1223,7 @@ func _wall_main(only: Array) -> void:
 	var cm: PackedInt32Array = rc["men"]
 	print("WALLCTL open_w: shots a minute a man %.2f, hit per ball landed %.3f (%d / %d)" % [_sum(cst, cm, "shots") / maxf(float(rc["mins"]), 0.01) / cm.size(),
 		_sum(cst, cm, "hit") / maxf(_sum(cst, cm, "land"), 1.0), _sum(cst, cm, "hit"), _sum(cst, cm, "land")])
-	for c in ["wall", "rubble", "fwall30", "fwall12"]:
+	for c in ["wall", "rubble", "fwall30", "fwall12", "fwall50"]:
 		if not only.is_empty() and not only.has(c):
 			continue
 		var g := _geo(c)
@@ -1263,6 +1340,18 @@ func _wall_report(c: String, _g: Dictionary, r: Dictionary, lr: Array) -> void:
 			i, kind, ("%.2f" % (fd / float(M))) if fd >= 0 else "-", int(nbd[i]) / float(M), int(w[2]) / float(M), w[3], spm,
 			spm / maxf(cspm, 0.001) * 100.0, land, hit, ("%.2f = %.0f %% of open" % [hit / float(land), hit / float(land) / maxf(chl, 0.001) * 100.0]) if land > 0 else "-"])
 	nbs.sort()
+	var wx0 := 1 << 30
+	var wx1 := -(1 << 30)
+	for i in men:
+		var w2: Array = wl[i]
+		if int(w2[0]) >= 0 and int(w2[0]) <= 819:
+			wx0 = mini(wx0, (w2[1] as Vector2i).x)
+			wx1 = maxi(wx1, (w2[1] as Vector2i).x)
+	var we: Vector2i = r["wext"]
+	if c.begins_with("fwall") and we.x >= 0 and n_wall > 0:
+		print("WALLEND %s | wall %.1f-%.1f m (%.1f m) | wall men %.1f-%.1f m | free wall at the ends %.1f m and %.1f m (a man stands 0.9 m from either end of his file) | men on the wall's enemy side since the order %d | most spot changes a man in 30 s %d" % [
+			c, we.x / float(M), we.y / float(M), (we.y - we.x) / float(M), wx0 / float(M), wx1 / float(M), (wx0 - we.x) / float(M), (we.y - wx1) / float(M),
+			int(r["cross"]), _most30(st, men)])
 	var used := (pmax - pmin) / float(M) if n_wall > 1 else 0.0
 	var whl := wall_hit / maxf(wall_land, 1.0)
 	print("WALLSUM %s | at the wall %d, second row %d, elsewhere %d | wall used %.1f m | neighbour at the wall median %.1f m (min %.1f, max %.1f) | wall men firing from their place %d of %d, %.2f shots/min (%.0f %% of open %.2f) | wall men hit/landed %.3f (%d / %d) = %.0f %% of open %.3f | lost in 5 min: ours %d of %d, enemy %d of %d" % [
@@ -1270,3 +1359,125 @@ func _wall_report(c: String, _g: Dictionary, r: Dictionary, lr: Array) -> void:
 		(int(nbs[0]) / float(M)) if not nbs.is_empty() else 0.0, (int(nbs[-1]) / float(M)) if not nbs.is_empty() else 0.0,
 		n_own, n_wall, wall_spm / maxf(n_wall, 1), wall_spm / maxf(n_wall, 1) / maxf(cspm, 0.001) * 100.0, cspm,
 		whl, wall_hit, wall_land, whl / maxf(chl, 0.001) * 100.0, chl, lr[0], lr[2], lr[1], lr[3]])
+
+
+# ------------------------------------------------ piece 5: the stack ---
+
+func _stack_main(only: Array) -> void:
+	for c in ["wcorner", "polis", "castrum"]:
+		if not only.is_empty() and not only.has(c):
+			continue
+		var g := _geo(c)
+		if g.is_empty():
+			print("STACK %s: no geometry" % c)
+			continue
+		var r := _run(c, g, "cov")
+		_stack_report(c, g, r)
+
+
+## Per man at the end: face distance, lateral place, someone between him and the face, rank along the face from the
+## edge man; then the edge man removed and 30 s more.
+func _stack_report(c: String, g: Dictionary, r: Dictionary) -> void:
+	var sim = r["sim"]
+	var st: Dictionary = r["st"]
+	var men: PackedInt32Array = r["men"]
+	var wl: Dictionary = r["wl"]
+	var b: int = g["b"]
+	var fc := FM.cos_a(b)
+	var fs := FM.sin_a(b)
+	var sp: Vector2i = g["spot"]
+	var lat := {}
+	for i in men:
+		var p: Vector2i = (wl[i] as Array)[1]
+		lat[i] = (-fs * p.x + fc * p.y) / FM.TRIG_ONE
+	var edge := -1
+	var ed := 1 << 40
+	for i in men:
+		var k: String = st[i]["kind"]
+		if k == "edge" or k == "line":
+			var p: Vector2i = (wl[i] as Array)[1]
+			var d := FM.approx_len(p.x - sp.x, p.y - sp.y)
+			if d < ed:
+				ed = d
+				edge = i
+	var n_face := 0
+	var n_behind := 0
+	var n_off := 0
+	var face := []
+	for i in men:
+		var fd: int = (wl[i] as Array)[0]
+		var beh := false
+		if fd >= 0:
+			for j in men:
+				var fj: int = (wl[j] as Array)[0]
+				if j != i and fj >= 0 and fj <= fd - 410 and absi(int(lat[j]) - int(lat[i])) < 614:
+					beh = true
+					break
+		if beh:
+			n_behind += 1
+		elif fd >= 0 and fd <= 819:
+			n_face += 1
+			face.append(i)
+		else:
+			n_off += 1
+		st[i]["beh"] = beh
+	var el: int = lat[edge] if edge >= 0 else 0
+	face.sort_custom(func(a: int, bb: int) -> bool: return absi(int(lat[a]) - el) < absi(int(lat[bb]) - el))
+	var rank := {}
+	for q in face.size():
+		rank[face[q]] = q
+	var gaps := []
+	var fl := []
+	for i in face:
+		fl.append(int(lat[i]) - el)
+	fl.sort()
+	for v: int in fl:
+		gaps.append("%.1f" % (v / float(M)))
+	print("STACK %s: 12 men, edge man %d (kind at the end: edge = a line from his lean)" % [c, edge])
+	for i in men:
+		var fd: int = (wl[i] as Array)[0]
+		print("  man %4d %-5s face %5s m  across %6.1f m from the edge  %s  rank along the face %s  spot changes %d" % [i, st[i]["kind"],
+			("%.2f" % (fd / float(M))) if fd >= 0 else "-", (int(lat[i]) - el) / float(M), "BEHIND another" if st[i]["beh"] else "               ",
+			str(rank.get(i, "-")), int(st[i]["chg"])])
+	# The edge man removed: who takes his place, how fast.
+	var u := 0
+	var t_take := -1.0
+	var taker := -1
+	var moved := 0
+	var t_asg := -1.0
+	var asg := -1
+	if edge >= 0:
+		var pe := _place(sim, u, edge)
+		var pl0 := {}
+		for i in men:
+			if i != edge:
+				pl0[i] = _place(sim, u, i)
+		sim._remove(edge, BattleSim.GONE_KILLED)
+		for k in 300:
+			sim.step()
+			_top_up(sim, [0, 1])
+			for o in [0, 1]:
+				for i in _men(sim, o):
+					sim.hp[i] = BIG_HP
+			if t_asg < 0:
+				for i in _men(sim, u):
+					var pa := _place(sim, u, i)
+					if FM.approx_len(pa.x - pe.x, pa.y - pe.y) <= 614:
+						t_asg = (k + 1) / 10.0
+						asg = i
+						break
+			if t_take < 0:
+				for i in _men(sim, u):
+					if FM.approx_len(sim.pos_x[i] - pe.x, sim.pos_y[i] - pe.y) <= 614:
+						t_take = (k + 1) / 10.0
+						taker = i
+						break
+		for i in _men(sim, u):
+			var p := _place(sim, u, i)
+			var p0: Vector2i = pl0[i]
+			if FM.approx_len(p.x - p0.x, p.y - p0.y) > M:
+				moved += 1
+	print("STACKSUM %s | at the face %d, behind another %d, elsewhere %d | face men across from the edge at %s m | most spot changes a man in 30 s %d | edge man removed: taken in %s s by man %d (rank along the face %s), men whose place moved in 30 s %d" % [
+		c, n_face, n_behind, n_off, ", ".join(gaps), _most30(st, men), ("%.1f" % t_take) if t_take >= 0 else "never", taker,
+		str(rank.get(taker, "-")), moved])
+	print("STACKSUM %s | the edge place given in %s s to man %d (rank along the face %s)" % [c, ("%.1f" % t_asg) if t_asg >= 0 else "never", asg, str(rank.get(asg, "-"))])

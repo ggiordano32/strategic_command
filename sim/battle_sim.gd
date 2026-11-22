@@ -531,6 +531,18 @@ const CS_ROW := 1229         # ... this far apart (1.2 m)
 const CS_LOW_ON := 1
 const CS_LOW := LOF_EYE
 const CS_LOW_ROW := 256 * M
+# Cover from the ground up, piece 5 (2026-11-21): the whole unit gets onto its cover. A low wall's spots are taken
+# within CS_LOW_R of a man's formation place (taller cover: csr, as before); a man whose spot of the last layout is
+# still a spot keeps it ahead of other keys (CS_KEEP_ON, off: no distance, CS_KEEP less; the reach also from it); in a unit at cover
+# spots the men who step up a slot when one falls take their spots with them. 0 runs piece 4 byte for byte.
+# CS_STACK_ON (built, off until men rotate up to the edge to fire): the rows behind a tall cover's spots cost
+# CS_LOW_ROW more and a lee spot twice its distance to the nearest edge spot more (the men stack along the face from
+# the edge man; off because the lee men are silent: a corner unit's fire -2/3, the fire-pot set piece 6 -> 0 of 8).
+const CS_FILL_ON := 1
+const CS_STACK_ON := 0       # ... and (pending the rotation of men up to the edge) the stacking: rows after the lee, lee from the edge
+const CS_KEEP_ON := 0        # ... and (built, off: it moved the fire-pot set piece, 6 -> 3 of 8 seeds lit, cause not found) a man keeping his spot of the last layout
+const CS_LOW_R := 25 * M
+const CS_KEEP := 4 * M        # ... his own spot's key this much less again: he leaves it only for one this much better (an edge)
 const CS_RELAY := 50         # a unit holding cover spots lays them out again this often (5 s): face men to the edges the fallen left
 # Lines fight from cover (fourth pass of cover, 2026-11-06; the third evaluation's gap 1: 0 of 81 walks ended in
 # cover, 12 of 2,538 serving spots had any): a line of missile foot (the Line stance) standing under fire (at its
@@ -12812,6 +12824,13 @@ func _compute_offsets(u: int) -> void:
 		# the stuck release (u_flt < 0) lays them out as before.
 		u_dirty[u] = 0
 		return
+	var cs_old := PackedInt32Array()  # (piece 5: the places of the last layout, absolute, a pair a slot)
+	if CS_FILL_ON != 0 and cs_on != 0 and u_cvb[u] >= 0:
+		cs_old.resize(alive * 2)
+		var ob := u_slot_base[u]
+		for s in alive:
+			cs_old[s * 2] = u_ax[u] + off_x[ob + s]
+			cs_old[s * 2 + 1] = u_ay[u] + off_y[ob + s]
 	_fill_offsets(off_x, u_slot_base[u], alive, files, u_face[u], false, off_y,
 		t_fsp[ty], t_rsp[ty])
 	if u_gpx[u] >= 0 and u_sq[u] > 0:
@@ -12827,7 +12846,7 @@ func _compute_offsets(u: int) -> void:
 	if u_contact[u] != 0 and occ0.size() > 0:
 		_slots_off_enemy(u)
 	if cs_on != 0 and u_cvb[u] >= 0 and _cs_ok(u):
-		_cover_places(u)  # (men into cover: phase C0)
+		_cover_places(u, cs_old)  # (men into cover: phase C0)
 	if skd_on != 0 and u_skc[u] != 0 and u_cvb[u] < 0:
 		_skd_places(u)  # (skirmishers into the trees: roles step 2)
 	u_dirty[u] = 0
@@ -18391,16 +18410,23 @@ func _remove(d: int, why: int) -> void:
 	# Fill the gap: the soldier behind steps forward, repeatedly, so the hole
 	# ends at the back; then the last slot fills it to keep slots compact.
 	var hole := slot_of[d]
+	var cs_keep := CS_FILL_ON != 0 and cs_on != 0 and u_cvb[u] >= 0  # (piece 5: a man at a cover spot keeps his spot)
 	while hole + files < alive:
 		var mover := slot_soldier[base + hole + files]
 		slot_soldier[base + hole] = mover
 		slot_of[mover] = hole
+		if cs_keep:
+			off_x[base + hole] = off_x[base + hole + files]
+			off_y[base + hole] = off_y[base + hole + files]
 		hole += files
 	var last := alive - 1
 	if hole != last:
 		var mover2 := slot_soldier[base + last]
 		slot_soldier[base + hole] = mover2
 		slot_of[mover2] = hole
+		if cs_keep:
+			off_x[base + hole] = off_x[base + last]
+			off_y[base + hole] = off_y[base + last]
 	slot_soldier[base + last] = -1
 	slot_of[d] = -1
 	alive -= 1
@@ -24023,7 +24049,7 @@ func _cs_threat(u: int) -> int:
 ## ground of its own (its piece in a town; off the drawn house faces). Each man may take a spot within CS_R of his
 ## place; men nearest a spot first (then slot, then spot order), one man a
 ## spot. The others keep their places.
-func _cover_places(u: int) -> void:
+func _cover_places(u: int, cs_old: PackedInt32Array) -> void:
 	var b := u_cvb[u]
 	var fc := FM.cos_a(b)
 	var fs := FM.sin_a(b)
@@ -24064,6 +24090,15 @@ func _cover_places(u: int) -> void:
 	var i1 := mini((maxx + csr + CS_BACK) >> 11, ob_w - 1)
 	var j0 := maxi((miny - csr - CS_BACK) >> 11, 0)
 	var j1 := mini((maxy + csr + CS_BACK) >> 11, ob_h - 1)
+	# (Piece 5: a low wall's spots farther, CS_LOW_R; the box grown for low cells only, the inner box as before.)
+	var fill := CS_FILL_ON != 0 and CS_LOW_ON != 0
+	var lr := maxi(csr, CS_LOW_R) if fill else csr
+	var oi0 := maxi((minx - lr - CS_BACK) >> 11, 0) if fill else i0
+	var oi1 := mini((maxx + lr + CS_BACK) >> 11, ob_w - 1) if fill else i1
+	var oj0 := maxi((miny - lr - CS_BACK) >> 11, 0) if fill else j0
+	var oj1 := mini((maxy + lr + CS_BACK) >> 11, ob_h - 1) if fill else j1
+	var e_q := PackedInt32Array()  # (piece 5: the tall cover's edge spots and lee spots, their indices)
+	var l_q := PackedInt32Array()
 	var city := city_on != 0 and n_cmp > 0
 	var ra := reach_at(ax, ay) if city else 0
 	var bkx := -fc * CS_BACK / FM.TRIG_ONE
@@ -24080,69 +24115,109 @@ func _cover_places(u: int) -> void:
 	var sp_t := PackedInt32Array()
 	var fsp := maxi(t_fsp[u_type[u]], 256)
 	var lw_q := PackedInt32Array()  # (piece 4: the low-wall spots laid so far, their indices in sp / 2)
-	for j in range(j0, j1 + 1):
-		var row := j * ob_w
-		for i in range(i0, i1 + 1):
-			var k := obs[row + i]
-			if k == MapGen.C_OPEN or _cell_top(row + i, k) < csh:
-				continue
-			var cx := (i << 11) + 1024 + bkx
-			var cy := (j << 11) + 1024 + bky
-			if CS_LOW_ON != 0 and _cell_top(row + i, k) < CS_LOW:
-				_cs_low_spots(cx, cy, fc, fs, fsp, gm, city, ra, line, k, sp, sp_t, lw_q)
-				continue
-			var edge := 0
-			for sd in 3:
-				var lt := 0
-				if sd < 2:
-					# At the cover's edge (the cell beside it on this side, across
-					# the line to the threat, open): he leans out round it to shoot
-					# (a house's corner, a rock's side, a wall's end).
-					var ni := i + (pdi if sd == 0 else -pdi)
-					var nj := j + (pdj if sd == 0 else -pdj)
-					if ni >= 0 and nj >= 0 and ni < ob_w and nj < ob_h and _cell_top(nj * ob_w + ni, obs[nj * ob_w + ni]) >= csh:
-						continue
-					lt = 1 if sd == 0 else -1
-					edge += 1
-				elif edge > 0 or (line and _cell_top(row + i, k) >= CS_H_LINE):
-					continue
-				var px := cx + lx * lt
-				var py := cy + ly * lt
-				if (nav_at(px, py) & gm) == 0 or (city and reach_at(px, py) != ra):
-					continue
-				if line and k == MapGen.C_RUBBLE and obs_kind(px, py) == MapGen.C_RUBBLE:
-					continue  # (fourth pass: in the heap itself it is his footing, not his cover: its back edge only)
-				if cl_on != 0:
-					var q := 0
-					while q < 4 and not _clr_ok(px, py, CLR_MIN):
-						px += stx
-						py += sty
-						q += 1
-					if q == 4 or (nav_at(px, py) & gm) == 0:
-						continue
-				sp.append(px)
-				sp.append(py)
-				sp_t.append(0 if sd < 2 else CS_LEE)  # (in a face's lee he cannot shoot: after the edges)
-				if line:
-					continue
-				# Men with no spot of their own fill in behind (C2): CS_DEEP
-				# rows further back in the same lee, taken after the faces (he
-				# steps up when the man ahead falls; re-laid every CS_RELAY).
-				for dr in range(1, CS_DEEP + 1):
-					var qx := px + bkx * dr * CS_ROW / CS_BACK
-					var qy := py + bky * dr * CS_ROW / CS_BACK
-					if (nav_at(qx, qy) & gm) == 0 or (city and reach_at(qx, qy) != ra) \
-							or (cl_on != 0 and not _clr_ok(qx, qy, CLR_MIN)):
-						break
-					sp.append(qx)
-					sp.append(qy)
-					sp_t.append(CS_LEE + dr * M)
-		if sp.size() >= 8000:
+	for ps in (2 if fill else 1):  # (piece 5: the inner box as before, then the ring out to CS_LOW_R, low cells only)
+		if ps == 1 and sp.size() >= 8000:
 			break
+		for j in range(j0 if ps == 0 else oj0, (j1 if ps == 0 else oj1) + 1):
+			var row := j * ob_w
+			for i in range(i0 if ps == 0 else oi0, (i1 if ps == 0 else oi1) + 1):
+				var k := obs[row + i]
+				if k == MapGen.C_OPEN or _cell_top(row + i, k) < csh:
+					continue
+				if ps == 1 and ((i >= i0 and i <= i1 and j >= j0 and j <= j1) or _cell_top(row + i, k) >= CS_LOW or CS_LOW_ON == 0):
+					continue  # (the outer ring after the inner box, as on piece 4: low cells only)
+				var cx := (i << 11) + 1024 + bkx
+				var cy := (j << 11) + 1024 + bky
+				if CS_LOW_ON != 0 and _cell_top(row + i, k) < CS_LOW:
+					_cs_low_spots(cx, cy, fc, fs, fsp, gm, city, ra, line, k, sp, sp_t, lw_q)
+					continue
+				var edge := 0
+				for sd in 3:
+					var lt := 0
+					if sd < 2:
+						# At the cover's edge (the cell beside it on this side, across
+						# the line to the threat, open): he leans out round it to shoot
+						# (a house's corner, a rock's side, a wall's end).
+						var ni := i + (pdi if sd == 0 else -pdi)
+						var nj := j + (pdj if sd == 0 else -pdj)
+						if ni >= 0 and nj >= 0 and ni < ob_w and nj < ob_h and _cell_top(nj * ob_w + ni, obs[nj * ob_w + ni]) >= csh:
+							continue
+						lt = 1 if sd == 0 else -1
+						edge += 1
+					elif edge > 0 or (line and _cell_top(row + i, k) >= CS_H_LINE):
+						continue
+					var px := cx + lx * lt
+					var py := cy + ly * lt
+					if (nav_at(px, py) & gm) == 0 or (city and reach_at(px, py) != ra):
+						continue
+					if line and k == MapGen.C_RUBBLE and obs_kind(px, py) == MapGen.C_RUBBLE:
+						continue  # (fourth pass: in the heap itself it is his footing, not his cover: its back edge only)
+					if cl_on != 0:
+						var q := 0
+						while q < 4 and not _clr_ok(px, py, CLR_MIN):
+							px += stx
+							py += sty
+							q += 1
+						if q == 4 or (nav_at(px, py) & gm) == 0:
+							continue
+					if fill:
+						if sd < 2:
+							e_q.append(sp.size() / 2)
+						else:
+							l_q.append(sp.size() / 2)
+					sp.append(px)
+					sp.append(py)
+					sp_t.append(0 if sd < 2 else CS_LEE)  # (in a face's lee he cannot shoot: after the edges)
+					if line:
+						continue
+					# Men with no spot of their own fill in behind (C2): CS_DEEP
+					# rows further back in the same lee, taken after the faces (he
+					# steps up when the man ahead falls; re-laid every CS_RELAY).
+					for dr in range(1, CS_DEEP + 1):
+						var qx := px + bkx * dr * CS_ROW / CS_BACK
+						var qy := py + bky * dr * CS_ROW / CS_BACK
+						if (nav_at(qx, qy) & gm) == 0 or (city and reach_at(qx, qy) != ra) \
+								or (cl_on != 0 and not _clr_ok(qx, qy, CLR_MIN)):
+							break
+						sp.append(qx)
+						sp.append(qy)
+						sp_t.append(CS_LEE + dr * M + (CS_LOW_ROW if fill and CS_STACK_ON != 0 else 0))
+			if sp.size() >= 8000:
+				break
 	var nsp := mini(sp.size() / 2, 4095)  # (12 bits in the sort key)
 	if nsp == 0:
 		return
 	sp.resize(nsp * 2)
+	# (Piece 5: a lee spot dearer by twice its distance to the nearest edge spot, the men stack from the edge; a
+	# low wall's spots within CS_LOW_R; each man's spot of the last layout, if it still is one.)
+	var sp_low := PackedByteArray()
+	var prev_q := PackedInt32Array()
+	if fill:
+		if CS_STACK_ON != 0 and not e_q.is_empty():
+			for q in l_q:
+				if q >= nsp:
+					break
+				var de := 1 << 30
+				for e in e_q:
+					if e < nsp:
+						de = mini(de, FM.approx_len(sp[e * 2] - sp[q * 2], sp[e * 2 + 1] - sp[q * 2 + 1]))
+				if de < (1 << 30):
+					sp_t[q] += mini(de, 64 * M) * 2
+		sp_low.resize(nsp)
+		sp_low.fill(0)
+		for q in lw_q:
+			if q < nsp:
+				sp_low[q] = 1
+		prev_q.resize(alive)
+		prev_q.fill(-1)
+		if CS_KEEP_ON != 0 and cs_old.size() == alive * 2:
+			for s in alive:
+				var ox := cs_old[s * 2]
+				var oy := cs_old[s * 2 + 1]
+				for q in nsp:
+					if absi(sp[q * 2] - ox) <= 64 and absi(sp[q * 2 + 1] - oy) <= 64:
+						prev_q[s] = q
+						break
 	# Spots another unit's man stands on or is laid out for are taken (C2:
 	# no two units on one rock; the lower index does not win: each unit
 	# keeps what it holds, a unit laying out now takes what is free).
@@ -24152,13 +24227,23 @@ func _cover_places(u: int) -> void:
 		var plx := ax + off_x[base + s]
 		var ply := ay + off_y[base + s]
 		var im := slot_soldier[base + s]
+		var pq := prev_q[s] if fill else -1
 		for q in nsp:
 			if taken[q] != 0:
 				continue
 			var qx := sp[q * 2]
 			var qy := sp[q * 2 + 1]
-			if absi(qx - plx) > csr or absi(qy - ply) > csr or FM.approx_len(qx - plx, qy - ply) > csr:
+			if q == pq:
+				pairs.append((mini(maxi(sp_t[q] - CS_KEEP, 0) >> 6, 1048575) << 24) | (s << 12) | q)  # (his spot already: no walk, CS_KEEP less)
 				continue
+			var rq := CS_LOW_R if fill and sp_low[q] != 0 else csr
+			if absi(qx - plx) > rq or absi(qy - ply) > rq or FM.approx_len(qx - plx, qy - ply) > rq:
+				if pq < 0:
+					continue
+				var ppx := sp[pq * 2]
+				var ppy := sp[pq * 2 + 1]
+				if absi(qx - ppx) > rq or absi(qy - ppy) > rq or FM.approx_len(qx - ppx, qy - ppy) > rq:
+					continue  # (a man at a spot reaches from there too: his slot's formation place moves as men fall)
 			var dm := mini((FM.approx_len(qx - pos_x[im], qy - pos_y[im]) + sp_t[q]) >> 6, 1048575)
 			pairs.append((dm << 24) | (s << 12) | q)
 	if pairs.is_empty():

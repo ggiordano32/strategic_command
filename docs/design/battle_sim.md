@@ -4122,6 +4122,64 @@ reach); with `CS_LOW_ON` 0 all three equal to main. Balance and cost: the histor
 - *Oblique walls and `cover_rating`:* along a thin low wall struck at an angle the 2 m / 4 m samples can miss it (the
   lee unit after the turn, 2 of 12).
 
+### Cover from the ground up, piece 5: the whole unit gets onto its cover (as built, 2026-11-21)
+
+The owner: "I want the cover to work right, but I want it to built from the ground up. Small pieces stack to make a
+good larger system." Piece 4's open items: a long wall's ends stayed free (a man looked for a spot only within `CS_R`
+10 m of his formation place), at a house corner the men queued in files behind the edge man, and a man re-laid while
+walking could be given another spot. This piece changes only which men take which spots and how far they go for one;
+the spots themselves and who may shoot are as before. Code: `sim/battle_sim.gd` `CS_FILL_ON` (1; 0 runs piece 4 byte
+for byte), `CS_KEEP_ON` (0), `CS_STACK_ON` (0), `CS_LOW_R`, `CS_KEEP`, in `_cover_places` (now given the unit's
+places of the last layout by `_compute_offsets`) and `_remove`. No new state.
+
+**In (`CS_FILL_ON` 1):**
+1. *Reach along a low wall:* a low wall's spots (piece 4's kind) are taken within `CS_LOW_R` 25 m of a man's
+   formation place (was `csr`: 10 m, 13 m standing in Take cover or the Line). The scan reads the box as before, then
+   the ring out to 25 m for low cells only (the inner box's spots and their order are piece 4's). Tall cover's reach
+   is unchanged.
+2. *Spots survive a death:* in a unit at cover spots the men who step up a slot when one falls (`_remove`) take their
+   places with them (before, every later slot was handed its neighbour's spot until the next layout).
+
+**Built, switched off (`CS_KEEP_ON` 0): a man keeps his spot.** A man whose place of the last layout is still a spot
+(within 6 cm; same bearing, so it still covers him) gets it at its cost less `CS_KEEP` 4 m with no walk, ahead of
+every other man's key for it, and reaches other spots from it too (his slot's formation place moves when men fall).
+Measured with it on: in "behind" the spot changes a man in 30 s after the turn go 3 / 3 / 3 / 2 -> 1 / 1 / 1 / 1
+(West corner / lee / wall / rock). Off because determinism_test failed three set pieces with it on and the cause was
+not found (8 neighbouring seeds, main -> on): `pots` (60 torch raiders at cover round a held house) lit 6 -> 3 of 8
+(either half of the keep alone costs the 3; the reach none: with both halves off the lit ticks are main's),
+`fort fallback` a shooter on the fort's walk 7 -> 4 of 8, `bounds` a mover's shot 1 -> 2 of 8.
+
+**Built, switched off (`CS_STACK_ON` 0), pending the rotation of men up to the edge:** the rows behind a tall
+cover's spots cost `CS_LOW_ROW` more (every lee spot in reach first) and a lee spot costs twice its distance to the
+nearest edge spot more (the men stack along the face from the edge man). Measured with it on: West house corner men
+behind another 4 -> 0 (12 of 12 along the faces), castrum 7 -> 1; but the lee men are silent: the corner unit's fire
+0.84 -> 0.28 shots a minute a man (edge men by the probe 3 -> 1, castrum 6 -> 3) and the fire-pot set piece lit
+6 -> 0 of 8 seeds (7 of 8 with the rows' cost alone reverted). It belongs with a rotation that brings lee men up to
+the edge to fire.
+
+**Measured as shipped** (`tests/spot_probe.gd`, new: `fwall50`, a 50 m field wall; `--stack`; the edge man removed;
+spot changes a man in any 30 s; main -> this):
+
+| case | main | this |
+|---|---|---|
+| field wall 30 m, 24 men | 13 at the wall, 11 in rows; wall used 21.6 m | 17 at the wall (every spot), 7 in rows; wall used 28.8 m |
+| field wall 50 m, 24 men | 13 at the wall, 11 in rows; wall used 21.6 m; lost in 5 min 7 of 24 | 24 at the wall, 0 in rows; wall used 41.4 m; lost 3 of 24 |
+| men on a wall's enemy side on the way | 0 | 0 |
+| yard wall, rubble, field wall 12 m | 12 / 0, 12 / 0, 6 / 12 / 6 off | the same |
+| corners (West, polis, castrum): face / behind another | 8 / 4, 8 / 3, 5 / 7 | the same |
+| corner, cov: shots a minute a man, edge men | 0.84, 3 | the same |
+| edge man removed (all three corners) | the row man behind him in 0.4 s | the same |
+| "behind": spot changes a man in 30 s after the turn | 3 | the same |
+
+`tests/sim_hash_trace.gd`: 3 of 12 streams move (bench_4000_polis, bench_west_muskets, west_town: units at spots with
+low cells in reach). determinism_test PASS. Balance and cost: the history row.
+
+**Open, for later pieces:** why the keep moves the three set pieces; the stacking (above) with a rotation to the
+edge; in "behind" a man's side flips up to 3 times in 30 s on his one walk round the house; a 12 m wall with 24 men
+leaves 6 men off the wall and its rows; the polis's 13 edge spots in reach of 12 men (most without a line by the
+probe's test) are the edge rule's question; the free wall at a long wall's ends (3.6 / 5.0 m on the 50 m wall) is the
+unit's spread, not reach.
+
 ### A man's way back to his unit (as built, 2026-11-21)
 
 The owner: "The soldier that gets pushed out of place by a house or narrow street to the point of not being able to
