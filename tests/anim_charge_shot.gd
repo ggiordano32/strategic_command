@@ -18,6 +18,7 @@ var b
 
 
 func _initialize() -> void:
+	load("res://game/figures3d.gd").force_off = true   # (checks the painted cards: the figures are the default since 2026-11-22)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
 			out = a.get_slice("=", 1).trim_suffix("/") + "/"

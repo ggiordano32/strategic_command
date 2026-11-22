@@ -18,6 +18,7 @@ const UiScale := preload("res://game/ui_scale.gd")
 const Quality := preload("res://game/quality.gd")
 const RenderScale := preload("res://game/render_scale.gd")
 const SoldierLayer := preload("res://game/soldier_layer.gd")
+const Figures3D := preload("res://game/figures3d.gd")
 const BattleLook := preload("res://game/battle_look.gd")
 const BoardView := preload("res://game/board_view.gd")
 const ConfirmOrders := preload("res://game/confirm_orders.gd")
@@ -74,6 +75,9 @@ func build(parent: Control, o: Dictionary) -> void:
 	_choice(parent, "soldiers", "Soldiers", "How the soldiers are drawn. Compatible works on every device.", [["Auto", "auto"], ["Compatible", "cpu"]],
 		SoldierLayer.load_pref(), "Soldiers", "Auto: the fast way, switching by itself to compatible if this device shows no soldiers. " \
 		+ "Compatible: always the way that works everywhere (a little more work per tick); it draws no footprints.", func(v): SoldierLayer.save_pref(str(v)))
+	_choice(parent, "figures", "Figures", "3D figures or painted cards for the soldiers.", [["3D figures", "model"], ["Cards", "cards"]],
+		Figures3D.load_pref(), "Figures", "3D figures (the default): the soldiers drawn as small 3D models. Cards: the painted cards, lighter on some devices. " \
+		+ "Takes effect at the next battle.", func(v): Figures3D.save_pref(str(v)))
 	_toggle(parent, "fullscreen", "Fullscreen", "Fill the whole screen.", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN,
 		"Fullscreen", "Works on desktop and Android browsers; iPhone Safari has no fullscreen for pages: use Add to Home Screen.", func(on: bool):
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED))
@@ -373,6 +377,7 @@ func refresh() -> void:
 	put.call("quality", Quality.load_pref())
 	put.call("render_scale", RenderScale.load_pref())
 	put.call("soldiers", SoldierLayer.load_pref())
+	put.call("figures", Figures3D.load_pref())
 	put.call("fullscreen", 1 if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else 0)
 	put.call("battle_look", BattleLook.pref())
 	put.call("battle_dive", "on" if TableMotion.enabled() else "off")

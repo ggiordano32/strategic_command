@@ -1712,7 +1712,8 @@ func _send_look() -> void:
 		"v3d_path": v3d_path, "quality": "low" if Quality.is_low() else "high", "quality_pref": Quality.load_pref(),
 		"render_scale": RenderScale.percent() / 100.0, "scale_pref": RenderScale.load_pref(),
 		"fps_first10": _look_n / maxf(_look_t, 0.001), "frames": _look_n, "seconds": _look_t,
-		"prints_off": BoardView.v3d and BoardView.vtf_off, "soldiers": sim.n})
+		"prints_off": BoardView.v3d and BoardView.vtf_off, "soldiers": sim.n,
+		"figures": soldiers != null and soldiers.figs != null, "fig_men": int(soldiers.figs.men) if soldiers != null and soldiers.figs != null else 0})
 
 
 func _send_perf_sample() -> void:
@@ -1746,6 +1747,9 @@ func _send_perf_sample() -> void:
 		"prims": int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
 		"zoom": camera.zoom.x, "input": _input_counts.duplicate(),
 		"orders": _orders_by_type.duplicate(),
+		"fig_tier": int(soldiers.figs.tier) if soldiers != null and soldiers.figs != null else -1,
+		"fig_tris": int(soldiers.figs.tris_drawn()) if soldiers != null and soldiers.figs != null else 0,
+		"fig_px": snappedf(soldiers.figs.man_px(), 0.1) if soldiers != null and soldiers.figs != null else 0.0,
 	})
 	_reset_window()
 

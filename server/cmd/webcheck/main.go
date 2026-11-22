@@ -358,17 +358,24 @@ func main() {
 // The 3D figures, the pilot (game/figures3d.gd): ?soldiers=model draws the musketeers as models (the bone texture is read in the vertex
 // stage, RGBA16F texelFetch): the view's probe must still see men drawn, and the figures must stay (no "FIGURES3D dropped").
 func checkFigures(ctx context.Context, c *console, phone chromedp.Action[chromedp.Void], url, shots string, check func(bool, string), probe *regexp.Regexp) {
-	c.reset()
-	if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?scenario=west_town&speed=3&battle-view=3d&soldiers=model&quality=high")); err != nil {
-		check(false, "figures: navigate: "+err.Error())
-		return
+	// The figures are the default since 2026-11-22: a URL with no soldiers= parameter draws them too (same assertions), then the explicit one.
+	for _, q := range []string{"", "&soldiers=model"} {
+		what := "?soldiers=model"
+		if q == "" {
+			what = "no soldiers= parameter"
+		}
+		c.reset()
+		if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?scenario=west_town&speed=3&battle-view=3d"+q+"&quality=high")); err != nil {
+			check(false, "figures: navigate: "+err.Error())
+			return
+		}
+		f := c.wait(regexp.MustCompile(`FIGURES3D on men=(\d+)`), 240*time.Second)
+		check(f != nil && atoi(f[1]) > 0, fmt.Sprintf("figures (%s): the musketeers draw as models: %v men", what, idx(f, 1)))
+		m := c.wait(probe, 120*time.Second)
+		check(m != nil && atoi(m[1]) >= 50, fmt.Sprintf("figures (%s): the probe sees %v pixels on the %v path", what, idx(m, 1), idx(m, 3)))
+		time.Sleep(5 * time.Second)
+		check(c.find(regexp.MustCompile(`FIGURES3D dropped`)) == nil, "figures ("+what+"): the figures stay (the probe did not drop them)")
 	}
-	f := c.wait(regexp.MustCompile(`FIGURES3D on men=(\d+)`), 240*time.Second)
-	check(f != nil && atoi(f[1]) > 0, fmt.Sprintf("figures (?soldiers=model): the musketeers draw as models: %v men", idx(f, 1)))
-	m := c.wait(probe, 120*time.Second)
-	check(m != nil && atoi(m[1]) >= 50, fmt.Sprintf("figures: the probe sees %v pixels on the %v path", idx(m, 1), idx(m, 3)))
-	time.Sleep(5 * time.Second)
-	check(c.find(regexp.MustCompile(`FIGURES3D dropped`)) == nil, "figures: the figures stay (the probe did not drop them)")
 	if shots != "" {
 		if png, err := chromedp.Run(ctx, chromedp.CaptureScreenshot()); err == nil {
 			p := filepath.Join(shots, "web_figures.png")
@@ -378,7 +385,6 @@ func checkFigures(ctx context.Context, c *console, phone chromedp.Action[chromed
 	}
 }
 
-// checkSoldiers: a battle in the browser, in the 3D view (the only battle view the web needs since 2026-11-09), draws its
 // soldiers, on both rendering paths (game/view3d.gd). The view's self-check renders only the men around the biggest unit
 // into a small offscreen viewport ~30 frames in and prints the pixels drawn and the path ("V3D_PROBE drawn=N men=M path=P"):
 //   - a West town first (its kit pieces are meshes from the main pack's kit3d.res, the scene builds), the default path
@@ -415,7 +421,7 @@ func checkSoldiers(ctx context.Context, c *console, phone chromedp.Action[chrome
 			}
 		}
 	}
-	run("west_town", "", "a 3D battle draws its soldiers in WebGL (vertex texture path)", "v3d-gpu", "web_v3d.png")
+	run("west_town", "&soldiers=cards", "a 3D battle draws its soldiers in WebGL (vertex texture path)", "v3d-gpu", "web_v3d.png")
 	run("skirmish", "&soldiers=cpu", "a 3D battle draws its soldiers in WebGL (compatible path, forced)", "v3d-cpu", "web_v3d_cpu.png")
 	checkFigures(ctx, c, phone, url, shots, check, probe)
 	// The animation set (game/anim_pack.gd): High on the GPU path fetches anim.pck and upgrades the men; Low fetches nothing.
@@ -436,11 +442,11 @@ func checkSoldiers(ctx context.Context, c *console, phone chromedp.Action[chrome
 		}
 	}
 	animCase("&quality=high&soldiers=gpu", "animation set, High on the GPU path", true)
-	animCase("&quality=low", "animation set, Low", false)
+	animCase("&quality=low&soldiers=cards", "animation set, Low", false)
 	// The automatic switch.
 	c.reset()
 	t0 := time.Now()
-	if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?scenario=skirmish&speed=3&battle-view=3d&v3d-probe-fail=1")); err != nil {
+	if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?scenario=skirmish&speed=3&battle-view=3d&soldiers=cards&v3d-probe-fail=1")); err != nil {
 		check(false, "automatic switch: navigate: "+err.Error())
 	} else {
 		first := c.wait(probe, 120*time.Second)
@@ -452,7 +458,7 @@ func checkSoldiers(ctx context.Context, c *console, phone chromedp.Action[chrome
 			idx(second, 1), time.Since(t0).Seconds()))
 		time.Sleep(2 * time.Second) // let user:// reach the browser's storage
 	}
-	run("skirmish", "", "the next battle starts on the remembered compatible path", "v3d-cpu", "")
+	run("skirmish", "&soldiers=cards", "the next battle starts on the remembered compatible path", "v3d-cpu", "")
 	for _, l := range c.all {
 		if strings.Contains(l, "SHADER ERROR") || strings.Contains(l, "Shader compilation failed") {
 			check(false, "shader error: "+strings.TrimSpace(l))

@@ -4,7 +4,7 @@ extends Node3D
 ## low-poly figures in place of their cards: a MultiMesh per unit and LOD (one draw call each), one rigid transform per bone and action
 ## frame in a small half-float texture (tools/sprites/export_fig3d.py, figures3d_res.gd -> assets/figures3d/west.res), no skinning.
 ## View only: it reads the soldier layer's CPU-fed buffer (the men's positions, facing, state, flags, palette and index the card shader reads)
-## and writes nothing to the sim; nothing here is hashed. On with `--soldiers=model` / `?soldiers=model` (default: the cards), in the 3D view
+## and writes nothing to the sim; nothing here is hashed. On by default since 2026-11-22 (`--soldiers=cards` / `?soldiers=cards` or the Figures setting "Cards" keep the cards; `--soldiers=model` forces them on), in the 3D view
 ## where the vertex stage reads a texture (vtf_ok: the compatible path keeps the cards). The units
 ## whose sprite set the pack holds (today: the musketeers set, sim rows with `sprite_set` 16) draw as models, every other man keeps his card;
 ## the cards of the models' sets are hidden by `fig_hide` in the card shader (soldiers3d.gdshaderinc), the ghost too.
@@ -65,16 +65,39 @@ var _cam_size := 100.0
 var _vp_h := 720.0
 
 
-## `--soldiers=model` / `?soldiers=model`: the figures instead of the cards.
+## The figures are the default (2026-11-22): off for `force_off`, `--soldiers=cards` / `?soldiers=cards` and the saved Figures setting "cards";
+## `--soldiers=model` / `?soldiers=model` and `force_on` force them on over the saved setting.
 static func wanted() -> bool:
 	if force_off:
 		return false
 	if force_on:
 		return true
-	for a in SoldierLayer._launch_args():
+	var args := SoldierLayer._launch_args()
+	for a in args:
 		if str(a) == "--soldiers=model":
 			return true
-	return false
+	for a in args:
+		if str(a) == "--soldiers=cards":
+			return false
+	return load_pref() != "cards"
+
+
+const SETTINGS := "user://settings.cfg"
+
+
+## The remembered Figures choice: "model" (3D figures, the default) or "cards".
+static func load_pref() -> String:
+	var cf := ConfigFile.new()
+	if cf.load(SETTINGS) != OK:
+		return "model"
+	return "cards" if str(cf.get_value("video", "figures", "model")) == "cards" else "model"
+
+
+static func save_pref(v: String) -> void:
+	var cf := ConfigFile.new()
+	cf.load(SETTINGS)
+	cf.set_value("video", "figures", v)
+	cf.save(SETTINGS)
 
 
 ## `--figures-look=mini` / `?figures_look=mini` (a prototype, 2026-11-20): the painted miniature's brush (two tones, a highlight from above) and a thin dark
