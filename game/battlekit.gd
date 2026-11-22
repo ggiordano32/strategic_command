@@ -176,6 +176,8 @@ var _emb: Array = []                # the current edge's embrasures: [centre u (
 var _drums: Array = []               # a trace fort's corner towers [x, y, r] (m): drum rows in the oblique view
 var _drum_inst := {}                 # their sprite instances (the top view's): left out of the oblique sort
 var _cur_bld := -1                  # (set while a building's pieces are added)
+var i_stk := PackedInt32Array()     # the stake palisade record (a MapGen.B_STAKES building) the instance draws, else -1: hidden once it has fallen
+var _cur_stk := -1                  # (set while a stake piece is added)
 var _rub_seen := 0                  # sim.rub_n drawn (destruction: rubble, hidden houses)
 var _rubble_cells := PackedInt32Array()
 var _rubble_node: Node2D
@@ -332,6 +334,7 @@ func _add(piece: String, pos: Vector2, e: Vector2, sx: float, sy: float, hs: flo
 	i_cul.append(culture if cul < 0 else cul)
 	i_flash.append(0.0)
 	i_bld.append(_cur_bld)
+	i_stk.append(_cur_stk)
 	if _cur_bld >= 0 and DECK_DM.has(piece):
 		held_dm[_cur_bld] = roundi(float(DECK_DM[piece]) * sy)   # (the piece's deck scales with it: sy 0.63 to 1.22 in a West town)
 	return i_piece.size() - 1
@@ -683,10 +686,14 @@ const W_CUL := 4   # the West towns' colonial palette (STONE_TINT / PAL_*)
 ## run), the stakes' points outward (away from the town).
 func _west_stakes() -> void:
 	var recs: Array = []
+	var bidx := {}   # record -> its index in the layout's buildings (the sim's ob_state index)
+	var bi2 := -1
 	for b in lay.get("buildings", []):
+		bi2 += 1
 		var a: Array = b
 		if int(a[4]) == MapGen.B_STAKES:
 			recs.append(a)
+			bidx[a] = bi2
 	if recs.is_empty():
 		return
 	recs.sort_custom(func(p, q): return int(p[0]) < int(q[0]))
@@ -719,7 +726,20 @@ func _west_stakes() -> void:
 			var d := (b4 - a4) / l
 			if d.dot(Vector2(-o.y, o.x)) < 0.0:
 				d = -d   # (the piece's outer side, image up, away from the town)
-			_add("stakes", (a4 + b4) * 0.5, d, (l + 0.5) / 12.0, 1.0, 1.0, -1, W_CUL)
+			# (A segment joins two records' middles: each half is its own record's, so a record that falls takes only its own
+			# stakes with it, `fallen`; the end segments are one record's.)
+			var r0 := mini(q, run.size() - 1)
+			var r1 := maxi(q - 1, 0)
+			if q == 0 or q == pts.size() - 2:
+				_cur_stk = int(bidx[run[0] if q == 0 else run[run.size() - 1]])
+				_add("stakes", (a4 + b4) * 0.5, d, (l + 0.5) / 12.0, 1.0, 1.0, -1, W_CUL)
+			else:
+				var m4 := (a4 + b4) * 0.5
+				_cur_stk = int(bidx[run[r1]])
+				_add("stakes", (a4 + m4) * 0.5, d, (l * 0.5 + 0.25) / 12.0, 1.0, 1.0, -1, W_CUL)
+				_cur_stk = int(bidx[run[r0]])
+				_add("stakes", (m4 + b4) * 0.5, d, (l * 0.5 + 0.25) / 12.0, 1.0, 1.0, -1, W_CUL)
+			_cur_stk = -1
 
 
 ## The harbour fort (lay "fort": centre, half side h, bastion half diagonal b, turn dir): a curtain
@@ -1554,6 +1574,7 @@ func fort_marks() -> Dictionary:
 		gc = Vector2(float(gd["x"]), float(gd["y"]))
 		var go := gc + gn * t * 0.5
 		res["gate"] = [go.x, go.y, gn.x, gn.y]
+		res["gate_g"] = main   # (the sim's gate index: the model goes once it is broken, game/fort3d.gd)
 	var sal := _fort_salients()
 	var near_i := -1
 	var near_d := 1e9
@@ -2595,6 +2616,9 @@ func _ob_gate_flash(g: int, hit: int) -> void:
 
 ## Instance i draws a building that has fallen (sim.ob_state).
 func fallen(i: int) -> bool:
+	var sk := i_stk[i] if i < i_stk.size() else -1
+	if sk >= 0:
+		return sk < sim.ob_state.size() and sim.ob_state[sk] != 0   # (a stake palisade's stretch the sim brought down)
 	var b := i_bld[i] if i < i_bld.size() else -1
 	if b <= -2:
 		return _tower_down(-2 - b)   # (a wall tower, 2026-11-07)

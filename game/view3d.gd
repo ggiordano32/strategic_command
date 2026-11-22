@@ -62,6 +62,7 @@ const Bridge3D := preload("res://game/bridge3d.gd")
 const Siege3D := preload("res://game/siege3d.gd")
 const Fort3D := preload("res://game/fort3d.gd")
 const Walls3D := preload("res://game/walls3d.gd")
+const StakeHeap3D := preload("res://game/stake_heap3d.gd")
 const Plants3D := preload("res://game/plants3d.gd")
 const Figures3D := preload("res://game/figures3d.gd")
 const Dress3D := preload("res://game/dress3d.gd")
@@ -138,6 +139,7 @@ var bridge: Node3D               # a river crossing's bridge (game/bridge3d.gd),
 var wx: Node3D                   # the weather: rain / snow volume, the lamp and the fog, the lightning (game/weather3d.gd)
 var gear_mi: MeshInstance3D
 var walls: Node3D                # the rings' wall towers and gate fronts as models (game/walls3d.gd), or null
+var heaps: MeshInstance3D        # the fallen stake palisade stretches' stumps and heaps (game/stake_heap3d.gd), or null
 var fort: Node3D                 # a West fort's garitas, gate and flag as models (game/fort3d.gd), or null
 var figures: Node3D              # the men as 3D figures (game/figures3d.gd, --soldiers=model), or null (then the cards draw)
 var plants: Node3D               # the plants as models (game/plants3d.gd), or null (then the cards draw)
@@ -550,7 +552,19 @@ func _build_kits() -> void:
 		sg.queue_free()
 	_build_fort()
 	_build_walls()
+	_build_heaps()
 	refresh_kit(true)
+
+
+## The fallen stake palisade stretches' stumps and heaps (game/stake_heap3d.gd): when the layout has a stake palisade at all.
+func _build_heaps() -> void:
+	for bd in sim.map_info.get("city", {}).get("buildings", []):
+		if int(bd[4]) == MapGen.B_STAKES:
+			var hp := StakeHeap3D.new()
+			add_child(hp)
+			hp.setup(self, Quality.is_low())
+			heaps = hp
+			return
 
 
 ## A West fort's three models (game/fort3d.gd; the town's models, game/town3d.gdshader, the kit's palette and light).
@@ -609,6 +623,8 @@ func refresh_kit(force := false) -> void:
 		fort.update(force)
 	if walls != null:
 		walls.update(force)
+	if heaps != null:
+		heaps.update(force)
 	if siege != null:
 		siege.update(force)   # (the models: the boxes' mesh stays empty)
 		if gear_mi.mesh != null:

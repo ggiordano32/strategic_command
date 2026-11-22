@@ -1720,6 +1720,21 @@ hash, no pin moves.
   platform are drawn by the occluder as before (the rail ghosts their legs on a wall whose inner side faces the camera); the
   owner's eye on the log size and the platform's colour.
 
+### Broken stake palisades and fort gates (as built, 2026-11-22, view only)
+
+The owner: "I was able to shoot the wooden fences but when they broke, the model seemed to stay". The piece is the West town's stake palisade
+(walls 2): the sim holds it as a run of `MapGen.B_STAKES` buildings, 2 m deep, each with hit points (`ob_hp`, `ob_state`; a record at 0
+falls through `_collapse`, its cells become rubble, men walk through). The kit drew the run as smooth `stakes` pieces between the records'
+middles with no link to the records (`i_bld` -1), so `fallen()` never hid them and only the flat rubble decal under the stakes changed.
+Now `BattleKit.i_stk` is the record an instance draws (an inner segment is split at its middle into two halves, one per record) and
+`fallen(i)` reads `sim.ob_state` of it: both 3D paths (`view3d._fill_meshes`) and the 2D rows drop the piece with the same rule that
+hides a fallen house. `game/stake_heap3d.gd` (one mesh, built again when `sim.rub_n` moves, every quality, half the stakes on Low) draws for
+each fallen record short splintered stumps at the old line and a low heap of broken stakes across it, in the palisade's timber colours,
+no higher than about `BattleSim.RUBBLE_H` (1.3 m). The same defect in a West fort: `fort_gate`'s model was written whatever the gate's
+state; `fort_marks()` now carries the main gate's sim index (`gate_g`) and `Fort3D.update` leaves the model out once the gate is broken
+(the kit's rows show the stumps). Stone-wall breaches and the Rome pack's gate fronts (`walls3d.gd`, `wall_marks()`) already left out broken
+gates; camp gates and burnt sections are `camp3d.gd`'s own. Test: `tests/broken_works_test.gd`; pictures: `tests/broken_works_shot.gd`.
+
 ### Stone stairs (as built, 2026-11-02)
 
 The owner: "I also want to add proper stairs to the stone walls. These palisade stairs look great now and it gives the units

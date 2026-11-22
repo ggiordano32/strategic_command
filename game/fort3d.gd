@@ -105,7 +105,9 @@ func update(force := false) -> void:
 			continue
 		_row(rows["fort_garita"], o, Vector2(float(g[2]), float(g[3])), 1.0, hm)
 	var gt: Array = marks.get("gate", [])
-	if gt.size() >= 4:
+	var gg := int(marks.get("gate_g", -1))
+	var gate_down: bool = gg >= 0 and gg < sim.n_gates and sim.g_state[gg] == BattleSim.GATE_BROKEN   # (a broken gate: no front, the kit's stumps show)
+	if gt.size() >= 4 and not gate_down:
 		_row(rows["fort_gate"], Vector2(float(gt[0]), float(gt[1])), Vector2(float(gt[2]), float(gt[3])), hm / MODEL_WALK_M, 0.0)
 	var fl: Array = marks.get("flag", [])
 	if fl.size() >= 4:
