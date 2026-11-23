@@ -544,6 +544,22 @@ const CS_KEEP_ON := 0        # ... and (built, off: it moved the fire-pot set pi
 const CS_LOW_R := 25 * M
 const CS_KEEP := 4 * M        # ... his own spot's key this much less again: he leaves it only for one this much better (an edge)
 const CS_RELAY := 50         # a unit holding cover spots lays them out again this often (5 s): face men to the edges the fallen left
+# Cover from the ground up, piece 6 (2026-11-22): men take turns at the edge. In a unit firing man by man (_pm_on) at
+# cover spots, standing (no move order, no bound, not fighting), a man at a tall cover's spot who has fired from it
+# and is reloading changes slots with the nearest man at a tall cover's spot who is loaded and silent (no line from
+# there), then slot order, within XCH_FAR by a clear walk behind the cover, when the shooter's reload has longer to
+# run than that walk and XCH_AIM: the loaded man walks up and fires, the other reloads in the lee (_xch_unit). Slots,
+# not spots, are exchanged (each slot's spot and its reach from the slot's formation place stand, so the next layout
+# gives the same spots back); while a man walks to his new spot (XCH_HOLD) the layout keys him from where he is
+# going. A man who has exchanged is not picked again until he has fired or XCH_REST has passed. 0: as piece 5.
+const CS_TURNS_ON := 1
+const XCH_FAR := 14 * M      # ... the loaded man at most this far from the shooter's spot (a West house's face, about 12 m, to its corner)
+const XCH_AT := 716          # ... both men within this of their spots (0.7 m: arrived, not mid-walk)
+const XCH_STEP := 2 * M      # ... the walk covered all the way but its first and last step (a 2 m cell: off his spot, round the corner)
+const XCH_AIM := 10          # ... the edge man's reload runs this much longer than the walk (1 s: a look for a target)
+const XCH_IDLE := 40         # ... the other loaded and silent this long past his reload (4 s: a PM_K_FAIL look and a PM_K turn found nothing)
+const XCH_HOLD := 100        # ... the layout keys a man from his new spot this long after the exchange (10 s: the longest walk measured is 4 s)
+const XCH_REST := 100        # ... and he is not picked again within this unless he fired (10 s: the longest walk and a PM_K_FAIL look)
 # Lines fight from cover (fourth pass of cover, 2026-11-06; the third evaluation's gap 1: 0 of 81 walks ended in
 # cover, 12 of 2,538 serving spots had any): a line of missile foot (the Line stance) standing under fire (at its
 # fire spot or where its walk stopped with a line, or halted) lays its men out on the cover spots within CS_R_TAKE
@@ -1846,6 +1862,13 @@ var u_ctt := PackedInt32Array()
 var u_ccu := PackedInt32Array()
 var u_ccn := PackedInt32Array()
 var ct_used: int = 0
+# Cover, piece 6 (CS_TURNS_ON): per slot 1 when _cover_places laid it on a tall cover's spot (an edge, a lee or a row
+# behind one; 0 a low wall's spot or row, or none); per man the tick he last changed slots at the edge (0 never).
+# Hashed once an exchange was made (xch_used); in the snapshot as every script variable.
+var sl_cvk := PackedByteArray()
+var s_xt := PackedInt32Array()
+var xch_used: int = 0
+var stat_xch: int = 0                 # exchanges at the edge (piece 6)
 var ft_on: int = 0                    # flat shots traced on the obstacle grid (static: a map with walls, houses, rocks or cliffs, "los" not 0)
 var cs_on: int = 0                    # ... and a unit with the cover trait: its men take cover spots (static)
 var s_shot := PackedInt32Array()      # per man: the tick of his last shot (ft_on: hashed then)
@@ -2800,6 +2823,11 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	s_tgt.fill(-1)
 	s_rl.resize(n)
 	s_rl.fill(-PM_LOADED)
+	sl_cvk.resize(n)
+	sl_cvk.fill(0)
+	s_xt.resize(n)
+	s_xt.fill(0)
+	xch_used = 0
 	bk_x.resize(BK_N)
 	bk_x.fill(0)
 	bk_y.resize(BK_N)
@@ -12824,6 +12852,10 @@ func _compute_offsets(u: int) -> void:
 		# the stuck release (u_flt < 0) lays them out as before.
 		u_dirty[u] = 0
 		return
+	if CS_TURNS_ON != 0 and cs_on != 0:
+		var kb := u_slot_base[u]
+		for s in alive:
+			sl_cvk[kb + s] = 0  # (piece 6: laid out afresh; _cover_places marks its spots' kinds)
 	var cs_old := PackedInt32Array()  # (piece 5: the places of the last layout, absolute, a pair a slot)
 	if CS_FILL_ON != 0 and cs_on != 0 and u_cvb[u] >= 0:
 		cs_old.resize(alive * 2)
@@ -18418,6 +18450,7 @@ func _remove(d: int, why: int) -> void:
 		if cs_keep:
 			off_x[base + hole] = off_x[base + hole + files]
 			off_y[base + hole] = off_y[base + hole + files]
+			sl_cvk[base + hole] = sl_cvk[base + hole + files]
 		hole += files
 	var last := alive - 1
 	if hole != last:
@@ -18427,6 +18460,7 @@ func _remove(d: int, why: int) -> void:
 		if cs_keep:
 			off_x[base + hole] = off_x[base + last]
 			off_y[base + hole] = off_y[base + last]
+			sl_cvk[base + hole] = sl_cvk[base + last]
 	slot_soldier[base + last] = -1
 	slot_of[d] = -1
 	alive -= 1
@@ -18510,6 +18544,8 @@ func _update_missiles() -> void:
 	for u in n_units:
 		if ft_on != 0 and _pm_on(u):
 			_pm_unit(u)  # (in cover: every man at his own target, balance T)
+			if CS_TURNS_ON != 0 and cs_on != 0 and u_cvb[u] >= 0 and (tick + u) % 5 == 0:
+				_xch_unit(u)  # (cover, piece 6: men take turns at the edge)
 			continue
 		if gun_on != 0 and t_m_gun[u_type[u]] != 0 and u_cls[u] != UT.CLS_ART:
 			_gun_unit(u)  # volleys (engines that are guns shoot in _update_artillery)
@@ -18670,6 +18706,117 @@ func _pm_unit(u: int) -> void:
 			s_rl[i] = tick
 		else:
 			s_tgt[i] = -1  # (no shot from here at him after all)
+
+
+## Cover from the ground up, piece 6 (CS_TURNS_ON; every 5 ticks for a unit firing man by man at cover spots): men
+## take turns at the edge. Unit u standing (no move order, no bound), not fighting: each man at a tall cover's spot
+## (sl_cvk 1: an edge, a lee or a row behind one), at his spot, who has fired from it (since his last exchange) and is
+## reloading changes slots with the nearest man (then the lower slot) at a tall cover's spot of his unit, at his spot,
+## loaded and silent (no shot for XCH_IDLE past his reload: he has no line from there; or sent back from the edge to
+## reload since his last shot), within XCH_FAR with a clear walk behind cover (_xch_way), not picked within XCH_REST
+## of his last exchange unless he fired since, when the shooter's reload runs longer than that walk and XCH_AIM. The
+## two walk to their new slots' spots (one exchange a spot at a time: both must stand at their spots); a man come up
+## to his new spot who looked for a target on the way and found none looks again from it at his next turn (PM_K, not
+## PM_K_FAIL). Which spot a man can shoot from is the line of fire's, as before: where a man fired is an edge, where
+## a man stands loaded and silent is a lee. The spots, who may shoot and the aim are unchanged.
+func _xch_unit(u: int) -> void:
+	if u_dirty[u] != 0 or u_state[u] != U_READY or u_order[u] == O_MOVE or u_bnd[u] != 0 or u_contact[u] != 0 \
+			or u_fighting[u] != 0 or u_wall[u] != 0 or (occ_on != 0 and u_occ[u] > 0) or u_ammo[u] <= 0:
+		return
+	var ty := u_type[u]
+	var ks := u_sk[u]
+	var kstd := t_m_ak[ty]
+	var pref := ks >= 0 and u_akind[u] != 0
+	var reload := t_m_reload[ty] * t_k_rate[ks if pref else kstd] / 100 if kstd >= 0 else t_m_reload[ty]
+	reload = _vet_rl(u, reload)
+	if sup_on != 0 and u_sus[u] != SUP_NONE:
+		reload = reload * 100 / _supp_fire(u)  # (as _pm_unit's)
+	var walk := maxi(t_walk[ty], 1)
+	var base := u_slot_base[u]
+	var alive := u_alive[u]
+	var ax := u_ax[u]
+	var ay := u_ay[u]
+	# The loaded, silent men at their tall spots first (none: nothing to do; slingers lob from the lee).
+	var wq := PackedInt32Array()
+	for c in alive:
+		if sl_cvk[base + c] == 0:
+			continue
+		var j := slot_soldier[base + c]
+		var lj := tick - s_rl[j]
+		if state[j] != S_FORMED or ammo[j] <= 0 or lj < reload or (lj < reload + XCH_IDLE and s_xt[j] < s_rl[j]):
+			continue  # (reloading; or loaded a moment ago where he fired from: he fires himself)
+		if s_xt[j] != 0 and s_rl[j] <= s_xt[j] and tick - s_xt[j] < XCH_REST:
+			continue  # (he has just changed slots and not fired since)
+		if absi(pos_x[j] - ax - off_x[base + c]) > XCH_AT or absi(pos_y[j] - ay - off_y[base + c]) > XCH_AT:
+			continue
+		wq.append(c)
+	var gm := -1
+	for e in alive:
+		if sl_cvk[base + e] == 0:
+			continue
+		var i := slot_soldier[base + e]
+		var ex := ax + off_x[base + e]
+		var ey := ay + off_y[base + e]
+		if absi(pos_x[i] - ex) > XCH_AT or absi(pos_y[i] - ey) > XCH_AT:
+			continue
+		var el := tick - s_rl[i]
+		if s_xt[i] != 0 and s_rl[i] <= s_xt[i] and tick - s_xt[i] < XCH_HOLD and s_tgt[i] < -1:
+			s_tgt[i] = -1  # (come up to his new spot: he looks for a target from it at his next turn, PM_K)
+		if wq.is_empty() or el < 0 or el >= reload or s_rl[i] <= s_xt[i] or state[i] != S_FORMED:
+			continue  # (loaded, or not fired from here: he stays)
+		var left := reload - el
+		var best := -1
+		var bk := -1
+		var bd := XCH_FAR + 1
+		for k in wq.size():
+			var c := wq[k]
+			if c < 0:
+				continue  # (taken by an exchange this turn)
+			var j := slot_soldier[base + c]
+			var jx := pos_x[j]
+			var jy := pos_y[j]
+			var d := FM.approx_len(ex - jx, ey - jy)
+			if d >= bd or left <= d / walk + XCH_AIM:
+				continue
+			if gm == -1:
+				gm = _ground_mask(u)
+			if not _xch_way(u, jx, jy, ex, ey, gm):
+				continue
+			bd = d
+			best = c
+			bk = k
+		if best < 0:
+			continue
+		wq[bk] = -1
+		var jb := slot_soldier[base + best]
+		slot_soldier[base + e] = jb
+		slot_of[jb] = e
+		slot_soldier[base + best] = i
+		slot_of[i] = best
+		s_xt[i] = tick
+		s_xt[jb] = tick
+		xch_used = 1
+		stat_xch += 1
+		u_settled[u] = 0
+
+
+## Cover, piece 6: the walk from (x0, y0) to the shooter's spot (x1, y1) for a man of unit u: every metre passable
+## for mask (_way_clear's) and covered toward the spots' bearing (cover_rating 1 or
+## more) but within XCH_STEP of either end (stepping off his spot, round the corner): behind the same cover, not
+## across a street to another corner.
+func _xch_way(u: int, x0: int, y0: int, x1: int, y1: int, mask: int) -> bool:
+	var b := u_cvb[u]
+	var who := cover_who(u)
+	var nk := FM.approx_len(x1 - x0, y1 - y0) / M + 1
+	for k in range(1, nk + 1):
+		var px := x0 + (x1 - x0) * k / nk
+		var py := y0 + (y1 - y0) * k / nk
+		if (nav_at(px, py) & mask) == 0:
+			return false
+		if (absi(px - x1) > XCH_STEP or absi(py - y1) > XCH_STEP) and (absi(px - x0) > XCH_STEP or absi(py - y0) > XCH_STEP) \
+				and cover_rating(px, py, b, who) == 0:
+			return false
+	return true
 
 
 ## Man i of unit u keeps aiming at man j: alive, his unit seen and of the
@@ -24113,6 +24260,7 @@ func _cover_places(u: int, cs_old: PackedInt32Array) -> void:
 	var pdj := 0 if absi(fc) * 1000 < FM.TRIG_ONE * 383 else (1 if fc > 0 else -1)
 	var sp := PackedInt32Array()
 	var sp_t := PackedInt32Array()
+	var sp_tl := PackedByteArray()  # (piece 6: each spot's kind, as sl_cvk)
 	var fsp := maxi(t_fsp[u_type[u]], 256)
 	var lw_q := PackedInt32Array()  # (piece 4: the low-wall spots laid so far, their indices in sp / 2)
 	for ps in (2 if fill else 1):  # (piece 5: the inner box as before, then the ring out to CS_LOW_R, low cells only)
@@ -24130,6 +24278,8 @@ func _cover_places(u: int, cs_old: PackedInt32Array) -> void:
 				var cy := (j << 11) + 1024 + bky
 				if CS_LOW_ON != 0 and _cell_top(row + i, k) < CS_LOW:
 					_cs_low_spots(cx, cy, fc, fs, fsp, gm, city, ra, line, k, sp, sp_t, lw_q)
+					while sp_tl.size() < sp.size() / 2:
+						sp_tl.append(0)
 					continue
 				var edge := 0
 				for sd in 3:
@@ -24168,6 +24318,7 @@ func _cover_places(u: int, cs_old: PackedInt32Array) -> void:
 					sp.append(px)
 					sp.append(py)
 					sp_t.append(0 if sd < 2 else CS_LEE)  # (in a face's lee he cannot shoot: after the edges)
+					sp_tl.append(1)
 					if line:
 						continue
 					# Men with no spot of their own fill in behind (C2): CS_DEEP
@@ -24182,12 +24333,14 @@ func _cover_places(u: int, cs_old: PackedInt32Array) -> void:
 						sp.append(qx)
 						sp.append(qy)
 						sp_t.append(CS_LEE + dr * M + (CS_LOW_ROW if fill and CS_STACK_ON != 0 else 0))
+						sp_tl.append(1)
 			if sp.size() >= 8000:
 				break
 	var nsp := mini(sp.size() / 2, 4095)  # (12 bits in the sort key)
 	if nsp == 0:
 		return
 	sp.resize(nsp * 2)
+	sp_tl.resize(nsp)
 	# (Piece 5: a lee spot dearer by twice its distance to the nearest edge spot, the men stack from the edge; a
 	# low wall's spots within CS_LOW_R; each man's spot of the last layout, if it still is one.)
 	var sp_low := PackedByteArray()
@@ -24223,11 +24376,17 @@ func _cover_places(u: int, cs_old: PackedInt32Array) -> void:
 	# keeps what it holds, a unit laying out now takes what is free).
 	var taken := _cs_taken(u, sp, (i0 << 11) - M, (j0 << 11) - M, ((i1 + 1) << 11) + M, ((j1 + 1) << 11) + M)
 	var pairs := PackedInt64Array()
+	var xch := CS_TURNS_ON != 0 and cs_old.size() == alive * 2
 	for s in alive:
 		var plx := ax + off_x[base + s]
 		var ply := ay + off_y[base + s]
 		var im := slot_soldier[base + s]
 		var pq := prev_q[s] if fill else -1
+		var mx := pos_x[im]
+		var my := pos_y[im]
+		if xch and s_xt[im] != 0 and tick - s_xt[im] < XCH_HOLD:
+			mx = cs_old[s * 2]  # (piece 6: a man changing slots at the edge counts as at his new spot)
+			my = cs_old[s * 2 + 1]
 		for q in nsp:
 			if taken[q] != 0:
 				continue
@@ -24244,7 +24403,7 @@ func _cover_places(u: int, cs_old: PackedInt32Array) -> void:
 				var ppy := sp[pq * 2 + 1]
 				if absi(qx - ppx) > rq or absi(qy - ppy) > rq or FM.approx_len(qx - ppx, qy - ppy) > rq:
 					continue  # (a man at a spot reaches from there too: his slot's formation place moves as men fall)
-			var dm := mini((FM.approx_len(qx - pos_x[im], qy - pos_y[im]) + sp_t[q]) >> 6, 1048575)
+			var dm := mini((FM.approx_len(qx - mx, qy - my) + sp_t[q]) >> 6, 1048575)
 			pairs.append((dm << 24) | (s << 12) | q)
 	if pairs.is_empty():
 		return
@@ -24265,6 +24424,8 @@ func _cover_places(u: int, cs_old: PackedInt32Array) -> void:
 		used_q[q] = 1
 		off_x[base + s] = sp[q * 2] - ax
 		off_y[base + s] = sp[q * 2 + 1] - ay
+		if CS_TURNS_ON != 0:
+			sl_cvk[base + s] = sp_tl[q]
 		got += 1
 		if got >= alive or got >= nsp:
 			break
@@ -25258,6 +25419,10 @@ func state_hash() -> int:
 		# Cover, piece 3 (2026-11-21): only once a shot at a unit at cover spots was recorded.
 		for arr in _ct_arrays():
 			ctx.update((arr as PackedInt32Array).to_byte_array())
+	if xch_used != 0:
+		# Cover, piece 6 (2026-11-22): only once two men changed slots at an edge.
+		ctx.update(sl_cvk)
+		ctx.update(s_xt.to_byte_array())
 	if sup_used != 0:
 		# Suppression (2026-11-06): only once a unit gained some.
 		for arr in [u_sup, u_sus, u_sut, u_suc, u_sct, u_sfb, u_suh, u_spv, u_sst]:

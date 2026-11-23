@@ -35,6 +35,13 @@ extends SceneTree
 ## the face counted from the edge man; then the edge man is removed (killed by the probe) and the run goes on 30 s:
 ## the seconds until a man stands within 0.6 m of his place, that man's rank along the face, the men who moved.
 ## Every case: spot changes a man in any 30 s (STACK and WALLSUM lines; TWO lines after the switch).
+## Piece 6 (men take turns at the edge): a ROT line for every case of _run: the exchanges (sim.stat_xch) in the
+## measured minutes, a minute an edge spot (the distinct places, to 0.5 m, a man fired from); the seconds from an
+## exchange until the man stands within 0.5 m of his new spot (median, worst) and until the man come up fires; man-ticks of a man in an exchange more
+## than 1 m off the line between his old and new spot (outside cover because of it), and his seconds uncovered
+## (cover_rating 0 toward the threat, sampled each second) on the way; the most men of kind edge at any second; the
+## men whose spot a layout moved within 10 s of their exchange (an exchange undone or the man sent back). --flat: the
+## polis and castrum cases with the West pack (buccaneers, musketeers: flat fire; the slingers lob from the lee).
 ## Threats: cov (the enemy on the covered bearing), open (on the other side: the spots held to the covered bearing by
 ## the probe, so the man is shot from his open side), absent (no enemy in sight), turn (cov for 90 s, then the line on
 ## the other side opens fire and the first stops).
@@ -64,6 +71,7 @@ var dump := ""
 var loss := false
 var wall_mode := false
 var stack_mode := false
+var flat := false  # (piece 6, --flat: the polis and castrum with the West pack, buccaneers against musketeers)
 var ctl_loss := {}  # control losses by pack: [ours lost, enemy lost, ours at the start, measured minutes]
 var ctl := {}  # control results by pack: {"hl": hits per landing, "spm": shots a minute a man, "hpm": hits a minute a man}
 
@@ -86,6 +94,8 @@ func _init() -> void:
 			wall_mode = true
 		elif a == "--stack":
 			stack_mode = true
+		elif a == "--flat":
+			flat = true
 		elif a == "--men":
 			show_men = true
 		elif a.begins_with("--dump="):
@@ -174,7 +184,7 @@ static func town_sc(c: String) -> Dictionary:
 ## and its ordered place (p, its anchor 3 m behind the spot).
 func _geo(c: String) -> Dictionary:
 	var sc := town_sc(c)
-	var pack := "r" if c in ["polis", "castrum", "open_r"] else "w"
+	var pack := "r" if c in ["polis", "castrum", "open_r"] and not flat else "w"
 	var g := {}
 	if c in ["open_w", "open_r", "wall", "rock", "fwall30", "fwall12", "fwall50"]:
 		var spot := Vector2i(150 * M, 152 * M)
@@ -629,6 +639,27 @@ func _run(_c: String, g: Dictionary, th: String) -> Dictionary:
 	var moving := false
 	var order_t := 2
 	var turn_tick := -1
+	# (piece 6: men take turns at the edge)
+	var has_x: bool = "s_xt" in sim
+	var x_prev := {}
+	var x_from := {}
+	var x_to := {}
+	var x_t0 := {}
+	var x_rp := {}
+	var x_dur := []
+	var x_off := 0
+	var x_unc := 0
+	var x_undo := 0
+	var x_in := {}  # (the incoming man: exchange tick, until his next shot)
+	var x_shot := []
+	var x_n0 := -1
+	var x_n1 := 0
+	var x_edge_max := 0
+	var x_fire := {}
+	var x_ammo := {}
+	for i in men:
+		x_prev[i] = int(sim.s_xt[i]) if has_x else 0
+		x_ammo[i] = sim.ammo[i]
 	for k in ticks:
 		var rel: int = sim.tick - arrived if arrived >= 0 else -1
 		if th == "turn" and arrived >= 0 and rel == TURN_T and not turned:
@@ -778,6 +809,52 @@ func _run(_c: String, g: Dictionary, th: String) -> Dictionary:
 							break
 					d["line"] += 1 if seen else 0
 					d["ln"] += 1
+		if measuring:
+			if x_n0 < 0:
+				x_n0 = int(sim.stat_xch) if has_x else 0
+			x_n1 = int(sim.stat_xch) if has_x else 0
+			var ne := 0
+			for i in men:
+				var cur := Vector2i(sim.pos_x[i], sim.pos_y[i])
+				var pl := _place(sim, u, i)
+				if sim.ammo[i] < int(x_ammo[i]):
+					x_fire[Vector2i(cur.x >> 9, cur.y >> 9)] = 1
+				var rp: Vector2i = x_rp.get(i, pl)
+				if has_x and int(sim.s_xt[i]) == int(x_prev[i]) and int(sim.s_xt[i]) != 0 and sim.tick - int(sim.s_xt[i]) < 100 \
+						and FM.approx_len(pl.x - rp.x, pl.y - rp.y) > M / 2:
+					x_undo += 1  # (a layout moved a man within 10 s of his exchange)
+				if x_in.has(i) and sim.ammo[i] < int(x_ammo[i]):
+					x_shot.append((sim.tick - int(x_in[i])) / 10.0)
+					x_in.erase(i)
+				if has_x and int(sim.s_xt[i]) != int(x_prev[i]):
+					if int(sim.s_rl[i]) < int(sim.s_xt[i]):
+						x_in[i] = sim.tick
+					x_from[i] = x_rp.get(i, pl)
+					x_to[i] = pl
+					x_t0[i] = sim.tick
+				if x_t0.has(i):
+					var a: Vector2i = x_from[i]
+					var b: Vector2i = x_to[i]
+					if FM.approx_len(cur.x - b.x, cur.y - b.y) <= M / 2:
+						x_dur.append((sim.tick - int(x_t0[i])) / 10.0)
+						x_t0.erase(i)
+					else:
+						if _seg_d(cur, a, b) > M:
+							x_off += 1
+						if sim.tick % 10 == 0 and th != "absent":
+							var br := FM.atan2_a(sim.u_cy[1] - cur.y, sim.u_cx[1] - cur.x) & FM.ANGLE_MASK
+							if sim.cover_rating(cur.x, cur.y, br, sim.cover_who(u)) == 0:
+								x_unc += 1
+				if sim.tick % 10 == 0 and th != "absent":
+					var kd := _kind(sim, u, i, th, g)
+					if kd == "edge" or kd == "line":
+						ne += 1
+			x_edge_max = maxi(x_edge_max, ne)
+		for i in men:
+			x_ammo[i] = sim.ammo[i]
+			x_rp[i] = _place(sim, u, i)
+			if has_x:
+				x_prev[i] = int(sim.s_xt[i])
 		if measuring and stops0 == 0:
 			stops0 = 1
 			for i in men:
@@ -792,6 +869,9 @@ func _run(_c: String, g: Dictionary, th: String) -> Dictionary:
 	var r := {"st": st, "men": men, "aimed": aimed, "pure_stop": pure_stop, "pure_flat": pure_flat, "pure_cov": pure_cov, "pure_land": pure_land, "mixed": mixed,
 		"mins": maxf(meas_t / 60.0, 0.01), "arrived": arrived, "stat_lean": sim.stat_lean, "cvb": sim.u_cvb[u]}
 	r["cover_kind"] = _ckind(sim, u, men, th)
+	x_dur.sort()
+	x_shot.sort()
+	r["rot"] = [x_n1 - maxi(x_n0, 0), x_fire.size(), x_dur, x_off, x_unc, x_edge_max, x_undo, x_shot]
 	var ce := 0
 	if th != "absent":
 		for i in men:
@@ -817,6 +897,17 @@ func _run(_c: String, g: Dictionary, th: String) -> Dictionary:
 	if stack_mode:
 		r["sim"] = sim
 	return r
+
+
+## Piece 6: the distance from c to the segment a-b.
+func _seg_d(c: Vector2i, a: Vector2i, b: Vector2i) -> int:
+	var dx := b.x - a.x
+	var dy := b.y - a.y
+	var l2 := dx * dx + dy * dy
+	if l2 <= 0:
+		return FM.approx_len(c.x - a.x, c.y - a.y)
+	var t := clampf(float((c.x - a.x) * dx + (c.y - a.y) * dy) / float(l2), 0.0, 1.0)
+	return FM.approx_len(c.x - a.x - int(dx * t), c.y - a.y - int(dy * t))
 
 
 ## The most changes of spot any man made in any 30 s (st: the run's per-man dict).
@@ -972,6 +1063,14 @@ func _report(c: String, g: Dictionary, th: String, r: Dictionary) -> void:
 		p4 += "; turned: %d of %d men (seconds from the turn / the walk to the new spot) %s; covered toward the threat at the end %d of %d" % [turn_ts.size(), men.size(), str(turn_ts), r["cov_end"], men.size()]
 	print("SUMMARY %s %s | P1 %s | P2 %s | P3 %s | P4 %s | hits a minute a man %.2f, shots a minute a man %.2f" % [c, th,
 		"MET" if p1_bad.is_empty() else "NOT MET " + ", ".join(p1_bad), p2, p3, p4, th_ / mins / men.size(), tshots / mins / men.size()])
+	var rot: Array = r["rot"]
+	var xd: Array = rot[2]
+	var xs: Array = rot[7]
+	print("ROT %s %s | exchanges %d in %.1f min, fired from %d places (edge spots), %.2f a minute an edge spot | exchange to arrival median %s s worst %s s (%d done) | man-ticks off the line between his spots %d, seconds uncovered on the way %d | most edge men at a second %d | men moved by a layout within 10 s of an exchange %d | exchange to the incoming man's shot median %s s worst %s s (%d) | shots a minute a man %.2f" % [
+		c, th, rot[0], mins, rot[1], rot[0] / mins / maxf(rot[1], 1.0), ("%.1f" % xd[xd.size() / 2]) if not xd.is_empty() else "-",
+		("%.1f" % xd[xd.size() - 1]) if not xd.is_empty() else "-", xd.size(), rot[3], rot[4], rot[5], rot[6],
+		("%.1f" % xs[xs.size() / 2]) if not xs.is_empty() else "-", ("%.1f" % xs[xs.size() - 1]) if not xs.is_empty() else "-", xs.size(),
+		tshots / mins / men.size()])
 
 
 ## Piece 2: the same set piece with real hit points (morale, fright and ammunition topped up), from the start until

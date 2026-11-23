@@ -6,6 +6,8 @@ extends SceneTree
 ##       [--secs=40] [--zoom=6.0] [--yaw=-1 (the threat's bearing turned a quarter: from the side)] [--elev=-1 (the view's own)]
 ## Cases as tests/spot_probe.gd's (piece 4: fwall30, fwall12, the field wall with 24 men).
 ## Saves DIR/spot_<case>_<threat>.png and prints the men near the spot (place, facing against the threat's bearing).
+## Piece 6, --rot: after --secs the run goes on until two men are 1 s into an exchange at the edge (men take turns),
+## saves DIR/spot_<case>_<threat>_mid.png, then 3 s more and DIR/spot_<case>_<threat>_after.png.
 const Battle := preload("res://game/battle.gd")
 const BattleSim := preload("res://sim/battle_sim.gd")
 const BoardView := preload("res://game/board_view.gd")
@@ -19,6 +21,7 @@ var secs := 40
 var zoom := 6.0
 var yaw := -1.0
 var elev := -1.0
+var rot := false
 var b
 
 
@@ -31,6 +34,7 @@ func _initialize() -> void:
 		elif a.begins_with("--zoom="): zoom = float(v)
 		elif a.begins_with("--yaw="): yaw = float(v)
 		elif a.begins_with("--elev="): elev = float(v)
+		elif a == "--rot": rot = true
 	BoardView.force = "3d"
 	_run.call_deferred()
 
@@ -80,14 +84,32 @@ func _run() -> void:
 			if th == "open" and s.u_order[0] == BattleSim.O_NONE and s.u_cvb[0] >= 0 and s.u_cvb[0] != bcov:
 				s.u_cvb[0] = bcov
 				s.u_dirty[0] = 1
-		await _shot(c, th, g)
+		if rot:
+			var found := false
+			for k in 1200:
+				s.step()
+				p._top_up(s, [0, 1])
+				var rb: int = s.u_slot_base[0]
+				for q: int in s.u_alive[0]:
+					if s.s_xt[s.slot_soldier[rb + q]] == s.tick - 10:
+						found = true
+				if found:
+					break
+			print("SHOT rot: an exchange 1 s in found %s at tick %d (exchanges %d)" % [found, s.tick, s.stat_xch])
+			await _shot(c, th, g, "_mid")
+			for k in 30:
+				s.step()
+				p._top_up(s, [0, 1])
+			await _shot(c, th, g, "_after")
+		else:
+			await _shot(c, th, g)
 		b.queue_free()
 		await _frames(4)
 	BoardView.force = ""
 	quit(0)
 
 
-func _shot(c: String, th: String, g: Dictionary) -> void:
+func _shot(c: String, th: String, g: Dictionary, sfx: String = "") -> void:
 	var s = b.sim
 	s.prev_x = s.pos_x.duplicate()
 	s.prev_y = s.pos_y.duplicate()
@@ -111,7 +133,7 @@ func _shot(c: String, th: String, g: Dictionary) -> void:
 	b._cam_to(cpt * Battle.PX_PER_M)
 	b.camera.force_update_scroll()
 	await _frames(8)
-	var f := "%sspot_%s_%s.png" % [out, c, th]
+	var f := "%sspot_%s_%s%s.png" % [out, c, th, sfx]
 	root.get_texture().get_image().save_png(f)
 	var tb := FM.atan2_a(-FM.sin_a(bb), -FM.cos_a(bb)) if th == "open" else bb
 	var desc := ""
@@ -120,7 +142,8 @@ func _shot(c: String, th: String, g: Dictionary) -> void:
 		var d := FM.approx_len(s.pos_x[i] - sp.x, s.pos_y[i] - sp.y)
 		if d > 6 * M:
 			continue
-		desc += " man %d at %.1f,%.1f (%.1f m from the spot) facing %d deg off the threat, clear of houses %s;" % [i, s.pos_x[i] / float(M),
+		desc += " man %d at %.1f,%.1f (%.1f m from the spot) facing %d deg off the threat, clear of houses %s%s;" % [i, s.pos_x[i] / float(M),
 			s.pos_y[i] / float(M), d / float(M), absi(FM.angle_diff(s.facing[i], tb)) * 360 / 1024,
-			s.cl_on == 0 or s._clr_ok(s.pos_x[i], s.pos_y[i], BattleSim.CLR_MIN)]
+			s.cl_on == 0 or s._clr_ok(s.pos_x[i], s.pos_y[i], BattleSim.CLR_MIN),
+			(", exchanged %.1f s ago" % ((s.tick - s.s_xt[i]) / 10.0)) if rot and s.s_xt[i] > 0 and s.tick - s.s_xt[i] < 100 else ""]
 	print("SHOT saved %s yaw %.0f centre man %d;%s" % [f, ya, best, desc])

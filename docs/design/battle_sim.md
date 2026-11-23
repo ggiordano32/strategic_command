@@ -4180,6 +4180,99 @@ leaves 6 men off the wall and its rows; the polis's 13 edge spots in reach of 12
 probe's test) are the edge rule's question; the free wall at a long wall's ends (3.6 / 5.0 m on the 50 m wall) is the
 unit's spread, not reach.
 
+### Cover from the ground up, piece 6: men take turns at the edge (as built, 2026-11-22)
+
+The owner: "I want the cover to work right, but I want it to built from the ground up. Small pieces stack to make a
+good larger system." Piece 5's open item: at a tall corner (a house: cover a standing man cannot shoot over) a few men
+lean out from the edge and fire, the rest stand in the lee and the rows, silent; the edge man fires, then stands at the
+edge reloading while loaded men wait behind him (West house corner, 12 buccaneers: 3 men shooting, 0.84 shots a minute
+a man against 3.29 in the open). This piece changes only which man stands at which of his unit's spots, by exchange;
+the spots, their costs, who may shoot, how a shot at the unit is aimed and stopped and the threat are unchanged. Code:
+`sim/battle_sim.gd` `CS_TURNS_ON` (1; 0 runs piece 5 byte for byte), `_xch_unit`, `_xch_way`, `XCH_*`, in
+`_cover_places` (the spots' kinds, the layout's key) and `_remove`.
+
+**The rule** (`_xch_unit`, every 5 ticks for a unit firing man by man (`_pm_on`) at cover spots, standing: no move
+order, no bound, not fighting, not on a wall or in a building; crews and volley lines are not `_pm_on`):
+1. *Who comes off:* a man at a tall cover's spot (`sl_cvk` 1: an edge, a lee or a row behind one; a low wall's spots
+   and rows are 0 and never take part), standing at it (within `XCH_AT` 0.7 m), who has fired from it (his last shot
+   after his last exchange) and is reloading.
+2. *Who goes up:* the man nearest that spot, then the lower slot, at a tall cover's spot of the unit, standing at it,
+   loaded and silent: no shot for `XCH_IDLE` 4 s past his reload (a `PM_K_FAIL` look and a `PM_K` turn found nothing
+   from there: he has no line), or sent back from the edge to reload since his last shot; within `XCH_FAR` 14 m (a
+   West house's face, about 12 m, to its corner) by a walk that is passable every metre and covered toward the spots'
+   bearing (`cover_rating` 1 or more) but within `XCH_STEP` 2 m of either end (stepping off his spot, round the
+   corner: `_xch_way`), not across a street to another corner; and only when the shooter's reload has longer to run
+   than that walk at the unit's walk and `XCH_AIM` 1 s. A man who exchanged and has not fired since is not picked
+   again within `XCH_REST` 10 s (no ping-pong).
+3. *The exchange:* the two men change slots (`slot_soldier`, `slot_of`); each slot keeps its spot, so the loaded man
+   walks to the edge spot and fires from it when he can, the other walks to the spot he left and reloads there. One
+   exchange a spot at a time (both men must stand at their spots). A man come up to his new spot who looked for a
+   target on the way and found none looks again from it at his next turn (`PM_K`, not the `PM_K_FAIL` wait): when he
+   looks, not whether he may shoot.
+4. *Which spot is an edge is the line of fire's:* the spot builder's "edge" (a cell with open ground beside it across
+   the line to the threat) is not where a man can shoot: at the West corner 9 of its 12 spots are such edges and only 3
+   men there ever fired. So the rule reads the men: where a man fired from is a shooting spot, a man loaded and silent
+   stands in a lee.
+
+**The re-layout** (`CS_RELAY`, every 5 s, and every other layout): slots, not spots, are exchanged, so each slot's
+spot and its reach (from the slot's formation place) are as before and the greedy match (nearest man first) gives the
+same spots back once both men stand at them. While they walk, the match keys a man who exchanged within `XCH_HOLD` 10
+s by the place he is going to (his slot's place of the last layout), not where he stands: a layout in mid-walk neither
+undoes the exchange nor sends the reloading man back to the edge. Measured: with this key off the West corner had 11
+men moved by a layout within 10 s of their exchange and no gain in fire (0.85 shots a minute a man); with it, 0. Only
+men in an exchange are keyed this way; `CS_KEEP_ON` stays 0 (a man keeping his spot for good is not used).
+
+**New state** (hashed once an exchange was made, `xch_used`, so streams where the rule never fires hash as before; in
+the snapshot as every script variable: a copy restored mid-run at the West corner after 47 exchanges ran 1,500 ticks
+hash-equal): `sl_cvk` (per slot, the kind of tall spot `_cover_places` laid it on; cleared at every layout, moved with
+the spots in `_remove`), `s_xt` (per man, the tick of his last exchange). `stat_xch` counts exchanges.
+
+**Measured** (`tests/spot_probe.gd --threat=cov --secs=600 --loss`, seed 7, 10 minutes; losses also from a 5-minute
+`--secs=300` run; new: a ROT line per case, and `--flat` running the polis and castrum with buccaneers against
+musketeers, since the Rome slingers lob from the lee and every one of them already shoots), main -> this:
+
+| case (cov) | shots a minute a man | hit / ball landed vs open (bound 50 %) | lost in 5 min (ours / enemy) | lost in 10 min | exchanges a minute an edge spot | exchange: walk median / worst; to the new man's shot | most edge men at once |
+|---|---|---|---|---|---|---|---|
+| West house corner | 0.84 -> 1.80 | 0 of 9 -> 0 of 9 (balls at the unit 397 -> 601) | 0 / 6 -> 0 / 5 | 0 / 10 -> 0 / 13 | 0 -> 5.0 (208 in 10.4 min, 4 places fired from) | 2.1 / 4.0 s; 2.9 s (worst 23.5) | 3 -> 3 |
+| polis corner (slingers) | 1.04 -> 1.04 | 16 % -> 16 % | 3 / 23 -> 3 / 23 | 3 / 29 -> 3 / 29 | 0 (every slinger shoots) | - | 3 -> 3 |
+| castrum corner (slingers) | 1.22 -> 1.22 | 8 % (2 of 26) -> 7 % (1 of 15) | 1 / 27 -> 1 / 27 | 1 / 29 -> 1 / 30 | 0 in the window | - | 6 -> 6 |
+| polis corner, `--flat` | 1.94 -> 2.21 | 18 % (3 of 17) -> 50 % (2 of 4) | 0 / 6 -> 0 / 8 | 0 / 12 -> 0 / 6 | 0 -> 1.1 (23 places) | 2.0 / 5.8 s; 2.1 s | 3 -> 3 |
+| castrum corner, `--flat` | 1.65 -> 3.02 | 6 % (1 of 16) -> 0 of 15 | 0 / 11 -> 0 / 7 | 0 / 15 -> 0 / 21 | 0 -> 3.1 | 1.6 / 4.1 s; 1.9 s | 6 -> 6 |
+
+Men outside cover because of an exchange (more than 1 m off the line between his two spots and uncovered): 0 in every
+case. Uncovered on the way (`cover_rating` 0 sampled each second): West corner 50 man-seconds over 416 walks (the step
+off the spot and round the corner that `XCH_STEP` allows), elsewhere 0; off the line but covered: polis `--flat` 585
+man-ticks (men stepping round each other at neighbouring spots), elsewhere 0. Men moved by a layout within 10 s of
+their exchange: 0, polis `--flat` 2. The lee case (no edge) and the `--wall` summaries (yard wall, rubble, fwall30,
+fwall12, fwall50) are identical to main line for line; "behind" (house corner, wall, rock) moves within its sampling
+(house corner covered against the second line 11 of 12 at 8 -> 12 s, most side changes a man in 30 s 3 -> 2). The
+fire-pot set piece (`pots`, seeds 3-10): lit 6 of 8 -> 6 of 8, the same ticks.
+
+**What bounds the West corner:** the pool, not the edge. Its men fire from 3-4 places at 5 exchanges a minute each (a
+shot about every 12 s a place, where a walk and a look take about 4 s); 8 of its 12 men rotate, each at 2.2-2.4 shots
+a minute against the open man's 3.29 (the 18 s reload plus his walk back and up); the other 4 stand on the house's far
+faces (a covered walk to the corner is longer than 14 m or crosses the open at the street's mouth) and never fire.
+
+**Elsewhere:** `tests/sim_hash_trace.gd`: with `CS_TURNS_ON` 0 all 12 streams equal to main; with it on 1 of 12 moves
+(west_town: buccaneers at a house corner take turns). determinism_test PASS. Balance (16 seeds, measured only):
+open_town attackers 83 -> 83 %, every town as main; west_walls pooled 50 -> 51 % (walls 0 / 1 / 2 65 / 41 / 43 -> 66 /
+41 / 45), seven cells beyond their interval both ways (Havana walls 0 and 1 and pooled up, Veracruz walls 1 up, Puerto
+Principe walls 1 and pooled up, St Augustine walls 0 down): the corner defenders' fire doubles at a tall corner, but
+which side holds the corners in a town battle the measure does not say. Campaign pins MATCH. Cost within noise:
+bench_4000_city 5.54 -> 5.53 ms a tick (worst 15.6 -> 15.8), bench_4000_polis 8.68 -> 8.63 (24.1 -> 24.6).
+
+**Open, for later pieces:**
+- *The far faces:* at the West corner 4 of 12 men stand on the house's far faces; a covered walk to the corner is
+  longer than 14 m or crosses the open at the street's mouth, so they never rotate and never fire.
+- *The step round the corner* is uncovered (`XCH_STEP` lets the walk's first and last 2 m be open): 50 man-seconds in
+  10 minutes at the West corner, no man hit on the way in the probe.
+- *The stacking* (`CS_STACK_ON`, piece 5) with this rotation: not measured; the stacked lee men are now the pool.
+- *A man come up waits for his look:* the new man fires a median 2.9 s after the exchange (walk 2.1 s); worst 23.5 s
+  (a man come up to a spot with no line).
+- *Polis with flat fire:* men stepping round each other at neighbouring spots (585 man-ticks more than 1 m off their
+  line, covered); its enemy lost 12 -> 6 in 10 minutes while the unit shot more (4 balls landed on it against 17):
+  the probe's sampling, not traced.
+
 ### A man's way back to his unit (as built, 2026-11-21)
 
 The owner: "The soldier that gets pushed out of place by a house or narrow street to the point of not being able to
