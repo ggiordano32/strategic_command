@@ -118,7 +118,7 @@ static var water_high := true
 ## The map style (2026-10-14): "table" (miniature diorama: posterised hillshade bands with ink contours, a brighter
 ## palette, clean banded sea, a softer owner wash with a stronger border; table_land.gdshader, table_frame.gd)
 ## or "relief" (the hillshaded relief of 2026-10-10). A view preference in user://settings.cfg [map] style =
-## auto | table | relief (auto: table for the West pack, relief for Rome); "--map-style=table|relief" overrides it.
+## auto | table | relief (auto: table for both packs since 2026-11-26; relief stays a choice in Settings); "--map-style=table|relief" overrides it.
 const TABLE_LAND_SHADER := preload("res://game/campaign/table_land.gdshader")
 const MapLook := preload("res://game/campaign/map_look.gd")
 const TABLE_TINT := 0.15      # the owner wash over the land in the table style
@@ -706,12 +706,11 @@ static func load_view_pref() -> void:
 
 
 ## Switch the view (saved) and redraw the map.
-## True when the map-table style is in force (the pack's default under "auto").
+## True when the map-table style is in force ("auto" is the table style for every pack: Rome opened in relief
+## until 2026-11-26).
 static func table_on() -> bool:
 	load_view_pref()
-	if style_pref == "auto":
-		return CData.pack == "west"
-	return style_pref == "table"
+	return style_pref != "relief"
 
 
 ## True when the sea lanes are drawn as rhumb lines (the table style's Terrain view).

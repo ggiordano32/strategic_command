@@ -391,30 +391,46 @@ func rows() -> Array:
 			_land(ci, sz)
 			MapView.draw_route(ci, _l(sz), _r(sz), 1.0)])
 	if CData.ships_on():
-		out.append(["Fleet: ships in its colour, the count on its pennant; a dot: troops aboard", func(ci: Control, sz: Vector2):
-			ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
-			var c := sz * 0.5
-			var k := sz.y * 0.4
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.05, -0.95) * k, c + Vector2(0.7, 0.05) * k, c + Vector2(0.05, 0.05) * k]), Color(0.96, 0.94, 0.86))
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-1, 0.15) * k, c + Vector2(1, 0.15) * k, c + Vector2(0.62, 0.62) * k, c + Vector2(-0.7, 0.62) * k]), oc)])
+		if CData.pack == "rome":
+			# Rome's navy is oared galleys (the atlas's lembos / trireme / quinquereme, the corbita a merchantman).
+			out.append(["Fleet: oared galleys in its colour, the ship count on a roundel; a dot: troops aboard", func(ci: Control, sz: Vector2):
+				ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
+				_galley(ci, sz * 0.5, sz.y * 0.4, oc, false)
+				ci.draw_circle(sz * 0.5 + Vector2(-0.35, 0.38) * sz.y * 0.4, 3.2, Color(1, 0.95, 0.75))])
+		else:
+			out.append(["Fleet: ships in its colour, the count on its pennant; a dot: troops aboard", func(ci: Control, sz: Vector2):
+				ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
+				var c := sz * 0.5
+				var k := sz.y * 0.4
+				ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.05, -0.95) * k, c + Vector2(0.7, 0.05) * k, c + Vector2(0.05, 0.05) * k]), Color(0.96, 0.94, 0.86))
+				ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-1, 0.15) * k, c + Vector2(1, 0.15) * k, c + Vector2(0.62, 0.62) * k, c + Vector2(-0.7, 0.62) * k]), oc)])
 		out.append(["Port: an anchor beside the town; ships dock and are built here", func(ci: Control, sz: Vector2):
 			ci.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.3, 0.36, 0.26))
 			Overlay.draw_harbour_mark(ci, sz * 0.5, 1.4)])
-		out.append(["Docked fleet: at the quay of a port city, sails furled; no storm or enemy fleet reaches it, the yard repairs it (Cast off to sail)", func(ci: Control, sz: Vector2):
-			ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
-			var dc := sz * 0.5
-			var dk := sz.y * 0.4
-			ci.draw_colored_polygon(PackedVector2Array([dc + Vector2(-1, 0.15) * dk, dc + Vector2(1, 0.15) * dk, dc + Vector2(0.62, 0.62) * dk, dc + Vector2(-0.7, 0.62) * dk]), oc)
-			ci.draw_line(dc + Vector2(0.0, 0.15) * dk, dc + Vector2(0.0, -0.8) * dk, Color(0.96, 0.94, 0.86), 2.0)
-			ci.draw_line(dc + Vector2(-0.8, 0.5) * dk, dc + Vector2(-1.2, 0.2) * dk, Color(0.35, 0.26, 0.15), 2.0)])
+		if CData.pack == "rome":
+			out.append(["Docked fleet: in the harbour of a port city, oars shipped and sail furled; no enemy fleet reaches it, the yard repairs it (Cast off to sail)", func(ci: Control, sz: Vector2):
+				ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
+				_galley(ci, sz * 0.5, sz.y * 0.4, oc, true)
+				var dc := sz * 0.5
+				var dk := sz.y * 0.4
+				ci.draw_line(dc + Vector2(-0.8, 0.5) * dk, dc + Vector2(-1.2, 0.2) * dk, Color(0.35, 0.26, 0.15), 2.0)])
+		else:
+			out.append(["Docked fleet: at the quay of a port city, sails furled; no storm or enemy fleet reaches it, the yard repairs it (Cast off to sail)", func(ci: Control, sz: Vector2):
+				ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
+				var dc := sz * 0.5
+				var dk := sz.y * 0.4
+				ci.draw_colored_polygon(PackedVector2Array([dc + Vector2(-1, 0.15) * dk, dc + Vector2(1, 0.15) * dk, dc + Vector2(0.62, 0.62) * dk, dc + Vector2(-0.7, 0.62) * dk]), oc)
+				ci.draw_line(dc + Vector2(0.0, 0.15) * dk, dc + Vector2(0.0, -0.8) * dk, Color(0.96, 0.94, 0.86), 2.0)
+				ci.draw_line(dc + Vector2(-0.8, 0.5) * dk, dc + Vector2(-1.2, 0.2) * dk, Color(0.35, 0.26, 0.15), 2.0)])
 		out.append(["Blockaded port: an enemy fleet on its approach takes its sea trade", func(ci: Control, sz: Vector2):
 			ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
 			Overlay.draw_blockade(ci, sz * 0.5, sz.y * 0.4, Color(0.78, 0.25, 0.18), 0.8)])
-		out.append(["The flota: treasure galleons bound for Spain (gold mark, dashed course)", func(ci: Control, sz: Vector2):
-			ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
-			ci.draw_dashed_line(Vector2(6, sz.y * 0.5), Vector2(sz.x - 6, sz.y * 0.5), Color(1.0, 0.82, 0.3, 0.85), 2.0, 8.0)
-			Overlay.draw_treasure(ci, sz * 0.5, 1.0)])
-		if CData.ship_const("STORM_BOX", null) != null:
+		if not (CData.ship_const("FLOTA_PARTS", []) as Array).is_empty():   # (Rome has no flota)
+			out.append(["The flota: treasure galleons bound for Spain (gold mark, dashed course)", func(ci: Control, sz: Vector2):
+				ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
+				ci.draw_dashed_line(Vector2(6, sz.y * 0.5), Vector2(sz.x - 6, sz.y * 0.5), Color(1.0, 0.82, 0.3, 0.85), 2.0, 8.0)
+				Overlay.draw_treasure(ci, sz * 0.5, 1.0)])
+		if (CData.ship_const("STORM_BOX", []) as Array).size() == 4:   # (Rome: an empty box, no storms)
 			out.append(["Hurricane (summer turns): grey swirl; orange cone: where it may sweep next turn", func(ci: Control, sz: Vector2):
 				ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
 				var a := Vector2(sz.y * 0.5, sz.y * 0.5)
@@ -480,6 +496,27 @@ static func _shore(ci: Control, sz: Vector2) -> void:
 	ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
 	ci.draw_rect(Rect2(0, sz.y * 0.5, sz.x, sz.y * 0.5), MapView.LAND.darkened(0.3))
 	ci.draw_line(Vector2(0, sz.y * 0.5), Vector2(sz.x, sz.y * 0.5), MapView.COAST, 1.6)
+
+
+## A galley in the Key (Rome's fleets): a low hull in the owner's colour with a bronze ram, two banks of oars (shipped
+## in port: short) and one mast whose sail is furled when docked.
+static func _galley(ci: Control, c: Vector2, k: float, col: Color, docked: bool) -> void:
+	var hull := PackedVector2Array([c + Vector2(-1.15, 0.12) * k, c + Vector2(0.95, 0.12) * k, c + Vector2(1.3, 0.3) * k,
+		c + Vector2(0.8, 0.6) * k, c + Vector2(-0.9, 0.6) * k])
+	ci.draw_colored_polygon(hull, col)
+	var ol := hull.duplicate()
+	ol.append(hull[0])
+	ci.draw_polyline(ol, Color(0.13, 0.08, 0.04), 1.4, false)
+	ci.draw_line(c + Vector2(1.3, 0.38) * k, c + Vector2(1.55, 0.42) * k, Color(0.72, 0.5, 0.2), 2.4, true)   # the ram
+	var reach := 0.25 if docked else 0.62
+	for i in 5:
+		var x := (-0.8 + 0.4 * float(i)) * k
+		ci.draw_line(c + Vector2(x, 0.45 * k), c + Vector2(x - 0.18 * k, (0.45 + reach) * k), Color(0.35, 0.26, 0.15), 1.2, false)
+	ci.draw_line(c + Vector2(0.0, 0.12) * k, c + Vector2(0.0, -0.85) * k, Color(0.13, 0.08, 0.04), 1.6, false)
+	var sail := PackedVector2Array([c + Vector2(-0.45, -0.8) * k, c + Vector2(0.45, -0.8) * k, c + Vector2(0.45, -0.1) * k, c + Vector2(-0.45, -0.1) * k])
+	if docked:
+		sail = PackedVector2Array([c + Vector2(-0.45, -0.8) * k, c + Vector2(0.45, -0.8) * k, c + Vector2(0.45, -0.62) * k, c + Vector2(-0.45, -0.62) * k])
+	ci.draw_colored_polygon(sail, Color(0.96, 0.94, 0.86))
 
 
 static func _l(sz: Vector2) -> Vector2:

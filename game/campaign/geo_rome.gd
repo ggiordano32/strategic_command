@@ -762,12 +762,18 @@ const PHANTOMS := [
 	[2.0, 34.4, 1], [6.5, 34.2, 1], [-3.0, 34.0, 1], [-5.5, 33.6, 1], [9.0, 33.6, 1],
 ]
 
-## The chart sea's open-ocean zones (view only; 2026-10-27): polygons in [lon, lat] the Terrain view's water goes to
-## the drawn-chart tone over, feathered over 150 map px. The Atlantic strip west of Iberia and the Libyan sea are too
-## narrow to keep 150 px of blue off every coast, so only the Bay of Biscay corner and a small patch off Morocco.
+## The chart sea's open-ocean zones (view only; 2026-10-27, redrawn 2026-11-26): polygons in [lon, lat] the Terrain
+## view's water goes to the drawn-chart tone over, feathered over 150 map px (half way at the polygon's edge, nothing
+## 75 px outside it). The Mediterranean is enclosed and stays blue; the zones are the sea that meets the frame: the
+## Atlantic west of Iberia, up to the Bay of Biscay and its north edge (the edge runs about 55 to 100 px off the
+## coast, so the shore keeps its blue and the frame is chart), and the Libyan sea along the south edge. They run
+## past the map's rim (lon -14, lat 32, lon 26.5) so the fade is complete at the frame.
 const CHART := [
-	[[-11.0, 48.0], [-11.0, 44.8], [-9.0, 45.4], [-6.6, 45.9], [-6.0, 46.6], [-6.0, 48.0]],   # the Bay of Biscay corner
-	[[-11.0, 35.6], [-10.2, 35.3], [-10.0, 34.4], [-10.5, 33.7], [-11.0, 33.7]],   # the Atlantic off Morocco
+	[[-14.0, 48.0], [-14.0, 32.0], [-9.2, 32.0], [-9.2, 33.0], [-9.3, 33.6], [-9.0, 34.5], [-8.5, 35.3], [-9.0, 36.0], [-9.9, 37.0],
+	[-10.2, 37.5], [-10.2, 39.0], [-10.1, 41.0], [-10.2, 42.5], [-10.2, 43.0], [-10.0, 43.5], [-9.5, 44.5], [-8.0, 45.6], [-5.0, 46.0],
+	[-3.5, 46.5], [-3.5, 48.0]],   # the Atlantic west of Iberia and the Bay of Biscay
+	[[13.0, 32.0], [13.0, 33.6], [14.2, 34.3], [16.0, 34.8], [18.0, 35.2], [20.0, 34.9], [21.5, 34.4], [22.7, 33.9], [24.5, 33.9],
+	[26.5, 33.9], [26.5, 32.0]],   # the Libyan sea along the south edge
 ]
 
 ## Rivers (roads, rivers and hills, 2026-10-09; static, rules read the
