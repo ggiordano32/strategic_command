@@ -67,6 +67,20 @@ static var _nbcw := PackedInt32Array()
 const WATER_STEP := 20   # the ridge cost (2026-10-27; was 10): wading is a last resort, a land path of flat/hill/woods is preferred
 static var _camp: Array[int] = []
 
+## The cell size (stage 1 of halving the cells, 2026-11-26; docs/design/campaign_rules.md "The cell size and what
+## scales with it"). Every rule keeps its MAP distance: a quantity written in cells of the old size (OLD_CELL_PX map
+## px) is m(n) = n * s() cells of this grid, an area in old cells m2(n) = n * s() * s(); the movement points a turn
+## scale by s() and the per-cell step costs stay. s() is 1 while the grids are 20 px a cell.
+const OLD_CELL_PX := 20
+static var _s := 1
+## Search heaps pack value * PACK + cell (ordered by value, then cell index) and the lane route cache keys a * PACK +
+## b: 20 bits hold a grid of up to 1,048,575 cells (West at 10 px a cell: 88,736). The largest packed value is a
+## search's g + h (under 2^34 even for a path that winds through every cell of that grid: _shortest's length * 4096)
+## times PACK: under 2^54, far inside 63 bits.
+const PACK_BITS := 20
+const PACK := 1 << PACK_BITS
+const PACK_MASK := PACK - 1
+
 
 static func _static_init() -> void:
 	pack_reset()
@@ -79,6 +93,13 @@ static func pack_reset() -> void:
 	_gw = int(d["W"])
 	_gh = int(d["H"])
 	_cpx = int(d["CELL_PX"])
+	if _cpx <= 0 or OLD_CELL_PX % _cpx != 0:
+		push_error("CGrid: CELL_PX %d does not divide %d; the rules take the scale as 1" % [_cpx, OLD_CELL_PX])
+		_s = 1
+	else:
+		_s = OLD_CELL_PX / _cpx
+	if _gw * _gh >= PACK:
+		push_error("CGrid: %d x %d cells do not fit the search packing (%d)" % [_gw, _gh, PACK])
 	_site = d["SITE"]
 	_port = d["PORT"]
 	_camp = d["CAMP"]
@@ -254,6 +275,27 @@ static func cell_px() -> int:
 	return _cpx
 
 
+## The scale: old cells (OLD_CELL_PX map px) per cell of this grid's side (1 today, 2 at 10 px a cell).
+static func s() -> int:
+	return _s
+
+
+## n old cells of map distance (a radius, a range, movement points) in this grid's cells.
+static func m(n: int) -> int:
+	return n * _s
+
+
+## An area of n old cells (a cell-count cap, a search's node cap) in this grid's cells.
+static func m2(n: int) -> int:
+	return n * _s * _s
+
+
+## The cell at old-cell coordinates (ox, oy) (a coordinate written for 20 px cells: data, scenarios, tests): the
+## corner cell (ox * s, oy * s) of the s x s block that the old cell covers (-1 outside the grid).
+static func at_old(ox: int, oy: int) -> int:
+	return at(ox * _s, oy * _s)
+
+
 static func cx(c: int) -> int:
 	return c % _gw
 
@@ -405,8 +447,56 @@ static func disc(c: int, rad: int) -> PackedInt32Array:
 			var j := at(x0 + dx, y0 + dy)
 			if j >= 0:
 				out.append(j)
-	out.sort()
+	return out  # (rows top to bottom, each left to right: already in index order)
+
+
+## A radius in OLD cells (the rules' radii: zones of control, support, a fleet's zone): the same map circle at any
+## scale (dx^2 + dy^2 <= s^2 (rad^2 + rad); with s = 1 exactly within() and disc()). Scaling the radius instead
+## (within(a, b, rad * s)) gives s^2 rad^2 + s rad, a smaller circle (radius 2: 20 against 24 at s = 2).
+static func within_m(a: int, b: int, rad: int) -> bool:
+	return d2(a, b) <= (rad * rad + rad) * _s * _s
+
+
+static func disc_m(c: int, rad: int) -> PackedInt32Array:
+	if _s == 1:
+		return disc(c, rad)
+	var out := PackedInt32Array()
+	var x0 := c % _gw
+	var y0 := c / _gw
+	var r := rad * _s
+	var lim := (rad * rad + rad) * _s * _s
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			if dx * dx + dy * dy > lim:
+				continue
+			var j := at(x0 + dx, y0 + dy)
+			if j >= 0:
+				out.append(j)
 	return out
+
+
+## The ring and contact distance (one old cell of map distance, Chebyshev): b is on a's ring, beside it, "together"
+## with it (cheb(a, b) <= s(); with s = 1 the eight neighbours and the cell itself).
+static func near(a: int, b: int) -> bool:
+	return cheb(a, b) <= _s
+
+
+## The cells within Chebyshev radius rad of c (this grid's cells; index order): the ring as a square. ring_cells(c)
+## is square(c, s()); with s = 1 the same cells as disc(c, 1).
+static func square(c: int, rad: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var x0 := c % _gw
+	var y0 := c / _gw
+	for dy in range(-rad, rad + 1):
+		for dx in range(-rad, rad + 1):
+			var j := at(x0 + dx, y0 + dy)
+			if j >= 0:
+				out.append(j)
+	return out
+
+
+static func ring_cells(c: int) -> PackedInt32Array:
+	return square(c, _s)
 
 
 ## Octile distance in tenths of a straight step (10 straight, 14 diagonal).
@@ -524,7 +614,9 @@ static func step_cost_w(a: int, b: int) -> int:
 ## left there]} or {} (no path within max_turns or max_nodes expansions).
 static func find_path(start: int, goal: int, full: int, mp: int, block: PackedByteArray,
 		zone: PackedInt32Array = PackedInt32Array(), adjacent: bool = false, max_turns: int = 12,
-		max_nodes: int = 6000, water: bool = false) -> Dictionary:
+		max_nodes: int = -1, water: bool = false) -> Dictionary:
+	if max_nodes < 0:
+		max_nodes = m2(6000)  # (a node cap is an area of old cells: callers pass theirs through m2())
 	var res := _find_cheapest(start, goal, full, mp, block, zone, adjacent, max_turns, max_nodes, water)
 	if water or not detour_rule or res.is_empty() or (res["path"] as Array).size() < 3:
 		return res
@@ -540,7 +632,7 @@ static func _find_cheapest(start: int, goal: int, full: int, mp: int, block: Pac
 		water = not _nbw.is_empty()
 	if start < 0 or goal < 0 or full <= 0:
 		return {}
-	if (adjacent and cheb(start, goal) <= 1) or (not adjacent and start == goal):
+	if (adjacent and near(start, goal)) or (not adjacent and start == goal):
 		return {"path": [], "t": [], "m": []}
 	var n := _n
 	var w := _gw
@@ -563,20 +655,20 @@ static func _find_cheapest(start: int, goal: int, full: int, mp: int, block: Pac
 	g[start] = full - m0
 	var heap: Array[int] = []
 	hv[start] = _h(start, gx, gy, w)
-	_push(heap, (g[start] + hv[start]) * 65536 + start)
+	_push(heap, (g[start] + hv[start]) * PACK + start)
 	var found := -1
 	var nodes := 0
 	var cap := max_turns * full + full
 	while not heap.is_empty():
 		var top := _pop(heap)
-		var u := top & 65535
+		var u := top & PACK_MASK
 		var gu := g[u]
-		if top >> 16 != gu + hv[u]:
+		if top >> PACK_BITS != gu + hv[u]:
 			continue  # stale entry
 		var ux := u % w
 		var uy := u / w
 		if adjacent:
-			if absi(ux - gx) <= 1 and absi(uy - gy) <= 1:
+			if absi(ux - gx) <= _s and absi(uy - gy) <= _s:
 				found = u
 				break
 		elif u == goal:
@@ -606,7 +698,7 @@ static func _find_cheapest(start: int, goal: int, full: int, mp: int, block: Pac
 				prev[v] = u
 				if hv[v] < 0:
 					hv[v] = _h(v, gx, gy, w)
-				_push(heap, (ng + hv[v]) * 65536 + v)
+				_push(heap, (ng + hv[v]) * PACK + v)
 		if _links.has(u):
 			for ln in _links[u]:
 				var v2 := int(ln[0])
@@ -618,7 +710,7 @@ static func _find_cheapest(start: int, goal: int, full: int, mp: int, block: Pac
 					prev[v2] = u
 					if hv[v2] < 0:
 						hv[v2] = _h(v2, gx, gy, w)
-					_push(heap, (ng2 + hv[v2]) * 65536 + v2)
+					_push(heap, (ng2 + hv[v2]) * PACK + v2)
 	last_nodes = nodes
 	if found < 0:
 		return {}
@@ -670,7 +762,7 @@ static func _limit_detour(res: Dictionary, start: int, goal: int, full: int, mp:
 			return res  # a sea link: not a walk
 		prev = int(c)
 	var plen := _path_len(start, path)
-	var lb := octile(start, goal) - (14 if adjacent else 0)
+	var lb := octile(start, goal) - (14 * _s if adjacent else 0)
 	if plen * 100 <= maxi(lb, 0) * (100 + DETOUR_PCT):
 		return res  # within the bound of any direct path
 	var direct := _shortest(start, goal, block, zone, adjacent, max_nodes * 2)
@@ -731,18 +823,18 @@ static func _shortest(start: int, goal: int, block: PackedByteArray, zone: Packe
 	var gy := goal / w
 	g[start] = 0
 	var heap: Array[int] = []
-	_push(heap, octile(start, goal) * 4096 * 65536 + start)
+	_push(heap, octile(start, goal) * 4096 * PACK + start)
 	var found := -1
 	var nodes := 0
 	while not heap.is_empty():
 		var top := _pop(heap)
-		var u := top & 65535
+		var u := top & PACK_MASK
 		var gu := g[u]
 		var hu := octile(u, goal) * 4096
-		if top >> 16 != gu + hu:
+		if top >> PACK_BITS != gu + hu:
 			continue
 		if adjacent:
-			if absi(u % w - gx) <= 1 and absi(u / w - gy) <= 1:
+			if absi(u % w - gx) <= _s and absi(u / w - gy) <= _s:
 				found = u
 				break
 		elif u == goal:
@@ -762,7 +854,7 @@ static func _shortest(start: int, goal: int, block: PackedByteArray, zone: Packe
 			if ng < g[v]:
 				g[v] = ng
 				prev[v] = u
-				_push(heap, (ng + octile(v, goal) * 4096) * 65536 + v)
+				_push(heap, (ng + octile(v, goal) * 4096) * PACK + v)
 	if found < 0:
 		return []
 	var path: Array = []
@@ -811,13 +903,13 @@ static func reach(start: int, full: int, mp: int, block: PackedByteArray, max_t:
 	var has_block := block.size() == _n
 	var has_stop := stop.size() == _n
 	g[start] = full - clampi(mp, 0, full)
-	var heap: Array[int] = [g[start] * 65536 + start]
+	var heap: Array[int] = [g[start] * PACK + start]
 	var cap := (max_t + 1) * full
 	while not heap.is_empty():
 		var top := _pop(heap)
-		var u := top & 65535
+		var u := top & PACK_MASK
 		var gu := g[u]
-		if top >> 16 != gu:
+		if top >> PACK_BITS != gu:
 			continue
 		var t := gu / full
 		var left := full - (gu - t * full)
@@ -835,7 +927,7 @@ static func reach(start: int, full: int, mp: int, block: PackedByteArray, max_t:
 			var ng := gu + c if left >= c else (t + 1) * full + c
 			if ng <= cap and ng < g[v]:
 				g[v] = ng
-				_push(heap, ng * 65536 + v)
+				_push(heap, ng * PACK + v)
 		if _links.has(u):
 			for ln in _links[u]:
 				var v2 := int(ln[0])
@@ -844,7 +936,7 @@ static func reach(start: int, full: int, mp: int, block: PackedByteArray, max_t:
 				var ng2 := t * full + full if left == full else (t + 1) * full + full
 				if ng2 <= cap and ng2 < g[v2]:
 					g[v2] = ng2
-					_push(heap, ng2 * 65536 + v2)
+					_push(heap, ng2 * PACK + v2)
 	return out
 
 
@@ -855,7 +947,7 @@ static func reach(start: int, full: int, mp: int, block: PackedByteArray, max_t:
 ## CFleet.ensure enables; without them the land field), memoised apart.
 static func field(src: int, sea: int, water: bool = false) -> PackedInt32Array:
 	ensure()
-	var key := src * 4096 + sea
+	var key := src * PACK + sea
 	var nb := _nb
 	var nbc := _nbc
 	if water:

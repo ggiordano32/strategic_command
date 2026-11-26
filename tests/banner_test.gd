@@ -72,7 +72,7 @@ func _state_for(r: int, nb: int) -> Dictionary:
 	for i in 3:
 		_army(st, fo, site, proto)
 	var ring: Array = []
-	for d in CGrid.disc(site, 1):
+	for d in CGrid.ring_cells(site):
 		if d != site and CGrid.region(d) >= 0:
 			ring.append(d)
 	var made := 0
@@ -177,7 +177,7 @@ func _check(r: int, z: float, nb: int, st: Dictionary) -> void:
 			# a besieger: on the ring of the besieged town, or pushed out along up to three outer rings
 			var d := rc.get_center().distance_to(site)
 			# (2026-11-26: the nudge is in map px at the banner's size at REF_ZOOM, so its reach is a map distance)
-			var reach_map := float(CGrid.cell_px()) * 1.1 + (6.0 + 3.0 * (Overlay.ARMY_H * 0.9 + 2.0) + Overlay.ARMY_W) / Overlay.REF_ZOOM
+			var reach_map := float(CGrid.cell_px() * CGrid.s()) * 1.1 + (6.0 + 3.0 * (Overlay.ARMY_H * 0.9 + 2.0) + Overlay.ARMY_W) / Overlay.REF_ZOOM
 			if d / z > reach_map or d < ring * 0.5:
 				fails += 1
 				print("FAIL ", tag, ": a besieger at ", d, " px from the town, ring ", ring)

@@ -2194,7 +2194,7 @@ func set_join(army: int, target: int, quiet: bool = false) -> bool:
 	if a.is_empty() or t.is_empty():
 		return false
 	merge_tap = -1
-	if CGrid.cheb(CState.cell(a), CState.cell(t)) <= 1 and CRules.merge_check(ps, f, army, target) == "":
+	if CGrid.cheb(CState.cell(a), CState.cell(t)) <= CGrid.m(1) and CRules.merge_check(ps, f, army, target) == "":
 		if add_order({"t": "merge", "army": army, "into": target}) == "":
 			_t("campaign_input", {"what": "merge"})
 			if not quiet:
@@ -2338,7 +2338,7 @@ func _merge_tap_at(id: int) -> void:
 	elif why != "":
 		show_toast("Cannot merge into that army now: %s." % why, [sel_it])
 	else:
-		var near := CGrid.cheb(CState.cell(sa), CState.cell(t)) <= 1
+		var near := CGrid.cheb(CState.cell(sa), CState.cell(t)) <= CGrid.m(1)
 		show_toast("Merge into army (%d units)%s. Tap it again, or Merge." % [CState.unit_count(t),
 			": they stand together, at once" if near else ": the army marches to it and merges on arrival"],
 			[["Merge", func(): _merge_tap_at(other)], sel_it])
@@ -2440,7 +2440,7 @@ func _refresh_map6() -> void:
 			if not FogView.army_seen(st, e):
 				continue   # (fog: no zone round an army out of sight)
 			var zr := CRules.zone_r(ps, e)
-			zones.append([MapOverlay.cell_point(CState.cell(e)), (sqrt(float(zr * zr + zr)) + 0.5) * px])
+			zones.append([MapOverlay.cell_point(CState.cell(e)), (sqrt(float(zr * zr + zr)) * CGrid.s() + 0.5) * px])
 		var lk := CRules.links_of(ps, sa, rt6)
 		ZProf.add("m6_zones_links", t_zl)
 		for id in lk["support"]:
@@ -2489,7 +2489,7 @@ func _refresh_map6() -> void:
 			var px2 := float(CGrid.cell_px())
 			for e in CFleet.fleets(ps):
 				if CState.at_war(ps, int(sfl["f"]), int(e["f"])) and FogView.fleet_seen(st, e):
-					zones.append([MapOverlay.cell_point(CFleet.cell(e)), (sqrt(float(CFleet.FLEET_ZONE * CFleet.FLEET_ZONE + CFleet.FLEET_ZONE)) + 0.5) * px2])
+					zones.append([MapOverlay.cell_point(CFleet.cell(e)), (sqrt(float(CFleet.FLEET_ZONE * CFleet.FLEET_ZONE + CFleet.FLEET_ZONE)) * CGrid.s() + 0.5) * px2])
 	var lfl := CFleet.fleet(ps, sel_fleet) if CFleet.on(ps) and sel_fleet >= 0 else {}
 	var land_changed := overlay.set_landing(ps, f, lfl, CState.army(ps, sel_army) if sel_army >= 0 else {})
 	ZProf.add("m6_fleets", t_fl)
@@ -2554,7 +2554,7 @@ func merge_why(sa: Dictionary, id: int) -> String:
 	if sa.is_empty() or t.is_empty():
 		return "no such army"
 	var why := CRules.join_check(ps, sa, id)
-	if why == "" and CGrid.cheb(CState.cell(sa), CState.cell(t)) <= 1:
+	if why == "" and CGrid.cheb(CState.cell(sa), CState.cell(t)) <= CGrid.m(1):
 		why = CRules.merge_check(ps, f, int(sa["id"]), id)
 	elif why == "":
 		why = CRules._can_move6(ps, sa, CState.cell(t), -1, CData.MODE_SIEGE, true, id)
@@ -2578,9 +2578,9 @@ func _merge_marks(sa: Dictionary, rt6: PackedInt32Array) -> Array:
 		var ef := int(e["f"])
 		var ec := CState.cell(e)
 		if ef == f:
-			var near := CGrid.cheb(c0, ec) <= 1
+			var near := CGrid.cheb(c0, ec) <= CGrid.m(1)
 			if not near and rt6.size() == CGrid.count():
-				for k in CGrid.disc(ec, 1):
+				for k in CGrid.ring_cells(ec):
 					if rt6[k] == 0:
 						near = true
 						break

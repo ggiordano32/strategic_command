@@ -545,7 +545,7 @@ func siege_ring_radius(r: int) -> float:
 	var m := mk()
 	var sr := _site_rad(r) + (6.0 + 1.2 * CState.walls(state, r)) * m
 	if grid:
-		sr = maxf(sr, CGrid.cell_px() * 1.1 * zoom)
+		sr = maxf(sr, CGrid.cell_px() * CGrid.s() * 1.1 * zoom)  # (the ring: CGrid.near, one old cell)
 	return sr
 
 
@@ -578,7 +578,7 @@ func _tent_rects() -> Array:
 		if not FogView.region_seen(r):
 			continue
 		var p := site_point(r)
-		var rr := CGrid.cell_px() * 1.1 + 6.0 / REF_ZOOM
+		var rr := CGrid.cell_px() * CGrid.s() * 1.1 + 6.0 / REF_ZOOM
 		for k in 5:
 			var a := PI + PI * (k + 0.5) / 5
 			var c := p + Vector2(cos(a), sin(a)) * rr
@@ -691,7 +691,7 @@ func settlement_at(p: Vector2) -> int:
 		if d > 16.0 and grid:
 			var cpx := CGrid.cell_px() * zoom
 			var c := cell_of_point(xform.affine_inverse() * p)
-			if c >= 0 and c != CGrid.site(r) and CGrid.cheb(c, CGrid.site(r)) == 1 \
+			if c >= 0 and c != CGrid.site(r) and CGrid.cheb(c, CGrid.site(r)) <= CGrid.m(1) \
 					and to_screen(cell_point(c)).distance_to(p) <= cpx * 0.3:
 				continue
 		return r
@@ -1926,7 +1926,7 @@ func _flota_course(fpos: Dictionary) -> void:
 	if _home_leg.is_empty() and meet >= 0:
 		var probe := {"id": -1, "f": 0, "x": CGrid.cx(meet), "y": CGrid.cy(meet), "ships": [{"t": "galleon", "h": 100, "c": 100}],
 			"carry": [], "moved": 0}
-		var p := CFleet.find_path(probe, ex, PackedByteArray(), false, 30, 40000)
+		var p := CFleet.find_path(probe, ex, PackedByteArray(), false, 30, CGrid.m2(40000))
 		_home_leg = [cell_point(meet)]
 		for c in p.get("path", []):
 			_home_leg.append(cell_point(int(c)))

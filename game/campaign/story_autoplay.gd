@@ -158,7 +158,7 @@ static func orders(st: Dictionary, f: int) -> Array:
 		gold -= int(CData.ship_row(ship)["cost"])
 	var men := 0
 	for a in st["armies"]:
-		if int(a["f"]) == f and CGrid.cheb(CState.cell(a), CGrid.site(hr)) <= 1:
+		if int(a["f"]) == f and CGrid.cheb(CState.cell(a), CGrid.site(hr)) <= CGrid.m(1):
 			men += CState.unit_count(a)
 	var rc: GDScript = load("res://campaign/crules.gd")
 	if men < 8 and gold >= 350 and str(rc.call("recruit_check", st, f, hr, "buccaneers")) == "":

@@ -1,0 +1,698 @@
+{
+ "pack": "west",
+ "cell_px": 20,
+ "army_full": 200,
+ "pairs": [
+  {
+   "k": "tampico-tamaulipas",
+   "t": 0,
+   "px": 228
+  },
+  {
+   "k": "tampico-veracruz",
+   "t": 0,
+   "px": 364
+  },
+  {
+   "k": "veracruz-orizaba",
+   "t": 0,
+   "px": 116
+  },
+  {
+   "k": "veracruz-tabasco",
+   "t": 0,
+   "px": 368
+  },
+  {
+   "k": "tabasco-campeche",
+   "t": 0,
+   "px": 324
+  },
+  {
+   "k": "tabasco-tayasal",
+   "t": 0,
+   "px": 360
+  },
+  {
+   "k": "campeche-merida",
+   "t": 0,
+   "px": 152
+  },
+  {
+   "k": "campeche-tayasal",
+   "t": 0,
+   "px": 368
+  },
+  {
+   "k": "merida-valladolid",
+   "t": 0,
+   "px": 156
+  },
+  {
+   "k": "valladolid-belize",
+   "t": 1,
+   "px": 328
+  },
+  {
+   "k": "tayasal-belize",
+   "t": 0,
+   "px": 156
+  },
+  {
+   "k": "tayasal-trujillo",
+   "t": 1,
+   "px": 452
+  },
+  {
+   "k": "belize-trujillo",
+   "t": 1,
+   "px": 484
+  },
+  {
+   "k": "trujillo-comayagua",
+   "t": 0,
+   "px": 208
+  },
+  {
+   "k": "trujillo-cabo_gracias",
+   "t": 0,
+   "px": 292
+  },
+  {
+   "k": "comayagua-granada",
+   "t": 0,
+   "px": 296
+  },
+  {
+   "k": "cabo_gracias-bluefields",
+   "t": 0,
+   "px": 316
+  },
+  {
+   "k": "bluefields-granada",
+   "t": 0,
+   "px": 236
+  },
+  {
+   "k": "bluefields-talamanca",
+   "t": 0,
+   "px": 392
+  },
+  {
+   "k": "talamanca-veraguas",
+   "t": 0,
+   "px": 164
+  },
+  {
+   "k": "veraguas-portobelo",
+   "t": 0,
+   "px": 224
+  },
+  {
+   "k": "portobelo-darien",
+   "t": 0,
+   "px": 212
+  },
+  {
+   "k": "tamaulipas-karankawa",
+   "t": 1,
+   "px": 492
+  },
+  {
+   "k": "karankawa-atakapa",
+   "t": 1,
+   "px": 392
+  },
+  {
+   "k": "atakapa-new_orleans",
+   "t": 1,
+   "px": 364
+  },
+  {
+   "k": "atakapa-natchez",
+   "t": 1,
+   "px": 308
+  },
+  {
+   "k": "natchez-new_orleans",
+   "t": 0,
+   "px": 208
+  },
+  {
+   "k": "natchez-choctaw",
+   "t": 0,
+   "px": 240
+  },
+  {
+   "k": "choctaw-new_orleans",
+   "t": 0,
+   "px": 168
+  },
+  {
+   "k": "choctaw-pensacola",
+   "t": 0,
+   "px": 172
+  },
+  {
+   "k": "new_orleans-pensacola",
+   "t": 0,
+   "px": 292
+  },
+  {
+   "k": "pensacola-apalachee",
+   "t": 0,
+   "px": 280
+  },
+  {
+   "k": "apalachee-st_augustine",
+   "t": 0,
+   "px": 304
+  },
+  {
+   "k": "apalachee-calusa",
+   "t": 1,
+   "px": 584
+  },
+  {
+   "k": "st_augustine-calusa",
+   "t": 1,
+   "px": 308
+  },
+  {
+   "k": "cartagena-santa_marta",
+   "t": 0,
+   "px": 380
+  },
+  {
+   "k": "cartagena-mompox",
+   "t": 0,
+   "px": 184
+  },
+  {
+   "k": "santa_marta-mompox",
+   "t": 0,
+   "px": 224
+  },
+  {
+   "k": "santa_marta-maracaibo",
+   "t": 0,
+   "px": 264
+  },
+  {
+   "k": "mompox-maracaibo",
+   "t": 1,
+   "px": 368
+  },
+  {
+   "k": "maracaibo-coro",
+   "t": 0,
+   "px": 212
+  },
+  {
+   "k": "maracaibo-barquisimeto",
+   "t": 0,
+   "px": 244
+  },
+  {
+   "k": "coro-barquisimeto",
+   "t": 0,
+   "px": 184
+  },
+  {
+   "k": "coro-la_guaira",
+   "t": 0,
+   "px": 308
+  },
+  {
+   "k": "barquisimeto-la_guaira",
+   "t": 0,
+   "px": 260
+  },
+  {
+   "k": "barquisimeto-calabozo",
+   "t": 0,
+   "px": 228
+  },
+  {
+   "k": "calabozo-la_guaira",
+   "t": 0,
+   "px": 196
+  },
+  {
+   "k": "la_guaira-cumana",
+   "t": 0,
+   "px": 300
+  },
+  {
+   "k": "calabozo-cumana",
+   "t": 0,
+   "px": 364
+  },
+  {
+   "k": "havana-puerto_principe",
+   "t": 0,
+   "px": 472
+  },
+  {
+   "k": "puerto_principe-santiago_de_cuba",
+   "t": 0,
+   "px": 256
+  },
+  {
+   "k": "santo_domingo-santiago_caballeros",
+   "t": 0,
+   "px": 112
+  },
+  {
+   "k": "santiago_caballeros-port_de_paix",
+   "t": 0,
+   "px": 224
+  },
+  {
+   "k": "port_de_paix-leogane",
+   "t": 0,
+   "px": 156
+  },
+  {
+   "k": "leogane-santo_domingo",
+   "t": 0,
+   "px": 256
+  },
+  {
+   "k": "port_royal-sevilla_jamaica",
+   "t": 0,
+   "px": 48
+  },
+  {
+   "k": "san_juan-san_german",
+   "t": 0,
+   "px": 96
+  }
+ ],
+ "reach": [
+  {
+   "k": "army1",
+   "a": 56400
+  },
+  {
+   "k": "army2",
+   "a": 196800
+  },
+  {
+   "k": "army3",
+   "a": 74000
+  },
+  {
+   "k": "army100001",
+   "a": 94000
+  },
+  {
+   "k": "army100002",
+   "a": 40000
+  },
+  {
+   "k": "army200001",
+   "a": 8800
+  },
+  {
+   "k": "army200002",
+   "a": 8800
+  },
+  {
+   "k": "army300001",
+   "a": 52000
+  },
+  {
+   "k": "army300002",
+   "a": 122000
+  },
+  {
+   "k": "army400001",
+   "a": 4000
+  },
+  {
+   "k": "army400002",
+   "a": 85200
+  },
+  {
+   "k": "army500001",
+   "a": 38000
+  },
+  {
+   "k": "army500002",
+   "a": 107600
+  },
+  {
+   "k": "army600001",
+   "a": 108400
+  },
+  {
+   "k": "army600002",
+   "a": 108400
+  },
+  {
+   "k": "army700001",
+   "a": 99200
+  },
+  {
+   "k": "army700002",
+   "a": 146800
+  },
+  {
+   "k": "army700003",
+   "a": 104800
+  }
+ ],
+ "zoc": [
+  {
+   "k": "army1",
+   "a": 8400
+  },
+  {
+   "k": "army2",
+   "a": 8400
+  },
+  {
+   "k": "army3",
+   "a": 8400
+  },
+  {
+   "k": "army100001",
+   "a": 8400
+  },
+  {
+   "k": "army100002",
+   "a": 8400
+  },
+  {
+   "k": "army200001",
+   "a": 8400
+  },
+  {
+   "k": "army200002",
+   "a": 8400
+  },
+  {
+   "k": "army300001",
+   "a": 8400
+  },
+  {
+   "k": "army300002",
+   "a": 8400
+  },
+  {
+   "k": "army400001",
+   "a": 8400
+  },
+  {
+   "k": "army400002",
+   "a": 8400
+  },
+  {
+   "k": "army500001",
+   "a": 8400
+  },
+  {
+   "k": "army500002",
+   "a": 8400
+  },
+  {
+   "k": "army600001",
+   "a": 8400
+  },
+  {
+   "k": "army600002",
+   "a": 8400
+  },
+  {
+   "k": "army700001",
+   "a": 8400
+  },
+  {
+   "k": "army700002",
+   "a": 8400
+  },
+  {
+   "k": "army700003",
+   "a": 8400
+  }
+ ],
+ "sight": [
+  {
+   "k": "f0",
+   "a": 1049200
+  },
+  {
+   "k": "f1",
+   "a": 661200
+  },
+  {
+   "k": "f2",
+   "a": 580000
+  },
+  {
+   "k": "f3",
+   "a": 300400
+  },
+  {
+   "k": "f4",
+   "a": 268400
+  },
+  {
+   "k": "f5",
+   "a": 396400
+  },
+  {
+   "k": "f6",
+   "a": 380800
+  },
+  {
+   "k": "f7",
+   "a": 580000
+  }
+ ],
+ "fleet_speed": 240,
+ "lanes": [
+  {
+   "k": "lane0",
+   "px": 964,
+   "t": 1
+  },
+  {
+   "k": "lane1",
+   "px": 928,
+   "t": 1
+  },
+  {
+   "k": "lane2",
+   "px": 996,
+   "t": 1
+  },
+  {
+   "k": "lane3",
+   "px": 1576,
+   "t": 2
+  },
+  {
+   "k": "lane4",
+   "px": 1160,
+   "t": 1
+  },
+  {
+   "k": "lane5",
+   "px": 1272,
+   "t": 2
+  },
+  {
+   "k": "lane6",
+   "px": 252,
+   "t": 0
+  },
+  {
+   "k": "lane7",
+   "px": 1676,
+   "t": 3
+  },
+  {
+   "k": "lane8",
+   "px": 1460,
+   "t": 2
+  },
+  {
+   "k": "lane9",
+   "px": 464,
+   "t": 0
+  },
+  {
+   "k": "lane10",
+   "px": 632,
+   "t": 1
+  },
+  {
+   "k": "lane11",
+   "px": 1216,
+   "t": 2
+  },
+  {
+   "k": "lane12",
+   "px": 284,
+   "t": 0
+  },
+  {
+   "k": "lane13",
+   "px": 1236,
+   "t": 3
+  },
+  {
+   "k": "lane14",
+   "px": 416,
+   "t": 0
+  },
+  {
+   "k": "lane15",
+   "px": 428,
+   "t": 0
+  },
+  {
+   "k": "lane16",
+   "px": 864,
+   "t": 2
+  },
+  {
+   "k": "lane17",
+   "px": 516,
+   "t": 1
+  },
+  {
+   "k": "lane18",
+   "px": 476,
+   "t": 1
+  },
+  {
+   "k": "lane19",
+   "px": 1160,
+   "t": 2
+  },
+  {
+   "k": "lane20",
+   "px": 1004,
+   "t": 1
+  },
+  {
+   "k": "lane21",
+   "px": 248,
+   "t": 0
+  },
+  {
+   "k": "lane22",
+   "px": 668,
+   "t": 1
+  },
+  {
+   "k": "lane23",
+   "px": 408,
+   "t": 0
+  },
+  {
+   "k": "lane24",
+   "px": 348,
+   "t": 0
+  },
+  {
+   "k": "lane25",
+   "px": 384,
+   "t": 0
+  },
+  {
+   "k": "lane26",
+   "px": 340,
+   "t": 0
+  },
+  {
+   "k": "lane27",
+   "px": 1048,
+   "t": 1
+  },
+  {
+   "k": "lane28",
+   "px": 212,
+   "t": 0
+  },
+  {
+   "k": "lane29",
+   "px": 384,
+   "t": 0
+  },
+  {
+   "k": "lane30",
+   "px": 504,
+   "t": 1
+  },
+  {
+   "k": "lane31",
+   "px": 1000,
+   "t": 1
+  },
+  {
+   "k": "lane32",
+   "px": 364,
+   "t": 0
+  },
+  {
+   "k": "lane33",
+   "px": 344,
+   "t": 0
+  },
+  {
+   "k": "lane34",
+   "px": 484,
+   "t": 1
+  },
+  {
+   "k": "lane35",
+   "px": 192,
+   "t": 0
+  },
+  {
+   "k": "lane36",
+   "px": 1084,
+   "t": 2
+  },
+  {
+   "k": "lane37",
+   "px": 1364,
+   "t": 3
+  },
+  {
+   "k": "lane38",
+   "px": 1912,
+   "t": 3
+  },
+  {
+   "k": "lane39",
+   "px": 2024,
+   "t": 4
+  },
+  {
+   "k": "lane40",
+   "px": 1948,
+   "t": 4
+  },
+  {
+   "k": "lane41",
+   "px": 864,
+   "t": 2
+  },
+  {
+   "k": "lane42",
+   "px": 1048,
+   "t": 2
+  },
+  {
+   "k": "lane43",
+   "px": 2492,
+   "t": 7
+  }
+ ],
+ "ring": 20
+}

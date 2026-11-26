@@ -223,7 +223,7 @@ static func _merge(st: Dictionary, f: int) -> void:
 			var b: Dictionary = mine[j]
 			if CState.army_index(st, int(b["id"])) < 0 or int(b["busy"]) != 0:
 				continue
-			if CGrid.cheb(CState.cell(a), CState.cell(b)) > 1:
+			if CGrid.cheb(CState.cell(a), CState.cell(b)) > CGrid.m(1):
 				continue
 			if band and CRules.amphibious(st, a) != CRules.amphibious(st, b):
 				continue
@@ -1033,7 +1033,7 @@ static func _recruit_order(st: Dictionary, f: int, r: int, key: String, marching
 	var wet := band and UT.stat(UT.index_of(key), "amphib") != 0
 	var skipped := false
 	for a in st["armies"]:
-		if int(a["f"]) != f or int(a["busy"]) != 0 or CGrid.cheb(CState.cell(a), site) > 1:
+		if int(a["f"]) != f or int(a["busy"]) != 0 or CGrid.cheb(CState.cell(a), site) > CGrid.m(1):
 			continue
 		if band and CRules.amphibious(st, a) != wet:
 			skipped = true
@@ -2079,7 +2079,7 @@ static func _water_fields() -> Array:
 	if _sfw.is_empty():
 		CFleet.ensure()
 		for k in CData.region_count():
-			_sfw.append(CGrid.field(CGrid.site(k), FIELD_SEA, true))
+			_sfw.append(CGrid.field(CGrid.site(k), CGrid.m(FIELD_SEA), true))
 	return _sfw
 
 
@@ -2096,7 +2096,7 @@ static func pack_reset() -> void:
 static func site_dist(c: int, r: int, ring: bool, water: bool = false) -> int:
 	if _sf.is_empty():
 		for k in CData.region_count():
-			_sf.append(CGrid.field(CGrid.site(k), FIELD_SEA))
+			_sf.append(CGrid.field(CGrid.site(k), CGrid.m(FIELD_SEA)))
 			_site_cost.append(CGrid.cost(CGrid.site(k)))
 	var d: int = ((_water_fields() if water else _sf)[r] as PackedInt32Array)[c]
 	if ring and d < CGrid.INF:
@@ -2331,15 +2331,15 @@ static func _toward(st: Dictionary, f: int, a: Dictionary, dest: int, cx: Dictio
 	var wet := not no_water and CRules.amphibious(st, a)  # (docs/AI.md 34: by the coastal water too)
 	if wet:
 		CFleet.ensure()
-	var fld := CGrid.field(CGrid.site(r), FIELD_SEA, wet)
+	var fld := CGrid.field(CGrid.site(r), CGrid.m(FIELD_SEA), wet)
 	var c := CState.cell(a)
 	if fld[c] >= CGrid.INF or fld[c] - fld[dest] <= full * CP.of(st, f)[CP.TOWARD_PCT] / 100:
 		return dest
 	var zm := _zm_of(st, f, a, cx)
 	var trail: Array[int] = []
 	var start_d := fld[c]
-	for guard in 60:
-		var nx := CGrid.downhill(fld, c, FIELD_SEA, wet)
+	for guard in CGrid.m(60):
+		var nx := CGrid.downhill(fld, c, CGrid.m(FIELD_SEA), wet)
 		if nx < 0 or start_d - fld[nx] > full:
 			break
 		c = nx
@@ -2482,7 +2482,7 @@ static func _defenders6(st: Dictionary, r: int) -> Array:
 		return out
 	var s := CGrid.site(r)
 	for a in st["armies"]:
-		if CState.friendly(st, int(a["f"]), o) and CGrid.cheb(CState.cell(a), s) <= 1:
+		if CState.friendly(st, int(a["f"]), o) and CGrid.cheb(CState.cell(a), s) <= CGrid.m(1):
 			out.append(a)
 	return out
 
@@ -2776,7 +2776,7 @@ static func _attack6(st: Dictionary, f: int, tg: Dictionary, _etas: Dictionary, 
 	var wet := not no_water and CRules.amphibious(st, lead)  # (docs/AI.md 34)
 	if wet:
 		CFleet.ensure()
-	var fld := CGrid.field(site, FIELD_SEA, wet)
+	var fld := CGrid.field(site, CGrid.m(FIELD_SEA), wet)
 	var full := CState.max_mp6(_default_of(lead))
 	# (The side's mask, no zone opened: every gathering army must be able to
 	# end its march there, not only the lead; 2026-11-02.)
@@ -2786,10 +2786,10 @@ static func _attack6(st: Dictionary, f: int, tg: Dictionary, _etas: Dictionary, 
 		cx["zone"] = zm
 	var trail: Array[int] = [CState.cell(lead)]
 	var c := CState.cell(lead)
-	for guard in 200:
+	for guard in CGrid.m(200):
 		if fld[c] <= full * kn[CP.GATHER_PCT] / 100:
 			break
-		var nx := CGrid.downhill(fld, c, FIELD_SEA, wet)
+		var nx := CGrid.downhill(fld, c, CGrid.m(FIELD_SEA), wet)
 		if nx < 0:
 			break
 		c = nx
@@ -2816,7 +2816,7 @@ static func _attack6(st: Dictionary, f: int, tg: Dictionary, _etas: Dictionary, 
 	for a in all:
 		var id := int(a["id"])
 		used[id] = 1
-		if CGrid.cheb(CState.cell(a), sc) > 1:
+		if CGrid.cheb(CState.cell(a), sc) > CGrid.m(1):
 			var dist := maxi(fld[CState.cell(a)] - fld[sc], 0)
 			if dist > CState.max_mp6(_default_of(a)) and dist <= CState.max_mp6({"units": a["units"], "stance": CData.ST_FORCED}) \
 					and CState.friendly(st, f, CState.owner(st, int(a["r"]))):
@@ -2979,7 +2979,7 @@ static func _way_home6(st: Dictionary, f: int, a: Dictionary, sg: Dictionary, et
 static func _hunt(st: Dictionary, f: int, free: Array, used: Dictionary, out: Array, cx: Dictionary) -> void:
 	var kn := CP.of(st, f)
 	var hunt_cost := kn[CP.HUNT_COST]
-	var hunt_slack := kn[CP.HUNT_SLACK]
+	var hunt_slack := CGrid.m(kn[CP.HUNT_SLACK])
 	for e in st["armies"]:
 		if int(e["busy"]) != 0 or not CState.at_war(st, f, int(e["f"])) or CRules.inside(st, e) or CRules.siege_role(st, e) == 2 \
 				or _shield(st, f, int(e["r"])) or tutorial_shield(st, int(e["f"])):
@@ -3040,11 +3040,11 @@ static func _supporters(st: Dictionary, f: int, e: Dictionary) -> Array:
 		if int(d["id"]) == int(e["id"]) or int(d["busy"]) != 0 or not CState.friendly(st, int(d["f"]), ef) \
 				or not CState.at_war(st, f, int(d["f"])):
 			continue
-		if absi(int(d["x"]) - CGrid.cx(ec)) > CData.SUPPORT + 2 or absi(int(d["y"]) - CGrid.cy(ec)) > CData.SUPPORT + 2:
+		if absi(int(d["x"]) - CGrid.cx(ec)) > CGrid.m(CData.SUPPORT + 2) or absi(int(d["y"]) - CGrid.cy(ec)) > CGrid.m(CData.SUPPORT + 2):
 			continue
 		if CState.stance(d) == CData.ST_FORCED or CRules.inside(st, d) or CRules.siege_role(st, d) != 0:
 			continue
-		if CGrid.within(ec, CState.cell(d), CRules.support_r(d)):
+		if CGrid.within_m(ec, CState.cell(d), CRules.support_r(d)):
 			out.append(d)
 	return out
 
@@ -3118,7 +3118,7 @@ static func _danger(st: Dictionary, f: int, c: int, mine: int, foes: Array, skip
 	var land := int(CData.REGIONS[CGrid.region(c)]["land"]) if CGrid.region(c) >= 0 else -1
 	var att := 0
 	for e in foes:
-		if int(e[3]) == land and CGrid.octile(int(e[0]), c) * kn[CP.HUNT_COST] / 10 + kn[CP.HUNT_SLACK] <= int(e[2]):
+		if int(e[3]) == land and CGrid.octile(int(e[0]), c) * kn[CP.HUNT_COST] / 10 + CGrid.m(kn[CP.HUNT_SLACK]) <= int(e[2]):
 			att += int(e[1])
 	if att == 0:
 		return 0
@@ -3127,7 +3127,7 @@ static func _danger(st: Dictionary, f: int, c: int, mine: int, foes: Array, skip
 		if skip.has(int(a["id"])) or int(a["busy"]) != 0 or CRules.inside(st, a) or CRules.siege_role(st, a) != 0 \
 				or CState.stance(a) == CData.ST_FORCED:
 			continue
-		if CGrid.within(c, CState.cell(a), CRules.support_r(a)):
+		if CGrid.within_m(c, CState.cell(a), CRules.support_r(a)):
 			def += CState.strength(a) * CBattle._stance_pct(a, true) / 100
 	return int(CBattle.odds_of(att, def)["win"])
 
@@ -3260,7 +3260,7 @@ static func _rally(st: Dictionary, f: int, free: Array, used: Dictionary, out: A
 			used[id] = 1
 			CP.count(CP.C_SK_MERGE, f)
 			out.append([id, mc, f, CData.MODE_SIEGE, 0, -1, mid])
-		elif CGrid.within(mc, c, CData.SUPPORT - 1):
+		elif CGrid.within_m(mc, c, CData.SUPPORT - 1):
 			used[id] = 1  # already standing by it
 		else:
 			used[id] = 1
@@ -3364,7 +3364,7 @@ static func _screen6(st: Dictionary, f: int, free: Array, etas: Dictionary, used
 		want: Dictionary) -> void:
 	var kn := CP.of(st, f)
 	var screen_win := _thr(st, kn, CP.SCREEN_WIN)
-	var near := kn[CP.SCREEN_NEAR]
+	var near := CGrid.m(kn[CP.SCREEN_NEAR])
 	for r in CState.regions_of(st, f):
 		if not CState.siege_at(st, r).is_empty() or not CState.battle_at(st, r).is_empty():
 			continue

@@ -457,7 +457,7 @@ static func _pos_cell(st: Dictionary, pos) -> int:
 		var fl := flagship(st, player(st))
 		if fl.is_empty():
 			return -1
-		return CGrid.at(clampi(int(fl["x"]) + int(arr[1]), 0, CGrid.width() - 1), clampi(int(fl["y"]) + int(arr[2]), 0, CGrid.height() - 1))
+		return CGrid.at(clampi(int(fl["x"]) + CGrid.m(int(arr[1])), 0, CGrid.width() - 1), clampi(int(fl["y"]) + CGrid.m(int(arr[2])), 0, CGrid.height() - 1))
 	# The West window: lon -98.5 .. -58.5, lat 31.5 .. 8 (tools/geo/carib.json).
 	var x := (int(arr[0]) + 9850) * CGrid.width() / 4000
 	var y := (3150 - int(arr[1])) * CGrid.height() / 2350
@@ -470,7 +470,7 @@ static func _sea_near(c: int) -> int:
 		return -1
 	if CFleet.is_sea(c):
 		return c
-	for rad in range(1, 20):
+	for rad in range(1, CGrid.m(20)):
 		var best := -1
 		var bd := 1 << 30
 		for j in CGrid.disc(c, rad):
@@ -487,7 +487,7 @@ static func _sea_near(c: int) -> int:
 
 ## The land cell (with a region) nearest c, -1 none.
 static func _land_near(c: int) -> int:
-	for rad in range(1, 20):
+	for rad in range(1, CGrid.m(20)):
 		var best := -1
 		var bd := 1 << 30
 		for j in CGrid.disc(c, rad):
@@ -934,10 +934,10 @@ static func _near(st: Dictionary, r: int, cells: int) -> bool:
 	if at < 0:
 		at = CGrid.site(r)
 	for fl in player_fleets(st):
-		if CGrid.cheb(CFleet.cell(fl), at) <= cells:
+		if CGrid.cheb(CFleet.cell(fl), at) <= CGrid.m(cells):
 			return true
 	for a in st["armies"]:
-		if captains(st).has(int(a["f"])) and CGrid.cheb(CState.cell(a), at) <= cells:
+		if captains(st).has(int(a["f"])) and CGrid.cheb(CState.cell(a), at) <= CGrid.m(cells):
 			return true
 	return false
 
@@ -1473,7 +1473,7 @@ static func _units(st: Dictionary, f: int, key: String, count: int, r: int) -> v
 	var site := CGrid.site(r)
 	var into := {}
 	for a in st["armies"]:
-		if int(a["f"]) == f and int(a["busy"]) == 0 and CGrid.cheb(CState.cell(a), site) <= 1 \
+		if int(a["f"]) == f and int(a["busy"]) == 0 and CGrid.cheb(CState.cell(a), site) <= CGrid.m(1) \
 				and CState.unit_count(a) + count <= CData.ARMY_MAX:
 			into = a
 			break
@@ -1580,11 +1580,11 @@ static func _sea_battle(st: Dictionary, f: int, k: String, tag: String = "", the
 	if fl.is_empty() or en.is_empty() or fl.has("busy") or en.has("busy"):
 		return
 	var c := CFleet.cell(fl)
-	if not CGrid.within(c, CFleet.cell(en), CFleet.FLEET_ZONE):
+	if not CGrid.within_m(c, CFleet.cell(en), CFleet.FLEET_ZONE):
 		var best := -1
-		for rad in range(1, CFleet.FLEET_ZONE + 1):
+		for rad in range(1, CGrid.m(CFleet.FLEET_ZONE) + 1):
 			for j in CGrid.disc(c, rad):
-				if CFleet.is_sea(j) and j != c and CGrid.within(c, j, CFleet.FLEET_ZONE):
+				if CFleet.is_sea(j) and j != c and CGrid.within_m(c, j, CFleet.FLEET_ZONE):
 					if best < 0 or j < best:
 						best = j
 			if best >= 0:
@@ -1667,11 +1667,11 @@ static func _storm(st: Dictionary, f: int) -> void:
 	var fl := flagship(st, f)
 	if fl.is_empty():
 		return
-	var x := clampi(int(fl["x"]) + 18, 1, CGrid.width() - 2)
-	var y := clampi(int(fl["y"]) - 1, 1, CGrid.height() - 2)
+	var x := clampi(int(fl["x"]) + CGrid.m(18), 1, CGrid.width() - 2)
+	var y := clampi(int(fl["y"]) - CGrid.m(1), 1, CGrid.height() - 2)
 	var t := int(st["turn"])
 	var names: Array = CData.ship_const("STORM_NAMES", ["San Lorenzo"])
-	var s := {"id": int(st.get("next_storm", 1)), "px": x * 100 + 50, "py": y * 100 + 50, "h": 12, "v": 3200, "r": 5,
+	var s := {"id": int(st.get("next_storm", 1)), "px": x * 100 + 50, "py": y * 100 + 50, "h": 12, "v": CGrid.m(3200), "r": CGrid.m(5),
 		"life": 2, "born": t, "yr": CStorm.year(t), "nm": str(names[CState.rand(st, names.size())]), "tr": [[x, y]],
 		"lost": [], "ports": 0, "men": 0, "gold": 0}
 	st["next_storm"] = int(s["id"]) + 1
@@ -1755,7 +1755,7 @@ static func _assault(st: Dictionary, f: int, a: Array) -> void:
 	if hb < 0:
 		hb = CGrid.site(r)
 	for fl in CFleet.fleets_of(st, f):
-		if fl.has("busy") or CGrid.cheb(CFleet.cell(fl), hb) > int(_c(st, "ASSAULT_CELLS", 5)):
+		if fl.has("busy") or CGrid.cheb(CFleet.cell(fl), hb) > CGrid.m(int(_c(st, "ASSAULT_CELLS", 5))):
 			continue
 		while not (fl["carry"] as Array).is_empty() and not free.is_empty():
 			var ca: Dictionary = fl["carry"][0]
@@ -1783,7 +1783,7 @@ static func _weaken(st: Dictionary, r: int, pct: int) -> void:
 		return
 	var o := CState.owner(st, r)
 	for x in st["armies"]:
-		if int(x["f"]) != o or o < 0 or CGrid.cheb(CState.cell(x), CGrid.site(r)) > 1:
+		if int(x["f"]) != o or o < 0 or CGrid.cheb(CState.cell(x), CGrid.site(r)) > CGrid.m(1):
 			continue
 		for u in x["units"]:
 			u["n"] = maxi(1, int(u["n"]) * (100 - pct) / 100)
@@ -1879,16 +1879,16 @@ static func actor_moves(st: Dictionary, fmoves: Array) -> void:
 				var att := attention(st)
 				var tg2 := {}
 				if att >= int(a.get("att", _c(st, "ARMADA_HUNT_ATT", 35))) and t >= int(a.get("rest", 0)):
-					tg2 = _nearest_foe(st, fl, int(_c(st, "ARMADA_RANGE", 25)) + att)
+					tg2 = _nearest_foe(st, fl, CGrid.m(int(_c(st, "ARMADA_RANGE", 25)) + att))
 				if not tg2.is_empty():
 					fmoves.append([int(fl["id"]), -1, f, 0, int(tg2["id"])])
 				else:
 					var hd := CFleet.dock(CData.region_index(str(a.get("home", ""))))
-					if hd >= 0 and CGrid.cheb(CFleet.cell(fl), hd) > 2:
+					if hd >= 0 and CGrid.cheb(CFleet.cell(fl), hd) > CGrid.m(2):
 						fmoves.append([int(fl["id"]), hd, f, 0, -1])
 			"goal":
 				var gc := CGrid.at(int(a.get("x", -1)), int(a.get("y", -1)))
-				if gc >= 0 and CGrid.cheb(CFleet.cell(fl), gc) > 1:
+				if gc >= 0 and CGrid.cheb(CFleet.cell(fl), gc) > CGrid.m(1):
 					fmoves.append([int(fl["id"]), gc, f, 0, -1])
 				else:
 					a["mode"] = "hold"
@@ -1897,11 +1897,11 @@ static func actor_moves(st: Dictionary, fmoves: Array) -> void:
 				var bc := CFleet.harbour(br) if br >= 0 else -1
 				if bc < 0 or t > int(a.get("until", 0)) or not CState.at_war(st, f, CState.owner(st, br)):
 					a["mode"] = "hunt"
-				elif CGrid.cheb(CFleet.cell(fl), bc) > 1:
+				elif CGrid.cheb(CFleet.cell(fl), bc) > CGrid.m(1):
 					fmoves.append([int(fl["id"]), _sea_near(bc), f, 0, -1])
 			"home":
 				var hd2 := CFleet.dock(CData.region_index(str(a.get("home", ""))))
-				if hd2 < 0 or CGrid.cheb(CFleet.cell(fl), hd2) <= 2:
+				if hd2 < 0 or CGrid.cheb(CFleet.cell(fl), hd2) <= CGrid.m(2):
 					_release(st, str(a["k"]))
 				else:
 					fmoves.append([int(fl["id"]), hd2, f, 0, -1])
@@ -1964,7 +1964,7 @@ static func end_turn(st: Dictionary) -> void:
 		var target := int(_c(st, "HAVEN_BASE", 40)) + int(_c(st, "HAVEN_WALL", 15)) * CState.walls(st, hr) \
 			- attention(st) / int(_c(st, "HAVEN_ATT_DIV", 4))
 		for a in st["armies"]:
-			if captains(st).has(int(a["f"])) and CGrid.cheb(CState.cell(a), CGrid.site(hr)) <= 1:
+			if captains(st).has(int(a["f"])) and CGrid.cheb(CState.cell(a), CGrid.site(hr)) <= CGrid.m(1):
 				target += int(_c(st, "HAVEN_ARMY", 15))
 				break
 		var step := int(_c(st, "HAVEN_STEP", 5))
@@ -2042,7 +2042,7 @@ static func _hunt(st: Dictionary) -> void:
 		if en.is_empty() or en.has("busy"):
 			continue
 		for fl in player_fleets(st):
-			if fl.has("busy") or CGrid.cheb(CFleet.cell(fl), CFleet.cell(en)) > int(_c(st, "HUNT_CELLS", 3)):
+			if fl.has("busy") or CGrid.cheb(CFleet.cell(fl), CFleet.cell(en)) > CGrid.m(int(_c(st, "HUNT_CELLS", 3))):
 				continue
 			var before := int(st["next_battle"])
 			CFleet.sea_battle(st, fl, [en], CFleet.cell(fl))
@@ -2056,7 +2056,7 @@ static func _hunt(st: Dictionary) -> void:
 				continue
 			var hit := false
 			for fl in player_fleets(st):
-				if fl.has("busy") or CGrid.cheb(CFleet.cell(fl), CFleet.cell(en)) > int(_c(st, "HUNT_CELLS", 3)) \
+				if fl.has("busy") or CGrid.cheb(CFleet.cell(fl), CFleet.cell(en)) > CGrid.m(int(_c(st, "HUNT_CELLS", 3))) \
 						or not CState.at_war(st, int(fl["f"]), int(en["f"])):
 					continue
 				var before2 := int(st["next_battle"])

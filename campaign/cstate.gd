@@ -433,14 +433,15 @@ static func ring_cell(r: int, k: int) -> int:
 
 
 ## Movement points a turn of army a in a version 6 state: by its slowest arm
-## (MP6_*), then its stance (forced march more, raiding less).
+## (MP6_*, written for 20 px cells: x CGrid.s(), the per-cell costs stay), then its stance (forced march more,
+## raiding less).
 static func max_mp6(a: Dictionary) -> int:
-	var base := CData.MP6_FOOT
+	var base := CGrid.m(CData.MP6_FOOT)
 	var v5 := max_mp(a)
 	if v5 == CData.MP_CAV:
-		base = CData.MP6_CAV
+		base = CGrid.m(CData.MP6_CAV)
 	elif v5 == CData.MP_ART:
-		base = CData.MP6_ART
+		base = CGrid.m(CData.MP6_ART)
 	match int(a.get("stance", CData.ST_DEFAULT)):
 		CData.ST_FORCED:
 			base = base * CData.FORCED_MP_PCT / 100

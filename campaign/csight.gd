@@ -181,18 +181,20 @@ static var _halos := {}   # r * 8 + rad -> the sea cells within rad (Chebyshev) 
 
 
 ## The sea cells within rad of any coast cell of region r (a cell of r with a sea cell among its 8 neighbours),
-## ascending; empty for an inland region. Static grid data, built once per region and radius.
-static func _halo(r: int, rad: int) -> PackedInt32Array:
+## ascending; empty for an inland region. Static grid data, built once per region and radius. rad in OLD cells (the
+## *_R constants are written for 20 px cells: x CGrid.s() here).
+static func _halo(r: int, rad_old: int) -> PackedInt32Array:
 	CGrid.ensure()
 	var key := "%s_%d_%d" % [CData.pack, CGrid.count(), CGrid.width()]
 	if key != _halo_key:
 		_halo_key = key
 		_halos = {}
-	var k := r * 8 + rad
+	var k := r * 64 + rad_old
 	if _halos.has(k):
 		return _halos[k]
 	var w := CGrid.width()
 	var h := CGrid.height()
+	var rad := CGrid.m(rad_old)
 	var mark := PackedByteArray()
 	mark.resize(CGrid.count())
 	for c in CGrid.cells_of(r):
@@ -218,9 +220,11 @@ static func _halo(r: int, rad: int) -> PackedInt32Array:
 	return out
 
 
-static func _square(vis: PackedByteArray, c: int, rad: int) -> void:
+## The square of radius rad_old OLD cells (x CGrid.s()) round cell c, marked seen.
+static func _square(vis: PackedByteArray, c: int, rad_old: int) -> void:
 	if c < 0:
 		return
+	var rad := CGrid.m(rad_old)
 	var x0 := CGrid.cx(c)
 	var y0 := CGrid.cy(c)
 	var w := CGrid.width()
@@ -523,11 +527,11 @@ static func _signature(st: Dictionary, f: int) -> PackedInt64Array:
 	s[3] = h
 	h = 0
 	for a in st.get("armies", []):
-		h = (h * 31 + int(a.get("f", 0)) * 65536 + int(a.get("x", 0)) * 256 + int(a.get("y", 0)) + 7) & 0xFFFFFFFFFFFF
+		h = (h * 31 + int(a.get("f", 0)) * 16777216 + int(a.get("x", 0)) * 4096 + int(a.get("y", 0)) + 7) & 0xFFFFFFFFFFFF
 	s[4] = h
 	h = 0
 	for fl in st.get("fleets", []):
-		h = (h * 31 + int(fl["f"]) * 65536 + int(fl["x"]) * 256 + int(fl["y"]) + 7) & 0xFFFFFFFFFFFF
+		h = (h * 31 + int(fl["f"]) * 16777216 + int(fl["x"]) * 4096 + int(fl["y"]) + 7) & 0xFFFFFFFFFFFF
 	s[5] = h
 	h = 0
 	for ch in st.get("chars", []):

@@ -128,7 +128,7 @@ static func seg_d2(px: int, py: int, ax: int, ay: int, bx: int, by: int) -> int:
 static func in_cone(s: Dictionary, c: int, margin: int = 0) -> bool:
 	var x := cpx(c)
 	var y := cpy(c)
-	var lim := (int(s["r"]) + margin) * 100
+	var lim := (int(s["r"]) + CGrid.m(margin)) * 100  # (r: this grid's cells; margin: old cells)
 	var px := int(s["px"])
 	var py := int(s["py"])
 	var bb := lim + int(s["v"])
@@ -153,7 +153,7 @@ static func threat_course(st: Dictionary, from: int, to: int, margin: int = 10) 
 		return false
 	var pts: Array[int] = [from]
 	if to >= 0:
-		var n := maxi(CGrid.cheb(from, to) / 4, 1)
+		var n := maxi(CGrid.cheb(from, to) / CGrid.m(4), 1)
 		for i in range(1, n + 1):
 			pts.append(CGrid.at(CGrid.cx(from) + (CGrid.cx(to) - CGrid.cx(from)) * i / n,
 				CGrid.cy(from) + (CGrid.cy(to) - CGrid.cy(from)) * i / n))
@@ -190,15 +190,16 @@ static func form(st: Dictionary) -> void:
 	if CState.rand(st, 100) < int(chance[0]):
 		n = 1  # at most one a year (STORM_FORM_PCT[1] is not read)
 	for i in n:
-		var x := int(box[0]) + CState.rand(st, int(box[2]) - int(box[0]) + 1)
-		var y := int(box[1]) + CState.rand(st, int(box[3]) - int(box[1]) + 1)
+		# (STORM_BOX, STORM_SPEED and STORM_R are written for 20 px cells: the box's old cells cover s x s cells each)
+		var x := int(box[0]) * CGrid.s() + CState.rand(st, (int(box[2]) - int(box[0]) + 1) * CGrid.s())
+		var y := int(box[1]) * CGrid.s() + CState.rand(st, (int(box[3]) - int(box[1]) + 1) * CGrid.s())
 		var sp := _pair("STORM_SPEED", 3000, 4200)
 		var rr := _pair("STORM_R", 4, 6)
 		var lf := _pair("STORM_LIFE", 2, 3)
 		var names: Array = CData.ship_const("STORM_NAMES", ["San Lorenzo"])
 		var s := {"id": int(st.get("next_storm", 1)), "px": x * 100 + 50, "py": y * 100 + 50,
-			"h": 12 + CState.rand(st, 2), "v": int(sp[0]) + CState.rand(st, int(sp[1]) - int(sp[0]) + 1),
-			"r": int(rr[0]) + CState.rand(st, int(rr[1]) - int(rr[0]) + 1),
+			"h": 12 + CState.rand(st, 2), "v": CGrid.m(int(sp[0]) + CState.rand(st, int(sp[1]) - int(sp[0]) + 1)),
+			"r": CGrid.m(int(rr[0]) + CState.rand(st, int(rr[1]) - int(rr[0]) + 1)),
 			"life": int(lf[0]) + CState.rand(st, int(lf[1]) - int(lf[0]) + 1), "born": int(st["turn"]), "yr": year(t),
 			"nm": _name(st, names), "tr": [[x, y]], "lost": [], "ports": 0, "men": 0, "gold": 0}
 		st["next_storm"] = int(s["id"]) + 1
@@ -244,7 +245,7 @@ static func strike_all(st: Dictionary) -> void:
 		if c >= 0:
 			(s["tr"] as Array).append([CGrid.cx(c), CGrid.cy(c)])
 			if CGrid.region(c) >= 0:
-				s["r"] = maxi(int(s["r"]) - 1, k("STORM_R_MIN_LAND", 3))  # landfall
+				s["r"] = maxi(int(s["r"]) - CGrid.m(1), CGrid.m(k("STORM_R_MIN_LAND", 3)))  # landfall
 		if c < 0 or int(s["life"]) <= 0:
 			var ev := {"k": "storm_end", "id": int(s["id"]), "nm": str(s["nm"]), "yr": int(s["yr"]), "lost": (s["lost"] as Array).duplicate(true),
 				"ports": int(s["ports"]), "men": int(s["men"]), "gold": int(s["gold"])}

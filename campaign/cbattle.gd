@@ -408,8 +408,8 @@ static func river_crossing(st: Dictionary, b: Dictionary) -> int:
 	var ac := CState.cell(lead)
 	if ac == bc:
 		return -1
-	var pth := CGrid.find_path(ac, bc, 1000, 1000, PackedByteArray(), PackedInt32Array(), false, 1, 200)
-	if not pth.is_empty() and (pth["path"] as Array).size() <= 4:
+	var pth := CGrid.find_path(ac, bc, CGrid.m(1000), CGrid.m(1000), PackedByteArray(), PackedInt32Array(), false, 1, CGrid.m2(200))
+	if not pth.is_empty() and (pth["path"] as Array).size() <= CGrid.m(4):
 		var prev := ac
 		for c in pth["path"]:
 			var x := CGrid.crossing_at(prev, int(c))

@@ -238,7 +238,7 @@ static func land_of(c: int, rs: int) -> Dictionary:
 	if dirs != 0:
 		return {"kind": 2, "dirs": dirs, "mseed": rs % 100000}
 	var pct := int(CData.ship_const("SEA_ISLAND_PCT", 25))
-	if CFleet.coast_dist(c) <= 2:
+	if CFleet.coast_dist(c) <= CGrid.m(2):
 		pct *= 2
 	if (rs >> 8) % 100 < pct:
 		return {"kind": 1, "mseed": rs % 100000}

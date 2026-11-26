@@ -185,7 +185,7 @@ static func ensure() -> void:
 	raw.resize(n)
 	for i in n:
 		raw[i] = 1 if CGrid.region(i) == -1 else 0
-	# Distance to land (Chebyshev, capped at 3).
+	# Distance to land (Chebyshev, this grid's cells, capped at 3 old cells: CGrid.m(3)).
 	_cd.resize(n)
 	for i in n:
 		if raw[i] == 0:
@@ -193,8 +193,8 @@ static func ensure() -> void:
 			continue
 		var x := i % w
 		var y := i / w
-		var d := 3
-		for r in range(1, 3):
+		var d := CGrid.m(3)
+		for r in range(1, CGrid.m(3)):
 			var hit := false
 			for dy in range(-r, r + 1):
 				for dx in range(-r, r + 1):
@@ -262,13 +262,13 @@ static func ensure() -> void:
 	var wet := PackedByteArray()
 	wet.resize(n)
 	for i in n:
-		wet[i] = 1 if _sea[i] != 0 and _cd[i] <= 1 else 0
+		wet[i] = 1 if _sea[i] != 0 and _cd[i] <= CGrid.m(1) else 0
 	CGrid.set_wet(wet)
 	# Harbours, docks and beaches.
 	_harb = []
 	_dock = []
 	_beach = []
-	var hmax := int(CData.ship_const("HARBOUR_MAX", HARBOUR_MAX))
+	var hmax := int(CData.ship_const("HARBOUR_MAX", HARBOUR_MAX))  # (old cells: x CGrid.s() below)
 	var hfar: Dictionary = CData.ship_const("HARBOUR_FAR", {})
 	for r in CData.region_count():
 		var s := CGrid.site(r)
@@ -285,7 +285,7 @@ static func ensure() -> void:
 		var port := CGrid.port(r)
 		if port >= 0 and _sea_next(port) >= 0:
 			hb = port
-		if hb >= 0 and CGrid.cheb(hb, s) > int(hfar.get(str(CData.REGIONS[r]["key"]), hmax)):
+		if hb >= 0 and CGrid.cheb(hb, s) > CGrid.m(int(hfar.get(str(CData.REGIONS[r]["key"]), hmax))):
 			hb = -1
 		_harb.append(hb)
 		var dk := -1
@@ -302,7 +302,7 @@ static func ensure() -> void:
 	var down := ((to_deg + 22) / 45) % 8
 	var pct: Array = CData.ship_const("WIND_PCT", [100, 100, 100, 100, 100])
 	# Coastal water's components (where canoes can go from where).
-	var lim := int(CData.ship_const("COASTAL_CELLS", 2))
+	var lim := CGrid.m(int(CData.ship_const("COASTAL_CELLS", 2)))
 	_ccomp.resize(n)
 	_ccomp.fill(-1)
 	var ncc := 0
@@ -403,7 +403,7 @@ static func sink_afloat(st: Dictionary, f: int, c: int) -> void:
 	for a in st["armies"]:
 		if int(a["busy"]) != 0 or not afloat(a) or not CState.at_war(st, f, int(a["f"])) or spared(st, f, int(a["f"])):
 			continue
-		if CGrid.within(c, CState.cell(a), FLEET_ZONE):
+		if CGrid.within_m(c, CState.cell(a), FLEET_ZONE):
 			gone.append(a)
 	for a in gone:
 		var was: int = _rules().siege_of(st, a)
@@ -478,12 +478,13 @@ static func place(fl: Dictionary, c: int) -> void:
 	fl["y"] = CGrid.cy(c)
 
 
-## Movement points a turn (the slowest ship's speed).
+## Movement points a turn (the slowest ship's speed; the rows' speeds are written for 20 px cells: x CGrid.s(), the
+## per-cell costs 10 / 14 stay).
 static func speed(fl: Dictionary) -> int:
 	var sp := INF
 	for s in fl["ships"]:
 		sp = mini(sp, int(CData.ship_row(str(s["t"])).get("speed", 0)))
-	return 0 if sp >= INF else sp
+	return 0 if sp >= INF else CGrid.m(sp)
 
 
 ## The fleet keeps to the coast (a coastal ship in it).
@@ -581,7 +582,7 @@ static func port_of(st: Dictionary, fl: Dictionary, f: int, friendly: bool = fal
 	var c := cell(fl)
 	for r in CData.region_count():
 		var hb := harbour(r)
-		if hb < 0 or CGrid.cheb(c, hb) > PORT_CELLS:
+		if hb < 0 or CGrid.cheb(c, hb) > CGrid.m(PORT_CELLS):
 			continue
 		var o := CState.owner(st, r)
 		if o == f or (friendly and CState.friendly(st, f, o)):
@@ -1073,7 +1074,7 @@ static func _contest(st: Dictionary, fl: Dictionary, dfn: Array, lc: int, id: in
 	var att: Array = [fl]
 	for e in fleets(st):
 		if e != fl and CState.friendly(st, f, int(e["f"])) and docked(e) < 0 and not e.has("busy") \
-				and not (e["ships"] as Array).is_empty() and CGrid.within(c, cell(e), FLEET_ZONE):
+				and not (e["ships"] as Array).is_empty() and CGrid.within_m(c, cell(e), FLEET_ZONE):
 			att.append(e)
 	var ev := {"k": "landing_contested", "f": f, "to": g, "r": CGrid.region(lc), "fleet": int(fl["id"]),
 		"x": CGrid.cx(c), "y": CGrid.cy(c)}
@@ -1198,9 +1199,9 @@ static func block_mask(st: Dictionary, f: int, tgt: int = -1, land_at: int = -1)
 	for e in fleets(st):
 		if int(e["id"]) == tgt or not CState.at_war(st, f, int(e["f"])) or docked(e) >= 0 or spared(st, f, int(e["f"])):
 			continue
-		if land_at >= 0 and CGrid.cheb(cell(e), land_at) <= FLEET_ZONE + 1:
+		if land_at >= 0 and CGrid.cheb(cell(e), land_at) <= CGrid.m(FLEET_ZONE + 1):
 			continue
-		for c in CGrid.disc(cell(e), FLEET_ZONE):
+		for c in CGrid.disc_m(cell(e), FLEET_ZONE):
 			m[c] = 1
 	return m
 
@@ -1209,8 +1210,10 @@ static func block_mask(st: Dictionary, f: int, tgt: int = -1, land_at: int = -1)
 ## landing or an enemy fleet) with the fleet's points: {path, t, m} as
 ## CGrid.find_path, or {} none.
 static func find_path(fl: Dictionary, goal: int, block: PackedByteArray, adjacent: bool,
-		max_turns: int = MAX_TURNS, max_nodes: int = MAX_NODES) -> Dictionary:
+		max_turns: int = MAX_TURNS, max_nodes: int = -1) -> Dictionary:
 	ensure()
+	if max_nodes < 0:
+		max_nodes = CGrid.m2(MAX_NODES)  # (MAX_NODES: an area of old cells)
 	var start := cell(fl)
 	var full := speed(fl)
 	if start < 0 or goal < 0 or full <= 0:
@@ -1219,7 +1222,7 @@ static func find_path(fl: Dictionary, goal: int, block: PackedByteArray, adjacen
 		return {"path": [], "t": [], "m": []}
 	var wind := sails(fl)
 	var coast := coastal(fl)
-	var lim := int(CData.ship_const("COASTAL_CELLS", 2))
+	var lim := CGrid.m(int(CData.ship_const("COASTAL_CELLS", 2)))
 	var n := CGrid.count()
 	var w := CGrid.width()
 	var has_block := block.size() == n
@@ -1371,7 +1374,7 @@ static func reach(st: Dictionary, fl: Dictionary, max_t: int = 0) -> PackedInt32
 	var block := block_mask(st, int(fl["f"]))
 	var wind := sails(fl)
 	var coast := coastal(fl)
-	var lim := int(CData.ship_const("COASTAL_CELLS", 2))
+	var lim := CGrid.m(int(CData.ship_const("COASTAL_CELLS", 2)))
 	var g := PackedInt32Array()
 	g.resize(n)
 	g.fill(INF)
@@ -1381,9 +1384,9 @@ static func reach(st: Dictionary, fl: Dictionary, max_t: int = 0) -> PackedInt32
 	var cap := (max_t + 1) * full
 	while not heap.is_empty():
 		var top: int = CGrid._pop(heap)
-		var u := top & 65535
+		var u := top & CGrid.PACK_MASK
 		var gu := g[u]
-		if top >> 16 != gu:
+		if top >> CGrid.PACK_BITS != gu:
 			continue
 		var t := gu / full
 		var left := full - (gu - t * full)
@@ -1399,7 +1402,7 @@ static func reach(st: Dictionary, fl: Dictionary, max_t: int = 0) -> PackedInt32
 			var ng := gu + c if left >= c else (t + 1) * full + c
 			if ng <= cap and ng < g[v]:
 				g[v] = ng
-				CGrid._push(heap, ng * 65536 + v)
+				CGrid._push(heap, ng * CGrid.PACK + v)
 	return out
 
 
@@ -1411,7 +1414,7 @@ static func zone_owner(st: Dictionary, f: int, c: int) -> int:
 	for e in fleets(st):
 		if not CState.at_war(st, f, int(e["f"])) or docked(e) >= 0 or spared(st, f, int(e["f"])):
 			continue
-		if CGrid.within(cell(e), c, FLEET_ZONE) and CGrid.d2(cell(e), c) < bd:
+		if CGrid.within_m(cell(e), c, FLEET_ZONE) and CGrid.d2(cell(e), c) < bd:
 			bd = CGrid.d2(cell(e), c)
 			best = int(e["id"])
 	return best
@@ -1505,7 +1508,7 @@ static func _cached_route(fl: Dictionary, goal: int, block: PackedByteArray, max
 		return {}
 	var wind := sails(fl)
 	var coast := coastal(fl)
-	var lim := int(CData.ship_const("COASTAL_CELLS", 2))
+	var lim := CGrid.m(int(CData.ship_const("COASTAL_CELLS", 2)))
 	var has_block := block.size() == CGrid.count()
 	var u := cell(fl)
 	var gu := 0
@@ -1651,7 +1654,7 @@ static func execute_moves(st: Dictionary, moves: Array) -> void:
 			sink_afloat(st, int(fl["f"]), c)
 			var foes: Array = []
 			for e in p["foes"]:
-				if not (e["ships"] as Array).is_empty() and not e.has("busy") and CGrid.within(c, cell(e), FLEET_ZONE):
+				if not (e["ships"] as Array).is_empty() and not e.has("busy") and CGrid.within_m(c, cell(e), FLEET_ZONE):
 					foes.append(e)
 			if foes.is_empty():
 				continue
@@ -1746,7 +1749,7 @@ static func sea_battle(st: Dictionary, mover: Dictionary, foes: Array, c: int) -
 	var att: Array = []
 	var dfn: Array = []
 	for e in fleets(st):
-		if not CGrid.within(c, cell(e), FLEET_ZONE) and e != mover:
+		if not CGrid.within_m(c, cell(e), FLEET_ZONE) and e != mover:
 			continue
 		if e.has("busy") or (docked(e) >= 0 and e != mover):
 			continue  # (N3a) in a pending sea battle already; (Docking) behind the mole
@@ -1805,7 +1808,7 @@ static func _pending(st: Dictionary, att: Array, dfn: Array, c: int) -> void:
 ## The region of the land cell nearest sea cell c (ties: the lowest cell),
 ## for a sea battle's name ("off Havana"); 0 when there is none near.
 static func near_region(c: int) -> int:
-	for rad in range(1, 16):
+	for rad in range(1, CGrid.m(16)):
 		var best := -1
 		var bd := INF
 		for j in CGrid.disc(c, rad):
@@ -2163,16 +2166,16 @@ static func _sink_extra(st: Dictionary, fl: Dictionary, sunk: Array) -> void:
 ## battle's cell c farthest from it, outside the winners' zones (ties by
 ## cell index); it stays when there is none.
 static func _fall_back(_st: Dictionary, fl: Dictionary, c: int, win: Array) -> void:
-	var lim := int(CData.ship_const("COASTAL_CELLS", 2))
+	var lim := CGrid.m(int(CData.ship_const("COASTAL_CELLS", 2)))
 	var coast := coastal(fl)
 	var best := -1
 	var bd := -1
-	for j in CGrid.disc(cell(fl), RETREAT_R):
+	for j in CGrid.disc_m(cell(fl), RETREAT_R):
 		if not is_sea(j) or (coast and coast_dist(j) > lim):
 			continue
 		var ok := true
 		for e in win:
-			if CGrid.within(cell(e), j, FLEET_ZONE):
+			if CGrid.within_m(cell(e), j, FLEET_ZONE):
 				ok = false
 				break
 		if not ok:
@@ -2235,7 +2238,7 @@ static func end_of_turn(st: Dictionary) -> void:
 		var foes: Array = []
 		for e in fleets(st):
 			if not (e["ships"] as Array).is_empty() and not e.has("busy") and docked(e) < 0 and CState.at_war(st, int(fl["f"]), int(e["f"])) \
-					and CGrid.within(cell(fl), cell(e), FLEET_ZONE) and not spared(st, int(fl["f"]), int(e["f"])):
+					and CGrid.within_m(cell(fl), cell(e), FLEET_ZONE) and not spared(st, int(fl["f"]), int(e["f"])):
 				foes.append(e)
 		if not foes.is_empty():
 			sea_battle(st, fl, foes, cell(fl))
@@ -2345,7 +2348,7 @@ static func take_docked(st: Dictionary, r: int, f: int) -> void:
 ## for a coastal fleet, within COASTAL_CELLS of land; -1 none (penned in).
 static func put_to_sea_cell(st: Dictionary, fl: Dictionary) -> int:
 	var g := int(fl["f"])
-	var lim := int(CData.ship_const("COASTAL_CELLS", 2))
+	var lim := CGrid.m(int(CData.ship_const("COASTAL_CELLS", 2)))
 	var coast := coastal(fl)
 	var foes: Array = []
 	for e in fleets(st):
@@ -2355,12 +2358,12 @@ static func put_to_sea_cell(st: Dictionary, fl: Dictionary) -> int:
 	var c0 := cell(fl)
 	var best := -1
 	var bd := INF
-	for j in CGrid.disc(c0, PORT_CELLS):
-		if not is_sea(j) or CGrid.cheb(j, c0) > PORT_CELLS or (coast and coast_dist(j) > lim):
+	for j in CGrid.disc_m(c0, PORT_CELLS):
+		if not is_sea(j) or CGrid.cheb(j, c0) > CGrid.m(PORT_CELLS) or (coast and coast_dist(j) > lim):
 			continue
 		var free := true
 		for e in foes:
-			if CGrid.within(cell(e), j, FLEET_ZONE):
+			if CGrid.within_m(cell(e), j, FLEET_ZONE):
 				free = false
 				break
 		if not free:
@@ -2413,7 +2416,7 @@ static func shore_region(fl: Dictionary) -> int:
 		if sc < 0:
 			continue
 		var d := CGrid.cheb(c, sc)
-		if d <= SHORE_CELLS and d < bd:
+		if d <= CGrid.m(SHORE_CELLS) and d < bd:
 			best = r
 			bd = d
 	return best
@@ -2435,7 +2438,7 @@ static func set_shore(st: Dictionary, fl: Dictionary, r: int, turn: int) -> void
 static func _shore_siege(st: Dictionary, fl: Dictionary) -> bool:
 	var r := int(fl["sh"][0])
 	var sg := CState.siege_at(st, r)
-	if sg.is_empty() or CGrid.site(r) < 0 or CGrid.cheb(cell(fl), CGrid.site(r)) > SHORE_CELLS:
+	if sg.is_empty() or CGrid.site(r) < 0 or CGrid.cheb(cell(fl), CGrid.site(r)) > CGrid.m(SHORE_CELLS):
 		return false
 	var f := int(fl["f"])
 	return CState.friendly(st, f, int(sg["f"])) or CState.friendly(st, f, CState.owner(st, r))
@@ -2500,7 +2503,7 @@ static func mark_shore(st: Dictionary, b: Dictionary) -> void:
 	for fl in fleets(st):
 		if supporting(st, fl) != r or fl.has("busy") or (fl["ships"] as Array).is_empty():
 			continue
-		if site < 0 or CGrid.cheb(cell(fl), site) > SHORE_CELLS:
+		if site < 0 or CGrid.cheb(cell(fl), site) > CGrid.m(SHORE_CELLS):
 			continue
 		var f := int(fl["f"])
 		var cs := 0 if CState.friendly(st, f, int(b["att_f"])) else (1 if CState.friendly(st, f, int(b["def_f"])) else -1)

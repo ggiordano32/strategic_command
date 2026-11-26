@@ -431,7 +431,7 @@ static func army_recruit_check(st: Dictionary, f: int, r: int, id: int, key: Str
 	var a := CState.army(st, id)
 	if a.is_empty() or int(a["f"]) != f:
 		return "no such army"
-	if r < 0 or r >= CData.region_count() or CGrid.cheb(CState.cell(a), CGrid.site(r)) > 1:
+	if r < 0 or r >= CData.region_count() or CGrid.cheb(CState.cell(a), CGrid.site(r)) > CGrid.m(1):
 		return "not at the settlement"
 	if int(a["busy"]) != 0:
 		return "in a battle"
@@ -462,7 +462,7 @@ static func recruit_region(st: Dictionary, a: Dictionary) -> int:
 		return -1
 	var c := CState.cell(a)
 	for r in CData.region_count():
-		if int(st["regions"][r]["owner"]) == int(a["f"]) and CGrid.cheb(c, CGrid.site(r)) <= 1:
+		if int(st["regions"][r]["owner"]) == int(a["f"]) and CGrid.cheb(c, CGrid.site(r)) <= CGrid.m(1):
 			return r
 	return -1
 
@@ -507,7 +507,7 @@ static func recruit_target(st: Dictionary, f: int, r: int, key: String = "") -> 
 	var site := CGrid.site(r)
 	var gen := key != "" and CState.is_general(key)
 	for a in st["armies"]:
-		if int(a["f"]) == f and CGrid.cheb(CState.cell(a), site) <= 1 and int(a["busy"]) == 0 \
+		if int(a["f"]) == f and CGrid.cheb(CState.cell(a), site) <= CGrid.m(1) and int(a["busy"]) == 0 \
 				and CState.unit_count(a) + queued_into(st, int(a["id"])) < CData.ARMY_MAX \
 				and (not gen or (CState.generals(a) == 0 and generals_queued_into(st, int(a["id"])) == 0)):
 			return int(a["id"])
@@ -528,7 +528,7 @@ static func _own_free_army(st: Dictionary, f: int, id: int) -> Dictionary:
 static func together(st: Dictionary, a: Dictionary, b: Dictionary) -> String:
 	if int(a["busy"]) != 0 or int(b["busy"]) != 0:
 		return "in a battle"
-	if CGrid.cheb(CState.cell(a), CState.cell(b)) > 1:
+	if CGrid.cheb(CState.cell(a), CState.cell(b)) > CGrid.m(1):
 		return "not together"
 	if (siege_role(st, a) == 2 or siege_role(st, b) == 2) and CState.cell(a) != CState.cell(b):
 		return "besieged"
@@ -1055,7 +1055,7 @@ static func siege_role(st: Dictionary, a: Dictionary) -> int:
 		var o2 := CState.owner(st, r2)
 		if c == s2 and CState.friendly(st, af2, o2):
 			return 2
-		if c != s2 and CGrid.cheb(c, s2) <= 1 and CState.friendly(st, af2, int(sg2["f"])) and CState.at_war(st, af2, o2):
+		if c != s2 and CGrid.cheb(c, s2) <= CGrid.m(1) and CState.friendly(st, af2, int(sg2["f"])) and CState.at_war(st, af2, o2):
 			return 1
 	return 0
 
@@ -1751,7 +1751,7 @@ static func apply_outcome(st: Dictionary, bid: int, outcome: Dictionary) -> void
 		var lead := int(b["att_f"])
 		var present := -1
 		for a in arm[0]:
-			if int(a["r"]) == r or CGrid.cheb(CState.cell(a), CGrid.site(r)) <= 1:
+			if int(a["r"]) == r or CGrid.cheb(CState.cell(a), CGrid.site(r)) <= CGrid.m(1):
 				if int(a["f"]) == lead:
 					present = lead
 					break
@@ -2000,7 +2000,7 @@ static func _finish_retrains(st: Dictionary) -> void:
 			var key2 := str(rt[0])
 			var r := int(rt[1])
 			if int(a["busy"]) != 0 or r < 0 or r >= CData.region_count() or CState.owner(st, r) != f \
-					or CGrid.cheb(CState.cell(a), CGrid.site(r)) > 1 or UT.index_of(key2) < 0:
+					or CGrid.cheb(CState.cell(a), CGrid.site(r)) > CGrid.m(1) or UT.index_of(key2) < 0:
 				st["factions"][f]["treasury"] = int(st["factions"][f]["treasury"]) + int(rt[2])
 				continue
 			var nth := 1
@@ -2944,7 +2944,7 @@ static func _add_recruit(st: Dictionary, f: int, r: int, key: String) -> void:
 	var unit := new_unit(st, f, r, key)
 	var gen := CState.is_general(key)
 	for a in st["armies"]:
-		var here := CGrid.cheb(CState.cell(a), CGrid.site(r)) <= 1
+		var here := CGrid.cheb(CState.cell(a), CGrid.site(r)) <= CGrid.m(1)
 		if int(a["f"]) == f and here and int(a["busy"]) == 0 and CState.unit_count(a) < CData.ARMY_MAX \
 				and (not gen or CState.generals(a) == 0):
 			(a["units"] as Array).append(unit)
@@ -2980,7 +2980,7 @@ static func _place_recruits6(st: Dictionary, f: int, r: int, fresh: Dictionary) 
 		if into != QA_RAISE:
 			var a := CState.army(st, into) if into >= 0 else {}
 			if not a.is_empty() and int(a["f"]) == f and int(a["busy"]) == 0 \
-					and CGrid.cheb(CState.cell(a), CGrid.site(r)) <= 1 and CState.unit_count(a) < CData.ARMY_MAX \
+					and CGrid.cheb(CState.cell(a), CGrid.site(r)) <= CGrid.m(1) and CState.unit_count(a) < CData.ARMY_MAX \
 					and not (CState.is_general(key) and CState.generals(a) > 0):
 				(a["units"] as Array).append(unit)
 			else:
@@ -3208,7 +3208,7 @@ static func afloat(a: Dictionary) -> bool:
 
 
 ## Zone of control radius of army a (0: none: on a forced march, in a
-## battle, afloat, or inside its settlement's walls).
+## battle, afloat, or inside its settlement's walls). In OLD cells (20 px): test it with CGrid.within_m / disc_m.
 static func zone_r(st: Dictionary, a: Dictionary) -> int:
 	if int(a["busy"]) != 0 or inside(st, a) or afloat(a):
 		return 0
@@ -3229,7 +3229,7 @@ static func siege_of(st: Dictionary, a: Dictionary) -> int:
 	for sg in st["sieges"]:
 		var r := int(sg["r"])
 		var s := CGrid.site(r)
-		if c != s and CGrid.cheb(c, s) <= 1 and CState.friendly(st, int(a["f"]), int(sg["f"])) \
+		if c != s and CGrid.cheb(c, s) <= CGrid.m(1) and CState.friendly(st, int(a["f"]), int(sg["f"])) \
 				and CState.at_war(st, int(a["f"]), CState.owner(st, r)):
 			return r
 	return -1
@@ -3260,7 +3260,7 @@ static func on_ring(st: Dictionary, r: int, f: int, side: bool = false) -> Array
 	var s := CGrid.site(r)
 	for a in st["armies"]:
 		var c := CState.cell(a)
-		if c != s and CGrid.cheb(c, s) <= 1 and (int(a["f"]) == f or (side and CState.friendly(st, int(a["f"]), f))):
+		if c != s and CGrid.cheb(c, s) <= CGrid.m(1) and (int(a["f"]) == f or (side and CState.friendly(st, int(a["f"]), f))):
 			out.append(a)
 	return out
 
@@ -3286,14 +3286,14 @@ static func block_mask(st: Dictionary, f: int, skip_cell: int = -1) -> PackedByt
 			m[s] = 1
 		var sg := CState.siege_at(st, r)
 		if not sg.is_empty() and not CState.friendly(st, f, int(sg["f"])) and not CState.friendly(st, f, o):
-			for c in CGrid.disc(s, 1):
+			for c in CGrid.ring_cells(s):
 				m[c] = 1
 	for b in st["battles"]:
 		if int(b.get("new", 0)) == 0 and b.has("x") and not b.has("sea"):
 			var bcell := CGrid.at(int(b["x"]), int(b["y"]))
 			if bcell == skip_cell:
 				continue
-			for c in CGrid.disc(bcell, 1):
+			for c in CGrid.ring_cells(bcell):
 				m[c] = 1
 	return m
 
@@ -3317,7 +3317,7 @@ static func zone_mask(st: Dictionary, f: int, except: Array = []) -> PackedInt32
 	for e in zone_armies(st, f):
 		if except.has(int(e["id"])):
 			continue
-		for c in CGrid.disc(CState.cell(e), zone_r(st, e)):
+		for c in CGrid.disc_m(CState.cell(e), zone_r(st, e)):
 			m[c] += 1
 	return m
 
@@ -3357,7 +3357,7 @@ static func move_aim(st: Dictionary, a: Dictionary, dest: int, tgt: int = -1, mo
 				var tl: Array = [tgt]
 				for e in st["armies"]:
 					if int(e["id"]) != tgt and CState.friendly(st, int(e["f"]), int(t["f"])) and zone_r(st, e) > 0 \
-							and CGrid.cheb(CState.cell(e), tc) <= CData.ZOC:
+							and CGrid.cheb(CState.cell(e), tc) <= CGrid.m(CData.ZOC):
 						tl.append(int(e["id"]))
 				out["targets"] = tl
 				var tsr := siege_of(st, t)
@@ -3389,7 +3389,7 @@ static func move_aim(st: Dictionary, a: Dictionary, dest: int, tgt: int = -1, mo
 			# beaten first: their zones may be entered.
 			for e in st["armies"]:
 				if CState.friendly(st, int(e["f"]), o) and o >= 0 and zone_r(st, e) > 0 \
-						and CGrid.cheb(CState.cell(e), dest) <= CData.ZOC + 2:
+						and CGrid.cheb(CState.cell(e), dest) <= CGrid.m(CData.ZOC + 2):
 					out["targets"].append(int(e["id"]))
 	return out
 
@@ -3445,7 +3445,7 @@ static func plan_path(st: Dictionary, a: Dictionary, dest: int, tgt: int = -1, m
 			var e := CState.army(st, int(id))
 			if e.is_empty() or zone_r(st, e) <= 0 or not CState.at_war(st, f, int(e["f"])):
 				continue
-			for c in CGrid.disc(CState.cell(e), zone_r(st, e)):
+			for c in CGrid.disc_m(CState.cell(e), zone_r(st, e)):
 				zm[c] -= 1
 			zm[CState.cell(e)] += 1  # (2026-11-01) never onto its cell: a path to one target went over another's
 	var held := -1
@@ -3461,7 +3461,7 @@ static func plan_path(st: Dictionary, a: Dictionary, dest: int, tgt: int = -1, m
 	if full <= 0:
 		return {"why": "fortified"}
 	var res := CGrid.find_path(CState.cell(a), goal, full, CState.mp(a), m, zm, adjacent, max_turns,
-		400 * max_turns if max_turns <= 2 else 1500 + 1500 * mini(max_turns, 6), amph)
+		CGrid.m2(400 * max_turns if max_turns <= 2 else 1500 + 1500 * mini(max_turns, 6)), amph)
 	if res.is_empty():
 		if held >= 0:
 			return {"why": "held in %s's zone of control: attack them or march clear of them" % CData.faction_name(held)}
@@ -3482,11 +3482,11 @@ static func held_zones(st: Dictionary, a: Dictionary, zm: PackedInt32Array, skip
 	for e in zone_armies(st, int(a["f"])):
 		var ec := CState.cell(e)
 		var zr := zone_r(st, e)
-		if skip.has(int(e["id"])) or not CGrid.within(ec, start, zr):
+		if skip.has(int(e["id"])) or not CGrid.within_m(ec, start, zr):
 			continue
-		for c in CGrid.disc(ec, zr):
+		for c in CGrid.disc_m(ec, zr):
 			zm[c] -= 1
-		for c in CGrid.disc(ec, 1):
+		for c in CGrid.ring_cells(ec):
 			zm[c] += 1
 		if held < 0:
 			held = int(e["f"])
@@ -3522,7 +3522,7 @@ static func _can_move6(st: Dictionary, a: Dictionary, dest: int, tgt: int = -1, 
 		if why_j != "":
 			return why_j
 		var j := CState.army(st, join)
-		if CGrid.cheb(CState.cell(a), CState.cell(j)) <= 1:
+		if CGrid.cheb(CState.cell(a), CState.cell(j)) <= CGrid.m(1):
 			return together(st, a, j)  # merges at once, no march
 		if siege_role(st, a) == 2:
 			return "besieged"
@@ -3618,7 +3618,7 @@ static func execute_moves6(st: Dictionary, moves: Array) -> void:
 			_drop_march(a)
 			continue
 		var aim := move_aim(st, a, dest, tgt, mode, join)
-		if why == "" and int(aim["adjacent"]) != 0 and CGrid.cheb(CState.cell(a), int(aim["cell"])) <= 1:
+		if why == "" and int(aim["adjacent"]) != 0 and CGrid.cheb(CState.cell(a), int(aim["cell"])) <= CGrid.m(1):
 			# Already next to what it means to act on.
 			plans.append({"id": id, "path": [], "k": 0, "aim": aim, "mode": mode, "persist": persist, "stop": 0,
 				"dest": dest, "tgt": tgt, "join": join, "fleet": bfleet})
@@ -3740,7 +3740,7 @@ static func _step6(st: Dictionary, a: Dictionary, c: int, p: Dictionary) -> Stri
 		if not b.has("x") or b.has("sea"):
 			continue
 		var bc := CGrid.at(int(b["x"]), int(b["y"]))
-		if CGrid.cheb(bc, c) <= 1:
+		if CGrid.cheb(bc, c) <= CGrid.m(1):
 			if int(b.get("new", 0)) == 0:
 				return "battle pending there"
 			if forced:
@@ -3760,21 +3760,21 @@ static func _step6(st: Dictionary, a: Dictionary, c: int, p: Dictionary) -> Stri
 	for e in st["armies"]:
 		var ex := int(e["x"])
 		var ey := int(e["y"])
-		if absi(ex - x1) > 3 or absi(ey - y1) > 3 or int(e["id"]) == aid or int(e["busy"]) != 0:
+		if absi(ex - x1) > CGrid.m(CData.ZOC + 1) or absi(ey - y1) > CGrid.m(CData.ZOC + 1) or int(e["id"]) == aid or int(e["busy"]) != 0:
 			continue
 		if not CState.at_war(st, f, int(e["f"])) or inside(st, e) or afloat(e):
 			continue  # (an army afloat is out of reach of the land armies)
 		var ec := CGrid.at(ex, ey)
 		if afloat_step:
 			continue  # (and an army stepping onto the water attacks nobody)
-		if absi(ex - x1) <= 1 and absi(ey - y1) <= 1:
+		if absi(ex - x1) <= CGrid.m(1) and absi(ey - y1) <= CGrid.m(1):
 			if forced:
 				return "on a forced march"
 			return _contact6(st, a, e, c, cost)
 		if zone_hit or targets.has(int(e["id"])):
 			continue
 		var zr := zone_r(st, e)
-		if zr > 0 and CGrid.within(ec, c, zr) and not CGrid.within(ec, c0, zr):
+		if zr > 0 and CGrid.within_m(ec, c, zr) and not CGrid.within_m(ec, c0, zr):
 			zone_hit = true
 	if zone_hit:
 		return "zone of control"
@@ -3808,7 +3808,7 @@ static func _arrive6(st: Dictionary, a: Dictionary, p: Dictionary) -> void:
 		for id in aim["targets"]:
 			var e := CState.army(st, int(id))
 			if not e.is_empty() and int(e["busy"]) == 0 and CState.at_war(st, int(a["f"]), int(e["f"])) \
-					and not inside(st, e) and CGrid.cheb(CState.cell(e), CState.cell(a)) <= 1:
+					and not inside(st, e) and CGrid.cheb(CState.cell(e), CState.cell(a)) <= CGrid.m(1):
 				_contact6(st, a, e, CState.cell(a), 0)
 				return
 		# A target next to it is already in a battle started this turn (another
@@ -3818,7 +3818,7 @@ static func _arrive6(st: Dictionary, a: Dictionary, p: Dictionary) -> void:
 		# ring (2026-11-01, two armies attacking one).
 		for id in aim["targets"]:
 			var e := CState.army(st, int(id))
-			if e.is_empty() or int(e["busy"]) == 0 or CGrid.cheb(CState.cell(e), CState.cell(a)) > 1:
+			if e.is_empty() or int(e["busy"]) == 0 or CGrid.cheb(CState.cell(e), CState.cell(a)) > CGrid.m(1):
 				continue
 			var bj := _new_battle_of(st, int(id))
 			if not bj.is_empty():
@@ -3830,13 +3830,13 @@ static func _arrive6(st: Dictionary, a: Dictionary, p: Dictionary) -> void:
 			# At the walls of our besieged city with no besieger next to it:
 			# the relief falls on the besiegers all the same.
 			var rr := CGrid.site_region(int(aim["cell"]))
-			if rr >= 0 and CGrid.cheb(CState.cell(a), CGrid.site(rr)) <= 1 and CState.battle_at(st, rr).is_empty():
+			if rr >= 0 and CGrid.cheb(CState.cell(a), CGrid.site(rr)) <= CGrid.m(1) and CState.battle_at(st, rr).is_empty():
 				for e in besiegers(st, rr):
 					if int(e["busy"]) == 0:
 						_contact6(st, a, e, CState.cell(a), 0)
 						return
 	var r := int(aim["r"])
-	if r < 0 or int(a["busy"]) != 0 or CGrid.cheb(CState.cell(a), CGrid.site(r)) > 1:
+	if r < 0 or int(a["busy"]) != 0 or CGrid.cheb(CState.cell(a), CGrid.site(r)) > CGrid.m(1):
 		return
 	if CState.stance(a) == CData.ST_FORCED or not CState.at_war(st, int(a["f"]), CState.owner(st, r)):
 		return
@@ -3871,7 +3871,7 @@ static func _arrive_merge(st: Dictionary, a: Dictionary, p: Dictionary) -> void:
 	var t := CState.army(st, int(p["aim"]["join"]))
 	if t.is_empty() or int(t["f"]) != int(a["f"]):
 		return
-	if CGrid.cheb(CState.cell(a), CState.cell(t)) > 1 or int(t["busy"]) != 0 or int(a["busy"]) != 0:
+	if CGrid.cheb(CState.cell(a), CState.cell(t)) > CGrid.m(1) or int(t["busy"]) != 0 or int(a["busy"]) != 0:
 		p["follow"] = 1
 		return
 	var why := together(st, a, t)
@@ -3893,7 +3893,7 @@ static func _assault6(st: Dictionary, r: int, a: Dictionary) -> Dictionary:
 	var defs: Array = []
 	for d in st["armies"]:
 		if int(d["busy"]) == 0 and CState.friendly(st, int(d["f"]), o) and o >= 0 \
-				and CGrid.cheb(CState.cell(d), CGrid.site(r)) <= 1:
+				and CGrid.cheb(CState.cell(d), CGrid.site(r)) <= CGrid.m(1):
 			defs.append(int(d["id"]))
 			d["busy"] = 1
 	var att: Array = [int(a["id"])]
@@ -3972,7 +3972,7 @@ static func _contact6(st: Dictionary, a: Dictionary, e: Dictionary, c: int, cost
 		var defs: Array = [e]
 		for d in st["armies"]:
 			if int(d["id"]) != int(e["id"]) and int(d["busy"]) == 0 and CState.friendly(st, int(d["f"]), int(e["f"])) \
-					and not inside(st, d) and CGrid.cheb(CState.cell(d), ec) <= 1 and CState.at_war(st, int(a["f"]), int(d["f"])):
+					and not inside(st, d) and CGrid.cheb(CState.cell(d), ec) <= CGrid.m(1) and CState.at_war(st, int(a["f"]), int(d["f"])):
 				defs.append(d)
 		var b := start_field_battle(st, er, [a], defs)
 		b["x"] = CGrid.cx(ec)
@@ -3999,7 +3999,7 @@ static func _pull_in(st: Dictionary, a: Dictionary, e: Dictionary, b: Dictionary
 	var key := "def" if on_att else "att"
 	for d in st["armies"]:
 		if int(d["busy"]) != 0 or not CState.friendly(st, int(d["f"]), int(e["f"])) or inside(st, d) \
-				or CGrid.cheb(CState.cell(d), ec) > 1 or not CState.at_war(st, int(a["f"]), int(d["f"])):
+				or CGrid.cheb(CState.cell(d), ec) > CGrid.m(1) or not CState.at_war(st, int(a["f"]), int(d["f"])):
 			continue
 		d["busy"] = 1
 		(b[key] as Array).append(int(d["id"]))
@@ -4057,7 +4057,7 @@ static func _support6(st: Dictionary, b: Dictionary, counts: Array, leads: Array
 				side = s
 		if side < 0:
 			continue
-		if not CGrid.within(bc, CState.cell(a), support_r(a)):
+		if not CGrid.within_m(bc, CState.cell(a), support_r(a)):
 			continue
 		counts[side] += CState.unit_count(a)
 		(b["reinf"] as Array).append(int(a["id"]))
@@ -4065,6 +4065,7 @@ static func _support6(st: Dictionary, b: Dictionary, counts: Array, leads: Array
 		a["busy"] = 1
 
 
+## (in OLD cells: CGrid.within_m)
 static func support_r(a: Dictionary) -> int:
 	return CData.SUPPORT + (2 if CState.stance(a) == CData.ST_FORTIFY else 0)
 
@@ -4082,10 +4083,10 @@ static func links_of(st: Dictionary, a: Dictionary, reach_t: PackedInt32Array = 
 			continue
 		var ec := CState.cell(e)
 		if CState.friendly(st, int(a["f"]), int(e["f"])):
-			if not inside(st, e) and (CGrid.within(c, ec, support_r(a)) or CGrid.within(ec, c, support_r(e))):
+			if not inside(st, e) and (CGrid.within_m(c, ec, support_r(a)) or CGrid.within_m(ec, c, support_r(e))):
 				sup.append(int(e["id"]))
 		elif CState.at_war(st, int(a["f"]), int(e["f"])) and not inside(st, e) and reach_t.size() == CGrid.count():
-			for k in CGrid.disc(ec, 1):
+			for k in CGrid.ring_cells(ec):
 				if reach_t[k] == 0:
 					att.append(int(e["id"]))
 					break
@@ -4166,20 +4167,20 @@ static func _retreat_plan10(st: Dictionary, a: Dictionary, battle_cell: int, app
 		qi += 1
 		for k in 8:
 			var v := CGrid.at(CGrid.cx(u) + CGrid.DX[k], CGrid.cy(u) + CGrid.DY[k])
-			if v < 0 or seen[v] != 0 or CGrid.step_cost(u, v) <= 0 or blk[v] != 0 or CGrid.cheb(v, start) > RETREAT_R:
+			if v < 0 or seen[v] != 0 or CGrid.step_cost(u, v) <= 0 or blk[v] != 0 or CGrid.cheb(v, start) > CGrid.m(RETREAT_R):
 				continue
 			seen[v] = 1
 			q.append(v)
 			var fr := CState.friendly(st, f, CState.owner(st, CGrid.region(v)))
 			if fr:
 				friend = 1
-			if zm[v] != 0 or CGrid.cheb(v, bc) < 2 or CGrid.site_region(v) >= 0 or not _line_dry(start, v):
+			if zm[v] != 0 or CGrid.cheb(v, bc) < CGrid.m(2) or CGrid.site_region(v) >= 0 or not _line_dry(start, v):
 				continue
 			var sc := CGrid.d2(v, bc) * 4
 			if fr:
-				sc += 40
+				sc += CGrid.m2(40)
 			if app >= 0 and CGrid.sector(bc, v) == app:
-				sc += 20
+				sc += CGrid.m2(20)
 			if sc > best_s:
 				best_s = sc
 				best = v

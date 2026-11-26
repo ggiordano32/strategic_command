@@ -42,7 +42,7 @@ const COAST_PEN_3 := 4    # ... three cells off
 
 static var _stamp := -1   # CData.gen the tables below belong to (a pack switch bumps it)
 static var _pen := PackedInt32Array()
-static var _routes := {}   # a * 65536 + b -> PackedInt32Array
+static var _routes := {}   # a * CGrid.PACK + b -> PackedInt32Array
 static var _open := PackedByteArray()   # 1: a sea cell of a sea of OPEN_SEA cells or more (not a lake or a lagoon)
 const OPEN_SEA := 300
 
@@ -69,7 +69,7 @@ static func _ensure() -> void:
 	while fi < front.size():
 		var u: int = front[fi]
 		fi += 1
-		if dist[u] >= 3:
+		if dist[u] >= CGrid.m(3):  # (the bands are old cells wide: x CGrid.s())
 			continue
 		for dy in range(-1, 2):
 			for dx in range(-1, 2):
@@ -80,11 +80,11 @@ static func _ensure() -> void:
 	for c in w * h:
 		if dist[c] == 0:
 			_pen[c] = -1
-		elif dist[c] == 1:
+		elif dist[c] <= CGrid.m(1):
 			_pen[c] = COAST_PEN_1
-		elif dist[c] == 2:
+		elif dist[c] <= CGrid.m(2):
 			_pen[c] = COAST_PEN_2
-		elif dist[c] == 3:
+		elif dist[c] <= CGrid.m(3):
 			_pen[c] = COAST_PEN_3
 		else:
 			_pen[c] = 0
@@ -106,7 +106,7 @@ static func _ensure() -> void:
 				if q >= 0 and _pen[q] >= 0 and seen[q] == 0:
 					seen[q] = 1
 					comp.append(q)
-		if comp.size() >= OPEN_SEA:
+		if comp.size() >= CGrid.m2(OPEN_SEA):
 			for u in comp:
 				_open[u] = 1
 
@@ -117,7 +117,7 @@ static func _ensure() -> void:
 ## the sea does not join them.
 static func route(a: int, b: int) -> PackedInt32Array:
 	_ensure()
-	var key := a * 65536 + b
+	var key := a * CGrid.PACK + b
 	if _routes.has(key):
 		return _routes[key]
 	var out := PackedInt32Array()
@@ -145,7 +145,7 @@ static func lane(i: int) -> PackedInt32Array:
 ## port out to the sea cell nearest that grid cell.
 static func exit_lane(i: int) -> PackedInt32Array:
 	var ex: Array = CData.SEA_LANE_EXITS[i]
-	return route(CGrid.port(CData.region_index(str(ex[0]))), sea_cell_near(int(ex[1]), int(ex[2])))
+	return route(CGrid.port(CData.region_index(str(ex[0]))), sea_cell_near(int(ex[1]) * CGrid.s(), int(ex[2]) * CGrid.s()))  # (old-cell coordinates)
 
 
 static func _h(c: int, g: int, w: int) -> int:
@@ -167,19 +167,19 @@ static func _search(a: int, b: int) -> PackedInt32Array:
 	prev.fill(-1)
 	var heap: Array[int] = []
 	g[a] = 0
-	_push(heap, _h(a, b, w) * 65536 + a)
+	_push(heap, _h(a, b, w) * CGrid.PACK + a)
 	var found := false
 	var nodes := 0
 	while not heap.is_empty():
 		var top := _pop(heap)
-		var u := top & 65535
-		if top >> 16 != g[u] + _h(u, b, w):
+		var u := top & CGrid.PACK_MASK
+		if top >> CGrid.PACK_BITS != g[u] + _h(u, b, w):
 			continue
 		if u == b:
 			found = true
 			break
 		nodes += 1
-		if nodes > 40000:
+		if nodes > CGrid.m2(40000):
 			break
 		var ux := u % w
 		var uy := u / w
@@ -198,7 +198,7 @@ static func _search(a: int, b: int) -> PackedInt32Array:
 			if ng < g[v]:
 				g[v] = ng
 				prev[v] = u
-				_push(heap, (ng + _h(v, b, w)) * 65536 + v)
+				_push(heap, (ng + _h(v, b, w)) * CGrid.PACK + v)
 	if not found:
 		return PackedInt32Array()
 	var cells: Array = []
@@ -221,7 +221,7 @@ static func sea_cell_near(x: int, y: int) -> int:
 	_ensure()
 	x = clampi(x, 0, CGrid.width() - 1)
 	y = clampi(y, 0, CGrid.height() - 1)
-	for r in 40:
+	for r in CGrid.m(40):
 		var best := -1
 		var bd := 1 << 30
 		for dy in range(-r, r + 1):

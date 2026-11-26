@@ -251,7 +251,7 @@ static func sacked(st: Dictionary, f: int, r: int) -> void:
 	for fl in CFleet.fleets_of(st, f):
 		var c := of_fleet(st, int(fl["id"]))
 		var d := CGrid.cheb(CFleet.cell(fl), hb) if hb >= 0 else 99
-		if not c.is_empty() and d <= 4 and d < bd:
+		if not c.is_empty() and d <= CGrid.m(4) and d < bd:
 			bd = d
 			best = c
 	if best.is_empty():

@@ -205,7 +205,7 @@ static func income_parts(st: Dictionary, f: int) -> Array:
 static func _blockade_sides(st: Dictionary, r: int, pw: PackedInt32Array) -> Array:
 	var o := CState.owner(st, r)
 	var hb := CFleet.harbour(r)
-	var rad := k("BLOCKADE_CELLS", 3)
+	var rad := CGrid.m(k("BLOCKADE_CELLS", 3))
 	var per: Array[int] = []
 	per.resize(CState.nf())
 	per.fill(0)
@@ -362,11 +362,11 @@ static func blockade_station(st: Dictionary, f: int, fl: Dictionary, r: int) -> 
 	var hb := CFleet.harbour(r)
 	if hb < 0:
 		return -1
-	var rad := k("BLOCKADE_CELLS", 3)
+	var rad := CGrid.m(k("BLOCKADE_CELLS", 3))
 	var here := CFleet.cell(fl)
 	if CGrid.cheb(here, hb) <= rad and CFleet.zone_owner(st, f, here) < 0:
 		return here
-	var lim := int(CData.ship_const("COASTAL_CELLS", 2))
+	var lim := CGrid.m(int(CData.ship_const("COASTAL_CELLS", 2)))
 	var sc := -1
 	var sd := 1 << 30
 	for dy in range(-rad, rad + 1):
@@ -422,7 +422,7 @@ static func exit_cell() -> int:
 	var e: Array = CData.ship_const("FLOTA_EXIT", [])
 	if e.size() < 2:
 		return -1
-	var c := CGrid.at(int(e[0]), int(e[1]))
+	var c := CGrid.at_old(int(e[0]), int(e[1]))  # (FLOTA_EXIT: old-cell coordinates)
 	return c if CFleet.is_sea(c) else -1
 
 
@@ -579,14 +579,14 @@ static func flota_moves(st: Dictionary, out: Array) -> void:
 	var meet_ok := meet >= 0 and mr >= 0 and CState.friendly(st, int(list[0]["f"]), CState.owner(st, mr))
 	var coming := false
 	for fl in list:
-		if meet_ok and int(fl["flota"]) == 0 and CGrid.cheb(CFleet.cell(fl), meet) > MEET_CELLS:
+		if meet_ok and int(fl["flota"]) == 0 and CGrid.cheb(CFleet.cell(fl), meet) > CGrid.m(MEET_CELLS):
 			coming = true
 	# Parts waiting at the meeting port: join and sail when all are in or
 	# waited long enough.
 	var waiting: Array = []
 	for fl in list:
 		var leg := int(fl["flota"])
-		if leg == 0 and (not meet_ok or CGrid.cheb(CFleet.cell(fl), meet) <= MEET_CELLS):
+		if leg == 0 and (not meet_ok or CGrid.cheb(CFleet.cell(fl), meet) <= CGrid.m(MEET_CELLS)):
 			fl["flota"] = 1 if meet_ok else 2
 		if int(fl["flota"]) == 1:
 			waiting.append(fl)
@@ -601,7 +601,7 @@ static func flota_moves(st: Dictionary, out: Array) -> void:
 			var lead: Dictionary = waiting[0]
 			for i in range(1, waiting.size()):
 				var o: Dictionary = waiting[i]
-				if CGrid.cheb(CFleet.cell(o), CFleet.cell(lead)) <= 2:
+				if CGrid.cheb(CFleet.cell(o), CFleet.cell(lead)) <= CGrid.m(2):
 					(lead["ships"] as Array).append_array(o["ships"])
 					(st["fleets"] as Array).erase(o)
 				else:
@@ -611,7 +611,7 @@ static func flota_moves(st: Dictionary, out: Array) -> void:
 		if not is_flota(fl) or int(fl["moved"]) != 0:
 			continue
 		var leg := int(fl["flota"])
-		if held and leg >= 1 and CGrid.cheb(CFleet.cell(fl), meet) <= MEET_CELLS:
+		if held and leg >= 1 and CGrid.cheb(CFleet.cell(fl), meet) <= CGrid.m(MEET_CELLS):
 			if not fl.has("held"):
 				fl["held"] = 1
 				_rules().event(st, {"k": "flota_held", "f": int(fl["f"]), "fleet": int(fl["id"]), "r": mr})
@@ -623,7 +623,7 @@ static func flota_moves(st: Dictionary, out: Array) -> void:
 		var lane := int(fl.get("ln", -1)) if leg == 0 else (CLanes.exit_of(mr) if leg == 2 else -1)
 		if dest >= 0 and lane >= 0:
 			var route := CLanes.cells_to(lane, mr) if leg == 0 else CLanes.cells_of(lane)
-			var ah := CLanes.cell_ahead(route, CFleet.cell(fl), CFleet.speed(fl) / 10 + 2)
+			var ah := CLanes.cell_ahead(route, CFleet.cell(fl), CFleet.speed(fl) / 10 + CGrid.m(2))
 			if ah >= 0 and ah != CFleet.cell(fl):
 				dest = ah
 		if dest >= 0:
@@ -640,7 +640,7 @@ static func flota_moves(st: Dictionary, out: Array) -> void:
 static func _clear_near(st: Dictionary, f: int, c: int) -> int:
 	var best := -1
 	var bd := 1 << 30
-	for j in CGrid.disc(c, 6):
+	for j in CGrid.disc_m(c, 6):
 		if not CFleet.is_sea(j) or CFleet.zone_owner(st, f, j) >= 0:
 			continue
 		var d := CGrid.d2(j, c)
@@ -658,7 +658,7 @@ static func flota_arrivals(st: Dictionary) -> void:
 		return
 	var gone: Array = []
 	for fl in CFleet.fleets(st):
-		if not is_flota(fl) or int(fl["flota"]) != 2 or CGrid.cheb(CFleet.cell(fl), ex) > 1:
+		if not is_flota(fl) or int(fl["flota"]) != 2 or CGrid.cheb(CFleet.cell(fl), ex) > CGrid.m(1):
 			continue
 		gone.append(fl)
 	for fl in gone:

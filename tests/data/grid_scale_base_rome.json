@@ -1,0 +1,472 @@
+{
+ "pack": "rome",
+ "cell_px": 20,
+ "army_full": 200,
+ "pairs": [
+  {
+   "k": "latium-etruria",
+   "t": 0,
+   "px": 224
+  },
+  {
+   "k": "latium-campania",
+   "t": 0,
+   "px": 164
+  },
+  {
+   "k": "latium-samnium",
+   "t": 0,
+   "px": 212
+  },
+  {
+   "k": "campania-samnium",
+   "t": 0,
+   "px": 48
+  },
+  {
+   "k": "campania-bruttium",
+   "t": 1,
+   "px": 480
+  },
+  {
+   "k": "samnium-apulia",
+   "t": 0,
+   "px": 244
+  },
+  {
+   "k": "apulia-bruttium",
+   "t": 1,
+   "px": 324
+  },
+  {
+   "k": "etruria-cisalpina",
+   "t": 0,
+   "px": 340
+  },
+  {
+   "k": "cisalpina-venetia",
+   "t": 0,
+   "px": 232
+  },
+  {
+   "k": "cisalpina-allobroges",
+   "t": 1,
+   "px": 372
+  },
+  {
+   "k": "cisalpina-massalia",
+   "t": 1,
+   "px": 492
+  },
+  {
+   "k": "venetia-illyria",
+   "t": 3,
+   "px": 912
+  },
+  {
+   "k": "sicilia_occ-sicilia_or",
+   "t": 0,
+   "px": 224
+  },
+  {
+   "k": "baetica-contestania",
+   "t": 1,
+   "px": 464
+  },
+  {
+   "k": "baetica-carpetania",
+   "t": 0,
+   "px": 404
+  },
+  {
+   "k": "baetica-lusitania",
+   "t": 1,
+   "px": 684
+  },
+  {
+   "k": "contestania-edetania",
+   "t": 0,
+   "px": 224
+  },
+  {
+   "k": "contestania-carpetania",
+   "t": 0,
+   "px": 340
+  },
+  {
+   "k": "edetania-ilergetia",
+   "t": 0,
+   "px": 392
+  },
+  {
+   "k": "edetania-celtiberia",
+   "t": 1,
+   "px": 344
+  },
+  {
+   "k": "ilergetia-celtiberia",
+   "t": 1,
+   "px": 556
+  },
+  {
+   "k": "celtiberia-carpetania",
+   "t": 0,
+   "px": 248
+  },
+  {
+   "k": "carpetania-lusitania",
+   "t": 1,
+   "px": 480
+  },
+  {
+   "k": "lusitania-gallaecia",
+   "t": 1,
+   "px": 484
+  },
+  {
+   "k": "gallaecia-celtiberia",
+   "t": 2,
+   "px": 544
+  },
+  {
+   "k": "ilergetia-volcae",
+   "t": 0,
+   "px": 108
+  },
+  {
+   "k": "volcae-massalia",
+   "t": 0,
+   "px": 248
+  },
+  {
+   "k": "volcae-arverni",
+   "t": 1,
+   "px": 268
+  },
+  {
+   "k": "massalia-allobroges",
+   "t": 0,
+   "px": 264
+  },
+  {
+   "k": "arverni-allobroges",
+   "t": 0,
+   "px": 128
+  },
+  {
+   "k": "macedonia-thessalia",
+   "t": 0,
+   "px": 100
+  },
+  {
+   "k": "macedonia-illyria",
+   "t": 1,
+   "px": 352
+  },
+  {
+   "k": "macedonia-epirus",
+   "t": 0,
+   "px": 232
+  },
+  {
+   "k": "thessalia-epirus",
+   "t": 0,
+   "px": 236
+  },
+  {
+   "k": "thessalia-aetolia",
+   "t": 0,
+   "px": 144
+  },
+  {
+   "k": "thessalia-attica",
+   "t": 0,
+   "px": 236
+  },
+  {
+   "k": "epirus-illyria",
+   "t": 1,
+   "px": 364
+  },
+  {
+   "k": "epirus-aetolia",
+   "t": 0,
+   "px": 96
+  },
+  {
+   "k": "aetolia-attica",
+   "t": 0,
+   "px": 200
+  },
+  {
+   "k": "attica-achaea",
+   "t": 0,
+   "px": 96
+  },
+  {
+   "k": "achaea-laconia",
+   "t": 0,
+   "px": 88
+  },
+  {
+   "k": "zeugitana-byzacena",
+   "t": 0,
+   "px": 108
+  },
+  {
+   "k": "zeugitana-numidia",
+   "t": 0,
+   "px": 304
+  },
+  {
+   "k": "byzacena-numidia",
+   "t": 0,
+   "px": 332
+  },
+  {
+   "k": "numidia-mauretania",
+   "t": 3,
+   "px": 996
+  }
+ ],
+ "reach": [
+  {
+   "k": "army1",
+   "a": 124800
+  },
+  {
+   "k": "army2",
+   "a": 115600
+  },
+  {
+   "k": "army100001",
+   "a": 96400
+  },
+  {
+   "k": "army100002",
+   "a": 19600
+  },
+  {
+   "k": "army100003",
+   "a": 102400
+  },
+  {
+   "k": "army200001",
+   "a": 58000
+  },
+  {
+   "k": "army300001",
+   "a": 40800
+  },
+  {
+   "k": "army300002",
+   "a": 24400
+  },
+  {
+   "k": "army400001",
+   "a": 29600
+  },
+  {
+   "k": "army400002",
+   "a": 29600
+  },
+  {
+   "k": "army500001",
+   "a": 19600
+  },
+  {
+   "k": "army500002",
+   "a": 6400
+  },
+  {
+   "k": "army600001",
+   "a": 86400
+  },
+  {
+   "k": "army600002",
+   "a": 186400
+  },
+  {
+   "k": "army700001",
+   "a": 80000
+  },
+  {
+   "k": "army700002",
+   "a": 82800
+  }
+ ],
+ "zoc": [
+  {
+   "k": "army1",
+   "a": 8400
+  },
+  {
+   "k": "army2",
+   "a": 8400
+  },
+  {
+   "k": "army100001",
+   "a": 8400
+  },
+  {
+   "k": "army100002",
+   "a": 8400
+  },
+  {
+   "k": "army100003",
+   "a": 8400
+  },
+  {
+   "k": "army200001",
+   "a": 8400
+  },
+  {
+   "k": "army300001",
+   "a": 8400
+  },
+  {
+   "k": "army300002",
+   "a": 8400
+  },
+  {
+   "k": "army400001",
+   "a": 8400
+  },
+  {
+   "k": "army400002",
+   "a": 8400
+  },
+  {
+   "k": "army500001",
+   "a": 8400
+  },
+  {
+   "k": "army500002",
+   "a": 8400
+  },
+  {
+   "k": "army600001",
+   "a": 8400
+  },
+  {
+   "k": "army600002",
+   "a": 8400
+  },
+  {
+   "k": "army700001",
+   "a": 8400
+  },
+  {
+   "k": "army700002",
+   "a": 8400
+  }
+ ],
+ "sight": [
+  {
+   "k": "f0",
+   "a": 249200
+  },
+  {
+   "k": "f1",
+   "a": 580800
+  },
+  {
+   "k": "f2",
+   "a": 136000
+  },
+  {
+   "k": "f3",
+   "a": 245600
+  },
+  {
+   "k": "f4",
+   "a": 118000
+  },
+  {
+   "k": "f5",
+   "a": 131600
+  },
+  {
+   "k": "f6",
+   "a": 524800
+  },
+  {
+   "k": "f7",
+   "a": 341600
+  }
+ ],
+ "fleet_speed": 320,
+ "lanes": [
+  {
+   "k": "lane0",
+   "px": 156,
+   "t": 0
+  },
+  {
+   "k": "lane1",
+   "px": 268,
+   "t": 0
+  },
+  {
+   "k": "lane2",
+   "px": 260,
+   "t": 0
+  },
+  {
+   "k": "lane3",
+   "px": 472,
+   "t": 0
+  },
+  {
+   "k": "lane4",
+   "px": 444,
+   "t": 0
+  },
+  {
+   "k": "lane5",
+   "px": 2124,
+   "t": 2
+  },
+  {
+   "k": "lane6",
+   "px": 592,
+   "t": 0
+  },
+  {
+   "k": "lane7",
+   "px": 220,
+   "t": 0
+  },
+  {
+   "k": "lane8",
+   "px": 420,
+   "t": 0
+  },
+  {
+   "k": "lane9",
+   "px": 208,
+   "t": 0
+  },
+  {
+   "k": "lane10",
+   "px": 152,
+   "t": -1
+  },
+  {
+   "k": "lane11",
+   "px": 640,
+   "t": 0
+  },
+  {
+   "k": "lane12",
+   "px": 636,
+   "t": 0
+  },
+  {
+   "k": "lane13",
+   "px": 892,
+   "t": 1
+  }
+ ],
+ "ring": 20
+}

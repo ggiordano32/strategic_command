@@ -2987,3 +2987,316 @@ The owner's playtest: "the brethren don't work well at the moment ... there is n
 - **A haven recruits like a town and builds the first two levels of the Barracks and Range lines.** A haven is a port (a region with a harbour) held by a pirate faction (`CSea.haven`). `CSea.haven_recruits` (`HAVEN_RECRUITS` 2): `CRules.recruits_per_turn` takes the larger of the level's number and 2 (a village allows 1; a town's 2 and a city's 3 are unchanged), then adds the infamy recruits as before. `CSea.haven_builds` (`HAVEN_BUILD_MAX` 2): `CRules.build_info` skips the "needs a town" rule for the Barracks and Range lines at level 1 and 2 (normal prices and times); other lines and level 3 keep their rules. Every building panel, the recruit panel and the AI read these two functions through `build_info` / `recruits_per_turn`, so the view cannot disagree with the rules. Nations and a pirate's inland or non-port region are unchanged.
 - The Articles of the Brethren sheet's third line gains "A haven raises {haven_recruits} companies a turn." (read from `HAVEN_RECRUITS`); the haven note in the region panel says what it raises and builds.
 - Tests: `tests/brethren_test.gd` (`_sack_free`, `_haven`).
+
+## The cell size and what scales with it (stage 1, 2026-11-26)
+
+The owner: "I think we need to increase the resolution of the clickable map in the overworld" ... "make them agree
+first, then halve the cell size" ... "We should increase the resolution on the ocean cells they are chonky". The map
+stays the same size in map px (West 3760 x 2350); a cell goes from 20 px to 10 px (West 188 x 118 cells to 376 x 236,
+88,736). **Every rule keeps its MAP distance** (a march, a sight radius, a zone of control, a siege ring, a contact or
+interception range, a fleet's reach); **every count stays** (units, turns, stack limits); only the resolution of
+positions, coasts, passes and paths gets finer. Stage 1 (this section) changes no behaviour: with today's grids every
+value below is exactly what it was (the twelve rome10 / west10 pins do not move). Stage 2 regenerates the grid data at
+10 px, bumps `CState.VERSION` (no migration: the campaigns so far are tests) and works through "Left for stage 2".
+
+**The scale.** `CGrid.s()` = `OLD_CELL_PX / CELL_PX` = 20 / CELL_PX, read from the loaded grid data in
+`CGrid.pack_reset` (1 today, 2 at 10 px); a `CELL_PX` that does not divide 20 pushes an error and the rules take 1.
+Helpers in `campaign/cgrid.gd`: `m(n)` = n x s (n old cells of map distance; also movement points), `m2(n)` = n x s x s
+(an area: node caps, cell counts), `at_old(ox, oy)` (a cell written in old-cell coordinates: the CORNER cell
+(ox s, oy s) of the s x s block the old cell covers), `within_m(a, b, r)` / `disc_m(c, r)` (a radius r in OLD cells: the
+same map circle, dx^2 + dy^2 <= s^2 (r^2 + r); scaling the radius instead, within(a, b, r s), gives s^2 r^2 + s r, a
+smaller circle: radius 2 is 20 against 24 at s = 2, a zone's area 18 % short), `near(a, b)` (the ring and contact
+distance: cheb <= s), `square(c, rad)` and `ring_cells(c)` (the ring as a square: cheb <= s; with s = 1 the same cells
+as disc(c, 1)). Convention from now on: **a radius constant is written in old cells** and is applied through `m()`,
+`within_m` or `disc_m` where it is used; a cell coordinate written in data is in old cells and goes through `at_old`
+or `* s()`.
+
+**Movement: the points double, the per-cell costs stay.** `CState.max_mp6` returns `m(MP6_FOOT / CAV / ART)` and
+`CFleet.speed` `m(row speed)`; `GRID_COST` (10 / 15 / 20), `GRID_WOODS`, `GRID_ROAD`, `WATER_STEP`, a diagonal's 14 / 10
+and the fleets' 10 / 14 a step stay. Integers stay exact: the stance percentages (150, 70) of 150, 200 and 300 are whole
+at either scale (2 x (b p / 100) = (2 b) p / 100 for every base b and percentage p used). Halving the costs instead
+would halve odd costs (15, 5) and the 14 / 10 diagonal. Everything compared with points (the AI's static fields, the
+search caps `max_turns * full`, `eta`, `_toward`'s TOWARD_PCT, GATHER_PCT) scales by itself. A ford (`GRID_FORD` 5) is
+paid once per crossing, so its share of a turn halves: UNSURE U4.
+
+**The packing (audit C1, done).** Every search heap packed `value * 65536 + cell` and unpacked `& 65535`; the West at
+10 px has 88,736 cells. `CGrid.PACK_BITS` 20, `PACK` = 1 << 20, `PACK_MASK` = PACK - 1 now serve `CGrid._find_cheapest`,
+`_shortest`, `reach`, `CFleet.reach`, `CLanes._search` and the lane route cache key (`a * PACK + b`); `CGrid.field`'s
+memo key is `src * PACK + sea` (it was src * 4096 + sea: a sea cost of 4096 or more would have collided). The heap
+order is by value, then cell: a wider cell field keeps it (the pins did not move). Bound: the largest packed value is a
+search's g + h times PACK; `_shortest`'s g = length * 4096 + cost stays under 2^34 even for a path through every cell
+of a 376 x 236 grid (14 x 88,736 x 4096 = 5.1e9), so the packed value is under 2^54, far inside 63 bits.
+`CGrid.pack_reset` pushes an error when W x H >= PACK. `CSight._signature` (the view memo's fingerprint) mixed
+`f * 65536 + x * 256 + y`: x passes 255 at 376 cells wide and ran into the faction; now `f * 2^24 + x * 4096 + y`.
+
+### The inventory
+
+Class: **SCALES** a map distance (K becomes K s: `m(K)`, `within_m`, `disc_m`); **AREA** grows with s^2 (`m2`);
+**FIXED** a count, a per-cell cost, a turn count, or exactly one grid cell (why given); **UNSURE** see the list below.
+Status: **S1** routed through the scale in stage 1 (identical at s = 1); **S2** left for stage 2.
+
+**The grid and the searches (`campaign/cgrid.gd`)**
+
+| Quantity | Where | Class | Status | Why |
+|---|---|---|---|---|
+| Search packing `* 65536`, `& 65535`, `>> 16` | `_find_cheapest`, `_shortest`, `reach` | FIXED width, 20 bits | S1 | C1, above |
+| `field` memo key `src * 4096 + sea` | `field` | packing | S1 | `src * PACK + sea` |
+| "adjacent" stop: `cheb(start, goal) <= 1`, `abs(ux - gx) <= 1 and abs(uy - gy) <= 1` | `_find_cheapest`, `_shortest` | SCALES | S1 | contact / the ring: `near`, `<= s`; must equal the rules' ring |
+| `octile - 14` when adjacent | `_limit_detour` | SCALES | S1 | one diagonal of stop-short: `14 * s` |
+| `max_nodes` default 6000 | `find_path` | AREA | S1 | default -1 = `m2(6000)` (the view's callers pass none) |
+| `max_turns` 12, `reach` max_t 0 | `find_path`, `reach` | FIXED | - | turns |
+| `WATER_STEP` 20, `_cost * 14 / 10`, `GRID_*` costs | `ensure`, `_water_tables` | FIXED | - | per-cell step costs |
+| `H_PCT` 150, `DETOUR_PCT` 25 | `_h`, `_limit_detour` | FIXED | - | ratios |
+| `_shortest`'s `length * 4096 + cost` | `_shortest` | UNSURE U6 | S2 | the cost tiebreak needs the summed step cost of a path under 4096 |
+| `disc` / `within` threshold `r^2 + r` | `disc`, `within` | SCALES via `disc_m` / `within_m` | S1 | the old shape at any scale |
+| crossing key `a * n + b` | `ensure`, `crossing_at` | FIXED | - | n^2 = 7.9e9 fits |
+| per-cell loops: `ensure` (n, n x 8 tables), `_water_tables`, `field` (one n array per memo key), find_path / reach allocate n | | AREA cost | S2 | C8 below |
+| `sector` 2414 / 1000 | `sector` | FIXED | - | an angle |
+
+**Rules (`campaign/crules.gd`, `cstate.gd`, `cturn.gd`)**
+
+| Quantity | Where | Class | Status | Why |
+|---|---|---|---|---|
+| Movement points `MP6_FOOT` 200, `MP6_CAV` 300, `MP6_ART` 150 | `CState.max_mp6` | SCALES | S1 | `m()`; the movement decision above |
+| `FORCED_MP_PCT`, `RAID_MP_PCT`, fortify 0 | `max_mp6` | FIXED | - | percent |
+| `MP_FOOT / CAV / ART` (20 / 30 / 15) | `CState.max_mp`, `CRules.reach` (v5) | FIXED | - | the arm classifier and the v5 region graph, not cells |
+| The siege ring and contact, `cheb(x, site or army) <= 1` / `> 1` (22 lines): army recruit at the settlement, recruit region, recruit target, `together`, `siege_role`, the attacker present at capture, retrain, `_add_recruit`, `_place_recruits6`, `siege_of`, `on_ring`, merge at once, already next to the aim, a battle joined on the step, `_arrive6` (contact, join, relief, siege), `_arrive_merge`, `_assault6`, `_contact6`, `_pull_in` | crules.gd | SCALES | S1 | `<= m(1)` (the ring keeps its 20 px) |
+| Contact while stepping `abs(dx) <= 1 and abs(dy) <= 1` | `_step6` | SCALES | S1 | `m(1)` |
+| Zone prefilter `abs(..) > 3` | `_step6` | SCALES | S1 | was a literal ZOC + 1: `m(ZOC + 1)` |
+| `ZOC` 2, fortified `ZOC + 1` (radius) | `CData`, `zone_r` | SCALES | S1 | `zone_r` returns OLD cells; `zone_mask`, `plan_path`, `held_zones`, `_step6` use `disc_m` / `within_m` |
+| `SUPPORT` 4, fortified `+ 2` | `CData`, `support_r` | SCALES | S1 | old cells; `_support6`, `links_of`, CAI use `within_m` |
+| Blocked ring of a besieged town, of a pending battle: `disc(c, 1)` | `block_mask` | SCALES | S1 | `ring_cells` (a square: the same as the ring test; disc(c, 2) would miss the ring's corners at s = 2) |
+| Cells next to an army stay in its zone `disc(ec, 1)`; attack reach `disc(ec, 1)` | `held_zones`, `links_of` | SCALES | S1 | `ring_cells` |
+| A target within its zone `cheb <= ZOC`, `cheb <= ZOC + 2` | `move_aim` | SCALES | S1 | `m(ZOC)`, `m(ZOC + 2)` |
+| Node cap `400 * max_turns` / `1500 + 1500 * min(max_turns, 6)` | `plan_path` | AREA | S1 | `m2(...)`; the 2 and 6 are turns |
+| `RETREAT_R` 5, "at least 2 from the battle" | `_retreat_plan10` | SCALES | S1 | `m(5)`, `m(2)` |
+| Retreat score `d2 * 4`, `+ 40` friendly land, `+ 20` toward home | `_retreat_plan10` | SCALES s^2 | S1 | the bonuses weigh against d2: `m2(40)`, `m2(20)` |
+| `max_turns` 12 / 2 | `_can_move6`, `execute_moves6` | FIXED | - | turns |
+| A sea lane costs all the points | `_step6` | FIXED | - | a rule in turns |
+| Exact-cell tests (inside = on the site cell, same cell) | `_capture`, `_auto_merge6`, `inside` | FIXED | - | exact cell |
+| `field_cell`, `ring_cell` (the 8 neighbours of the site) | cstate.gd | UNSURE U2 | S2 | a placement on the grid neighbour: inside the scaled ring either way |
+| `mp` fallback `max_mp(a)` (v5 points) | `CState.mp` | FIXED | - | never reached: every v6 army has "mp" |
+| per-cell work: `block_mask`, `zone_mask` (count() each, per faction), `reach6`, `links_of`, `_retreat_plan10` flood (~(2R+1)^2), `_nearest_friendly_overland` (worst every land cell), `_nearest_cell` (every cell) | | AREA cost | S2 | C8 below |
+| `_nearest_cell`, `_nearest_region` d2 | | FIXED | - | ranking only |
+| Stored positions: armies x, y, dest_x, dest_y; battles x, y; events x, y | state | coordinates | S2 | the VERSION bump (no migration) |
+
+**AI (`campaign/cai.gd`, `cai_profile.gd`)**
+
+| Quantity | Where | Class | Status | Why |
+|---|---|---|---|---|
+| Ring tests `cheb <= 1` / `> 1` (merge, recruit at the settlement, defenders by the settlement, at the gathering cell) | `_merge`, `_recruit_order`, `_defenders6`, `_attack6` | SCALES | S1 | `m(1)`, mirrors the rules |
+| `FIELD_SEA` 200 (a sea link in the static fields) | `_water_fields`, `site_dist`, `_toward`, `_attack6`, `downhill` | SCALES | S1 | points: `m(FIELD_SEA)` (<= 400 < PACK) |
+| Downhill step guards 60, 200 | `_toward`, `_attack6` | SCALES | S1 | a count of cell steps along a march: `m()` |
+| `HUNT_SLACK` 10 (points) | `_hunt`, `_danger` | SCALES | S1 | `m(kn[HUNT_SLACK])` |
+| `HUNT_COST` 13 (points a cell) | `_hunt`, `_danger`, `_fall_back`, `_rally` | FIXED | - | a per-cell cost; octile doubles the cells |
+| Support box `SUPPORT + 2` | `_supporters` | SCALES | S1 | `m()` |
+| `within(.., support_r)`, `within(.., SUPPORT - 1)` | `_supporters`, `_danger`, `_rally` | SCALES | S1 | `within_m` |
+| `SCREEN_NEAR` 2 | `_screen6` | SCALES | S1 | `m(kn[SCREEN_NEAR])` |
+| `SORTIE_REACH` 0 / 1 / 2 | cai_fleet `_sorties` | SCALES | S1 | `m()` |
+| Ring offset `d - cost(site)` (one cell's cost: "reaches the ring") | `war_covered`, `_border_weak`, `site_dist`, `_move_grid`, `_context6` | UNSURE U3 | S2 | one step of 10 px at s = 2 |
+| `GATHER_PCT`, `TOWARD_PCT`, `FORCED_HELP`, `SK_RALLY`, `WAR_COVER_TURNS`, `SEA_GUARD_TURNS`, turns everywhere | | FIXED | - | percent of a turn's points, turns |
+| `octile(..) <= CFleet.speed` | `_sea_threat` | SCALES by itself | - | both double |
+| One static field per region, land and water (`_sf`, `_sfw`) | `site_dist`, `_water_fields` | AREA cost | S2 | C8 below |
+
+**Battles, captains, characters, diplomacy**
+
+| Quantity | Where | Class | Status | Why |
+|---|---|---|---|---|
+| River crossing search: budget 1000 points, cap 200 nodes, "at most 4 steps" | `CBattle.river_crossing` | SCALES, AREA, SCALES | S1 | `m(1000)`, `m2(200)`, `m(4)` |
+| A crossing is one cell step (`crossing_at(prev, c)`) | `CBattle.river_crossing` | FIXED | - | the generated CROSS data stays single steps |
+| A fleet within 4 of the harbour (sacked) | `CCaptain.sacked` | SCALES | S1 | `m(4)`; the 99 sentinel stays above it |
+| Character ring tests `cheb <= 1` / `> 1` (4) | `CChars.city_of`, `recruit_check`, `appear`, `attach_check` | SCALES | S1 | `m(1)` |
+| Trespass counts, `x * 10000 + y * 100 + z` keys | `CDip` | FIXED | - | faction indices, not cells |
+
+**Sight (`campaign/csight.gd`)**
+
+| Quantity | Where | Class | Status | Why |
+|---|---|---|---|---|
+| `ARMY_R` 1, `HILL_R` 2, `FLEET_R` 5, `CHAR_R` 1, `CITY_R` 2 | `compute` via `_square` | SCALES | S1 | `_square` takes old cells, `m()` inside |
+| `COAST_R` 2, `COAST_PORT_R` 3 | `_halo` | SCALES | S1 | `_halo` takes old cells; its memo key `r * 64 + rad_old` (was r * 8 + rad) |
+| A coast cell = a sea cell among the 8 neighbours | `_halo` | FIXED | - | grid adjacency defines "coast", not a distance |
+| `MAX_MARKERS` 400 | | FIXED | - | a count of armies / fleets |
+| `_signature` `x * 256` | `_signature` | packing | S1 | above |
+| per-cell: `compute` (count() per call, per faction), `_halo` (coast cells x (2r+1)^2, cached) | | AREA cost | S2 | C8 |
+
+**Fleets (`campaign/cfleet.gd`, `clanes.gd`, `cai_fleet.gd`, `csea.gd`, `cseabattle.gd`, `cstorm.gd`, ship data)**
+
+| Quantity | Where | Class | Status | Why |
+|---|---|---|---|---|
+| Ship `speed` rows (West 240 to 400, Rome 260 to 370) | `CFleet.speed` | SCALES | S1 | points: `m()` |
+| `FLEET_ZONE` 2 (and the `+ 1` approach) | cfleet `within` / `disc` (9 sites), `block_mask`; cai_fleet `_sortie_foe`, `_defence_at`; cstory `_sea_battle` | SCALES | S1 | `within_m`, `disc_m`, `m(FLEET_ZONE + 1)` (the whole sum) |
+| `SHORE_CELLS` 4 | `shore_region`, `_shore_siege`, `mark_shore` | SCALES | S1 | `m()` |
+| `PORT_CELLS` 2 (`+ 2` in the AI) | `in_port` test, `put_to_sea_cell`, cai_fleet `_near_port` | SCALES | S1 | `m()`, `disc_m` |
+| `RETREAT_R` 5 (a beaten fleet) | `_fall_back` | SCALES | S1 | `disc_m` |
+| `HARBOUR_MAX` 1, `HARBOUR_FAR` (2, 3) | `ensure` | SCALES | S1 | `m()`: a site 20 px from the water stays a port (U5) |
+| `COASTAL_CELLS` 2 (coastal ships, raid station, blockade station, shelter, put to sea) | 6 reads in cfleet, 3 cai_fleet, csea, clanes | SCALES | S1 | `lim := m(..)` (clanes `raid_station` reads cfleet's) |
+| Distance to land `_cd` capped at 3 | `CFleet.ensure` | SCALES | S1 | `m(3)` (the cap must stay above every threshold) |
+| Wet cells (amphibious armies) `_cd <= 1` | `CFleet.ensure` | SCALES | S1 | `m(1)` |
+| `MAX_NODES` 8000 | `find_path` default | AREA | S1 | default -1 = `m2(MAX_NODES)` |
+| `MAX_TURNS` 12 | | FIXED | - | turns |
+| Battle name search `range(1, 16)` | `near_region` | SCALES | S1 | `m(16)` |
+| Boarding, pick-up and landing beside the fleet `cheb <= 1`, the 8 neighbours | `near_fleet`, `boarding_cells`, `pickup_cells`, `_ring1`, `landing_cell`, `_land_order`, cai_fleet `act`, `_sea_by` | FIXED | - | grid adjacency: a land cell beside a sea cell (U1) |
+| Fleet merges / joins `cheb <= 1`; a new ship joins beside the dock | `_fmerge`, `_join_pass`, cai_fleet `_merge`, `end_of_turn` | FIXED | - | a join voyage stops beside its target (find_path adjacent): U1 |
+| Fleet find_path "adjacent" `cheb <= 1` | `CFleet.find_path` | FIXED | - | beside a landing or a target ship (U1) |
+| Step costs 10 / 14, `WIND_PCT`, the `* 5 / 4` heuristic | | FIXED | - | per step, ratios |
+| `landing_defenders`, `_ferry_safe`: `octile <= speed`; `_turns` octile / speed; `_intercept` speed / 12 | | SCALES by itself | - | both sides double |
+| Bucket array of find_path sized by cost | `find_path` | grows by itself | - | costs about double |
+| Lane coast bands at 1 / 2 / 3 cells (penalties 20 / 10 / 4 a step) | `CLanes._ensure` | SCALES | S1 | bands `m(1) / m(2) / m(3)` wide; the penalties are per step (FIXED) |
+| `OPEN_SEA` 300 cells | `CLanes._ensure` | AREA | S1 | `m2()` |
+| Lane search cap 40000 nodes | `CLanes._search` | AREA | S1 | `m2()` |
+| Lane route cache key `a * 65536 + b` | `CLanes.route` | packing | S1 | `a * PACK + b` |
+| `sea_cell_near` radius 40 | `CLanes.sea_cell_near` | SCALES | S1 | `m(40)` |
+| `SEA_LANE_EXITS` [port, x, y] (West: havana 187, 6) | `CLanes.exit_lane` | coordinates | S1 | `* s()` (corner; the nearest sea cell is searched) |
+| `BLOCKADE_CELLS` 3 | csea `_blockade_sides`, `blockade_station`; cai_fleet `_sorties`, `_blockade` | SCALES | S1 | `m()` |
+| `MEET_CELLS` 6; waiting flota parts join within 2; ahead `speed / 10 + 2`; `_clear_near` disc 6; at the exit `cheb <= 1` | csea `flota_moves`, `_clear_near`, `flota_arrivals` | SCALES | S1 | `m()`, `disc_m` |
+| `FLOTA_EXIT` [96, 0] | `CSea.exit_cell` | coordinates | S1 | `at_old` (corner) |
+| `DANGER_CELLS` 30, `GUARD_CELLS` 30, `RAID_FLEE_CELLS` 2, `SHELTER_CELLS` 16 | cai_fleet | SCALES | S1 | `m()`, `disc_m` |
+| `MAX_TURNS` 8, `BLOCKADE_TURNS`, `FLOTA_TURNS`, `RAID_TURNS`, `IDLE_TURNS`, `MAX_SHIPS` | cai_fleet | FIXED | - | turns, counts |
+| Coast within 2 doubles the island chance | `CSeaBattle.land_of` | SCALES | S1 | `m(2)` |
+| A sea battle's coast sides from the 8 neighbours | `CSeaBattle.land_of` | UNSURE U7 | S2 | sees land within 10 px only at s = 2 |
+| Storm birth box `STORM_BOX` [174, 62, 186, 92] | `CStorm.form` | coordinates | S1 | each old cell covers s x s cells: `box * s + rand(width * s)` (one draw, as before) |
+| `STORM_SPEED` [3600, 4400] centi-cells, `STORM_R` [7, 8] | `CStorm.form` | SCALES | S1 | the drawn value x `s` (the draw unchanged) |
+| Landfall shrink 1, `STORM_R_MIN_LAND` 3 | `CStorm.strike_all` | SCALES | S1 | `m(1)`, `m(3)` |
+| Cone margin (`danger` 1, `threat_course` 10, the flota's) | `CStorm.in_cone` | SCALES | S1 | margins are old cells: `m(margin)` in `in_cone` |
+| `threat_course` sample every 4 cells | | SCALES | S1 | `m(4)` |
+| Storm `px` / `py` (centi-cells of this grid), `x * 100 + 50` | | FIXED | - | a unit conversion |
+| `STORM_NORTH_Y` 50 | west_ships.gd | - | - | not read |
+| `d2 + (1 << 20)` (the site's own cell last) | `CFleet.ensure` | FIXED | - | above every d2 at 376 x 236 (197k) |
+| Stored: fleets x, y, dest, `route` and `lw` cell indices, wrecks, storms px / py / tr | state | coordinates | S2 | the VERSION bump |
+
+**The story (`campaign/cstory.gd`, `data/story_brethren.gd`)**
+
+| Quantity | Where | Class | Status | Why |
+|---|---|---|---|---|
+| `["player", dx, dy]` offsets (5, 0), (12, 0) | `_pos_cell` | SCALES | S1 | `m()` |
+| lon / lat positions | `_pos_cell` | FIXED | - | uses width() / height() |
+| `_sea_near`, `_land_near` radius 19 | | SCALES | S1 | `m(20)` bound |
+| `when near [region, cells]` (5, 6) | `_near` | SCALES | S1 | `m(cells)` |
+| Ring tests (army by the settlement, by the haven) | `_units`, `_weaken`, `end_turn` | SCALES | S1 | `m(1)` |
+| Arrival tolerances `> 1` (goal, blockade), `> 2` / `<= 2` (home) | `actor_moves` | SCALES | S1 | `m()` (blockade stays under BLOCKADE_CELLS s) |
+| `ARMADA_RANGE` 25 + attention | `actor_moves` | SCALES | S1 | the whole sum: `m(25 + att)` |
+| `HUNT_CELLS` 3, `ASSAULT_CELLS` 5 | `_hunt`, `_assault` | SCALES | S1 | `m()` |
+| The scripted storm: 18 east, 1 north, `v` 3200, `r` 5 | `_storm` | SCALES | S1 | `m()` |
+| The storm's border margin 1 | `_storm` | FIXED | - | a grid margin (U8) |
+| Ring slots `for k in 8` | `_raid`, `_free_ring` | FIXED | - | slot count |
+| Tip text "within 3 cells of its harbour" | story_brethren.gd 728 | text | S2 | reword without cells |
+
+**Static data**: `grid_data.gd`, `west_grid_data.gd` (CELL_PX, W, H, ROWS, TERRAIN, SITE / PORT / CAMP, OVERRIDES,
+HELD, RIVER, CROSS: all cell indices) and `elev_data.gd`, `west_elev_data.gd` (per cell; `RIVER_DIST` in tenths of a
+cell, read only by the view's `geo_fields.gd`): regenerated in stage 2, never rescaled. `ctown.gd`, the town sites
+(dm, cm, 1/1000 map px), `cdip.gd`, `cweather.gd`: no cell quantity.
+
+**The view (`game/campaign/`) and the net (`game/net/`: no cell quantity)**
+
+| Quantity | Where | Class | Status | Why |
+|---|---|---|---|---|
+| Ring and "together" tests mirroring the rules `cheb <= 1` / `> 1` | campaign_panels (armies at the city, chars, `_siege_of`, withdrawing x 2), campaign_screen (`set_join`, merge toast and why, `_merge_marks` + `disc(ec, 1)`), story_autoplay (army at the haven) | SCALES | S1 | `m(1)`, `ring_cells` |
+| Drawn zone radius `(sqrt(zr^2 + zr) + 0.5) px`, the fleet's the same | campaign_screen | SCALES | S1 | `sqrt(..) * s + 0.5` cells (the half cell is the cell's own edge) |
+| Siege ring drawn 1.1 cells out, the tents the same | map_overlay `siege_ring_radius`, `_tent_rects` | SCALES | S1 | `cell_px * s * 1.1`; banner_test mirrors it (done) |
+| A tap on a ring cell within 0.3 cell is the march | map_overlay `settlement_at` | SCALES | S1 | `cheb <= m(1)` (the 0.3 is of the tapped cell) |
+| The flota's drawn route cap 40000 nodes | map_overlay `_draw_flota` | AREA | S1 | `m2()` |
+| Fleet-alongside taps `cheb <= 1` (join the fleet alongside, own fleet beside a tapped cell, story autoplay "arrived") | campaign_screen 3357, 4567; command_bar 1249; story_autoplay 146 | FIXED | - | follow the fleet merge rule (U1) |
+| `LANE_END_CELLS` 3.0 | map_overlay | SCALES | S2 | a tap tolerance: write it in map px (60) |
+| `SHADE_BLUR` 2 | map_view | SCALES | S2 | 40 px |
+| Coast bucket search +-2 | map_view `_build_coast` | SCALES | S2 | 40 px |
+| Lane `skip` 3 cells, `clear` 0.45 cell | map_view `lane_curve`, `_curve_ok` | SCALES | S2 | 60 px, 9 px |
+| `SNAP_WATER` 5, `SNAP_LAND` 1.5, `SNAP_SHORE` 4 cells | fleet_tap | SCALES | S2 | 100, 30, 80 px (and tests/coast_tap_probe `LAND_NEAR` 4) |
+| `SPOT_MAX_CELLS` 3 | minis_layer | SCALES | S2 | 60 px |
+| `STAGE_FWD` 0.34 cell | ferry_layer | SCALES | S2 | 6.8 px |
+| Ferry crossings' cells (Rome adriatic [86, 7] [101, 16], algerian [41, 54] [19, 55]) | ferries.gd `PACKS` | coordinates | S2 | `at_old` or regenerate |
+| `BLUR` 2, valley +-2, clump hashes / 2, / 3, river green reach 1.2 + 2.2 flat cells, cleared 3 x 3 round towns | landscape.gd | SCALES | S2 | cosmetic, all map distances |
+| `TREES_PER_CELL` 7 | landscape.gd | AREA | S2 | per cell: 7 / s^2 keeps the density |
+| `_px = 20.0 / FS`, `sample_px` literal 20.0 | geo_fields.gd | SCALES | S2 | use `cell_px()`; landscape `_elev_at` already does: they disagree at 10 px |
+| `RIVER_DIST` (tenths of a cell), `CLASS` indexed by `Elev.W` | geo_fields.gd, elev data | data | S2 | regenerate with the grid |
+| Story rings 2.5 and 3 cells | story_view | SCALES | S2 | 50, 60 px |
+| Fog edge: a 3 x 3 kernel (one cell soft) | fog_layer `_rebuild` | SCALES | S2 | V6: a 5 x 5 kernel or let the texture filter blur it; the loop is AREA |
+| Player-facing points: "Movement %d of %d points", "%d points left", the move stat `mp / full` | campaign_panels, command_bar | UNSURE U9 | S2 | the numbers double |
+| Player-facing cells: "Pace %d cells a turn" (`speed / 10`), "within %d cells" (COASTAL_CELLS, BLOCKADE_CELLS), "Out of movement after %d cells", story tip "within 3 cells" | campaign_panels, command_bar, route_preview, story_brethren | UNSURE U9 | S2 | "cell" no longer means the same distance |
+| `ui_kit` ship card `speed / 10`, speed bars [250 .. 390] | ui_kit.gd | SCALES (data) | - | reads the rows (old cells): unchanged |
+| Sea reach outlines, reach shading, beach lights, `outline()` | map_overlay `set_sea_reach`, `set_landing`; map_view `set_reach`, `outline` | AREA cost | S2 | per selection; measure |
+| Army feet grouped per cell (`"c%d" % cell`) | map_overlay `_army_feet6` | UNSURE U10 | S2 | two armies one 10 px cell apart are placed apart and may overlap |
+| tutorial lesson 9 "near the harbour" `cheb <= 6` | tutorial.gd | SCALES | S2 | `m(6)` |
+| `--plan-cell`, `--camp-place` x:y switches | campaign_screen | coordinates | S2 | scripted old-cell x, y |
+
+**Tests**: `tests/online_policy.gd` (the scripted online players' ring: `ring_cells`) and `tests/banner_test.gd` (the
+ring radius) follow the code (S1). Everything else in `tests/` is fixtures written in 20 px cells and is left for
+stage 2 (S2): hard-coded cells (campaign_test `at(8, 58)`, the Maracaibo cells (126, 105) etc., `_row(.., 11, 21)`;
+sea_tap_test `px := 20.0` and (126, 105); map_agree_shots (150, 69); pack_test "West grid 188 x 118"); distances placed
+or asserted in cells (campaign_test `_far(r, 4)`, `disc(site, 4)`, `_cell_at_d`, the zone fixtures at cy - 2 / + 1 / - 3,
+`path.size() <= 6`, routes of 6 to 25 cells, `full = [100, 150, 200]`, `find_path(.., 12, 6000)`, `a1["mp"] = 140`,
+the sight offsets +-1 / +-2 / FLEET_R 5 / 6, the halo and dark tests, `_dk_far` 16 / 4 / 6, blockade d == 2, boarding
+disc 4 / 3 / 2, the far army 30 cells, sea shield disc 9 / 6 / 8, `_rt_pair` 3, RETREAT_R + 2; amb_shot and
+ambush_test 4 / 3 / 2; army_pin_test radii 4 to 12; beach_test; route_preview_test and _shot route lengths 6 to 89;
+story_test 6 / 10 / 1; the open-sea window `coast_dist >= 3, cy > 10 or 20, 60 < cx < 120` in sea_screen_test,
+live_sea_client, pack_test, campaign_input_test; multiselect_test rows; hurricane_test's storm px 9000 / py 6000 / v
+2800 / r 7 and its scan windows; mini_map_test; sea_read_shots octile 60 to 90). The way through: a fixture distance
+written in old cells goes through `CGrid.m()`, a coordinate through `CGrid.at_old()`, a radius through `disc_m`; the
+West window (60 < cx < 120) through `m()`. The RNG goldens of campaign_test that depend on cell numbering move with
+the regenerated grid; the pins move in stage 2 by design (the grid is new data).
+
+### UNSURE, with a recommendation each
+
+- **U1. Boarding, landing, fleet merges and joins stay one grid cell** (`cheb <= 1`: `near_fleet`, `boarding_cells`,
+  `pickup_cells`, `landing_cell`, `_land_order`, `_fmerge`, `_join_pass`, cai_fleet `_merge`, the new ship beside the
+  dock, `CFleet.find_path`'s adjacent stop). Recommendation: FIXED, as built in stage 1. A land cell beside a sea cell
+  is where troops step aboard; scaled, an army two cells inland would board and a landing would put troops a cell off
+  the beach. A fleet can always sail into the next cell, and a join voyage stops beside its target. The armies' own
+  contact and ring scale (they keep 20 px).
+- **U2. `CState.field_cell` / `ring_cell` place armies on the site's immediate neighbours.** Recommendation: keep
+  (FIXED): they stay on the scaled ring (cheb <= s) either way, 10 px from the town on the map; scaling them leaves a
+  10 px gap with nothing in it and the 8 ring slots unchanged.
+- **U3. The AI's "reaches the ring" offset is one cell's cost** (`d - cost(site)` in `war_covered`, `_border_weak`,
+  `site_dist`, `_move_grid`, `_context6`). Recommendation: subtract `s` steps (`cost(site) * s`, or the field's
+  minimum over `ring_cells(site)`) in stage 2: otherwise every "reaches the ring this turn" test is one 10 px step
+  stricter than the rules, a small AI timidity. Measure with the pins after.
+- **U4. `GRID_FORD` 5 is paid once per crossing**, so its share of a turn halves. Recommendation: `m(GRID_FORD)` on
+  the crossing step in `CGrid.ensure` (keeps a ford's weight; costs stay whole). Not done in stage 1 to keep `ensure`'s
+  step table literal; one line.
+- **U5. `HARBOUR_MAX` / `HARBOUR_FAR` scaled** (a site within 20 px of a coast cell is a port). Recommendation: keep
+  scaled (S1 as built); check the West and Rome port lists after the regeneration (pack_test lists them).
+- **U6. `_shortest`'s tiebreak `length * 4096 + cost`** assumes the summed step cost of a direct path stays under
+  4096; past that (about 200 to 400 cells: already possible today, common at s = 2) the cost spills into the length
+  and the "direct path" may be a few cells longer than the fewest. It only feeds the detour rule (a 25 % ratio), so
+  the effect is small. Recommendation: leave it; if a test shows a wrong direct path, keep the cost tie in a parallel array
+  (a wider factor times PACK runs out of 63 bits).
+- **U7. A sea battle's coast sides from the 8 neighbours** (`CSeaBattle.land_of`): at 10 px it sees land within 10 px
+  only, so fewer battles get a coast. Recommendation: test `coast_dist <= m(1)` per side (the sides from the
+  directions of the land cells within `m(1)`).
+- **U8. Border margins of one grid cell** (the scripted storm clamped to 1 .. W - 2, cstorm clamps to W - 1).
+  Recommendation: FIXED (they keep a storm on the grid, not a distance).
+- **U9. Numbers shown to the player.** Movement points ("Movement 200 of 200 points"), "%d points left", the move stat,
+  "Pace %d cells a turn" (`speed / 10`), "within %d cells" (COASTAL_CELLS, BLOCKADE_CELLS), route_preview "Out of
+  movement after %d cells", the story tip "within 3 cells of its harbour". Recommendation: show points divided by
+  `s()` (the player keeps the numbers they know) and drop "cells" from the texts (a pace in "a day's sail" units = old
+  cells: `speed / (10 * s)`); the route preview's cell count is better as a map distance or removed.
+- **U10. Armies on neighbouring 10 px cells** are drawn apart by `_army_feet6`'s per-cell groups and may overlap on
+  screen. Recommendation: group by `near()` in the view in stage 2 and look at it on the phone.
+- **U11. Sight radii stay squares and zones stay circles** (as today). Scaling keeps each shape. Nothing to decide;
+  noted because `square(c, m(r))` and `disc_m(c, r)` are not interchangeable.
+
+### C8: costs that grow with the cell count
+
+Fixed in stage 1 (no result changes): `CGrid.disc` no longer sorts (its rows are built in index order already), which
+every zone mask, retreat and sight halo calls; the field memo key no longer limits the sea cost. Measured today (S = 1,
+desktop, `tests/grid_scale_probe.gd --time`, `/home/ggiordano/.cache/sc_halve/timing_base.txt`): the AI's static
+fields 112 ms (Rome, 36 regions) and 106 ms (West, 49), built on the first AI turn (the 364 ms / 609 ms worst turns);
+masks of 8 factions 1.4 / 2.2 ms; sight of 8 factions 0.7 / 1.1 ms; CGrid load 14 / 25 ms; a turn's resolution 55 / 101
+ms mean. Left for stage 2, measure after the regeneration: the fields (4 to 8 x: build them only for the regions an AI
+targets, or keep them as PackedInt16 halves the memory), `block_mask` / `zone_mask` per faction per phase and
+`CSight.compute` (count() each: 4 x), every find_path / reach allocating count() arrays (4 x per call), the view's
+reach outlines and fog `_rebuild` (V6: 4 x a frame of work on each fog change: move the blur to the GPU), landscape
+bakes (once per pack). The node caps scale with `m2` (4 x) so long marches keep finding their routes.
+
+### Left for stage 2
+
+1. Regenerate the grid at 10 px (`tools/campaign_grid.gd`: `grid_data.gd`, `west_grid_data.gd`; the elevation data
+   `elev_data.gd`, `west_elev_data.gd` and the relief fields their tools write), bump `CState.VERSION` (no
+   migration), check the grid count stays under `CGrid.PACK`.
+2. Run `tests/grid_scale_probe.gd --pack=rome|west --compare` (the base files `tests/data/grid_scale_base_*.json`
+   were recorded at s = 1): it passes when turns agree on 90 % of the pairs and lanes (never more than 1 apart),
+   lengths within 8 %, areas within 12 %, the ring within 12 %.
+3. The U list above (U3, U4, U7, U9, U10 need work; U1, U2, U5, U8 are decided).
+4. The view's S2 rows (map px constants, cosmetic bakes, ferries' coordinates, geo_fields' literal 20.0, fog V6).
+5. The tests' fixtures (above), then new pins (rome10 / west10 move by design with the grid data) and the
+   campaign_test RNG goldens.
+6. Timing against `timing_base.txt` (C8).

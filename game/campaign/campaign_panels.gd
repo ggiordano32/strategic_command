@@ -145,7 +145,7 @@ func region_panel(box: VBoxContainer, r: int) -> void:
 	var here := CState.armies_in(ps, r)
 	here = []
 	for a in ps["armies"]:
-		if CGrid.cheb(CState.cell(a), CGrid.site(r)) <= 1 and FogView.army_seen(s.st, a):
+		if CGrid.cheb(CState.cell(a), CGrid.site(r)) <= CGrid.m(1) and FogView.army_seen(s.st, a):
 			here.append(a)
 	if not here.is_empty():
 		box.add_child(Kit.section("Armies at %s" % rd["city"]))
@@ -1196,7 +1196,7 @@ func _city_chars(box: VBoxContainer, r: int) -> void:
 	box.add_child(sec)
 	var armies: Array = []
 	for a in ps["armies"]:
-		if int(a["f"]) == f and int(a["busy"]) == 0 and CGrid.cheb(CState.cell(a), CGrid.site(r)) <= 1:
+		if int(a["f"]) == f and int(a["busy"]) == 0 and CGrid.cheb(CState.cell(a), CGrid.site(r)) <= CGrid.m(1):
 			armies.append(a)
 	for c in list:
 		box.add_child(_char_row(c, true, false))
@@ -3821,7 +3821,7 @@ func _blockade_note(box: VBoxContainer, r: int) -> void:
 ## The siege the army stands round (its region), -1 if none.
 func _siege_of(ps: Dictionary, a: Dictionary) -> int:
 	for sg in ps.get("sieges", []):
-		if CGrid.cheb(CState.cell(a), CGrid.site(int(sg["r"]))) <= 1:
+		if CGrid.cheb(CState.cell(a), CGrid.site(int(sg["r"]))) <= CGrid.m(1):
 			return int(sg["r"])
 	return -1
 
@@ -4050,7 +4050,7 @@ func _withdrawing(mine: Array, r: int) -> bool:
 		return false
 	for a in mine:
 		var p6: Dictionary = s.plan6(int(a["id"]))
-		if p6.is_empty() or CGrid.cheb(int(p6["cell"]), CGrid.site(r)) <= 1:
+		if p6.is_empty() or CGrid.cheb(int(p6["cell"]), CGrid.site(r)) <= CGrid.m(1):
 			return false
 	return true
 
@@ -4059,7 +4059,7 @@ func _cancel_withdraw(mine: Array, r: int) -> void:
 	var ids: Array = []
 	for a in mine:
 		var p6: Dictionary = s.plan6(int(a["id"]))
-		if not p6.is_empty() and CGrid.cheb(int(p6["cell"]), CGrid.site(r)) > 1:
+		if not p6.is_empty() and CGrid.cheb(int(p6["cell"]), CGrid.site(r)) > CGrid.m(1):
 			ids.append(int(a["id"]))
 	if not ids.is_empty():
 		s.remove_orders(func(x): return str(x["t"]) == "move" and ids.has(int(x["army"])))

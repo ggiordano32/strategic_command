@@ -549,7 +549,7 @@ static func _approach(st: Dictionary, fl: Dictionary, b: int) -> bool:
 
 ## A sea cell beside land cell p for fleet fl (outside enemy zones), -1 none.
 static func _sea_by(st: Dictionary, fl: Dictionary, p: int) -> int:
-	var lim := int(CData.ship_const("COASTAL_CELLS", 2))
+	var lim := CGrid.m(int(CData.ship_const("COASTAL_CELLS", 2)))
 	for k in 8:
 		var j := CGrid.at(CGrid.cx(p) + CGrid.DX[k], CGrid.cy(p) + CGrid.DY[k])
 		if j >= 0 and CFleet.is_sea(j) and CFleet.zone_owner(st, int(fl["f"]), j) < 0 \
@@ -687,8 +687,8 @@ static func _sorties(st: Dictionary, f: int, mine: Array, used: Dictionary, fmov
 	var hunt := kn[CP.SORTIE_HUNT_PCT]
 	if odds <= 0 and hunt <= 0:
 		return
-	var rad := CSea.k("BLOCKADE_CELLS", 3)
-	var reach := rad + kn[CP.SORTIE_REACH]
+	var rad := CGrid.m(CSea.k("BLOCKADE_CELLS", 3))
+	var reach := rad + CGrid.m(kn[CP.SORTIE_REACH])
 	for r in CData.region_count():
 		var hb := CFleet.harbour(r)
 		if hb < 0:
@@ -764,7 +764,7 @@ static func _sortie_foe(st: Dictionary, f: int, e: Dictionary) -> int:
 	var c := CFleet.cell(e)
 	for x in CFleet.fleets(st):
 		if CState.at_war(st, f, int(x["f"])) and CFleet.docked(x) < 0 and not x.has("busy") \
-				and CGrid.cheb(CFleet.cell(x), c) <= CFleet.FLEET_ZONE + 1:
+				and CGrid.cheb(CFleet.cell(x), c) <= CGrid.m(CFleet.FLEET_ZONE + 1):
 			p += _power(x)
 	var r := CFleet.port_of(st, e, int(e["f"]))
 	if r >= 0:
@@ -803,7 +803,7 @@ static func _intercept(st: Dictionary, fl: Dictionary, e: Dictionary) -> int:
 ## the acting faction (_hostile_hb, this act's).
 static func _near_port(c: int) -> bool:
 	for hb in _hostile_hb:
-		if CGrid.cheb(hb, c) <= CFleet.PORT_CELLS + 2:
+		if CGrid.cheb(hb, c) <= CGrid.m(CFleet.PORT_CELLS + 2):
 			return true
 	return false
 
@@ -815,7 +815,7 @@ static func _defence_at(st: Dictionary, e: Dictionary) -> int:
 	var p := 0
 	var c := CFleet.cell(e)
 	for x in CFleet.fleets(st):
-		if CGrid.cheb(CFleet.cell(x), c) <= CFleet.FLEET_ZONE + 1 and CState.friendly(st, int(x["f"]), int(e["f"])):
+		if CGrid.cheb(CFleet.cell(x), c) <= CGrid.m(CFleet.FLEET_ZONE + 1) and CState.friendly(st, int(x["f"]), int(e["f"])):
 			p += _power(x)
 	var r := CFleet.port_of(st, e, int(e["f"]))
 	if r >= 0:
@@ -832,7 +832,7 @@ static func _defence_at(st: Dictionary, e: Dictionary) -> int:
 ## its approach nearest us (outside enemy zones; ties by cell index).
 static func _blockade(st: Dictionary, f: int, fl: Dictionary, taken: Dictionary) -> Array:
 	var mine := _power(fl)
-	var rad := CSea.k("BLOCKADE_CELLS", 3)
+	var rad := CGrid.m(CSea.k("BLOCKADE_CELLS", 3))
 	var here := CFleet.cell(fl)
 	var best := -1
 	var bv := -1
@@ -861,7 +861,7 @@ static func _blockade(st: Dictionary, f: int, fl: Dictionary, taken: Dictionary)
 	if best < 0:
 		return []
 	var hb2 := CFleet.harbour(best)
-	var lim := int(CData.ship_const("COASTAL_CELLS", 2))
+	var lim := CGrid.m(int(CData.ship_const("COASTAL_CELLS", 2)))
 	var rg := int(fl.get("rgoal", -1))
 	if rg >= 0 and CFleet.is_sea(rg) and CGrid.cheb(rg, hb2) <= rad and CFleet.zone_owner(st, f, rg) < 0 \
 			and not (CFleet.coastal(fl) and (CFleet.coast_dist(rg) > lim or not CFleet.coastal_link(here, rg))):
@@ -890,7 +890,7 @@ static func _raid(st: Dictionary, f: int, fl: Dictionary, taken: Dictionary, rt:
 	var here := CFleet.cell(fl)
 	for e in CFleet.fleets(st):
 		if CState.at_war(st, f, int(e["f"])) and not (e["ships"] as Array).is_empty() \
-				and CGrid.cheb(CFleet.cell(e), here) <= RAID_FLEE_CELLS:
+				and CGrid.cheb(CFleet.cell(e), here) <= CGrid.m(RAID_FLEE_CELLS):
 			return []
 	var best := -1
 	var bv := 0
@@ -938,7 +938,7 @@ static func _lane_gold(st: Dictionary, f: int, id: int) -> int:
 static func _guard(st: Dictionary, o: int, hb: int) -> int:
 	var p := 0
 	for e in CFleet.fleets(st):
-		if CGrid.cheb(CFleet.cell(e), hb) <= GUARD_CELLS and CState.friendly(st, o, int(e["f"])):
+		if CGrid.cheb(CFleet.cell(e), hb) <= CGrid.m(GUARD_CELLS) and CState.friendly(st, o, int(e["f"])):
 			p += _power(e)
 	return p
 
@@ -957,7 +957,7 @@ static func _danger(st: Dictionary, f: int, fl: Dictionary) -> bool:
 	var pct := PIRATE_DANGER_PCT if CSea.pirate(f) else DANGER_PCT
 	for e in CFleet.fleets(st):
 		if CState.at_war(st, f, int(e["f"])) and _power(e) * 100 > mine * pct \
-				and CGrid.cheb(CFleet.cell(e), CFleet.cell(fl)) <= DANGER_CELLS:
+				and CGrid.cheb(CFleet.cell(e), CFleet.cell(fl)) <= CGrid.m(DANGER_CELLS):
 			return true
 	return false
 
@@ -1000,11 +1000,11 @@ static func _shelter(st: Dictionary, f: int, fl: Dictionary) -> int:
 	if h >= 0 and _turns(fl, h) == 0:
 		return h
 	var here := CFleet.cell(fl)
-	var lim := int(CData.ship_const("COASTAL_CELLS", 2))
+	var lim := CGrid.m(int(CData.ship_const("COASTAL_CELLS", 2)))
 	var coast := CFleet.coastal(fl)
 	var best := -1
 	var bd := 1 << 30
-	for j in CGrid.disc(here, SHELTER_CELLS):
+	for j in CGrid.disc_m(here, SHELTER_CELLS):
 		if not CFleet.is_sea(j) or CFleet.zone_owner(st, f, j) >= 0 or CStorm.danger(st, j, 1):
 			continue
 		if coast and (CFleet.coast_dist(j) > lim or not CFleet.coastal_link(here, j)):

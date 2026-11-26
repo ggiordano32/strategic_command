@@ -90,7 +90,7 @@ static func targets_now(st: Dictionary, a: Dictionary) -> Array[int]:
 			if rt[s] >= 0:
 				out.append(r)
 			continue
-		for c in CGrid.disc(s, 1):
+		for c in CGrid.ring_cells(s):
 			if c != s and rt[c] >= 0:
 				out.append(r)
 				break
