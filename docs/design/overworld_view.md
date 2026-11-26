@@ -762,3 +762,37 @@ seventeenth-century work on a map of 280 BC. View only: nothing under `campaign/
 - **Left out**: ditch line on the palisade (never drawn on the map), a taller tower for level 3 (no model: the kit's `tower_rome`
   with its cone roof reads as a house-sized lantern at this scale; see the hand-back for the models wanted).
 - **Tests**: `tests/town_plan_test.gd`, `tests/town_tap_test.gd`; `tests/look_prof.gd --walls=3` puts every town at that wall level.
+
+## The towns pass, piece 1: the colonial town's houses and churches (as built, 2026-11-26, view only)
+
+The owner asked the main session for "a pass at the models for the cities in the overworld". The kit's colonial houses were
+5 x 4 m boxes with 3.8 m walls under 4.6 m pyramid roofs, the churches Gothic spires, every roof flat faction colour: a town
+read as a pile of toy castles. Piece 1 rebuilds the commonest pieces as buildings of their place and time, inside the same
+footprints (`CTown.PD`, which the plan lays the pieces out by: no row changed, nothing under `campaign/`):
+
+- **Houses of one storey** (`house_s_*`, one form by wall colour, as the plan already picks the colour by a hash): `wh` a
+  hipped tile roof over a plinth, framed door and shutters; `oc` a gable with a portal (a veranda on posts under its own
+  strip of tiles); `bl` an L with a rear wing, a yard wall and an orange tree; `co` a flat roof (azotea) with a parapet, a
+  rooftop room and an awning in the owner's colour.
+- **Houses of two storeys** (`house_m_*`): `wh` a wooden balcony across the front under a strip of tiles; `oc` a balcony that
+  turns the corner, the door in the owner's colour; `bl` an arcade (portales) under a terrace, shutters in the owner's
+  colour; `co` a tower house with a look-out (mirador) over a flat roof.
+- **The mansion**: an arcade below, a gallery above, a trim band, the owner's flag on the ridge.
+- **The chapel**: a mission church under a bell gable (espadana) with two bells, a sacristy lean-to, buttresses.
+- **The church**: nave, stepped facade with a cross, one bell tower with an open belfry under a tile cap, a low dome
+  over the sanctuary.
+- **The cathedral**: two towers, aisles under their own tiles, transepts, the crossing dome with a lantern, an apse.
+- Proportions are true before the kit's height exaggeration: a storey is 2.7 to 2.9 m, a tile roof rises about 2 m. Houses
+  take a little more exaggeration than the rest of the kit (`ZEXP` in `gen_spec.py`: 1.95 and 1.9 against 1.7) so a town
+  still stands up from the map. Churches and the mansion are rendered at eight yaws (they were four): a tower on one
+  corner and a flag are not the same from behind.
+- **Roofs** are `roof_tile`: the tile keeps its own shade and carries a partial primary mask (`spec.json` "tints",
+  `build.py` `TINT`; 0.8), so the minis shader lays the owner's colour over it as a glaze: the owner is still read from the
+  roofs, the tile warms and softens it. Flags, awnings, some doors and shutters carry the full colour.
+- Pipeline: the models are the block "The towns pass" in `tools/structures/gen_spec.py`; rendered at both atlas sizes and
+  packed with `pack.py --append` (the big atlas 2048 x 1280 -> 1472, the small 384 -> 448; 192 sprites replaced or
+  added). The battle's 3D houses are another kit and are unchanged.
+- Open: the shadow length still comes from the old heights in `CTown.PD` (a little long); the English, French and Dutch
+  builders' houses and churches, the Rome cultures' kits, the taverns and warehouses in this style; how the town sits in
+  the land around it (the owner: "the city integration into the environment").
+

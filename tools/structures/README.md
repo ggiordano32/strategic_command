@@ -109,3 +109,11 @@ only (roofs and walls stay matte), contrast and saturation x 1.10. Rebuild: rend
 `ship_ferry__h0..7` and `p_ferry_stage__y0..7` (gen_spec.py `ferry_parts`). To add a few entries without re-rendering everything: render only them
 (`build.py --structs a,b,... --styles D --sizes 128,64 --out DIR`, then `--sizes 300,140` into the same DIR), then
 `python3 tools/structures/pack.py --frames DIR --append ship_ferry,p_ferry_stage` (new shelves below the last, existing sprites unmoved; a key already packed is replaced in its old slot when the new crop fits, as the ferry's lighter re-render of 2026-11-13 was) and `godot --headless --import`.
+
+## Tinted materials and per piece height (2026-11-26)
+
+- `spec.json` "tints" (`gen_spec.py` `TINTS`): a material named there keeps its own colour in the shade pass and gets a
+  partial primary mask of that strength, so the game lays the owner's colour over it as a glaze (`roof_tile`: 0.8).
+- `gen_spec.py` `ZEXP`: a piece's own height exaggeration where the kit's `ZEX` (1.7) is not wanted.
+- A changed atlas PNG needs `godot --headless --import` before a run that is not the editor shows it.
+

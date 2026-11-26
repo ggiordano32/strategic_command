@@ -33,6 +33,9 @@ TILE_DEPTH = 2.4     # thickness of a base tile (style D)
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPEC = json.load(open(os.path.join(HERE, "spec.json")))
 TEAM = {"primary": (1, 0, 0), "secondary": (0, 1, 0), "accent": (0, 0, 1)}
+# Tinted materials (the towns pass): the material keeps its own colour in the shade pass and carries a partial primary
+# mask, so the game's shader lays the owner's colour over it as a glaze (minis.gdshader: shade x (m x primary + 1 - m)).
+TINT = SPEC.get("tints", {})
 # Light direction (towards the light): key from the north-west, fill from the
 # camera side so south faces read as a mid band instead of black.
 KEY_TO = Vector((-0.55, 0.45, 0.70)).normalized()
@@ -611,7 +614,7 @@ def build_structure(key, style, sizepx, tilt, ppm_fixed=0.0, zex_force=None):
             bm.free()
             ob = bpy.data.objects.new("o", me)
             sc.collection.objects.link(ob)
-            ob["sc_mask"] = list(TEAM.get(mk, (0.0, 0.0, 0.0))) + [1.0]
+            ob["sc_mask"] = list(TEAM.get(mk, (TINT.get(mk, 0.0), 0.0, 0.0))) + [1.0]
             # cities pass (painted kit): part id (one per mesh object, build order) and a gloss class for pack.py --painted
             ob["sc_id"] = [((len(objs) % 254) + 1) / 255.0, GLOSS.get(mk, 0.0), 0.0]
             matte = bool(pp.get("ground"))

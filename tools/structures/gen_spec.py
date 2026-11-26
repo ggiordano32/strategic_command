@@ -921,9 +921,300 @@ def house_colour(base, colour, tall=False):
     return [dict(q, m=colour) if q.get("m") == "whitewash" else q for q in DEFS[base]]
 
 
-for cname, col in (("wh", "whitewash"), ("oc", "ochre"), ("bl", "pastel_blue"), ("co", "coquina")):
-    piece("house_s_" + cname, house_colour("house", col))
-    piece("house_m_" + cname, house_colour("house_tall", col))
+# ---------------------------------------------------------------------------------------------------------------------
+# The towns pass (2026-11-26, the main session's models): the colonial town's houses, churches and mansion rebuilt as
+# buildings of their place and time instead of tall boxes under pyramid roofs. Proportions are true before the kit's
+# height exaggeration (ZEX): a storey is 2.8 to 2.9 m, a tile roof rises 1.8 to 2.1 m. Footprints stay inside the piece
+# table of campaign/ctown.gd (PD), which the town plan lays the pieces out by. Roofs are "roof_tile": the tile's own
+# colour with the owner's colour as a glaze (SPEC "tints": a partial primary mask), so a town reads as tiled roofs in
+# its owner's hue, not as plastic; flags, awnings and shutters carry the full colour.
+MAT.update({"roof_tile": [1.0, 0.92, 0.84], "plinth": [0.60, 0.54, 0.46], "shadow": [0.15, 0.11, 0.09],
+            "balcony": [0.52, 0.36, 0.22], "bell": [0.72, 0.55, 0.20]})
+TINTS = {"roof_tile": 0.8}      # the owner's colour stays the roof's hue (a town's owner is read from its roofs), the tile warms and softens it
+ZEXP = {}                       # per piece height exaggeration (default ZEX): houses a little more, so a town stands up from the map
+RT = "roof_tile"
+
+
+def panel(face, a, wall, z, w, h, m="dark_wood", d=0.1):
+    """A door, window or shutter lying on a wall: face "s" / "n" (the wall at y = wall, `a` its x) or "e" / "w" (the
+    wall at x = wall, `a` its y)."""
+    if face == "s":
+        return box([a, wall - 0.02, z], [w, d, h], m, ol=0)
+    if face == "n":
+        return box([a, wall + 0.02, z], [w, d, h], m, ol=0)
+    if face == "e":
+        return box([wall + 0.02, a, z], [d, w, h], m, ol=0)
+    return box([wall - 0.02, a, z], [d, w, h], m, ol=0)
+
+
+def door(face, a, wall, w=1.1, h=2.0, frame="stone_lt", m="dark_wood"):
+    return [panel(face, a, wall, 0, w + 0.44, h + 0.26, frame, d=0.06), panel(face, a, wall, 0, w, h, m, d=0.14)]
+
+
+def window(face, a, wall, z=0.95, w=0.85, h=1.2, m="dark_wood"):
+    return [panel(face, a, wall, z, w, h, m)]
+
+
+def arch(x, wall, z, w, h, m="shadow"):
+    """An arched opening on a south wall (y = wall): w wide, the arch springing at z + h."""
+    return [box([x, wall - 0.02, z], [w, 0.1, h], m, ol=0), cyl([x, wall + 0.03, z + h], w / 2, 0.1, m, n=10, r=[90, 0, 0], ol=0)]
+
+
+def tile_roof(cx, cy, z, sx, sy, rise, ridge=0.45, along="x", m=RT, over=0.4):
+    """A tile roof over a body sx x sy whose walls end at z: the eave `over` proud all round with its shadow line, the
+    ridge along x or y (ridge 1 a gable, less a hip, 0 a pyramid)."""
+    q = [box([cx, cy, z - 0.16], [sx + 2 * over - 0.1, sy + 2 * over - 0.1, 0.18], "shadow", ol=0)]
+    if along == "x":
+        q.append(roof([cx, cy, z], [sx + 2 * over, sy + 2 * over, rise], m, ridge=ridge))
+    else:
+        q.append(roof([cx, cy, z], [sy + 2 * over, sx + 2 * over, rise], m, ridge=ridge, r=90))
+    return q
+
+
+def body(cx, cy, sx, sy, h, W, pl=0.5):
+    return [box([cx, cy, 0], [sx, sy, h], W), box([cx, cy, 0], [sx + 0.14, sy + 0.14, pl], "plinth", ol=0)]
+
+
+def cross(x, y, z, h=1.3, w=0.8, t=0.16):
+    return [box([x, y, z], [t, t, h], "gold", ol=0), box([x, y, z + h * 0.52], [w, t, t], "gold", ol=0)]
+
+
+def dome(x, y, z, r, W, m=RT, n=8, lantern=True, top="cross"):
+    """A drum's cap: the cornice ring, a low dome (the kit's height exaggeration makes it a hemisphere), a lantern; z the
+    top of the drum."""
+    q = [cyl([x, y, z], r * 1.08, 0.24, "stone_lt", n=n, ol=0), sph([x, y, z + 0.24], [r, r, r * 0.6], m, n=n)]
+    if lantern:
+        zt = z + 0.2 + r * 0.56
+        q += [cyl([x, y, zt], r * 0.24, r * 0.3, "stone_lt", n=6, ol=0), cone([x, y, zt + r * 0.3], r * 0.34, r * 0.3, m, n=6, ol=0)]
+        if top == "cross":
+            q += cross(x, y, zt + r * 0.55, h=r * 0.5, w=r * 0.34, t=0.14)
+    return q
+
+
+def cap(x, y, z, side, h, m=RT, top="ball"):
+    """A tower's tile cap: a low pyramid on its cornice, a gilt ball or a cross on the point."""
+    q = [box([x, y, z], [side + 0.5, side + 0.5, 0.26], "stone_lt"), cone([x, y, z + 0.26], (side / 2 + 0.2) * 1.414, h, m, n=4)]
+    if top == "cross":
+        q += cross(x, y, z + 0.1 + h, h=1.0, w=0.6, t=0.14)
+    else:
+        q += [sph([x, y, z + 0.3 + h], [0.2, 0.2, 0.14], "gold", n=5, ol=0)]
+    return q
+
+
+def belfry(tx, ty, z, side, W, h=2.5):
+    """The bell stage of a tower: an open arch on each face, the bell seen through the south one."""
+    hs = side / 2
+    q = [box([tx, ty, z], [side, side, h], W)]
+    q += arch(tx, ty - hs, z + 0.35, side * 0.38, h * 0.42)
+    q += [panel("e", ty, tx + hs, z + 0.35, side * 0.38, h * 0.6, "shadow"), panel("w", ty, tx - hs, z + 0.35, side * 0.38, h * 0.6, "shadow"),
+          panel("n", tx, ty + hs, z + 0.35, side * 0.38, h * 0.6, "shadow")]
+    q += [sph([tx, ty - hs + 0.2, z + 0.95], [0.3, 0.26, 0.3], "bell", n=5, ol=0)]
+    return q
+
+
+# ---- houses of one storey (PD house_s: 6.4 x 5.4 m)
+def house_s_hip(W):
+    q = body(0, 0, 5.6, 4.6, 2.9, W) + tile_roof(0, 0, 2.9, 5.6, 4.6, 1.9, ridge=0.42)
+    q += door("s", 0.0, -2.3) + window("s", -1.8, -2.3) + window("s", 1.8, -2.3)
+    q += window("e", 0.2, 2.8) + window("w", 0.2, -2.8) + window("n", -1.6, 2.3) + door("n", 0.9, 2.3, w=0.9, frame="plinth")
+    return q
+
+
+def house_s_portal(W):
+    q = body(0, 0.45, 5.6, 3.7, 2.9, W) + tile_roof(0, 0.45, 2.9, 5.6, 3.7, 2.0, ridge=1.0)
+    q += [box([0, -2.05, 0], [5.9, 1.3, 0.22], "stone_lt", ol=0), part("wedge", [0, -2.0, 2.25], RT, sz=[1.5, 6.2, 0.6], r=-90)]
+    q += [box([x, -2.55, 0.22], [0.3, 0.3, 2.05], "balcony", ol=0) for x in (-2.7, -0.9, 0.9, 2.7)]
+    q += door("s", 0.0, -1.4) + window("s", -1.8, -1.4) + window("s", 1.8, -1.4)
+    q += window("e", 0.5, 2.8) + window("w", 0.5, -2.8) + window("n", -1.5, 2.3) + door("n", 1.0, 2.3, w=0.9, frame="plinth")
+    return q
+
+
+def house_s_ell(W):
+    q = body(-0.5, -0.75, 4.6, 3.1, 2.9, W) + tile_roof(-0.5, -0.75, 2.9, 4.6, 3.1, 1.8, ridge=0.5)
+    q += [box([1.55, 1.15, 0], [2.3, 2.7, 2.5], W)] + tile_roof(1.55, 1.15, 2.5, 2.3, 2.7, 1.4, ridge=0.55, along="y", over=0.3)
+    q += [box([-1.75, 2.3, 0], [3.1, 0.3, 1.7], W), box([-3.15, 1.5, 0], [0.3, 1.9, 1.7], W)]
+    q += [cyl([-1.7, 1.45, 0], 0.16, 1.5, "dark_wood", n=5, ol=0), sph([-1.7, 1.45, 2.15], [1.15, 1.15, 0.95], "orange", n=6, ol=0)]
+    q += door("s", -0.5, -2.3) + window("s", -2.0, -2.3) + window("s", 1.0, -2.3)
+    q += window("e", 1.2, 2.7, w=0.8) + window("w", -0.75, -2.8) + window("n", 1.55, 2.5, w=0.8)
+    return q
+
+
+def house_s_azotea(W):
+    q = body(0, 0, 5.6, 4.6, 3.1, W)
+    q += [box([0, 0, 3.1], [5.8, 4.8, 0.55], "stone_lt"), box([0, 0, 3.1], [5.1, 4.1, 0.57], "cobble", ol=0)]
+    q += [box([1.45, 0.95, 3.6], [2.2, 2.0, 1.7], W)] + tile_roof(1.45, 0.95, 5.3, 2.2, 2.0, 0.9, ridge=0.5, over=0.25)
+    q += [panel("s", 1.45, -0.05, 3.67, 0.8, 1.4), panel("w", 0.95, 0.35, 3.67, 0.8, 1.4)]
+    q += [part("wedge", [0, -2.75, 2.2], "primary", sz=[1.0, 2.4, 0.45], r=-90)]
+    q += door("s", 0.0, -2.3) + window("s", -1.8, -2.3) + window("s", 1.8, -2.3) + window("e", 0.0, 2.8) + window("w", 0.0, -2.8)
+    q += window("n", -1.5, 2.3) + door("n", 1.0, 2.3, w=0.9, frame="plinth")
+    return q
+
+
+# ---- houses of two storeys (PD house_m: 5.8 x 5.0 m)
+def _balcony_s(cx, wall, w, z=2.78, m="balcony", posts=True, top=5.0):
+    """A wooden balcony on a south wall: the floor, the rail and the posts up to its own strip of tiles."""
+    q = [box([cx, wall - 0.47, z], [w, 0.95, 0.16], m, ol=0), box([cx, wall - 0.9, z + 0.14], [w, 0.1, 0.8], m, ol=0)]
+    if posts:
+        n = max(2, int(round(w / 1.6)) + 1)
+        q += [box([cx - w / 2 + 0.07 + (w - 0.14) * i / (n - 1), wall - 0.9, z + 0.9], [0.14, 0.14, top - z - 0.9], m, ol=0) for i in range(n)]
+        q += [part("wedge", [cx, wall - 0.42, top - 0.05], RT, sz=[1.15, w + 0.3, 0.5], r=-90)]
+    return q
+
+
+HM = 5.4     # two storeys of 2.7 m
+
+
+def house_m_balcony(W):
+    q = body(0, 0.3, 5.4, 3.7, HM, W) + tile_roof(0, 0.3, HM, 5.4, 3.7, 1.9, ridge=0.5)
+    q += _balcony_s(0, -1.55, 5.3, z=2.6, top=4.75)
+    q += door("s", 0.0, -1.55, w=1.3, h=2.1) + window("s", -1.8, -1.55, h=1.25) + window("s", 1.8, -1.55, h=1.25)
+    q += [panel("s", x, -1.55, 2.76, 0.9, 1.7) for x in (-1.5, 1.5)]
+    for z in (0.95, 3.5):
+        q += window("e", 0.3, 2.7, z=z) + window("w", 0.3, -2.7, z=z)
+    q += window("n", -1.5, 2.15, z=3.5) + window("n", 1.5, 2.15, z=3.5) + door("n", 0.0, 2.15, w=0.9, frame="plinth")
+    return q
+
+
+def house_m_corner(W):
+    q = body(-0.25, 0.3, 5.3, 3.7, HM, W) + tile_roof(-0.25, 0.3, HM, 5.3, 3.7, 1.9, ridge=0.5)
+    q += _balcony_s(-0.25, -1.55, 5.2, z=2.6, top=4.75)
+    # the balcony turns the east corner
+    q += [box([2.87, -0.15, 2.6], [0.95, 3.75, 0.16], "balcony", ol=0), box([3.3, -0.15, 2.74], [0.1, 3.75, 0.8], "balcony", ol=0)]
+    q += [box([3.3, y, 3.5], [0.14, 0.14, 1.25], "balcony", ol=0) for y in (-1.9, -0.7, 0.5, 1.6)]
+    q += [part("wedge", [2.82, -0.15, 4.7], RT, sz=[1.15, 4.0, 0.5])]
+    q += door("s", 1.2, -1.55, w=1.4, h=2.1, m="primary") + window("s", -1.7, -1.55, h=1.25)
+    q += [panel("s", x, -1.55, 2.76, 0.9, 1.7) for x in (-1.7, 1.0)] + [panel("e", 0.3, 2.4, 2.76, 0.9, 1.7)]
+    q += window("e", 0.3, 2.4, z=0.95) + window("w", 0.3, -2.9, z=0.95) + window("w", 0.3, -2.9, z=3.5) + window("n", -1.6, 2.15, z=3.5) + window("n", 1.2, 2.15, z=3.5)
+    return q
+
+
+def house_m_arcade(W):
+    q = body(0, 0.6, 5.4, 3.4, HM, W) + tile_roof(0, 0.6, HM, 5.4, 3.4, 1.9, ridge=0.5)
+    # the arcade (portales) under a terrace
+    q += [box([0, -1.7, 0], [5.4, 1.2, 2.7], W), box([0, -1.7, 2.7], [5.6, 1.4, 0.22], "stone_lt"), box([0, -2.3, 2.9], [5.6, 0.14, 0.7], "stone_lt", ol=0)]
+    for x in (-1.75, 0.0, 1.75):
+        q += arch(x, -2.3, 0.0, 1.2, 1.65)
+    q += [panel("s", x, -1.1, 2.92, 0.9, 1.7, "primary") for x in (-1.5, 1.5)]
+    for z in (0.95, 3.5):
+        q += window("e", 0.6, 2.7, z=z) + window("w", 0.6, -2.7, z=z)
+    q += window("n", -1.5, 2.3, z=3.5) + window("n", 1.5, 2.3, z=3.5) + door("n", 0.0, 2.3, w=0.9, frame="plinth")
+    return q
+
+
+def house_m_mirador(W):
+    q = body(0, 0.25, 5.4, 3.9, HM, W)
+    q += [box([0, 0.25, HM], [5.6, 4.1, 0.5], "stone_lt"), box([0, 0.25, HM], [4.9, 3.4, 0.52], "cobble", ol=0)]
+    # the look-out over the stair
+    q += [box([1.4, 1.1, HM + 0.45], [2.2, 2.1, 2.1], W)] + tile_roof(1.4, 1.1, HM + 2.55, 2.2, 2.1, 1.1, ridge=0.0, over=0.3)
+    q += [panel("s", 1.4, 0.05, HM + 0.9, 0.9, 1.1, "shadow"), panel("e", 1.1, 2.5, HM + 0.9, 0.9, 1.1, "shadow"), panel("w", 1.1, 0.3, HM + 0.9, 0.9, 1.1, "shadow"),
+          panel("n", 1.4, 2.15, HM + 0.9, 0.9, 1.1, "shadow")]
+    q += _balcony_s(0, -1.7, 2.0, z=2.6, posts=False) + [panel("s", 0, -1.7, 2.76, 0.95, 1.8)]
+    q += [part("wedge", [0, -2.2, 4.7], "primary", sz=[1.0, 2.3, 0.4], r=-90)]
+    q += door("s", 0.0, -1.7, w=1.3, h=2.1) + window("s", -1.9, -1.7, h=1.25) + window("s", 1.9, -1.7, h=1.25)
+    q += window("s", -1.9, -1.7, z=3.5) + window("s", 1.9, -1.7, z=3.5)
+    for z in (0.95, 3.5):
+        q += window("e", 0.25, 2.7, z=z) + window("w", 0.25, -2.7, z=z)
+    q += window("n", -1.5, 2.2, z=3.5) + door("n", 0.0, 2.2, w=0.9, frame="plinth")
+    return q
+
+
+for _c in ("wh", "oc", "bl", "co"):
+    ZEXP["house_s_" + _c] = 1.95
+    ZEXP["house_m_" + _c] = 1.9
+HOUSE_FORMS = {"wh": ("whitewash", house_s_hip, house_m_balcony), "oc": ("ochre", house_s_portal, house_m_corner),
+               "bl": ("pastel_blue", house_s_ell, house_m_arcade), "co": ("coquina", house_s_azotea, house_m_mirador)}
+
+
+# ---- the mansion (PD: 9.0 x 6.4 m): the governor's house, an arcade below and a gallery above, the owner's flag
+def mansion_new():
+    W = "coquina"
+    q = body(0, 0.35, 8.4, 5.0, 5.8, W, pl=0.6) + [box([0, 0.35, 5.8], [8.7, 5.3, 0.3], "secondary")]
+    q += tile_roof(0, 0.35, 6.1, 8.4, 5.0, 2.0, ridge=0.6)
+    for x in (-3.2, -1.6, 1.6, 3.2):
+        q += arch(x, -2.15, 0.0, 1.15, 1.9)
+    q += [panel("s", 0, -2.15, 0, 1.9, 2.9, "stone_lt", d=0.06)] + arch(0, -2.17, 0.0, 1.4, 2.0, "dark_wood")
+    q += _balcony_s(0, -2.15, 8.2, z=2.95, top=5.3)
+    q += [panel("s", x, -2.15, 3.12, 0.9, 1.8) for x in (-3.0, -1.0, 1.0, 3.0)]
+    for z in (1.0, 3.8):
+        q += [panel("e", y, 4.2, z, 0.85, 1.25) for y in (-0.8, 1.5)] + [panel("w", y, -4.2, z, 0.85, 1.25) for y in (-0.8, 1.5)]
+    q += [panel("n", x, 2.85, 3.8, 0.85, 1.25) for x in (-2.8, -0.9, 0.9, 2.8)] + [panel("n", x, 2.85, 1.0, 0.85, 1.25) for x in (-2.8, 2.8)]
+    q += door("n", 0.0, 2.85, w=1.2, h=2.1, frame="plinth")
+    q += [cyl([0, 0.35, 8.0], 0.1, 3.3, "dark_wood", n=5, ol=0), box([1.0, 0.35, 10.1], [2.0, 0.1, 1.15], "primary", ol=0)]
+    return q
+
+
+# ---- the chapel (PD: 5.8 x 9.0 m): a mission church under a bell gable
+def chapel_new():
+    W = "whitewash"
+    q = body(0, 0.5, 4.8, 7.4, 3.9, W) + tile_roof(0, 0.5, 3.9, 4.8, 7.4, 2.1, ridge=1.0, along="y")
+    q += [box([0, -3.45, 0], [5.6, 0.7, 5.3], W), box([0, -3.45, 5.3], [3.4, 0.7, 1.7], W), box([0, -3.45, 7.0], [1.5, 0.7, 0.8], W)]
+    q += [box([0, -3.45, 5.24], [5.8, 0.8, 0.18], "stone_lt", ol=0), box([0, -3.45, 6.94], [3.6, 0.8, 0.16], "stone_lt", ol=0)]
+    q += arch(-0.8, -3.8, 5.6, 0.7, 0.7) + arch(0.8, -3.8, 5.6, 0.7, 0.7)
+    q += [sph([sx * 0.8, -3.78, 5.95], [0.24, 0.2, 0.28], "bell", n=5, ol=0) for sx in (-1, 1)]
+    q += cross(0, -3.45, 7.8)
+    q += [panel("s", 0, -3.8, 0, 1.9, 2.9, "stone_lt", d=0.06)] + arch(0, -3.82, 0, 1.3, 1.9, "dark_wood") + [cyl([0, -3.77, 4.0], 0.45, 0.1, "shadow", n=10, r=[90, 0, 0], ol=0)]
+    q += [box([2.95, 2.3, 0], [1.3, 2.6, 2.4], W), part("wedge", [3.0, 2.3, 2.4], RT, sz=[1.6, 3.0, 0.9])]
+    q += [box([-2.6, y, 0], [0.5, 0.9, 2.8], W) for y in (-1.0, 2.2)]
+    q += [panel("w", y, -2.4, 1.6, 0.7, 1.5, "shadow") for y in (0.6, 3.2)] + [panel("e", y, 2.4, 1.6, 0.7, 1.5, "shadow") for y in (-1.2, 0.5)]
+    q += [panel("n", 0, 4.2, 1.8, 0.8, 1.5, "shadow")]
+    return q
+
+
+# ---- the church (PD: 8.8 x 14.0 m): the parish church, one bell tower and a dome over the sanctuary
+def church_new():
+    W = "whitewash"
+    nx = 0.7
+    q = body(nx, 0.6, 6.2, 11.4, 5.8, W, pl=0.6) + tile_roof(nx, 0.6, 5.8, 6.2, 11.4, 2.6, ridge=1.0, along="y")
+    q += [box([nx, -5.45, 0], [6.8, 0.8, 7.0], W), box([nx, -5.45, 7.0], [4.4, 0.8, 1.5], W), box([nx, -5.45, 8.5], [2.2, 0.8, 1.0], W)]
+    q += [box([nx, -5.45, 6.94], [7.0, 0.9, 0.2], "stone_lt", ol=0), box([nx, -5.45, 8.44], [4.6, 0.9, 0.18], "stone_lt", ol=0)]
+    q += cross(nx, -5.45, 9.5, h=1.5, w=0.9, t=0.2)
+    q += [panel("s", nx, -5.85, 0, 2.9, 4.2, "stone_lt", d=0.06)] + arch(nx, -5.87, 0, 1.9, 2.5, "dark_wood")
+    q += [cyl([nx, -5.84, 5.6], 0.65, 0.1, "shadow", n=10, r=[90, 0, 0], ol=0)]
+    q += [box([nx + sx * 2.9, -5.92, 0], [0.5, 0.25, 7.0], "stone_lt", ol=0) for sx in (-1, 1)]
+    tx, ty = -3.0, -4.3
+    q += [box([tx, ty, 0], [2.8, 2.8, 9.4], W), box([tx, ty, 9.4], [3.1, 3.1, 0.3], "stone_lt")]
+    q += belfry(tx, ty, 9.7, 2.5, W) + cap(tx, ty, 12.2, 2.5, 1.7, top="cross")
+    q += [panel("s", tx, ty - 1.4, 0, 0.9, 1.9), panel("s", tx, ty - 1.4, 5.0, 0.6, 1.3, "shadow")]
+    dy = 4.3
+    q += [cyl([nx, dy, 5.8], 2.4, 1.9, W, n=8)] + dome(nx, dy, 7.7, 2.4, W, top="none")
+    q += [box([nx + sx * 3.35, y, 0], [0.6, 1.0, 3.9], W) for sx in (-1, 1) for y in (-1.6, 1.4)]
+    q += [panel("e", y, nx + 3.1, 2.2, 0.8, 2.0, "shadow") for y in (-3.0, 0.0, 3.0)] + [panel("w", y, nx - 3.1, 2.2, 0.8, 2.0, "shadow") for y in (0.0, 3.0)]
+    q += [panel("n", nx, 6.3, 2.4, 0.9, 2.0, "shadow")]
+    return q
+
+
+# ---- the cathedral (PD: 10.0 x 15.8 m): two towers, aisles under their own tiles, the crossing dome, the apse
+def cathedral_new():
+    W = "coquina"
+    q = [box([0, 0.3, 0], [5.4, 12.0, 7.6], W)] + [box([sx * 3.6, 0.3, 0], [2.0, 12.0, 4.8], W) for sx in (-1, 1)]
+    q += [box([0, 0.3, 0], [9.34, 12.14, 0.6], "plinth", ol=0)]
+    q += tile_roof(0, 0.3, 7.6, 5.4, 12.0, 2.6, ridge=1.0, along="y", over=0.3)
+    q += [part("wedge", [3.75, 0.3, 4.8], RT, sz=[2.5, 12.4, 1.3]), part("wedge", [-3.75, 0.3, 4.8], RT, sz=[2.5, 12.4, 1.3], r=180)]
+    ty = 2.6
+    q += [box([0, ty, 0], [9.8, 3.6, 7.2], W)] + tile_roof(0, ty, 7.2, 9.8, 3.6, 2.2, ridge=1.0, over=0.3)
+    q += [cyl([0, ty, 7.6], 2.9, 2.5, W, n=8)] + arch(0, ty - 2.68, 8.1, 0.8, 1.0) + dome(0, ty, 10.1, 2.9, W, n=10)
+    q += [cyl([0, 6.3, 0], 2.5, 6.4, W, n=8), cone([0, 6.3, 6.4], 2.9, 1.9, RT, n=8)]
+    fy = -6.1
+    q += [box([0, fy, 0], [5.8, 0.9, 8.6], W), box([0, fy, 8.6], [4.0, 0.9, 1.6], W), box([0, fy, 10.2], [2.0, 0.9, 1.1], W)]
+    q += [box([0, fy, 8.54], [6.0, 1.0, 0.2], "stone_lt", ol=0), box([0, fy, 10.14], [4.2, 1.0, 0.18], "stone_lt", ol=0)]
+    q += cross(0, fy, 11.3, h=1.6, w=1.0, t=0.2)
+    q += [panel("s", 0, fy - 0.45, 0, 3.0, 4.6, "stone_lt", d=0.06)] + arch(0, fy - 0.47, 0, 2.0, 2.9, "dark_wood")
+    q += [cyl([0, fy - 0.44, 6.6], 0.85, 0.1, "shadow", n=12, r=[90, 0, 0], ol=0)]
+    q += [box([sx * 2.6, fy - 0.5, 0], [0.5, 0.25, 8.6], "stone_lt", ol=0) for sx in (-1, 1)]
+    for sx in (-1, 1):
+        tx, tyy = sx * 3.7, -5.0
+        q += [box([tx, tyy, 0], [2.7, 2.7, 10.6], W), box([tx, tyy, 10.6], [3.0, 3.0, 0.3], "stone_lt")]
+        q += belfry(tx, tyy, 10.9, 2.4, W) + cap(tx, tyy, 13.4, 2.4, 1.8)
+        q += [panel("s", tx, tyy - 1.35, 0, 1.0, 2.2), panel("s", tx, tyy - 1.35, 5.5, 0.6, 1.4, "shadow")]
+    q += [box([sx * 4.75, y, 0], [0.5, 0.9, 3.6], W) for sx in (-1, 1) for y in (-2.2, 0.0)]
+    q += [panel("e", y, 4.6, 1.6, 0.8, 1.9, "shadow") for y in (-2.2, 0.0)] + [panel("w", y, -4.6, 1.6, 0.8, 1.9, "shadow") for y in (-2.2, 0.0)]
+    return q
+
+
+for cname in ("wh", "oc", "bl", "co"):
+    _col, _fs, _fm = HOUSE_FORMS[cname]
+    piece("house_s_" + cname, _fs(_col))
+    piece("house_m_" + cname, _fm(_col))
 for cname, col in (("sa", "wall_ochre"), ("wh", "whitewash")):
     piece("adobe_" + cname, [
         box([0, 0, 0], [5.4, 4.6, 3.2], col),
@@ -934,8 +1225,9 @@ for cname, col in (("sa", "wall_ochre"), ("wh", "whitewash")):
         box([1.7, -2.32, 1.1], [0.9, 0.1, 0.9], "dark_wood", ol=0),
     ])
 Y4 = [0, 2, 4, 6]
-for nm, k in (("chapel", 0.9), ("church", 0.78), ("cathedral", 0.66), ("mansion", 0.85)):
-    piece(nm, [use(nm, [0, 0, 0], 0, sc=k)], Y4)
+Y8 = list(range(8))
+for nm, fn in (("chapel", chapel_new), ("church", church_new), ("cathedral", cathedral_new), ("mansion", mansion_new)):
+    piece(nm, fn(), Y8)     # eight yaws (the towns pass): a tower on one corner and a flag are not the same from behind
 DEFS["pc_fort_raw"] = ([
     box([0, 0, 0], [22, 22, 4.2], "coquina"),
     box([0, 0, 4.2], [22.6, 22.6, 0.7], "stone_lt"),
@@ -1291,11 +1583,12 @@ piece("camp_flag", [cyl([0, 0, 0], 0.28, 11, "dark_wood", n=6), box([-3.0, 0, 6.
 
 for _nm, _yaws in PIECES:
     for _k in (range(_yaws) if isinstance(_yaws, int) else _yaws):
-        S["p_%s__y%d" % (_nm, _k)] = {"name": "p_%s y%d" % (_nm, _k), "zex": ZEX, "frame": "auto",
+        S["p_%s__y%d" % (_nm, _k)] = {"name": "p_%s y%d" % (_nm, _k), "zex": ZEXP.get(_nm, ZEX), "frame": "auto",
                                       "parts": [{"use": "pc_" + _nm, "p": [0, 0, 0], "r": 45.0 * _k}]}
 json.dump({"pieces": PIECES}, open(os.path.join(HERE, "pieces.json"), "w"))
 
 OLD["defs"] = DEFS
 OLD["structures"] = S
+OLD["tints"] = TINTS
 json.dump(OLD, open(SPEC_PATH, "w"), separators=(",", ":"))
 print("structures:", len(S), "defs:", len(DEFS))
