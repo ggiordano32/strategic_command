@@ -21,11 +21,20 @@ const Geo := preload("res://game/campaign/map_geo.gd")
 const Atlas := preload("res://game/minis_atlas.gd")
 const CTown := preload("res://campaign/ctown.gd")
 const TownRing := preload("res://game/campaign/town_ring.gd")
+const FogView := preload("res://game/campaign/fog_view.gd")
 const FortTraces := preload("res://sim/fort_traces.gd")   # (read only: the battle's star trace "fuerza", the shape of the chart's bastioned citadel)
 
 ## The decorative moored ships lying along a port's quay (no state behind them) are retired (2026-11-02, the owner:
 ## the "fake" drawn ships are clutter); true brings them back. Real docked fleets (minis_layer) are separate.
 const MOORED_SHIPS := false
+## The harbour's pieces by pack (kit piece names; "" = the pack draws none). The Rome pack points at the same kit pieces for now
+## (stone mole = quay + pier, ship sheds = shed on slipway, lighthouse): new ancient models go in by changing names here only.
+const HARBOUR_KIT := {
+	"west": {"quay": "quay", "pier": "pier", "warehouse": "warehouse", "slip": "slipway", "shed": "shed", "crane": "crane",
+		"light": "lighthouse", "boat": "rowboat", "hull": ""},
+	"rome": {"quay": "quay", "pier": "pier", "warehouse": "warehouse", "slip": "slipway", "shed": "shed", "crane": "",
+		"light": "lighthouse", "boat": "rowboat", "hull": "hullframe"},
+}
 const K := 1.2               # world px a metre
 const NA := 24               # footprint radii (angles)
 const R_FULL_M := 38.0       # the footprint of a level 2 town, metres
@@ -822,17 +831,30 @@ static func in_ring(s: Dictionary, p: Vector2) -> bool:
 ## What of the state a town shows: level, walls, harbour, shipyard and market levels, a recent sack (1 fresh, 2, 3
 ## fading, 0 none), the besieging faction (-1 none), the style. The plan cache key and the layer's signature.
 static func facts(st: Dictionary, r: int) -> Dictionary:
-	return CTown.facts(st, r)
+	return _shown(st, r, CTown.facts(st, r))
+
+
+## The harbour the map draws for the Rome pack (view only: CTown.facts, and so the battle plan, the rules and the pins, keep Rome's
+## ports as before). A port by the grid (CFleet.harbour) of a Roman town shows its harbour, and its shipyard level when in sight.
+static func _shown(st: Dictionary, r: int, f: Dictionary) -> Dictionary:
+	if CData.pack == "west" or not CData.ships_on() or CFleet.harbour(r) < 0 or str(f["style"]) != "roman":
+		return f
+	var g := f.duplicate()
+	g["port"] = true
+	var dark: bool = FogView.on and r < FogView.rvis.size() and FogView.rvis[r] == 0
+	if not dark:
+		g["yard"] = CState.building(st, r, CData.SHIPYARD)
+	return g
 
 
 static func sig(st: Dictionary, r: int, known: Dictionary = {}) -> String:
-	var f := known if not known.is_empty() else facts(st, r)
+	var f := _shown(st, r, known) if not known.is_empty() else facts(st, r)
 	return "%d_%d_%s_%d_%d_%d_%d_%d" % [f["lvl"], f["walls"], f["style"], 1 if f["port"] else 0, f["yard"], f["market"], f["sack"], f["siege"]]
 
 
 ## `known`: the facts to show instead of the state's (a remembered town out of sight, FogView.town_facts).
 static func plan(st: Dictionary, r: int, grid: bool, known: Dictionary = {}) -> Dictionary:
-	var f := known if not known.is_empty() else facts(st, r)
+	var f := _shown(st, r, known) if not known.is_empty() else facts(st, r)
 	var key := "%d_%s_%d" % [r, sig(st, r, known), 1 if grid else 0]
 	_sync()
 	if _plans.has(key):
@@ -1002,6 +1024,8 @@ static func _build(s: Dictionary, r: int, f: Dictionary) -> Dictionary:
 	var water := Vector2.ZERO
 	var quay_line := PackedVector2Array()
 	if harbour:
+		var kit: Dictionary = HARBOUR_KIT["west" if CData.pack == "west" else "rome"]
+		var ancient := CData.pack != "west"
 		var shore: Array = s["shore"]
 		# quays along the shore (the middle of it), a pier or two, warehouses behind
 		var n := shore.size()
@@ -1018,7 +1042,7 @@ static func _build(s: Dictionary, r: int, f: Dictionary) -> Dictionary:
 				continue
 			quay_line.append(qp)
 			if i % 1 == 0:
-				_item(items, qp, "quay", yaw_facing(nv))
+				_item(items, qp, str(kit["quay"]), yaw_facing(nv))
 		var nsel := (shore[mid] as Array)
 		water = _find_water(nsel[0] as Vector2, nsel[1] as Vector2)
 		if style == "town" or style == "roman":
@@ -1026,13 +1050,13 @@ static func _build(s: Dictionary, r: int, f: Dictionary) -> Dictionary:
 			var psp: Vector2 = (shore[pi1] as Array)[0]
 			var pnv: Vector2 = (shore[pi1] as Array)[1]
 			if pi1 != mid and depth(psp - pnv * 1.2 * K) > 0.5:
-				_item(items, psp - pnv * 1.2 * K, "pier", yaw_facing(pnv))
+				_item(items, psp - pnv * 1.2 * K, str(kit["pier"]), yaw_facing(pnv))
 			if lvl >= 1:
 				var pi2 := clampi(mid - 4, 0, n - 1)
 				var ssp: Vector2 = (shore[pi2] as Array)[0]
 				var snv: Vector2 = (shore[pi2] as Array)[1]
 				if pi2 != mid and depth(ssp - snv * 1.2 * K) > 0.5 and lvl >= 1:
-					_item(items, ssp - snv * 1.2 * K, "pier", yaw_facing(snv))
+					_item(items, ssp - snv * 1.2 * K, str(kit["pier"]), yaw_facing(snv))
 			# warehouses behind the quay
 			var wn := (1 if lvl == 0 else (2 if lvl == 1 else 3)) + (1 if int(f["market"]) >= 2 else 0)
 			for k in wn:
@@ -1041,9 +1065,9 @@ static func _build(s: Dictionary, r: int, f: Dictionary) -> Dictionary:
 				var wnv: Vector2 = (shore[wi] as Array)[1]
 				var wp := wsp - wnv * 9.5 * K
 				if depth(wp) > 3.0 and inside(s, wp, 1.15) and _free(items, wp, 6.5 * K):
-					_item(items, wp, "warehouse", yaw_facing(wnv))
+					_item(items, wp, str(kit["warehouse"]), yaw_facing(wnv))
 			# the lighthouse on the point: the most seaward shore sample
-			if lvl >= 1 and not _lm_lighthouse(lms, f):
+			if lvl >= (2 if ancient else 1) and not _lm_lighthouse(lms, f):
 				var bi := -1
 				var bs := -1e9
 				for i in n:
@@ -1059,8 +1083,10 @@ static func _build(s: Dictionary, r: int, f: Dictionary) -> Dictionary:
 					var lnv: Vector2 = (shore[bi] as Array)[1]
 					var lp := lsp - lnv * 3.4 * K
 					if depth(lp) > 1.5 and _free(items, lp, 5.0 * K):
-						_item(items, lp, "lighthouse", 0)
-		if yard:
+						_item(items, lp, str(kit["light"]), 0)
+		if yard and ancient:
+			_ancient_yard(items, shore, mid, yard_lvl, kit)
+		elif yard:
 			var yi := clampi(mid - 6, 0, n - 1)
 			var ysp: Vector2 = (shore[yi] as Array)[0]
 			var ynv: Vector2 = (shore[yi] as Array)[1]
@@ -1094,7 +1120,7 @@ static func _build(s: Dictionary, r: int, f: Dictionary) -> Dictionary:
 			var bsp: Vector2 = (shore[bi2] as Array)[0]
 			var bnv: Vector2 = (shore[bi2] as Array)[1]
 			var bp := bsp - bnv * 1.4 * K
-			var bn := "rowboat" if style == "town" or style == "roman" else "canoe"
+			var bn: String = str(kit["boat"]) if style == "town" or style == "roman" else "canoe"
 			if depth(bp) > 0.6 and _free(items, bp, 3.0 * K):
 				_item(items, bp, bn, (yaw_facing(bnv) + k * 3) & 7)
 	elif wet_native or style == "haven" or style == "maya" or style == "native":
@@ -1215,6 +1241,43 @@ static func _build(s: Dictionary, r: int, f: Dictionary) -> Dictionary:
 	return {"c": c, "items": items, "walls": wall_items, "streets": streets_out, "fields": fields_out, "sc": sc,
 		"quay": quay_line, "water": water, "harbour": harbour, "half_w": half_w, "top": top, "bottom": bottom,
 		"shadows": paint_shadows, "style": style, "lvl": lvl, "ring": ring_style, "wrings": wrings, "hidden": hidden}
+
+
+## The Rome pack's shipyard along the shore: ship sheds (neosoikoi) on their slipways, one slip at yard level 1, two at 2, a row of
+## three at 3, a shed behind each, a hull on the stocks from level 2. No crane (the ancients hauled by hand and windlass).
+static func _ancient_yard(items: Array, shore: Array, mid: int, yard_lvl: int, kit: Dictionary) -> void:
+	var n := shore.size()
+	var slips: Array = []
+	for k in mini(yard_lvl, 3):
+		# the first free place along the shore, the far ends first (the middle is the quay and the fleet's water)
+		var done := false
+		for off in [-6, 6, -4, 4, -2, 2, 0, -5, 5, -3, 3, -1, 1, -7, 7]:
+			var yi := clampi(mid + int(off), 0, n - 1)
+			var ysp: Vector2 = (shore[yi] as Array)[0]
+			var ynv: Vector2 = (shore[yi] as Array)[1]
+			var yp := ysp - ynv * 5.5 * K
+			if depth(yp) <= 0.8:
+				continue
+			var clash := false
+			for o in slips:
+				if yp.distance_to((o as Array)[0] as Vector2) <= 10.0 * K:
+					clash = true
+			if clash or not _free(items, yp, 2.5 * K):
+				continue
+			_item(items, yp, str(kit["slip"]), yaw_facing(ynv))
+			slips.append([yp, ynv])
+			done = true
+			# the ship shed behind the slip, to one side, then the other
+			for d in [[10.0, 6.5], [10.0, -6.5], [13.0, 0.0]]:
+				var sp3 := yp - ynv * float((d as Array)[0]) * K + Vector2(-ynv.y, ynv.x) * float((d as Array)[1]) * K
+				if depth(sp3) > 1.0 and _free(items, sp3, 4.0 * K):
+					_item(items, sp3, str(kit["shed"]), yaw_facing(ynv))
+					break
+			if k >= 1 and str(kit["hull"]) != "":
+				_item(items, yp - ynv * 1.0 * K, str(kit["hull"]), yaw_facing(Vector2(-ynv.y, ynv.x)))
+			break
+		if not done:
+			break
 
 
 static func _yaw4(k: int) -> int:

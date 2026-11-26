@@ -710,3 +710,22 @@ The owner: "We also need a mini map". `game/campaign/mini_map.gd`, one Control m
   changes (`rebuilds`); the owners are checked every fourth frame. Marks are rebuilt every sixth frame, the box every frame it moves; a redraw is a few dozen
   primitives. Hidden or folded it paints nothing.
 - **Test**: `tests/mini_map_test.gd` (a window, `--shots=DIR`).
+
+### Harbours for the Rome pack (as built, 2026-11-26, view only)
+
+- **The fault**: `CTown.facts` gives port and shipyard level only to the West, so Rome's fleets, yards and blockades had no harbour on the map: a fleet
+  "in port" floated beside the town. `CTown.facts`, and with it `CTown.plan` / `battle_plan` (the settlement battle map), stay as they were: ungating them
+  would open the walls on the sea side and move the gate of every Rome port's battle map. The change is in the map's own planner only.
+- **Rule**: `TownPlan._shown(st, r, f)` (used by `facts`, `sig` and `plan`) sets `port` for a non-West pack when the region is a port by the grid
+  (`CFleet.harbour(r) >= 0`) and the town is Roman, and `yard` from the state when in sight (a remembered town out of sight shows its yard as 0, as
+  `facts_known` does). The harbour is then built by the West's plan logic (mouth, shore row, water spot), so `minis_layer.fleet_spot` and `map_agree`'s
+  docked-fleet table use the plan's water spot (the dock cell is still drawn when the spot is more than 3 cells away). 23 of Rome's 36 towns are ports.
+- **Pieces**: one table, `TownPlan.HARBOUR_KIT` (pack -> role -> kit piece, "" = none): `quay`, `pier`, `warehouse`, `slip`, `shed`, `crane`, `light`,
+  `boat`, `hull`. Rome today: quay row and two piers (the mole), warehouses, `slipway` + `shed` (ship sheds), `rowboat`, `hullframe` on slips from the
+  second, `lighthouse` only on level 2 (the largest) towns, no crane, no fort. New ancient models go in by changing the names there.
+- **Yard levels** (`TownPlan._ancient_yard`): level 1 one slip with a shed behind, level 2 two slips and two sheds, level 3 a row of three; places along
+  the shore are tried far ends first and skipped when dry land or another piece is in the way, so a short or crowded shore can show fewer. Carthago keeps
+  its `cothon` landmark and also gets the quay and slips.
+- **West unchanged**: the West's plan hash (items, quay, water, harbour, walls) is identical for all 49 towns x levels 0-2 x yards 0-3; its yard code is the
+  old code. Rome's inland towns are unchanged.
+- **Test**: `tests/town_plan_test.gd`, `tests/town_tap_test.gd` pass; `tests/cities_shots.gd --pack=rome --focus=latium,zeugitana --yard=3` shows it.
