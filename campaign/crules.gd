@@ -149,19 +149,17 @@ static func apply_order(st: Dictionary, f: int, o: Dictionary) -> String:
 	var t := str(o.get("t", ""))
 	match t:
 		"move":
-			if CState.grid_on(st):
-				var ma := CState.army(st, int(o.get("army", -1)))
-				if ma.is_empty() or int(ma["f"]) != f:
-					return "no such army"
-				if mustering(st, int(ma["id"])):
-					return "mustering"
-				if int(o.get("fleet", -1)) >= 0:
-					var bw := CFleet.board_order_check(st, f, ma, int(o["fleet"]))
-					if bw != "":
-						return bw
-				return _can_move6(st, ma, order_cell(st, ma, o), int(o.get("tgt", -1)), int(o.get("mode", CData.MODE_SIEGE)),
-					true, int(o.get("join", -1)))
-			return can_move(st, CState.army(st, int(o.get("army", -1))), int(o.get("to", -1)), f)
+			var ma := CState.army(st, int(o.get("army", -1)))
+			if ma.is_empty() or int(ma["f"]) != f:
+				return "no such army"
+			if mustering(st, int(ma["id"])):
+				return "mustering"
+			if int(o.get("fleet", -1)) >= 0:
+				var bw := CFleet.board_order_check(st, f, ma, int(o["fleet"]))
+				if bw != "":
+					return bw
+			return _can_move6(st, ma, order_cell(st, ma, o), int(o.get("tgt", -1)), int(o.get("mode", CData.MODE_SIEGE)),
+				true, int(o.get("join", -1)))
 		"build":
 			return _build(st, f, int(o.get("r", -1)), int(o.get("chain", -1)))
 		"recruit":
@@ -189,8 +187,6 @@ static func apply_order(st: Dictionary, f: int, o: Dictionary) -> String:
 		"leave_team":
 			return _leave_team(st, f)
 		"leave_alliance":
-			if not CDip.on(st):
-				return "unknown order"
 			return CDip.leave_alliance(st, f, int(o.get("with", -1)))
 		"gift":
 			return CDip.gift(st, f, int(o.get("to", -1)), int(o.get("gold", 0)))
@@ -403,15 +399,13 @@ static func _recruit(st: Dictionary, f: int, o: Dictionary) -> String:
 	if why != "":
 		return why
 	var into := -1
-	if CState.grid_on(st):
-		into = army if army >= 0 else (QA_RAISE if raise else recruit_target(st, f, r, key))
+	into = army if army >= 0 else (QA_RAISE if raise else recruit_target(st, f, r, key))
 	st["factions"][f]["treasury"] = int(st["factions"][f]["treasury"]) - unit_price(st, f, r, key)
 	var rs: Dictionary = st["regions"][r]
 	(rs["queue"] as Array).append(key)
-	if CState.grid_on(st):
-		if not rs.has("qa"):
-			rs["qa"] = []
-		(rs["qa"] as Array).append(into)
+	if not rs.has("qa"):
+		rs["qa"] = []
+	(rs["qa"] as Array).append(into)
 	return ""
 
 
@@ -419,8 +413,6 @@ static func _recruit(st: Dictionary, f: int, o: Dictionary) -> String:
 ## next to the settlement, not in a battle, with room for the recruits
 ## already queued for it) or raise (a new army). Older formats refuse both.
 static func recruit_order_check(st: Dictionary, f: int, r: int, key: String, army: int = -1, raise: bool = false) -> String:
-	if (army >= 0 or raise) and not CState.grid_on(st):
-		return "bad order"
 	if army >= 0 and raise:
 		return "bad order"
 	var why := recruit_check(st, f, r, key)
@@ -466,7 +458,7 @@ static func generals_queued_into(st: Dictionary, id: int) -> int:
 ## Version 6: the settlement of faction f (a region it owns) army a stands
 ## on or next to, -1 if none (allied settlements do not recruit for it).
 static func recruit_region(st: Dictionary, a: Dictionary) -> int:
-	if a.is_empty() or not CState.grid_on(st):
+	if a.is_empty():
 		return -1
 	var c := CState.cell(a)
 	for r in CData.region_count():
@@ -536,16 +528,10 @@ static func _own_free_army(st: Dictionary, f: int, id: int) -> Dictionary:
 static func together(st: Dictionary, a: Dictionary, b: Dictionary) -> String:
 	if int(a["busy"]) != 0 or int(b["busy"]) != 0:
 		return "in a battle"
-	if CState.grid_on(st):
-		if CGrid.cheb(CState.cell(a), CState.cell(b)) > 1:
-			return "not together"
-		if (siege_role(st, a) == 2 or siege_role(st, b) == 2) and CState.cell(a) != CState.cell(b):
-			return "besieged"
-		return ""
-	if siege_role(st, a) != 0 or siege_role(st, b) != 0:
-		return "in a siege"
-	if int(a["r"]) != int(b["r"]):
-		return "not in the same region"
+	if CGrid.cheb(CState.cell(a), CState.cell(b)) > 1:
+		return "not together"
+	if (siege_role(st, a) == 2 or siege_role(st, b) == 2) and CState.cell(a) != CState.cell(b):
+		return "besieged"
 	return ""
 
 
@@ -589,40 +575,16 @@ static func _absorb(st: Dictionary, b: Dictionary, a: Dictionary) -> void:
 	CChars.transfer(st, int(a["id"]), int(b["id"]))
 	(b["units"] as Array).append_array(a["units"])
 	_one_general(b)
-	if CState.moves_on(st):
-		b["mp"] = mini(mini(CState.mp(a), CState.mp(b)), CState.full_mp(st, b))
-		b["moved"] = maxi(int(a["moved"]), int(b["moved"]))
+	b["mp"] = mini(mini(CState.mp(a), CState.mp(b)), CState.full_mp(st, b))
+	b["moved"] = maxi(int(a["moved"]), int(b["moved"]))
 	st["armies"].remove_at(CState.army_index(st, int(a["id"])))
 
 
 static func _merge(st: Dictionary, f: int, id: int, into: int) -> String:
-	if CState.grid_on(st):
-		var why := merge_check(st, f, id, into)
-		if why == "":
-			_absorb(st, CState.army(st, into), CState.army(st, id))
-		return why
-	var a := _own_free_army(st, f, id)
-	var b := _own_free_army(st, f, into)
-	if a.is_empty() or b.is_empty() or id == into:
-		return "no such army"
-	if CState.grid_on(st):
-		if CGrid.cheb(CState.cell(a), CState.cell(b)) > 1:
-			return "not together"
-	elif int(a["r"]) != int(b["r"]):
-		return "not in the same region"
-	if CState.unit_count(a) + CState.unit_count(b) > CData.ARMY_MAX:
-		return "more than %d units" % CData.ARMY_MAX
-	if CChars.merge_conflict(st, id, into):
-		return "both armies have a hero, assassin or diplomat of the same kind"
-	CChars.transfer(st, id, into)
-	(b["units"] as Array).append_array(a["units"])
-	_one_general(b)
-	if CState.moves_on(st):
-		# The merged army moves at the pace of its slower part.
-		b["mp"] = mini(mini(CState.mp(a), CState.mp(b)), CState.full_mp(st, b))
-		b["moved"] = maxi(int(a["moved"]), int(b["moved"]))
-	st["armies"].remove_at(CState.army_index(st, id))
-	return ""
+	var why := merge_check(st, f, id, into)
+	if why == "":
+		_absorb(st, CState.army(st, into), CState.army(st, id))
+	return why
 
 
 static func _unit_list(a: Dictionary, idx) -> Array:
@@ -654,18 +616,13 @@ static func _split(st: Dictionary, f: int, id: int, idx, new_id: int) -> String:
 	st["factions"][f]["next_army"] = int(st["factions"][f]["next_army"]) + 1
 	var na := {"id": new_id, "f": f, "r": int(a["r"]), "units": moved,
 		"from": int(a["from"]), "moved": int(a["moved"]), "busy": 0}
-	if CState.grid_on(st):
-		na["x"] = int(a["x"])
-		na["y"] = int(a["y"])
-		na["dest_x"] = -1
-		na["dest_y"] = -1
-		na["stance"] = CState.stance(a)
-		na["mp"] = mini(CState.mp(a), CState.full_mp(st, na))
-		a["mp"] = mini(CState.mp(a), CState.full_mp(st, a))
-	elif CState.moves_on(st):
-		na["mp"] = mini(CState.mp(a), CState.max_mp(na))
-		na["stance"] = CState.stance(a)
-		a["mp"] = mini(CState.mp(a), CState.max_mp(a))
+	na["x"] = int(a["x"])
+	na["y"] = int(a["y"])
+	na["dest_x"] = -1
+	na["dest_y"] = -1
+	na["stance"] = CState.stance(a)
+	na["mp"] = mini(CState.mp(a), CState.full_mp(st, na))
+	a["mp"] = mini(CState.mp(a), CState.full_mp(st, a))
 	_insert_army(st, na)
 	return ""
 
@@ -745,16 +702,15 @@ static func _exchange(st: Dictionary, f: int, from: int, to: int, units, back) -
 	b["units"] = keep_b + give
 	_one_general(a)
 	_one_general(b)
-	if CState.moves_on(st):
-		# A receiving army moves at the pace of the slower part.
-		if not give.is_empty():
-			b["mp"] = mini(mpa, mpb)
-			b["moved"] = maxi(int(a["moved"]), int(b["moved"]))
-		if not take.is_empty():
-			a["mp"] = mini(mpa, mpb)
-			a["moved"] = maxi(int(a["moved"]), int(b["moved"]))
-		a["mp"] = mini(CState.mp(a), CState.full_mp(st, a))
-		b["mp"] = mini(CState.mp(b), CState.full_mp(st, b))
+	# A receiving army moves at the pace of the slower part.
+	if not give.is_empty():
+		b["mp"] = mini(mpa, mpb)
+		b["moved"] = maxi(int(a["moved"]), int(b["moved"]))
+	if not take.is_empty():
+		a["mp"] = mini(mpa, mpb)
+		a["moved"] = maxi(int(a["moved"]), int(b["moved"]))
+	a["mp"] = mini(CState.mp(a), CState.full_mp(st, a))
+	b["mp"] = mini(CState.mp(b), CState.full_mp(st, b))
 	if is_gift(st, f, b):
 		event(st, {"k": "gift", "f": f, "to": int(b["f"]), "r": int(b["r"]), "n": give.size(), "army": to})
 	for id in [from, to]:
@@ -802,10 +758,7 @@ static func _arrange(st: Dictionary, f: int, id: int, order) -> String:
 
 
 static func _insert_army(st: Dictionary, a: Dictionary) -> void:
-	if CState.grid_on(st):
-		CState.army_defaults6(a)
-	elif CState.moves_on(st):
-		CState.army_defaults(a)
+	CState.army_defaults6(a)
 	var arr: Array = st["armies"]
 	var i := 0
 	while i < arr.size() and int(arr[i]["id"]) < int(a["id"]):
@@ -818,136 +771,9 @@ static func _insert_army(st: Dictionary, a: Dictionary) -> void:
 static func can_move(st: Dictionary, a: Dictionary, to: int, f: int = -1) -> String:
 	if a.is_empty() or (f >= 0 and int(a["f"]) != f):
 		return "no such army"
-	if CState.grid_on(st):
-		if to < 0 or to >= CData.region_count():
-			return "no route"
-		return _can_move6(st, a, CGrid.site(to))
-	if CState.moves_on(st):
-		return _can_march(st, a, to)
-	if int(a["busy"]) != 0:
-		return "in a battle"
-	if int(a["moved"]) != 0:
-		return "already moved"
-	if to < 0 or to >= CData.region_count() or CData.link(int(a["r"]), to) < 0:
-		return "not adjacent"
-	if siege_role(st, a) == 2:
-		return "besieged"
-	if not CState.battle_at(st, to).is_empty():
-		return "battle pending there"
-	var af := int(a["f"])
-	var o := CState.owner(st, to)
-	var sg := CState.siege_at(st, to)
-	if not sg.is_empty():
-		# Join our side's siege, or relieve our own (or an ally's) city.
-		if (CState.friendly(st, af, int(sg["f"])) and CState.at_war(st, af, o)) or CState.friendly(st, af, o):
-			return ""
-		return "besieged by " + CData.faction_name(int(sg["f"]))
-	if CState.friendly(st, af, o) or CState.at_war(st, af, o):
-		return ""
-	return "at peace with " + CData.faction_name(o)
-
-
-## Regions army a can move to (sorted). Version 5: every region it can
-## reach (this_turn: only those it reaches this turn).
-static func move_targets(st: Dictionary, a: Dictionary, this_turn: bool = false) -> Array[int]:
-	var out: Array[int] = []
-	if CState.grid_on(st):
-		return _move_targets6(st, a, this_turn)
-	if CState.moves_on(st):
-		if a.is_empty() or int(a["busy"]) != 0 or int(a["moved"]) != 0 or siege_role(st, a) == 2:
-			return out
-		var rc := reach(st, a)
-		for r in CData.region_count():
-			if r != int(a["r"]) and int(rc["t"][r]) < INF and (not this_turn or int(rc["t"][r]) == 0):
-				out.append(r)
-		return out
-	for e in CData.adjacent(int(a["r"])):
-		if can_move(st, a, int(e[0])) == "":
-			out.append(int(e[0]))
-	return out
-
-
-## Execute a validated move: the army arrives; entering a hostile region
-## starts a battle there (sieges on: with mode MODE_SIEGE it lays siege
-## instead), and entering a region where a battle started this turn joins it
-## (see join_battle). Sieges: entering a region our side besieges joins the
-## siege (mode MODE_ASSAULT: and storms it now), entering one of our side's
-## besieged regions relieves it (a field battle). Leaving a siege as its last
-## besieger lifts it. Returns "" or why it was bounced.
-static func execute_move(st: Dictionary, a: Dictionary, to: int, mode: int = CData.MODE_ASSAULT) -> String:
-	var b := CState.battle_at(st, to) if to >= 0 and to < CData.region_count() else {}
-	if not b.is_empty() and int(b.get("new", 0)) != 0 and int(b["turn"]) == int(st["turn"]):
-		return join_battle(st, a, b)
-	var why := can_move(st, a, to)
-	if why != "":
-		return why
-	var f := int(a["f"])
-	var o := CState.owner(st, to)
-	var left := int(a["r"])
-	_arrive(a, to)
-	if not CState.sieges_on(st):
-		if CState.at_war(st, f, o):
-			start_battle(st, to, a)
-		return ""
-	_left_siege(st, left)
-	var sg := CState.siege_at(st, to)
-	if not sg.is_empty():
-		if CState.friendly(st, f, int(sg["f"])) and CState.at_war(st, f, o):
-			_set_from(sg, int(a["id"]), left)
-			if mode == CData.MODE_ASSAULT:
-				start_siege_battle(st, to, "assault")
-		else:
-			start_siege_battle(st, to, "relief", a)
-		return ""
-	if CState.at_war(st, f, o):
-		if mode == CData.MODE_ASSAULT:
-			start_battle(st, to, a)
-		else:
-			start_siege(st, to, a, left)
-	return ""
-
-
-static func _arrive(a: Dictionary, to: int) -> void:
-	a["from"] = int(a["r"])
-	a["r"] = to
-	a["moved"] = 1
-
-
-## Army a moves into the region of battle b, started this turn: it joins the
-## attackers if it is on their side (and at war with the owner), the
-## defenders if it is on the owner's side (past BATTLE_SIDE_MAX field units a
-## side its units wait as reinforcements: docs/DESIGN.md "Reinforcements").
-## Returns "" or why it was refused.
-static func join_battle(st: Dictionary, a: Dictionary, b: Dictionary, marching: bool = false) -> String:
-	if a.is_empty():
-		return "no such army"
-	if int(a["busy"]) != 0:
-		return "in a battle"
-	if int(a["moved"]) != 0 and not marching:
-		return "already moved"
-	var to := int(b["r"])
-	if CData.link(int(a["r"]), to) < 0:
-		return "not adjacent"
-	var af := int(a["f"])
-	var side := -1
-	if CState.friendly(st, af, int(b["att_f"])) and CState.at_war(st, af, int(b["def_f"])):
-		side = 0
-	elif CState.friendly(st, af, int(b["def_f"])):
-		side = 1
-	if side < 0:
-		return "battle pending there"
-	var left := int(a["r"])
-	_arrive(a, to)
-	a["busy"] = 1
-	(b["att" if side == 0 else "def"] as Array).append(int(a["id"]))
-	if CState.sieges_on(st):
-		if b.has("from"):
-			(b["from"] as Array).append([int(a["id"]), left])
-		var sg := CState.siege_at(st, to)
-		if side == 0 and not sg.is_empty():
-			_set_from(sg, int(a["id"]), left)
-		_left_siege(st, left)
-	return ""
+	if to < 0 or to >= CData.region_count():
+		return "no route"
+	return _can_move6(st, a, CGrid.site(to))
 
 
 ## A new battle in region r: army a attacks the owner (garrison and the
@@ -962,14 +788,12 @@ static func start_battle(st: Dictionary, r: int, a: Dictionary) -> Dictionary:
 	a["busy"] = 1
 	var b := {"id": int(st["next_battle"]), "r": r, "turn": int(st["turn"]), "att": [int(a["id"])],
 		"def": defs, "att_f": int(a["f"]), "def_f": o, "reinf": [], "settlement": 1, "new": 1}
-	if CState.sieges_on(st):
-		b["from"] = [[int(a["id"]), int(a["from"])]]
-	if CState.grid_on(st):
-		var sc := CGrid.site(r)
-		b["x"] = CGrid.cx(sc)
-		b["y"] = CGrid.cy(sc)
-		b["app"] = -1
-		b["edge"] = []
+	b["from"] = [[int(a["id"]), int(a["from"])]]
+	var sc := CGrid.site(r)
+	b["x"] = CGrid.cx(sc)
+	b["y"] = CGrid.cy(sc)
+	b["app"] = -1
+	b["edge"] = []
 	CWeather.set_on(st, b)  # (the battle's weather: a rule since 2026-11-09)
 	st["next_battle"] = int(st["next_battle"]) + 1
 	(st["battles"] as Array).append(b)
@@ -1108,195 +932,6 @@ static func _tables() -> void:
 		_t_cost.append(CData.move_cost(r))
 
 
-## The hops from the army's region to `to` on reach() result rc (empty if
-## unreachable or there already).
-static func path_of(rc: Dictionary, to: int) -> Array:
-	var out: Array = []
-	if to < 0 or int(rc["t"][to]) >= INF:
-		return out
-	var r := to
-	while int(rc["prev"][r]) >= 0:
-		out.push_front(r)
-		r = int(rc["prev"][r])
-	return out
-
-
-static func _can_march(st: Dictionary, a: Dictionary, to: int, rc: Dictionary = {}) -> String:
-	if int(a["busy"]) != 0:
-		return "in a battle"
-	if int(a["moved"]) != 0:
-		return "already moved"
-	if to < 0 or to >= CData.region_count():
-		return "no route"
-	if siege_role(st, a) == 2:
-		return "besieged"
-	if to == int(a["r"]):
-		return "already there"
-	var why := can_enter(st, int(a["f"]), to)
-	if why != "":
-		return why
-	if int((rc if not rc.is_empty() else reach(st, a))["t"][to]) >= INF:
-		return "no route"
-	return ""
-
-
-## Version 5: run one phase's moves in rounds. moves: [[army id, dest,
-## faction, mode, persist], ...]. Each army's path is computed now (the
-## state as the phase starts); round k moves every army's k-th hop, by army
-## id. An army stops when out of points, when it enters a battle (joins one
-## started this turn, is intercepted by an enemy field army, relieves a
-## siege) or is refused; with persist it keeps dest and mode for next turn.
-## Arriving at dest with mode siege / assault in hostile land lays siege /
-## storms the settlement (a field battle first if enemy field armies are
-## there: the intent is kept and acted on after a won battle).
-static func execute_moves(st: Dictionary, moves: Array) -> void:
-	var list := moves.duplicate()
-	list.sort_custom(func(x, y): return int(x[0]) < int(y[0]))
-	var plans: Array = []
-	var seen := {}
-	for mv in list:
-		var id := int(mv[0])
-		if seen.has(id):
-			continue
-		seen[id] = 1
-		var a := CState.army(st, id)
-		if a.is_empty() or int(a["f"]) != int(mv[2]):
-			continue
-		var dest := int(mv[1])
-		var mode := int(mv[3])
-		var persist := int(mv[4]) if (mv as Array).size() > 4 else 0
-		var why := ""
-		var rc := {}
-		if dest == int(a["r"]):
-			why = _can_act_here(st, a, mode)
-		else:
-			rc = reach(st, a)
-			why = _can_march(st, a, dest, rc)
-		if why != "":
-			event(st, {"k": "move_failed", "f": int(a["f"]), "army": id, "to": dest, "why": why})
-			a["dest"] = -1
-			a["mode"] = CData.MODE_MARCH
-			continue
-		var path: Array = [] if dest == int(a["r"]) else path_of(rc, dest)
-		plans.append({"id": id, "path": path, "k": 0, "dest": dest, "mode": mode, "persist": persist, "stop": 0})
-	# Armies already where they want to act (a stored siege / assault).
-	for p in plans:
-		if (p["path"] as Array).is_empty():
-			_act_here(st, CState.army(st, int(p["id"])), int(p["mode"]))
-	var moving := true
-	while moving:
-		moving = false
-		for p in plans:
-			var path: Array = p["path"]
-			if int(p["stop"]) != 0 or int(p["k"]) >= path.size():
-				continue
-			var a := CState.army(st, int(p["id"]))
-			if a.is_empty() or int(a["busy"]) != 0:
-				p["stop"] = 1
-				continue
-			var to := int(path[int(p["k"])])
-			var full := CState.max_mp(a)
-			var left := CState.mp(a)
-			var cost := 0
-			if CData.link(int(a["r"]), to) == 1:
-				if left < full:
-					p["stop"] = 1
-					continue
-				cost = left
-			else:
-				cost = CData.move_cost(to)
-				if left < cost:
-					if left < full:
-						p["stop"] = 1
-						continue
-					cost = left
-			var final := int(p["k"]) == path.size() - 1
-			var res := _hop(st, a, to, cost, final, int(p["mode"]))
-			if res == "" or res == "stop":
-				p["k"] = int(p["k"]) + 1
-				moving = true
-			if res != "":
-				p["stop"] = 1
-			if res != "" and res != "stop":
-				event(st, {"k": "move_failed", "f": int(a["f"]), "army": int(a["id"]), "to": to, "why": res})
-	for p in plans:
-		var a := CState.army(st, int(p["id"]))
-		if a.is_empty():
-			continue
-		var dest := int(p["dest"])
-		if int(a["r"]) == dest:
-			if not _intent_pending(st, a):
-				a["dest"] = -1
-				a["mode"] = CData.MODE_MARCH
-		elif int(p["persist"]) != 0:
-			a["dest"] = dest
-			a["mode"] = int(p["mode"])
-		else:
-			a["dest"] = -1
-			a["mode"] = CData.MODE_MARCH
-
-
-## Army a stands at its destination with a siege / assault that waits for a
-## field battle there to be won (see _act_here).
-static func _intent_pending(st: Dictionary, a: Dictionary) -> bool:
-	if int(a["dest"]) != int(a["r"]) or int(a["mode"]) == CData.MODE_MARCH:
-		return false
-	var b := CState.battle_at(st, int(a["r"]))
-	return not b.is_empty() and str(b.get("kind", "")) == "field" and (b["att"] as Array).has(int(a["id"]))
-
-
-## One hop of a march into `to` for `cost` points. Returns "" (moved on),
-## "stop" (it entered and its march ends: a battle) or why it was refused.
-static func _hop(st: Dictionary, a: Dictionary, to: int, cost: int, final: bool, mode: int) -> String:
-	var f := int(a["f"])
-	var b := CState.battle_at(st, to)
-	if not b.is_empty():
-		if int(b.get("new", 0)) == 0:
-			return "battle pending there"
-		var jw := join_battle(st, a, b, true)
-		if jw != "":
-			return jw
-		_spend(a, cost)
-		return "stop"
-	var why := can_enter(st, f, to)
-	if why != "":
-		return why
-	var o := CState.owner(st, to)
-	var left := int(a["r"])
-	var sg := CState.siege_at(st, to)
-	if not sg.is_empty():
-		_arrive(a, to)
-		_spend(a, cost)
-		_left_siege(st, left)
-		if CState.friendly(st, f, int(sg["f"])) and CState.at_war(st, f, o):
-			_set_from(sg, int(a["id"]), left)
-			if final and mode == CData.MODE_ASSAULT:
-				start_siege_battle(st, to, "assault")
-				return "stop"
-			return ""
-		start_siege_battle(st, to, "relief", a)
-		return "stop"
-	var foes := hostile_field(st, to, f)
-	_arrive(a, to)
-	_spend(a, cost)
-	_left_siege(st, left)
-	if not foes.is_empty():
-		var fb := start_field_battle(st, to, [a], foes)
-		if final and mode != CData.MODE_MARCH and CState.at_war(st, f, o):
-			a["dest"] = to
-			a["mode"] = mode
-		event(st, {"k": "intercepted", "r": to, "f": f, "by": int(fb["def_f"]), "army": int(a["id"])})
-		return "stop"
-	if final and mode != CData.MODE_MARCH and CState.at_war(st, f, o):
-		_act_here(st, a, mode)
-	return ""
-
-
-static func _spend(a: Dictionary, cost: int) -> void:
-	a["mp"] = maxi(CState.mp(a) - cost, 0)
-	a["stance"] = CData.STANCE_FIELD
-
-
 ## Enemy armies (at war with f) in the field in region r, not in a battle:
 ## those that stop an army entering. Only the first one's side (allies of
 ## it) is returned.
@@ -1343,86 +978,9 @@ static func start_field_battle(st: Dictionary, r: int, att: Array, defs: Array) 
 	return b
 
 
-## "" if army a, standing where it is, may lay siege (mode 0) or storm the
-## settlement (mode 1) there now.
-static func _can_act_here(st: Dictionary, a: Dictionary, mode: int) -> String:
-	if mode == CData.MODE_MARCH:
-		return "already there"
-	if int(a["busy"]) != 0:
-		return "in a battle"
-	var r := int(a["r"])
-	if not CState.at_war(st, int(a["f"]), CState.owner(st, r)):
-		return "not hostile land"
-	if not CState.battle_at(st, r).is_empty():
-		return "battle pending there"
-	var sg := CState.siege_at(st, r)
-	if not sg.is_empty() and mode == CData.MODE_SIEGE:
-		return "already besieged"
-	return ""
-
-
-## Army a (in hostile region r) lays siege (MODE_SIEGE) or storms the
-## settlement (MODE_ASSAULT) with the armies of its side there. Enemy armies
-## in the field there are fought first (a field battle; the intent is kept
-## on the army: dest r, mode, acted on when the battle is won).
-static func _act_here(st: Dictionary, a: Dictionary, mode: int) -> void:
-	if a.is_empty() or _can_act_here(st, a, mode) != "":
-		return
-	var r := int(a["r"])
-	var f := int(a["f"])
-	var sg := CState.siege_at(st, r)
-	if not sg.is_empty():
-		start_siege_battle(st, r, "assault")
-		return
-	var foes := hostile_field(st, r, f)
-	if not foes.is_empty():
-		start_field_battle(st, r, _side_here(st, r, a), foes)
-		a["dest"] = r
-		a["mode"] = mode
-		return
-	if mode == CData.MODE_SIEGE:
-		start_siege(st, r, a, int(a["from"]))
-	else:
-		var b := start_battle(st, r, a)
-		for d in _side_here(st, r, a):
-			if int(d["id"]) == int(a["id"]):
-				continue
-			(b["att"] as Array).append(int(d["id"]))
-			d["busy"] = 1
-			if int(d["from"]) >= 0:
-				(b["from"] as Array).append([int(d["id"]), int(d["from"])])
-
-
-## Army a and the armies of its side in region r not in a battle (by id).
-static func _side_here(st: Dictionary, r: int, a: Dictionary) -> Array:
-	var out: Array = [a]
-	var o := CState.owner(st, r)
-	for d in st["armies"]:
-		if int(d["r"]) == r and int(d["id"]) != int(a["id"]) and int(d["busy"]) == 0 \
-				and CState.friendly(st, int(d["f"]), int(a["f"])) and CState.at_war(st, int(d["f"]), o):
-			out.append(d)
-	return out
-
-
-## The attackers won a field battle in region r: an army that meant to lay
-## siege there does so now; one that meant to storm it keeps the order for
-## next turn (its dest and mode).
-static func _after_field_win(st: Dictionary, r: int, attackers: Array) -> void:
-	for a in attackers:
-		if CState.army_index(st, int(a["id"])) < 0 or int(a["r"]) != r or int(a["dest"]) != r:
-			continue
-		if int(a["mode"]) == CData.MODE_SIEGE:
-			a["dest"] = -1
-			a["mode"] = CData.MODE_MARCH
-			if _can_act_here(st, a, CData.MODE_SIEGE) == "" and hostile_field(st, r, int(a["f"])).is_empty():
-				start_siege(st, r, a, int(a["from"]))
-
-
 ## "" if faction f may order a siege of region r from inside: one of its
 ## armies stands there, at war with the owner, no siege or battle yet.
 static func can_siege(st: Dictionary, f: int, r: int) -> String:
-	if not CState.moves_on(st):
-		return "no free movement in this campaign"
 	if r < 0 or r >= CData.region_count():
 		return "bad order"
 	if not CState.siege_at(st, r).is_empty():
@@ -1441,13 +999,8 @@ static func can_siege(st: Dictionary, f: int, r: int) -> String:
 ## march).
 static func _mine_here(st: Dictionary, f: int, r: int) -> Array:
 	var out: Array = []
-	if CState.grid_on(st):
-		for a in on_ring(st, r, f):
-			if int(a["busy"]) == 0 and CState.stance(a) != CData.ST_FORCED:
-				out.append(a)
-		return out
-	for a in st["armies"]:
-		if int(a["r"]) == r and int(a["f"]) == f and int(a["busy"]) == 0:
+	for a in on_ring(st, r, f):
+		if int(a["busy"]) == 0 and CState.stance(a) != CData.ST_FORCED:
 			out.append(a)
 	return out
 
@@ -1460,11 +1013,8 @@ static func order_siege(st: Dictionary, f: int, r: int) -> String:
 	var why := can_siege(st, f, r)
 	if why != "":
 		return why
-	if CState.grid_on(st):
-		var a: Dictionary = _mine_here(st, f, r)[0]
-		start_siege(st, r, a, int(a["from"]))
-		return ""
-	_act_here(st, _mine_here(st, f, r)[0], CData.MODE_SIEGE)
+	var a: Dictionary = _mine_here(st, f, r)[0]
+	start_siege(st, r, a, int(a["from"]))
 	return ""
 
 
@@ -1472,49 +1022,14 @@ static func order_siege(st: Dictionary, f: int, r: int) -> String:
 ## 0 in the field. Taking the field where enemy armies stand rides out to
 ## fight them (a field battle). No points spent.
 static func _set_stance(st: Dictionary, f: int, id: int, s: int) -> String:
-	if not CState.moves_on(st):
-		return "no free movement in this campaign"
-	if CState.grid_on(st):
-		return _set_stance6(st, f, id, s)
-	var a := CState.army(st, id)
-	if a.is_empty() or int(a["f"]) != f:
-		return "no such army"
-	if int(a["busy"]) != 0:
-		return "in a battle"
-	var r := int(a["r"])
-	if s != CData.STANCE_FIELD and s != CData.STANCE_GARRISON:
-		return "bad order"
-	if CState.stance(a) == s:
-		return ""
-	if not CState.siege_at(st, r).is_empty():
-		return "besieged"
-	if s == CData.STANCE_GARRISON:
-		if not CState.friendly(st, f, CState.owner(st, r)):
-			return "not your settlement"
-		a["stance"] = s
-		return ""
-	a["stance"] = s
-	var foes: Array = []
-	for d in st["armies"]:
-		if int(d["r"]) == r and int(d["busy"]) == 0 and CState.at_war(st, f, int(d["f"])):
-			if foes.is_empty() or CState.friendly(st, int(d["f"]), int(foes[0]["f"])):
-				foes.append(d)
-	if not foes.is_empty():
-		start_field_battle(st, r, [a], foes)
-	return ""
+	return _set_stance6(st, f, id, s)
 
 
 static func _cancel_move(st: Dictionary, f: int, id: int) -> String:
-	if not CState.moves_on(st):
-		return "no free movement in this campaign"
 	var a := CState.army(st, id)
 	if a.is_empty() or int(a["f"]) != f:
 		return "no such army"
-	if CState.grid_on(st):
-		_drop_march(a)
-		return ""
-	a["dest"] = -1
-	a["mode"] = CData.MODE_MARCH
+	_drop_march(a)
 	return ""
 
 
@@ -1522,20 +1037,7 @@ static func _cancel_move(st: Dictionary, f: int, id: int) -> String:
 ## (peace made while they stood there) go home; armies inside the walls of
 ## a settlement no longer their side's take the field.
 static func _check_trespass(st: Dictionary) -> void:
-	if CState.grid_on(st):
-		_check_trespass6(st)
-		return
-	for a in (st["armies"] as Array).duplicate():
-		if int(a["busy"]) != 0:
-			continue
-		var r := int(a["r"])
-		var o := CState.owner(st, r)
-		var af := int(a["f"])
-		if not CState.friendly(st, af, o) and CState.stance(a) != CData.STANCE_FIELD:
-			a["stance"] = CData.STANCE_FIELD
-		if not CState.friendly(st, af, o) and not CState.at_war(st, af, o) and CState.siege_at(st, r).is_empty() \
-				and not CDip.may_cross(st, af, o):
-			_retreat(st, a, -1, true)
+	_check_trespass6(st)
 
 
 # --------------------------------------------------------------- sieges ---
@@ -1543,30 +1045,18 @@ static func _check_trespass(st: Dictionary) -> void:
 ## 0: army a is not in a siege; 1: it besieges the region it is in; 2: it is
 ## inside a besieged settlement of its own side.
 static func siege_role(st: Dictionary, a: Dictionary) -> int:
-	if a.is_empty() or not CState.sieges_on(st):
+	if a.is_empty():
 		return 0
-	if CState.grid_on(st):
-		var c := CState.cell(a)
-		var af2 := int(a["f"])
-		for sg2 in st["sieges"]:
-			var r2 := int(sg2["r"])
-			var s2 := CGrid.site(r2)
-			var o2 := CState.owner(st, r2)
-			if c == s2 and CState.friendly(st, af2, o2):
-				return 2
-			if c != s2 and CGrid.cheb(c, s2) <= 1 and CState.friendly(st, af2, int(sg2["f"])) and CState.at_war(st, af2, o2):
-				return 1
-		return 0
-	var r := int(a["r"])
-	var sg := CState.siege_at(st, r)
-	if sg.is_empty():
-		return 0
-	var af := int(a["f"])
-	var o := CState.owner(st, r)
-	if CState.friendly(st, af, o):
-		return 2
-	if CState.friendly(st, af, int(sg["f"])) and CState.at_war(st, af, o):
-		return 1
+	var c := CState.cell(a)
+	var af2 := int(a["f"])
+	for sg2 in st["sieges"]:
+		var r2 := int(sg2["r"])
+		var s2 := CGrid.site(r2)
+		var o2 := CState.owner(st, r2)
+		if c == s2 and CState.friendly(st, af2, o2):
+			return 2
+		if c != s2 and CGrid.cheb(c, s2) <= 1 and CState.friendly(st, af2, int(sg2["f"])) and CState.at_war(st, af2, o2):
+			return 1
 	return 0
 
 
@@ -1578,13 +1068,8 @@ static func besiegers(st: Dictionary, r: int) -> Array:
 	if sg.is_empty():
 		return out
 	var o := CState.owner(st, r)
-	if CState.grid_on(st):
-		for a in on_ring(st, r, int(sg["f"]), true):
-			if CState.at_war(st, int(a["f"]), o):
-				out.append(a)
-		return out
-	for a in st["armies"]:
-		if int(a["r"]) == r and CState.friendly(st, int(a["f"]), int(sg["f"])) and CState.at_war(st, int(a["f"]), o):
+	for a in on_ring(st, r, int(sg["f"]), true):
+		if CState.at_war(st, int(a["f"]), o):
 			out.append(a)
 	return out
 
@@ -1594,13 +1079,7 @@ static func besieged_armies(st: Dictionary, r: int) -> Array:
 	var out: Array = []
 	if CState.siege_at(st, r).is_empty():
 		return out
-	if CState.grid_on(st):
-		return inside_of(st, r)
-	var o := CState.owner(st, r)
-	for a in st["armies"]:
-		if int(a["r"]) == r and CState.friendly(st, int(a["f"]), o):
-			out.append(a)
-	return out
+	return inside_of(st, r)
 
 
 ## Army a (just arrived from region `left`) lays siege to region r.
@@ -1688,11 +1167,9 @@ static func start_siege_battle(st: Dictionary, r: int, kind: String, reliever: D
 ## "" if faction f may order the assault of besieged region r (one of its
 ## armies besieges it, no battle there yet).
 static func can_assault(st: Dictionary, f: int, r: int) -> String:
-	if not CState.sieges_on(st):
-		return "no sieges in this campaign"
 	if r < 0 or r >= CData.region_count():
 		return "bad order"
-	if CState.siege_at(st, r).is_empty() and CState.moves_on(st):
+	if CState.siege_at(st, r).is_empty():
 		# Version 5: storm it from where our armies stand (raiding).
 		if not CState.at_war(st, f, CState.owner(st, r)):
 			return "not hostile land"
@@ -1717,8 +1194,6 @@ static func can_assault(st: Dictionary, f: int, r: int) -> String:
 ## "" if faction f may order a sally from besieged region r (its own city,
 ## or an ally's with one of f's armies inside; somebody left to fight).
 static func can_sally(st: Dictionary, f: int, r: int) -> String:
-	if not CState.sieges_on(st):
-		return "no sieges in this campaign"
 	if r < 0 or r >= CData.region_count():
 		return "bad order"
 	if CState.siege_at(st, r).is_empty():
@@ -1755,18 +1230,12 @@ static func order_assault(st: Dictionary, f: int, r: int) -> String:
 	var why := can_assault(st, f, r)
 	if why != "":
 		return why
-	if CState.grid_on(st):
-		var nb := {}
-		if CState.siege_at(st, r).is_empty():
-			nb = _assault6(st, r, _mine_here(st, f, r)[0])
-		else:
-			nb = _siege_battle6(st, r, "assault", {})
-		return "" if not nb.is_empty() else "no besieger free to storm it"
+	var nb := {}
 	if CState.siege_at(st, r).is_empty():
-		_act_here(st, _mine_here(st, f, r)[0], CData.MODE_ASSAULT)
-		return ""
-	start_siege_battle(st, r, "assault")
-	return ""
+		nb = _assault6(st, r, _mine_here(st, f, r)[0])
+	else:
+		nb = _siege_battle6(st, r, "assault", {})
+	return "" if not nb.is_empty() else "no besieger free to storm it"
 
 
 static func order_sally(st: Dictionary, f: int, r: int) -> String:
@@ -1777,11 +1246,8 @@ static func order_sally(st: Dictionary, f: int, r: int) -> String:
 	var why := can_sally(st, f, r)
 	if why != "":
 		return why
-	if CState.grid_on(st):
-		var bs := besiegers(st, r)
-		_siege_battle6(st, r, "sally", {}, CState.cell(bs[0]) if not bs.is_empty() else -1)
-		return ""
-	start_siege_battle(st, r, "sally")
+	var bs := besiegers(st, r)
+	_siege_battle6(st, r, "sally", {}, CState.cell(bs[0]) if not bs.is_empty() else -1)
 	return ""
 
 
@@ -1790,16 +1256,13 @@ static func order_sally(st: Dictionary, f: int, r: int) -> String:
 ## besiegers is lifted, one whose settlement changed hands ends; the lead
 ## faction passes to a remaining besieger; origins of gone armies drop.
 static func check_sieges(st: Dictionary) -> void:
-	if not CState.sieges_on(st):
-		return
-	if CState.moves_on(st):
-		_check_trespass(st)
+	_check_trespass(st)
 	for sg in (st["sieges"] as Array).duplicate():
 		var r := int(sg["r"])
 		var o := CState.owner(st, r)
 		for a in CState.armies_in(st, r):
 			if int(a["busy"]) == 0 and not CState.friendly(st, int(a["f"]), o) and not CState.at_war(st, int(a["f"]), o):
-				_retreat(st, a, _siege_origin(sg, int(a["id"])), true)
+				_retreat6(st, a, -1, -1, true)
 		if CState.friendly(st, int(sg["f"]), o):
 			st["sieges"].erase(sg)
 			continue
@@ -1829,17 +1292,6 @@ static func _siege_origin(sg: Dictionary, id: int) -> int:
 	return -1
 
 
-## Where army a came from into battle b's region (the battle's record, else
-## the army's "from" this turn).
-static func _origin(st: Dictionary, b: Dictionary, a: Dictionary) -> int:
-	for p in b.get("from", []):
-		if int(p[0]) == int(a["id"]):
-			return int(p[1])
-	var sg := CState.siege_at(st, int(b["r"]))
-	var o := _siege_origin(sg, int(a["id"])) if not sg.is_empty() else -1
-	return o if o >= 0 else int(a["from"])
-
-
 static func _arrived(b: Dictionary, a: Dictionary) -> bool:
 	for p in b.get("from", []):
 		if int(p[0]) == int(a["id"]):
@@ -1852,8 +1304,6 @@ static func _arrived(b: Dictionary, a: Dictionary) -> bool:
 ## settlement with no garrison left and no army of the owner inside
 ## surrenders to the besiegers.
 static func _siege_turn(st: Dictionary) -> void:
-	if not CState.sieges_on(st):
-		return
 	for sg in (st["sieges"] as Array).duplicate():
 		var r := int(sg["r"])
 		if not CState.battle_at(st, r).is_empty():
@@ -1861,7 +1311,7 @@ static func _siege_turn(st: Dictionary) -> void:
 		var rs: Dictionary = st["regions"][r]
 		sg["held"] = int(sg["held"]) + 1
 		if int(sg["supply"]) > 0:
-			if CData.TEETH_STARVE != 0 and CState.grid_on(st):
+			if CData.TEETH_STARVE != 0:
 				_camp_loss(st, r, CData.SIEGE_CAMP_PCT)  # (walls with teeth) the camp: sickness and desertion
 			sg["supply"] = int(sg["supply"]) - 1
 			if int(sg["supply"]) > 0 and CSea.blockader(st, r) >= 0 and CSea.on(st):
@@ -1877,17 +1327,16 @@ static func _siege_turn(st: Dictionary) -> void:
 						keep.append(unit)
 				a["units"] = keep
 			_drop_empty_armies(st)
-			if CState.grid_on(st):
-				# Version 6: the besiegers live off a stripped land too.
-				for a in besiegers(st, r):
-					for unit in a["units"]:
-						unit["n"] = maxi(int(unit["n"]) - maxi(int(unit["n"]) * CData.SIEGE_BESIEGER_PCT / 100, 1), 0)
-					var keep2: Array = []
-					for unit in a["units"]:
-						if int(unit["n"]) > 0:
-							keep2.append(unit)
-					a["units"] = keep2
-				_drop_empty_armies(st)
+			# Version 6: the besiegers live off a stripped land too.
+			for a in besiegers(st, r):
+				for unit in a["units"]:
+					unit["n"] = maxi(int(unit["n"]) - maxi(int(unit["n"]) * CData.SIEGE_BESIEGER_PCT / 100, 1), 0)
+				var keep2: Array = []
+				for unit in a["units"]:
+					if int(unit["n"]) > 0:
+						keep2.append(unit)
+				a["units"] = keep2
+			_drop_empty_armies(st)
 			event(st, {"k": "starving", "r": r, "f": CState.owner(st, r), "by": int(sg["f"]), "gar": int(rs["gar"])})
 		if int(rs["gar"]) <= 0 and besieged_armies(st, r).is_empty():
 			var bs := besiegers(st, r)
@@ -1925,11 +1374,10 @@ static func siege_info(st: Dictionary, r: int) -> Dictionary:
 		return {}
 	var stores := int(sg["supply"])
 	var pct := 0
-	if CState.grid_on(st):
-		if stores > 0:
-			pct = CData.SIEGE_CAMP_PCT if CData.TEETH_STARVE != 0 else 0
-		else:
-			pct = CData.SIEGE_BESIEGER_PCT
+	if stores > 0:
+		pct = CData.SIEGE_CAMP_PCT if CData.TEETH_STARVE != 0 else 0
+	else:
+		pct = CData.SIEGE_BESIEGER_PCT
 	var men := 0
 	for a in besiegers(st, r):
 		for unit in a["units"]:
@@ -2044,55 +1492,7 @@ static func add_reinforcements(st: Dictionary, b: Dictionary) -> void:
 		for a in arm[s]:
 			counts[s] += CState.unit_count(a)
 	var leads := [int(b["att_f"]), int(b["def_f"])]
-	if CState.grid_on(st):
-		_support6(st, b, counts, leads)
-		return
-	if CState.moves_on(st):
-		_support_by_range(st, b, counts, leads)
-		return
-	for a in st["armies"]:
-		if int(a["busy"]) != 0 or int(a["moved"]) != 0 or siege_role(st, a) != 0:
-			continue
-		if CData.link(int(a["r"]), int(b["r"])) != 0:
-			continue
-		for s in 2:
-			if leads[s] < 0 or not CState.friendly(st, int(a["f"]), leads[s]):
-				continue
-			counts[s] += CState.unit_count(a)
-			(b["reinf"] as Array).append(int(a["id"]))
-			a["busy"] = 1
-
-
-## Version 5: armies that did not move this turn, stand in the field and
-## can reach the battle's region this turn over land (cheapest path within
-## their full movement points; sea lanes never count) join it (past a side's
-## BATTLE_SIDE_MAX field units as reinforcements). Each records in b["edge"] the compass
-## sector it comes from (CData.sector of its region seen from the battle;
-## -1 already there): the battle map deploys it on that edge.
-static func _support_by_range(st: Dictionary, b: Dictionary, counts: Array, leads: Array) -> void:
-	var br := int(b["r"])
-	if not b.has("edge"):
-		b["edge"] = []
-	for a in st["armies"]:
-		if int(a["busy"]) != 0 or int(a["moved"]) != 0 or siege_role(st, a) != 0 \
-				or CState.stance(a) != CData.STANCE_FIELD:
-			continue
-		var af := int(a["f"])
-		var side := -1
-		for s in 2:
-			if side < 0 and leads[s] >= 0 and CState.friendly(st, af, leads[s]):
-				side = s
-		if side < 0:
-			continue
-		var ar := int(a["r"])
-		if ar != br and land_hops(ar, br) > CState.max_mp(a) / CData.COST_OPEN:
-			continue
-		if ar != br and int(reach(st, a, true)["t"][br]) != 0:
-			continue
-		counts[side] += CState.unit_count(a)
-		(b["reinf"] as Array).append(int(a["id"]))
-		(b["edge"] as Array).append([int(a["id"]), CData.sector(br, ar)])
-		a["busy"] = 1
+	_support6(st, b, counts, leads)
 
 
 static var _land_hops: Array = []
@@ -2104,30 +1504,6 @@ static func pack_reset() -> void:
 	_t_sea = []
 	_t_cost = []
 	_land_hops = []
-
-
-## Land routes between regions a and b (breadth first; 99 if none), cached.
-static func land_hops(a: int, b: int) -> int:
-	var n := CData.region_count()
-	if _land_hops.is_empty():
-		var tab: Array = []
-		for s in n:
-			var d: Array[int] = []
-			d.resize(n)
-			d.fill(99)
-			d[s] = 0
-			var q: Array[int] = [s]
-			var qi := 0
-			while qi < q.size():
-				var r := q[qi]
-				qi += 1
-				for e in CData.adjacent(r):
-					if int(e[1]) == 0 and d[int(e[0])] > d[r] + 1:
-						d[int(e[0])] = d[r] + 1
-						q.append(int(e[0]))
-			tab.append(d)
-		_land_hops = tab
-	return int(_land_hops[a][b])
 
 
 # ------------------------------------------------------------- garrison ---
@@ -2241,13 +1617,11 @@ static func apply_outcome(st: Dictionary, bid: int, outcome: Dictionary) -> void
 	var before := [0, 0]
 	var arm := battle_armies(st, b)
 	var tap_men := {}  # (tap) army id -> [side, faction, men at the start]
-	var men0 := {}  # (version 10, rout losses) army id -> men at the start of the battle
-	var rout := rout_on(st)
+	var men0 := {}  # (rout losses) army id -> men at the start of the battle
 	for s in 2:
 		for a in arm[s]:
 			before[s] += CState.men(a)
-			if rout:
-				men0[int(a["id"])] = CState.men(a)
+			men0[int(a["id"])] = CState.men(a)
 			if tap != null:
 				tap_men[int(a["id"])] = [s, int(a["f"]), CState.men(a)]
 	var tap_wl := _tap_walls(st, b) if tap != null else {}
@@ -2317,7 +1691,7 @@ static func apply_outcome(st: Dictionary, bid: int, outcome: Dictionary) -> void
 	var rs: Dictionary = st["regions"][r]
 	if not open_field:
 		rs["gar"] = clampi(int(outcome.get("garrison_pct", rs["gar"])), 0, 100)
-	if not open_field and not field and outcome.has("breaches") and int(st.get("version", 0)) >= 9 and CState.walls(st, r) > 0:
+	if not open_field and not field and outcome.has("breaches") and CState.walls(st, r) > 0:
 		# (Version 9) A fought settlement battle: the stretches down at its end stay breached until mended.
 		rs["breach"] = int(outcome["breaches"])
 	# Reinforcements stay where they are; armies in the region retreat if
@@ -2329,9 +1703,9 @@ static func apply_outcome(st: Dictionary, bid: int, outcome: Dictionary) -> void
 		app = (app + 4) % 8  # the defenders fall back away from the attackers
 	# (2026-11-09, version 10 on the grid) A draw moves nobody: both sides stay where they fought (it used to count as
 	# the defender's win, so the attacker fell back; a drawn sortie already left the besiegers in place).
-	var drawn := int(outcome.get("draw", 0)) != 0 and CState.grid_on(st) and int(st.get("version", 0)) >= 10
+	var drawn := int(outcome.get("draw", 0)) != 0
 	var rc := {}  # (version 10) the rout context of _beaten10 (rules a-d); empty: the retreat as before
-	if rout and not drawn:
+	if not drawn:
 		var omode := str(outcome.get("mode", "formula"))
 		var early := omode != "formula" and int(before[loser]) > 0 and int(lost[loser]) * 100 < int(before[loser]) * EARLY_LOSS_PCT \
 			and (int(outcome.get("forfeit", 0)) != 0 or int(outcome.get("ticks", 1 << 30)) <= EARLY_TICKS)
@@ -2346,23 +1720,23 @@ static func apply_outcome(st: Dictionary, bid: int, outcome: Dictionary) -> void
 		a["busy"] = 0
 		if (b["reinf"] as Array).has(int(a["id"])) or drawn:
 			continue
-		if CState.grid_on(st) and not open_field and not field and loser == 1 and not inside(st, a):
+		if not open_field and not field and loser == 1 and not inside(st, a):
 			# Version 6: the owner's field armies beaten at the walls fall back.
-			_lose(st, a, -1, true, bc, app, rc)
+			_lose(st, a, true, bc, app, rc)
 			continue
 		if open_field:
 			# Back along the way it came, else the nearest friendly region.
-			_lose(st, a, _origin(st, b, a), true, bc, app, rc)
+			_lose(st, a, true, bc, app, rc)
 			continue
 		if field:
 			if loser == 0:
 				# The siege is broken: the besiegers fall back to where they
 				# came from, else to the nearest friendly region.
-				_lose(st, a, _origin(st, b, a), true, bc, app, rc)
-			elif _arrived(b, a) or (CState.grid_on(st) and not inside(st, a)):
-				_lose(st, a, _origin(st, b, a), false, bc, app, rc)  # the relief is beaten off
+				_lose(st, a, true, bc, app, rc)
+			elif _arrived(b, a) or not inside(st, a):
+				_lose(st, a, false, bc, app, rc)  # the relief is beaten off
 			continue  # the armies inside stay behind their walls
-		_lose(st, a, _origin(st, b, a) if loser == 0 else -1, false, bc, app, rc)
+		_lose(st, a, false, bc, app, rc)
 	for a in arm[winner]:
 		a["busy"] = 0
 	if tap != null:
@@ -2371,15 +1745,13 @@ static func apply_outcome(st: Dictionary, bid: int, outcome: Dictionary) -> void
 	var sacked := -1
 	if open_field:
 		st["battles"].erase(b)
-		if winner == 0 and not CState.grid_on(st):
-			_after_field_win(st, r, arm[0])
 	if winner == 0 and not field and not open_field:
 		# The attackers take the settlement: the lead attacker if it still
 		# has an army in the region, else the first attacking army there.
 		var lead := int(b["att_f"])
 		var present := -1
 		for a in arm[0]:
-			if int(a["r"]) == r or (CState.grid_on(st) and CGrid.cheb(CState.cell(a), CGrid.site(r)) <= 1):
+			if int(a["r"]) == r or CGrid.cheb(CState.cell(a), CGrid.site(r)) <= 1:
 				if int(a["f"]) == lead:
 					present = lead
 					break
@@ -2464,7 +1836,7 @@ const RETRAIN_FEE_PCT := 25  # ... for the price difference plus this % of the t
 
 ## Veterancy is on in this campaign (version 10 and settings.vet).
 static func vet_on(st: Dictionary) -> bool:
-	return int(st.get("version", 0)) >= 10 and int((st.get("settings", {}) as Dictionary).get("vet", 0)) != 0
+	return int((st.get("settings", {}) as Dictionary).get("vet", 0)) != 0
 
 
 static func vet_level(u: Dictionary) -> int:
@@ -2670,18 +2042,15 @@ static func _capture(st: Dictionary, r: int, f: int, how: String = "") -> void:
 	if not sg.is_empty():
 		st["sieges"].erase(sg)
 	CFleet.take_docked(st, r, f)  # (Docking) the fleets in the port are prizes
-	if CState.sieges_on(st):
-		# Armies of the old side left in the city (raised there while its
-		# battle was pending) march out (version 4; older states keep them).
-		var olds: Array = CState.armies_in(st, r)
-		if CState.grid_on(st):
-			olds = []
-			for a in st["armies"]:
-				if CState.cell(a) == CGrid.site(r):
-					olds.append(a)
-		for a in olds:
-			if int(a["busy"]) == 0 and not CState.friendly(st, int(a["f"]), f):
-				_retreat(st, a, -1, false, CGrid.site(r) if CState.grid_on(st) else -1)
+	# Armies of the old side left in the city (raised there while its
+	# battle was pending) march out.
+	var olds: Array = []
+	for a in st["armies"]:
+		if CState.cell(a) == CGrid.site(r):
+			olds.append(a)
+	for a in olds:
+		if int(a["busy"]) == 0 and not CState.friendly(st, int(a["f"]), f):
+			_retreat6(st, a, CGrid.site(r), -1, false)
 
 
 ## (2026-11-16, the Brethren) An army aboard a fleet that lies docked (CFleet.can_dock: its own port, a friendly port, a
@@ -2712,9 +2081,9 @@ static func _refill_aboard(st: Dictionary) -> void:
 
 
 ## A beaten army falls back: version 10 (rc not empty) by rules (a)-(c) (_beaten10), else _retreat as before.
-static func _lose(st: Dictionary, a: Dictionary, prefer: int, far: bool, bc: int, app: int, rc: Dictionary) -> void:
+static func _lose(st: Dictionary, a: Dictionary, far: bool, bc: int, app: int, rc: Dictionary) -> void:
 	if rc.is_empty():
-		_retreat(st, a, prefer, far, bc, app)
+		_retreat6(st, a, bc, app, far)
 	else:
 		_beaten10(st, a, far, bc, app, rc)
 
@@ -2722,7 +2091,7 @@ static func _lose(st: Dictionary, a: Dictionary, prefer: int, far: bool, bc: int
 ## (tap) Where army a stands: "own", "friend" (CState.friendly), "peace" (a faction not at war), "hostile" (at war),
 ## "indep" (an independent region), "sea" (afloat or no region).
 static func _tap_where(st: Dictionary, a: Dictionary) -> String:
-	var r := CGrid.region(CState.cell(a)) if CState.grid_on(st) else int(a["r"])
+	var r := CGrid.region(CState.cell(a))
 	if r < 0:
 		return "sea"
 	var o := CState.owner(st, r)
@@ -2813,41 +2182,6 @@ static func _tap_walls(st: Dictionary, b: Dictionary) -> Dictionary:
 		gmen += int(u["n"])
 	return {"gmen": gmen, "r": r, "walls": CState.walls(st, r), "fort": 1 if cb.fort_town(st, r) else 0,
 		"sturns": cb.siege_turns(st, r), "kit": kit, "blk": str(cb.capture_block(st, b).get("k", ""))}
-
-
-## Move a beaten army to a neighbouring friendly region (its origin if
-## given and still friendly; else land before sea, lowest index), or
-## destroy it. far: with no friendly neighbour, the nearest friendly region
-## (breadth first over land routes and sea lanes, lowest index first).
-static func _retreat(st: Dictionary, a: Dictionary, prefer: int, far: bool = false, bc: int = -1, app: int = -1) -> void:
-	if CState.grid_on(st):
-		_retreat6(st, a, bc, app, far)
-		return
-	var f := int(a["f"])
-	var opts: Array[int] = []
-	if prefer >= 0 and _retreat_ok(st, f, prefer, int(a["r"])):
-		opts.append(prefer)
-	for kind in 2:
-		for e in CData.adjacent(int(a["r"])):
-			if int(e[1]) == kind and _retreat_ok(st, f, int(e[0]), int(a["r"])):
-				opts.append(int(e[0]))
-	if opts.is_empty() and far:
-		var t := _nearest_friendly(st, f, int(a["r"]))
-		if t >= 0:
-			opts.append(t)
-	var from := int(a["r"])
-	if opts.is_empty():
-		event(st, {"k": "destroyed", "f": f, "r": from, "army": int(a["id"]), "men": CState.men(a)})
-		st["armies"].erase(a)
-		return
-	a["r"] = opts[0]
-	a["moved"] = 1
-	if CState.moves_on(st):
-		a["mp"] = 0
-		a["dest"] = -1
-		a["mode"] = CData.MODE_MARCH
-		a["stance"] = CData.STANCE_FIELD
-	event(st, {"k": "retreat", "f": f, "r": from, "to": opts[0], "army": int(a["id"])})
 
 
 static func _retreat_ok(st: Dictionary, f: int, r: int, from: int) -> bool:
@@ -3163,11 +2497,10 @@ static func gift_partner_check(st: Dictionary, f: int, g: int) -> String:
 ## True if an army of faction f stands in settlement r (version 6: on its
 ## site cell; older formats: in the region).
 static func army_in_city(st: Dictionary, f: int, r: int) -> bool:
-	var grid := CState.grid_on(st)
 	for a in st["armies"]:
 		if int(a["f"]) != f:
 			continue
-		if (grid and CState.cell(a) == CGrid.site(r)) or (not grid and int(a["r"]) == r):
+		if CState.cell(a) == CGrid.site(r):
 			return true
 	return false
 
@@ -3314,7 +2647,7 @@ static func income(st: Dictionary, f: int) -> Dictionary:
 	var reg := 0
 	var markets := 0
 	var owned := CState.regions_of(st, f)
-	var rmap := raid_map(st) if CState.grid_on(st) else PackedInt32Array()
+	var rmap := raid_map(st)
 	for r in owned:
 		reg += region_income(st, r, rmap)
 		markets += CState.building(st, r, CData.MARKET)
@@ -3327,11 +2660,10 @@ static func income(st: Dictionary, f: int) -> Dictionary:
 		sea = CSea.income_parts(st, f)
 		reg -= int(sea[0])
 	var raid := 0
-	if CState.grid_on(st):
-		# Version 6: what our raiders take from enemy regions.
-		for r in CData.region_count():
-			if rmap[r] == f:
-				raid += _base_income(st, r) * CData.RAID_PCT / 100
+	# Version 6: what our raiders take from enemy regions.
+	for r in CData.region_count():
+		if rmap[r] == f:
+			raid += _base_income(st, r) * CData.RAID_PCT / 100
 	var trade := 0
 	for g in CState.nf():
 		if g == f or not CState.alive(st, g):
@@ -3347,14 +2679,13 @@ static func income(st: Dictionary, f: int) -> Dictionary:
 	var gross := reg + trade
 	var cut := gross * corr / 100
 	var out := {"regions": reg, "trade": trade, "corruption": cut, "total": gross - cut}
-	if CState.grid_on(st):
-		out["raid"] = raid
-		out["total"] = gross - cut + raid
+	out["raid"] = raid
+	out["total"] = gross - cut + raid
 	if not sea.is_empty():
 		out["blockaded"] = int(sea[0])
 		out["plunder"] = int(sea[1])
 		out["total"] = int(out["total"]) + int(sea[1])
-	if CState.grid_on(st) and not CData.SEA_LANES.is_empty():
+	if not CData.SEA_LANES.is_empty():
 		# Sea lanes (2026-10-22): what the lanes of our ports pay (a raid cuts it, a blockaded or besieged port pays
 		# nothing), and what our raiders take.
 		var ln := CLanes.income_parts(st, f)
@@ -3371,12 +2702,8 @@ static func region_income(st: Dictionary, r: int, rmap: PackedInt32Array = Packe
 	if not CState.siege_at(st, r).is_empty():
 		return 0  # besieged: nothing comes in
 	var inc := _base_income(st, r)
-	if CState.grid_on(st):
-		if (rmap[r] if rmap.size() > r else _raider6(st, r)) >= 0:
-			inc -= inc * CData.RAID_PCT / 100  # version 6: the raiders take their share
-		return inc
-	if raider(st, r) >= 0:
-		inc /= 2  # raided (version 5): half the income
+	if (rmap[r] if rmap.size() > r else _raider6(st, r)) >= 0:
+		inc -= inc * CData.RAID_PCT / 100  # version 6: the raiders take their share
 	return inc
 
 
@@ -3389,17 +2716,7 @@ static func _base_income(st: Dictionary, r: int) -> int:
 ## Version 5: the faction raiding region r (its army stands there, at war
 ## with the owner, without a siege; the lowest army id), else -1.
 static func raider(st: Dictionary, r: int) -> int:
-	if CState.grid_on(st):
-		return _raider6(st, r)
-	if not CState.moves_on(st) or not CState.siege_at(st, r).is_empty():
-		return -1
-	var o := CState.owner(st, r)
-	if o < 0:
-		return -1
-	for a in st["armies"]:
-		if int(a["r"]) == r and CState.at_war(st, int(a["f"]), o):
-			return int(a["f"])
-	return -1
+	return _raider6(st, r)
 
 
 static func upkeep(st: Dictionary, f: int) -> int:
@@ -3519,8 +2836,7 @@ static func end_of_turn(st: Dictionary) -> void:
 		a["units"] = keep
 	_drop_empty_armies(st)
 	CChars.sweep(st)
-	if CState.grid_on(st):
-		_auto_merge6(st, fresh)
+	_auto_merge6(st, fresh)
 	# Replenishment in friendly land.
 	for a in st["armies"]:
 		var f := int(a["f"])
@@ -3555,12 +2871,10 @@ static func end_of_turn(st: Dictionary) -> void:
 			rs["level"] = lvl + 1
 			CState.record_built(st, r, -1, lvl + 1)
 			event(st, {"k": "grew", "r": r, "f": int(rs["owner"]), "level": lvl + 1})
-	var free_moves := CState.moves_on(st)
 	for a in st["armies"]:
 		a["busy"] = 1 if in_battle(st, int(a["id"])) else 0
-		if free_moves:
-			a["idle"] = 0 if int(a["moved"]) != 0 else int(a.get("idle", 0)) + 1
-			a["mp"] = CState.full_mp(st, a)
+		a["idle"] = 0 if int(a["moved"]) != 0 else int(a.get("idle", 0)) + 1
+		a["mp"] = CState.full_mp(st, a)
 		a["moved"] = 0
 		a["from"] = -1
 	CFleet.end_of_turn(st)  # ships launched, repairs, scurvy (a pack with ships)
@@ -3628,10 +2942,9 @@ static func _idle_in_town(a: Dictionary) -> bool:
 ## any others standing idle there).
 static func _add_recruit(st: Dictionary, f: int, r: int, key: String) -> void:
 	var unit := new_unit(st, f, r, key)
-	var grid := CState.grid_on(st)
 	var gen := CState.is_general(key)
 	for a in st["armies"]:
-		var here := CGrid.cheb(CState.cell(a), CGrid.site(r)) <= 1 if grid else int(a["r"]) == r
+		var here := CGrid.cheb(CState.cell(a), CGrid.site(r)) <= 1
 		if int(a["f"]) == f and here and int(a["busy"]) == 0 and CState.unit_count(a) < CData.ARMY_MAX \
 				and (not gen or CState.generals(a) == 0):
 			(a["units"] as Array).append(unit)
@@ -3645,8 +2958,7 @@ static func _raise_army(st: Dictionary, f: int, r: int, unit: Dictionary) -> int
 	var id := new_army_id(st, f)
 	st["factions"][f]["next_army"] = int(st["factions"][f]["next_army"]) + 1
 	var na := {"id": id, "f": f, "r": r, "units": [unit], "from": -1, "moved": 0, "busy": 0}
-	if CState.grid_on(st):
-		CState.place(na, CGrid.site(r))  # version 6: raised inside the walls
+	CState.place(na, CGrid.site(r))  # version 6: raised inside the walls
 	_insert_army(st, na)
 	return id
 
@@ -3693,7 +3005,7 @@ static func check_eliminations(st: Dictionary) -> void:
 			continue
 		if not CState.regions_of(st, f).is_empty() or CSea.afloat(st, f):
 			continue  # (N2: pirates live on while they have a ship)
-		if rout_on(st) and not CState.armies_of(st, f).is_empty():
+		if not CState.armies_of(st, f).is_empty():
 			continue  # (version 10, rule e) landless, it lives while it has armies in the field (they attrit)
 		if st.has("story") and (load("res://campaign/cstory.gd") as GDScript).call("spared", st, f):
 			continue  # (a story campaign: the captain is fished out of the surf at the end of the turn)
@@ -3710,10 +3022,9 @@ static func check_eliminations(st: Dictionary) -> void:
 				kp.append(p)
 		st["proposals"] = kp
 		var ee := {"k": "eliminated", "f": f}
-		if rout_on(st):
-			for e in st["events"]:
-				if str(e["k"]) == "melted" and int(e["f"]) == f and int(e["turn"]) == int(st["turn"]):
-					ee["how"] = "melted"  # (rule e) its last army melted away
+		for e in st["events"]:
+			if str(e["k"]) == "melted" and int(e["f"]) == f and int(e["turn"]) == int(st["turn"]):
+				ee["how"] = "melted"  # (rule e) its last army melted away
 		event(st, ee)
 	# Battles whose attackers are all gone end: the defenders hold.
 	var keepb: Array = []
@@ -3732,14 +3043,9 @@ static func check_eliminations(st: Dictionary) -> void:
 					CFleet.fleet(st, int(id)).erase("busy")
 			continue
 		var arm := battle_armies(st, b)
-		var att_here := false
-		for a in arm[0]:
-			# (2026-11-01) On the grid an attacker may stand across a region
-			# border from the battle's cell (it fights from the cell next to
-			# its target, or from a settlement's ring): it is still there.
-			# The region test dropped such battles at the end of the turn.
-			if int(a["r"]) == int(b["r"]) or CState.grid_on(st):
-				att_here = true
+		# An attacker may stand across a region border from the battle's cell (it fights from the cell next to its
+		# target, or from a settlement's ring): it is still there.
+		var att_here: bool = not arm[0].is_empty()
 		if att_here:
 			keepb.append(b)
 		else:
@@ -3917,7 +3223,7 @@ static func zone_r(st: Dictionary, a: Dictionary) -> int:
 ## The region whose siege army a takes part in as a besieger (on its
 ## settlement's ring), -1 none.
 static func siege_of(st: Dictionary, a: Dictionary) -> int:
-	if not CState.sieges_on(st) or a.is_empty():
+	if a.is_empty():
 		return -1
 	var c := CState.cell(a)
 	for sg in st["sieges"]:
@@ -4812,54 +4118,7 @@ static func reach6(st: Dictionary, a: Dictionary, turns: int = 0) -> PackedInt32
 ## first; for an attacker toward where it came from); else the nearest
 ## friendly region's field cell if `far`; else it is destroyed.
 static func _retreat6(st: Dictionary, a: Dictionary, battle_cell: int, app: int, far: bool) -> void:
-	if int(st.get("version", 0)) >= 10:
-		_retreat10(st, a, battle_cell, app, far)
-		return
-	var f := int(a["f"])
-	var start := CState.cell(a)
-	var bc := battle_cell if battle_cell >= 0 else start
-	var blk := block_mask(st, f)
-	var zm := zone_mask(st, f)
-	var best := -1
-	var best_s := -(1 << 30)
-	var seen := {start: 1}
-	var q: Array[int] = [start]
-	var qi := 0
-	while qi < q.size():
-		var u := q[qi]
-		qi += 1
-		for k in 8:
-			var v := CGrid.at(CGrid.cx(u) + CGrid.DX[k], CGrid.cy(u) + CGrid.DY[k])
-			if v < 0 or seen.has(v) or CGrid.step_cost(u, v) <= 0 or blk[v] != 0 or CGrid.cheb(v, start) > 5:
-				continue
-			seen[v] = 1
-			q.append(v)
-			if zm[v] != 0 or CGrid.cheb(v, bc) < 2 or CGrid.site_region(v) >= 0:
-				continue
-			var sc := CGrid.d2(v, bc) * 4
-			if CState.friendly(st, f, CState.owner(st, CGrid.region(v))):
-				sc += 40
-			if app >= 0 and CGrid.sector(bc, v) == app:
-				sc += 20
-			if sc > best_s:
-				best_s = sc
-				best = v
-	var from := int(a["r"])
-	if best < 0 and far:
-		var t := _nearest_friendly(st, f, from)
-		if t >= 0:
-			best = CState.field_cell(t)
-	if best < 0:
-		event(st, {"k": "destroyed", "f": f, "r": from, "army": int(a["id"]), "men": CState.men(a)})
-		st["armies"].erase(a)
-		return
-	CState.place(a, best)
-	a["moved"] = 1
-	a["mp"] = 0
-	_drop_march(a)
-	if CState.stance(a) == CData.ST_FORTIFY:
-		a["stance"] = CData.ST_DEFAULT
-	event(st, {"k": "retreat", "f": f, "r": from, "to": int(a["r"]), "army": int(a["id"]), "x": int(a["x"]), "y": int(a["y"])})
+	_retreat10(st, a, battle_cell, app, far)
 
 
 ## (2026-11-09, the overland retreat; campaign_rules.md "The overland retreat (as built, 2026-11-09)") Version 10
@@ -5007,14 +4266,10 @@ const LANDLESS_PCT := 20        # (e) a landless faction's army loses this % of 
 const LANDLESS_HOSTILE_PCT := 25  # ... in land of an enemy at war or an independent's (or afloat)
 
 
-static func rout_on(st: Dictionary) -> bool:
-	return CState.grid_on(st) and int(st.get("version", 0)) >= 10
-
-
 ## Rule (c): army a fell back already in the turn of battle b (its "fell" stamp is the battle's turn; without b the
 ## current turn).
 static func fell_this_turn(st: Dictionary, a: Dictionary, b: Dictionary = {}) -> bool:
-	return rout_on(st) and a.has("fell") and int(a["fell"]) == int(b.get("turn", st["turn"]))
+	return a.has("fell") and int(a["fell"]) == int(b.get("turn", st["turn"]))
 
 
 ## Why army a, beaten in battle b, would not fall back as usual: "fell" (it fell back once this turn: destroyed if
@@ -5022,7 +4277,7 @@ static func fell_this_turn(st: Dictionary, a: Dictionary, b: Dictionary = {}) ->
 ## beaten below SHATTER_PCT % of its men, or under SHATTER_MEN, it is destroyed), "" neither (or not version 10). The
 ## battle card's warning and the campaign AI's stand (CBattle._ai_profiles).
 static func no_retreat(st: Dictionary, b: Dictionary, a: Dictionary) -> String:
-	if not rout_on(st) or a.is_empty():
+	if a.is_empty():
 		return ""
 	if fell_this_turn(st, a, b):
 		return "fell"
@@ -5149,8 +4404,6 @@ static func _lost_event(st: Dictionary, a: Dictionary, k: String) -> Dictionary:
 ## Rule (c) bookkeeping: a "fell" stamp older than the current turn is dropped (armies ashore and aboard). Start of
 ## resolve_turn, version 10.
 static func clear_fell(st: Dictionary) -> void:
-	if not rout_on(st):
-		return
 	var t := int(st["turn"])
 	var lists: Array = [st["armies"]]
 	if CFleet.on(st):
@@ -5164,7 +4417,7 @@ static func clear_fell(st: Dictionary) -> void:
 
 ## Rule (e): faction f is alive with no region (version 10).
 static func landless(st: Dictionary, f: int) -> bool:
-	return rout_on(st) and CState.alive(st, f) and CState.regions_of(st, f).is_empty()
+	return CState.alive(st, f) and CState.regions_of(st, f).is_empty()
 
 
 ## Rule (e), end of turn: every army of a landless faction not in a battle loses LANDLESS_PCT % of each unit's men
@@ -5173,8 +4426,6 @@ static func landless(st: Dictionary, f: int) -> bool:
 ## when nothing is left, melted. Returns the landless factions (index -> 1) for the refill's skip.
 static func _landless_attrition(st: Dictionary) -> Dictionary:
 	var out := {}
-	if not rout_on(st):
-		return out
 	for f in CState.nf():
 		if landless(st, f):
 			out[f] = 1
@@ -5284,8 +4535,6 @@ static func _retreat_fleet(st: Dictionary, a: Dictionary) -> Dictionary:
 ## what its marches start from) and "r" is set from it; event position_fixed {f, army, r, was} (in the chronicle). Armies
 ## afloat (a sea cell) keep "r" (the region they left). Run at the start of resolve_turn; no RNG.
 static func fix_positions(st: Dictionary) -> void:
-	if not CState.grid_on(st) or int(st.get("version", 0)) < 10:
-		return
 	_fix_grid_classes(st)
 	for a in st["armies"]:
 		var r := CGrid.region(CState.cell(a))
@@ -5471,37 +4720,6 @@ static func _check_trespass6(st: Dictionary) -> void:
 			CState.place(a, CState.field_cell(t))
 			_drop_march(a)
 			var tev := {"k": "retreat", "f": af, "r": r, "to": t, "army": int(a["id"]), "x": int(a["x"]), "y": int(a["y"])}
-			if int(st.get("version", 0)) >= 10:
-				tev["how"] = "home"  # (2026-11-09) peace sends it home (not a beaten army's retreat; may cross the sea)
+			tev["how"] = "home"  # (2026-11-09) peace sends it home (not a beaten army's retreat; may cross the sea)
 			event(st, tev)
 
-
-## Version 6 move_targets: regions whose settlement army a can march to (a
-## hostile one: its ring) this turn (this_turn) or within three turns.
-static func _move_targets6(st: Dictionary, a: Dictionary, this_turn: bool) -> Array[int]:
-	var out: Array[int] = []
-	if a.is_empty() or int(a["busy"]) != 0 or int(a["moved"]) != 0 or siege_role(st, a) == 2 \
-			or CState.full_mp(st, a) <= 0:
-		return out
-	var f := int(a["f"])
-	var amph := amphibious(st, a)
-	if amph:
-		CFleet.ensure()
-	var zm := zone_mask(st, f)
-	if zm[CState.cell(a)] > 0:
-		held_zones(st, a, zm)  # (2026-11-02: the zones it stands in, as plan_path and reach6)
-	var rt := CGrid.reach(CState.cell(a), CState.full_mp(st, a), CState.mp(a), block_mask(st, f),
-		0 if this_turn else 3, zm, amph)
-	for r in CData.region_count():
-		if r == int(a["r"]) or can_enter(st, f, r) != "":
-			continue
-		var s := CGrid.site(r)
-		if CState.friendly(st, f, CState.owner(st, r)):
-			if rt[s] >= 0:
-				out.append(r)
-			continue
-		for c in CGrid.disc(s, 1):
-			if c != s and rt[c] >= 0:
-				out.append(r)
-				break
-	return out

@@ -518,7 +518,7 @@ func _status(a: Dictionary) -> Array:
 	var p6: Dictionary = s.plan6(id)
 	if p6.is_empty():
 		var rg := int(a["r"])
-		if CState.stance(a) == CData.ST_RAID and CState.grid_on(ps) and CRules.raid_map(ps)[rg] == int(a["f"]):
+		if CState.stance(a) == CData.ST_RAID and CRules.raid_map(ps)[rg] == int(a["f"]):
 			return ["Raiding %s: +%d a turn" % [CData.REGIONS[rg]["city"], CRules._base_income(ps, rg) * CData.RAID_PCT / 100], Kit.COL_GOLD]
 		var tres: int = MapOverlay.trespass_owner(ps, int(a["f"]), int(a["r"])) if int(a["f"]) == s.f else -1
 		if tres >= 0:
@@ -651,7 +651,7 @@ func _build_army(id: int) -> void:
 					acts.append(_action("embark", "Board", "Board the fleet beside it (%d of %d places taken)" % [CFleet.carried_units(fl), CFleet.capacity(fl)],
 						func(): s.embark(id, fid), why, "board"))
 					break
-	if not mine and not busy and s.f >= 0 and CState.grid_on(ps) and CState.at_war(ps, s.f, af):
+	if not mine and not busy and s.f >= 0 and CState.at_war(ps, s.f, af):
 		var ch: Array = s.panels.attacker_for(id)
 		var by := int(ch[0])
 		acts.append(_action("war", "Attack", "Attack them with your strongest army that reaches them this turn", func(): s.panels.attack_with(by, id),
@@ -846,8 +846,7 @@ func _build_region(r: int) -> void:
 	var leader := _leader(o, str(rd["city"]), "%s of %s" % [CData.LEVEL_NAMES[lvl], oname], CData.faction_color(o).lightened(0.45) if o >= 0 else Kit.COL_DIM, stats, status, scol, "", rtip)
 	# Actions.
 	var acts: Array = []
-	var grid := CState.grid_on(ps)
-	if mine and grid:
+	if mine:
 		var why := Panels.raise_why(ps, f, r)
 		var yt: Array = s.panels.ship_tab(r)
 		if why != "" and bool(yt[0]) and str(yt[1]) == "":
@@ -920,7 +919,7 @@ func _build_region(r: int) -> void:
 		c.long_pressed.connect(func(): s.open_unit_page(ty, Callable(), "", o))
 		cards.append(c)
 	var extra: Array = []
-	if mine and grid:
+	if mine:
 		var chips: Array = []
 		var bld: Array = rs["build"]
 		for ci in CData.CHAINS.size():
@@ -957,7 +956,7 @@ func _build_region(r: int) -> void:
 				holder = gd
 			extra.append(_sep())
 			extra.append(holder)
-	_assemble(leader, cards, extra, acts, _quick_chips(r) if mine and grid and CRules.recruits_per_turn(ps, r) > 0 else null)
+	_assemble(leader, cards, extra, acts, _quick_chips(r) if mine and CRules.recruits_per_turn(ps, r) > 0 else null)
 
 
 # --------------------------------------------------------- multi-select ---

@@ -38,7 +38,7 @@ func _row(slot: String) -> Dictionary:
 func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(Saves.dir())
 	var sl := "savestest_a"
-	for x in ["savestest_a", "savestest_b", "savestest_c", "savestest_d", "savestest_e", "savestest_a_2"]:
+	for x in ["savestest_a", "savestest_b", "savestest_c", "savestest_d", "savestest_e", "savestest_a_2", "savestest_f"]:
 		Saves.delete(x)
 	# write, rewrite: the previous one is kept
 	_ok(Saves.save(sl, _data(3)), "first save")
@@ -79,6 +79,12 @@ func _initialize() -> void:
 	nv["state"]["version"] = CState.VERSION + 5
 	_put("savestest_c", "", JSON.stringify(nv))
 	_ok(str(_row("savestest_c").get("unreadable", "")).contains("newer version"), "newer version is listed")
+	var ov := _data(1)
+	ov["state"]["version"] = 9
+	_put("savestest_f", "", JSON.stringify(ov))
+	_ok(str(_row("savestest_f").get("unreadable", "")).contains("made by an older version of the game and cannot be continued"), "a format 9 save is listed as older: %s" % _row("savestest_f"))
+	_ok(Saves.load_slot("savestest_f").is_empty(), "a format 9 save is not loaded")
+	_ok(Saves.problem(JSON.stringify(ov)).contains("older version"), "Saves.problem refuses a format 9 save")
 	var np := _data(1)
 	np["state"]["pack"] = "nopack"
 	_put("savestest_d", "", JSON.stringify(np))
@@ -93,7 +99,7 @@ func _initialize() -> void:
 	_ok(Saves.import_text("SCC1:99999999999:AAAA").is_empty(), "huge size refused")
 	var back := Saves.import_text(Saves.export_text(_data(9)))
 	_ok(not back.is_empty() and int(back["state"]["turn"]) == 9, "export / import round trip")
-	for x in ["savestest_a", "savestest_b", "savestest_c", "savestest_d", "savestest_e", "savestest_a_2"]:
+	for x in ["savestest_a", "savestest_b", "savestest_c", "savestest_d", "savestest_e", "savestest_a_2", "savestest_f"]:
 		Saves.delete(x)
 	print("RESULT: ", "PASS" if fails == 0 else "FAIL %d" % fails)
 	quit(1 if fails > 0 else 0)

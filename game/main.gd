@@ -1575,7 +1575,10 @@ func _join_find_in(edit: LineEdit, info: Label, box: VBoxContainer) -> void:
 		return
 	info.text = ""
 	var d: Dictionary = CState.normalise(r["data"])
-	if int(d.get("format_version", 0)) > CState.VERSION or int(d.get("format_version", 0)) < CState.MIN_VERSION:
+	if int(d.get("format_version", 0)) < CState.MIN_VERSION:
+		info.text = "That campaign was made by an older version of the game and cannot be continued."
+		return
+	if int(d.get("format_version", 0)) > CState.VERSION:
 		info.text = "That campaign was made by a different version of the game: reload the page to update."
 		return
 	box.add_child(Kit.label("%s, turn %d." % [d.get("name", ""), int(d.get("turn", 0)) + 1], 17, Color.WHITE))

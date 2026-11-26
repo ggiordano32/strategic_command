@@ -91,7 +91,7 @@ func region_panel(box: VBoxContainer, r: int) -> void:
 		"Key city" if CData.KEY_CITIES.has(str(rd["key"])) else ("Capital" if CData.is_capital(r) else "Wealth %d" % int(rd["wealth"])),
 		Terrain.KIND_NAMES[int(rd["terrain"])].to_lower()]
 	box.add_child(Kit.label(info, Kit.FONT_SMALL, Kit.COL_DIM, true))
-	if mine and CState.grid_on(ps):
+	if mine:
 		var nrec := CRules.recruits_per_turn(ps, r)
 		var rl0 := Kit.label("%s: %d recruit%s a turn" % [CData.LEVEL_NAMES[lvl], nrec, "" if nrec == 1 else "s"], Kit.FONT_SMALL, Kit.COL_DIM, true)
 		rl0.name = "recruits_line"
@@ -117,9 +117,7 @@ func region_panel(box: VBoxContainer, r: int) -> void:
 		box.add_child(Kit.label(rel, Kit.FONT_SMALL, col, true))
 	var rd_f := CRules.raider(ps, r)
 	if rd_f >= 0:
-		var rtxt := "Raided by %s: half income." % CData.faction_name(rd_f)
-		if CState.grid_on(ps):
-			rtxt = "Raided by %s: it takes %d%% of the income." % [CData.faction_name(rd_f), CData.RAID_PCT]
+		var rtxt := "Raided by %s: it takes %d%% of the income." % [CData.faction_name(rd_f), CData.RAID_PCT]
 		var rl := Kit.label(rtxt, Kit.FONT, Kit.COL_BAD if o == f else Kit.COL_GOLD, true)
 		rl.name = "raided_note"
 		Kit.label_icon(rl, "raid")
@@ -129,13 +127,8 @@ func region_panel(box: VBoxContainer, r: int) -> void:
 		_sea_notes(box, r)
 	_lane_note(box, r)
 	if not CState.siege_at(ps, r).is_empty():
-		if CState.grid_on(ps):
-			_siege_section6(box, r)
-		else:
-			_siege_section(box, r)
+		_siege_section6(box, r)
 	elif f >= 0 and CState.at_war(ps, f, o) and CState.battle_at(ps, r).is_empty():
-		if CState.moves_on(ps) and not CState.grid_on(ps) and not CRules._mine_here(ps, f, r).is_empty():
-			_raid_section(box, r)
 		_attack_section(box, r)
 	var gp := CRules.growth_per_turn(ps, r)
 	var grow := "Growth %d/%d to %s (+%d a turn)" % [int(rs["growth"]), int(CData.GROWTH_TO[lvl + 1]), CData.LEVEL_NAMES[lvl + 1].to_lower(), gp] if lvl < CData.CITY else "Full-grown city"
@@ -148,19 +141,14 @@ func region_panel(box: VBoxContainer, r: int) -> void:
 	if not b.is_empty():
 		box.add_child(Kit.label("A battle is pending here.", Kit.FONT, Kit.COL_BAD))
 	box.add_child(Kit.label(CBattle.city_caption(ps, r) + ".", Kit.FONT_SMALL, Kit.COL_DIM, true))
-	if not CState.grid_on(ps):
-		var vb := Kit.icon_button("View battle map", "view_map", show_city_map.bind(r))
-		vb.name = "view_battle_map"
-		box.add_child(vb)
 	# Armies here.
 	var here := CState.armies_in(ps, r)
-	if CState.grid_on(ps):
-		here = []
-		for a in ps["armies"]:
-			if CGrid.cheb(CState.cell(a), CGrid.site(r)) <= 1 and FogView.army_seen(s.st, a):
-				here.append(a)
+	here = []
+	for a in ps["armies"]:
+		if CGrid.cheb(CState.cell(a), CGrid.site(r)) <= 1 and FogView.army_seen(s.st, a):
+			here.append(a)
 	if not here.is_empty():
-		box.add_child(Kit.section("Armies" if not CState.grid_on(ps) else "Armies at %s" % rd["city"]))
+		box.add_child(Kit.section("Armies at %s" % rd["city"]))
 		for a in here:
 			var bt := Kit.button("%s army: %d units, %d men" % [CData.FACTIONS[int(a["f"])]["adj"], CState.unit_count(a), CState.men(a)],
 				s.select_army.bind(int(a["id"])))
@@ -187,40 +175,23 @@ func region_panel(box: VBoxContainer, r: int) -> void:
 				dbt.add_theme_color_override("font_color", _fc(int(fl["f"])).lightened(0.5))
 				Kit.set_icon(dbt, "ship", _fc(int(fl["f"])).lightened(0.5))
 				box.add_child(dbt)
-	var grid := CState.grid_on(ps)
 	if mine:
-		if grid:
-			_city_chars(box, r)  # recruits, buildings and ships: the Recruit and Build popups (the bar)
-		else:
-			_recruit(box, r)
-			_buildings(box, r)
-		if grid:
-			_trains(box, r)
-		if CFleet.on(ps) and not grid:
-			_shipyard(box, r)
+		_city_chars(box, r)  # recruits, buildings and ships: the Recruit and Build popups (the bar)
+		_trains(box, r)
 	_gift_section(box, r)
 	# Garrison: what the settlement provides (by level and walls).
-	var gar := CRules.garrison(ps, r)
 	var brk := ", walls breached (%d)" % CState.breach(ps, r) if CState.breach(ps, r) > 0 and CState.walls(ps, r) > 0 else ""
 	var gs := Kit.section("Garrison (%d%% strength, walls %d%s)" % [int(rs["gar"]), CState.walls(ps, r), brk], "walls")
 	gs.name = "garrison_section"
 	box.add_child(gs)
-	if grid:
-		box.add_child(Kit.label("Provided by the %s and its walls; it defends the city and recovers %d%% a turn." % [
-			CData.LEVEL_NAMES[lvl].to_lower(), CData.GARRISON_REGEN], Kit.FONT_SMALL, Kit.COL_DIM, true))
+	box.add_child(Kit.label("Provided by the %s and its walls; it defends the city and recovers %d%% a turn." % [
+		CData.LEVEL_NAMES[lvl].to_lower(), CData.GARRISON_REGEN], Kit.FONT_SMALL, Kit.COL_DIM, true))
 	if brk != "":
 		var bl := Kit.label("%d stretch%s of wall still breached from the last battle: the next battle here opens with them down, and the walls count a level lower. Mending one a turn costs %d (not while besieged)." % [
 			CState.breach(ps, r), "" if CState.breach(ps, r) == 1 else "es", CData.wall_repair()], Kit.FONT_SMALL, Kit.COL_BAD, true)
 		bl.name = "breach_note"
 		box.add_child(bl)
-	if grid:
-		return  # the garrison's unit cards are on the command bar
-	for g in gar:
-		var gty := UT.index_of(str(g["t"]))
-		var row := Kit.UnitRow.new(gty, int(g["n"]), _fc(o))
-		row.name_f = o
-		row.full = int(g["full"])
-		box.add_child(row)
+	# the garrison's unit cards are on the command bar
 
 
 ## Fog of war: a region out of sight, as last known (its owner, the turn of that look, the ground).
@@ -242,7 +213,7 @@ func _unseen_region(box: VBoxContainer, r: int) -> void:
 ## (Sea lanes) What the lanes of port r pay its owner a turn (a raid or a blockade cuts it), in a note under the port.
 func _lane_note(box: VBoxContainer, r: int) -> void:
 	var ps: Dictionary = s.ps
-	if not CState.grid_on(ps) or CData.SEA_LANES.is_empty() or not CData.is_port(r) or CState.owner(ps, r) < 0:
+	if CData.SEA_LANES.is_empty() or not CData.is_port(r) or CState.owner(ps, r) < 0:
 		return
 	var rt := CLanes.raiders(ps)
 	var paid := 0
@@ -576,17 +547,10 @@ func _has_order(t: String, r: int) -> bool:
 ## state, still where they stand).
 func planned_into(r: int) -> Array:
 	var out: Array = []
-	if CState.grid_on(s.ps):
-		for a in CState.armies_of(s.ps, s.f):
-			var p6: Dictionary = s.plan6(int(a["id"]))
-			if not p6.is_empty() and int(p6["cell"]) == CGrid.site(r):
-				out.append(a)
-		return out
-	for m in s.moves:
-		if int(m[1]) == r:
-			var a := CState.army(s.ps, int(m[0]))
-			if not a.is_empty():
-				out.append(a)
+	for a in CState.armies_of(s.ps, s.f):
+		var p6: Dictionary = s.plan6(int(a["id"]))
+		if not p6.is_empty() and int(p6["cell"]) == CGrid.site(r):
+			out.append(a)
 	return out
 
 
@@ -618,99 +582,13 @@ func plan_odds(r: int) -> Dictionary:
 	return {"od": od2, "me": 0, "names": [_fname(f), _fname(o)], "cols": [_fc(f), _fc(o)], "kind": "assault", "n": att.size()}
 
 
-## Region panel of a besieged settlement: who, how long, supplies; for a
-## besieger the assault odds with Assault / Maintain, for the defender the
-## sally odds with Sally.
-func _siege_section(box: VBoxContainer, r: int) -> void:
-	var ps: Dictionary = s.ps
-	var f: int = s.f
-	var sg := CState.siege_at(ps, r)
-	var o := CState.owner(ps, r)
-	var p := Kit.panel(Color(0.35, 0.18, 0.08, 0.5), 8)
-	p.name = "siege_panel"
-	var v := Kit.vbox(6)
-	p.add_child(v)
-	box.add_child(p)
-	var turn_n := int(ps["turn"]) - int(sg["turn"])
-	var sup := int(sg["supply"])
-	var sup_t := ("supplies %d turn%s left" % [sup, "" if sup == 1 else "s"]) if sup > 0 \
-		else "out of supplies: the garrison loses %d%% a turn" % CData.SIEGE_STARVE_PCT
-	var bs := CRules.besiegers(ps, r)
-	var men := 0
-	for a in bs:
-		men += CState.men(a)
-	v.add_child(Kit.label("Besieged by %s, turn %d of the siege, %s." % [_fname(int(sg["f"])), turn_n, sup_t],
-		Kit.FONT, Kit.COL_GOLD, true))
-	var eq_t := CBattle.equipment_text(ps, r)
-	if eq_t != "":
-		var eql := Kit.label(eq_t, Kit.FONT_SMALL, Color.WHITE, true)
-		eql.name = "siege_equipment"
-		Kit.label_icon(eql, "ladder")
-		v.add_child(eql)
-	var note := Kit.label("%d besieging arm%s, %d men. No income, recruits or building while besieged; with no garrison and no army inside it surrenders." % [
-		bs.size(), "y" if bs.size() == 1 else "ies", men], Kit.FONT_SMALL, Kit.COL_DIM, true)
-	if f < 0:
-		v.add_child(note)
-		return
-	var mine := false
-	for a in bs:
-		if int(a["f"]) == f:
-			mine = true
-	if mine:
-		var po := plan_odds(r)
-		v.add_child(Kit.odds_view(po["od"], 0, po["names"], po["cols"], "If you storm it this turn, if nothing changes (all besiegers%s):" % (
-			" and the armies marching in" if planned_into(r).size() > 0 else "")))
-		var ordered := _has_order("assault", r)
-		v.add_child(Kit.label("Orders: storm the walls at the end of the turn." if ordered else "Orders: keep up the siege.",
-			Kit.FONT, Kit.COL_BAD if ordered else Color.WHITE, true))
-		var h := Kit.flow(8)
-		var ab := Kit.icon_button("Assault", "assault", func(): s.add_order({"t": "assault", "r": r}), 110)
-		ab.name = "siege_assault"
-		ab.disabled = ordered or CRules.can_assault(ps, f, r) != ""
-		h.add_child(ab)
-		var mb := Kit.icon_button("Maintain", "siege", func(): s.remove_orders(func(x): return str(x["t"]) == "assault" and int(x.get("r", -1)) == r), 110)
-		mb.name = "siege_maintain"
-		mb.disabled = not ordered
-		h.add_child(mb)
-		v.add_child(h)
-		v.add_child(note)
-	elif CState.friendly(ps, f, o):
-		var inside := CRules.besieged_armies(ps, r)
-		var od := CBattle.with_shown(CBattle.odds(ps, inside, bs, r, false, 0))
-		v.add_child(Kit.odds_view(od, 0, [_fname(f), _fname(int(sg["f"]))], [_fc(f), _fc(int(sg["f"]))],
-			"If the garrison and the armies inside sally (a field battle outside the walls):" if not inside.is_empty()
-			else "If the garrison sallies (a field battle outside the walls):"))
-		var ordered2 := _has_order("sally", r)
-		var h2 := Kit.hbox(8)
-		var sb := Kit.icon_button("Cancel sally" if ordered2 else "Sally", "cancel" if ordered2 else "sally", func():
-			if ordered2:
-				s.remove_orders(func(x): return str(x["t"]) == "sally" and int(x.get("r", -1)) == r)
-			else:
-				s.add_order({"t": "sally", "r": r}), 130)
-		sb.name = "siege_sally"
-		sb.disabled = not ordered2 and CRules.can_sally(ps, f, r) != ""
-		h2.add_child(sb)
-		h2.add_child(Kit.label("Orders: sally at the end of the turn." if ordered2 else "Win to lift the siege; lose and the siege goes on.",
-			Kit.FONT_SMALL, Kit.COL_BAD if ordered2 else Kit.COL_DIM, true))
-		v.add_child(h2)
-		if planned_into(r).size() > 0:
-			var po2 := plan_odds(r)
-			v.add_child(Kit.odds_view(po2["od"], 0, po2["names"], po2["cols"], "Your relief (with the garrison and the armies inside riding out):"))
-		else:
-			v.add_child(Kit.label("An army of yours marching in relieves it: a field battle, the garrison and the armies inside fight on its side.",
-				Kit.FONT_SMALL, Kit.COL_DIM, true))
-		v.add_child(note)
-	else:
-		v.add_child(note)
-
-
 ## Version 5: the odds of army `army` (with the armies marching with it to
 ## r) against the enemy armies in the field in region r, which stop it
 ## there: {od, by (their faction)}; {} if none stand there.
 func field_odds(army: int, r: int) -> Dictionary:
 	var ps: Dictionary = s.ps
 	var a := CState.army(ps, army)
-	if a.is_empty() or not CState.moves_on(ps):
+	if a.is_empty():
 		return {}
 	var foes := CRules.hostile_field(ps, r, int(a["f"]))
 	if foes.is_empty():
@@ -719,68 +597,6 @@ func field_odds(army: int, r: int) -> Dictionary:
 	if not ours.has(a):
 		ours.append(a)
 	return {"od": CBattle.with_shown(CBattle.odds(ps, ours, foes, r, false, -1)), "by": int(foes[0]["f"])}
-
-
-## Region panel of an enemy region where our armies stand without a siege
-## (version 5, raiding): lay siege or storm the settlement from here.
-func _raid_section(box: VBoxContainer, r: int) -> void:
-	var ps: Dictionary = s.ps
-	var f: int = s.f
-	var o := CState.owner(ps, r)
-	var mine := CRules._mine_here(ps, f, r)
-	var p := Kit.panel(Color(0.3, 0.2, 0.08, 0.5), 8)
-	p.name = "raid_panel"
-	var v := Kit.vbox(6)
-	p.add_child(v)
-	box.add_child(p)
-	var sieging := _has_order("siege", r)
-	var storming := _has_order("assault", r)
-	var what := "Your arm%s here raid%s %s: half its income is lost to %s. %s is not attacked unless you order it." % [
-		"y" if mine.size() == 1 else "ies", "s" if mine.size() == 1 else "", CData.REGIONS[r]["name"], CData.faction_name(o), CData.REGIONS[r]["city"]]
-	if sieging:
-		what = "Orders: lay siege to %s at the end of the turn." % CData.REGIONS[r]["city"]
-	elif storming:
-		what = "Orders: storm %s at the end of the turn." % CData.REGIONS[r]["city"]
-	v.add_child(Kit.label(what, Kit.FONT, Kit.COL_GOLD, true))
-	var foes := CRules.hostile_field(ps, r, f)
-	if not foes.is_empty():
-		var fo := CBattle.with_shown(CBattle.odds(ps, mine, foes, r, false, -1))
-		v.add_child(Kit.odds_view(fo, 0, [_fname(f), _fname(int(foes[0]["f"]))], [_fc(f), _fc(int(foes[0]["f"]))],
-			"Their army stands in the field here: a siege or an assault starts with a field battle:"))
-	var h := Kit.hbox(8)
-	var sb := Kit.icon_button("Cancel siege" if sieging else "Lay siege", "cancel" if sieging else "siege", func():
-		if sieging:
-			s.remove_orders(func(x): return str(x["t"]) == "siege" and int(x.get("r", -1)) == r)
-		else:
-			s.remove_orders(func(x): return str(x["t"]) == "assault" and int(x.get("r", -1)) == r)
-			s.add_order({"t": "siege", "r": r}), 130)
-	sb.name = "raid_siege"
-	sb.disabled = not sieging and CRules.can_siege(ps, f, r) != ""
-	h.add_child(sb)
-	var ab := Kit.icon_button("Cancel assault" if storming else "Assault", "cancel" if storming else "assault", func():
-		if storming:
-			s.remove_orders(func(x): return str(x["t"]) == "assault" and int(x.get("r", -1)) == r)
-		else:
-			s.remove_orders(func(x): return str(x["t"]) == "siege" and int(x.get("r", -1)) == r)
-			s.add_order({"t": "assault", "r": r}), 130)
-	ab.name = "raid_assault"
-	ab.disabled = not storming and CRules.can_assault(ps, f, r) != ""
-	h.add_child(ab)
-	v.add_child(h)
-	var od := CBattle.shown_odds(ps, CBattle.preview_battle(ps, mine, _defs_of(ps, r), r)) if not mine.is_empty() \
-		else CBattle.with_shown(CBattle.odds(ps, mine, _defs_of(ps, r), r, true))
-	v.add_child(Kit.odds_view(od, 0, [_fname(f), _fname(o)], [_fc(f), _fc(o)], "If you storm it now, if nothing changes (garrison, walls and the armies inside):"))
-
-
-static func _defs_of(ps: Dictionary, r: int) -> Array:
-	var o := CState.owner(ps, r)
-	var out: Array = []
-	if o < 0:
-		return out
-	for a in CState.armies_in(ps, r):
-		if CState.friendly(ps, int(a["f"]), o):
-			out.append(a)
-	return out
 
 
 ## Region panel of an enemy settlement: the odds of the armies ordered into
@@ -795,20 +611,12 @@ func _attack_section(box: VBoxContainer, r: int) -> void:
 	for m in s.moves:
 		if int(m[1]) == r and int(m[2]) == CData.MODE_ASSAULT:
 			assault += 1
-	if CState.grid_on(ps):
-		assault = 0
-		for a in into:
-			if int(s.move_mode(int(a["id"]))) == CData.MODE_ASSAULT:
-				assault += 1
-	var verb := "storm it at once" if assault > 0 or not CState.sieges_on(ps) else "lay siege (no battle this turn)"
-	if CState.grid_on(ps):
-		verb = "storm it on arrival" if assault > 0 else "lay siege on arrival"
-	elif CState.moves_on(ps):
-		var marching := 0
-		for m in s.moves:
-			if int(m[1]) == r and int(m[2]) == CData.MODE_MARCH:
-				marching += 1
-		verb = "storm it on arrival" if assault > 0 else ("march in and raid it" if marching == into.size() else "lay siege on arrival")
+	assault = 0
+	for a in into:
+		if int(s.move_mode(int(a["id"]))) == CData.MODE_ASSAULT:
+			assault += 1
+	var verb := "storm it at once" if assault > 0 else "lay siege (no battle this turn)"
+	verb = "storm it on arrival" if assault > 0 else "lay siege on arrival"
 	var what := "Planned: %d arm%s %s." % [into.size(), "y" if into.size() == 1 else "ies", verb]
 	var p := Kit.panel(Color(0.3, 0.1, 0.08, 0.45), 8)
 	p.name = "attack_panel"
@@ -816,7 +624,7 @@ func _attack_section(box: VBoxContainer, r: int) -> void:
 	p.add_child(v)
 	v.add_child(Kit.label(what, Kit.FONT, Kit.COL_GOLD, true))
 	v.add_child(Kit.odds_view(po["od"], 0, po["names"], po["cols"], "Odds of storming it, if nothing changes (garrison and walls included):"))
-	if CState.sieges_on(ps) and assault == 0:
+	if assault == 0:
 		v.add_child(Kit.label("A siege starves it: supplies %d turns, then the garrison weakens each turn." % CState.siege_supply(ps, r),
 			Kit.FONT_SMALL, Kit.COL_DIM, true))
 	box.add_child(p)
@@ -871,55 +679,6 @@ func show_city_map(r: int) -> void:
 	s.show_dialog("Battle map: %s" % rd["city"], box, [["Close", Callable()]], pw + 48.0)
 
 
-func _buildings(box: VBoxContainer, r: int) -> void:
-	var ps: Dictionary = s.ps
-	var f: int = s.f
-	var rs: Dictionary = ps["regions"][r]
-	box.add_child(Kit.section("Buildings (%d of %d slots)" % [(rs["slots"] as Array).size(), CState.slot_count(r, int(rs["level"]))], "build"))
-	var bld: Array = rs["build"]
-	var planned := -1
-	for o in s.orders:
-		if str(o["t"]) == "build" and int(o["r"]) == r:
-			planned = int(o["chain"])
-	for c in CData.CHAINS.size():
-		var ch: Dictionary = CData.CHAINS[c]
-		var cur := CState.building(ps, r, c)
-		if c == CData.SHIPYARD and cur == 0 and CFleet.dock(r) < 0:
-			continue  # (not a port)
-		var h := Kit.hbox(6)
-		var cname := CData.chain_name(c, f)
-		var name := "%s %d" % [cname, cur] if cur > 0 else cname
-		var l := Kit.icon_label(name, CData.chain_icon(c, f), Kit.FONT, Color.WHITE if cur > 0 else Kit.COL_DIM)
-		l.custom_minimum_size.x = 104 + UiIcons.px_for(Kit.FONT) + Kit.ICON_GAP
-		l.tooltip_text = CData.chain_desc(c, f)
-		h.add_child(l)
-		if not bld.is_empty() and int(bld[0]) == c:
-			var t := Kit.label("-> %d: %d turn%s left" % [int(bld[1]), int(bld[2]), "" if int(bld[2]) == 1 else "s"], Kit.FONT_SMALL, Kit.COL_GOOD, true)
-			h.add_child(t)
-			if planned == c:
-				var cb := Kit.icon_button("Cancel", "cancel", func(): s.remove_orders(func(o): return str(o["t"]) == "build" and int(o["r"]) == r), 70)
-				h.add_child(cb)
-		else:
-			var info := CRules.build_info(ps, f, r, c)
-			if info.has("why"):
-				if cur == 0 and str(info["why"]) == "no free slot":
-					continue
-				var why := str(info["why"])
-				if (why == "fully built" or why == "nothing of yours needs it") and cur == 0:
-					continue
-				if why == "nothing of yours needs it":
-					why = "fully built"  # (the highest level this faction has a use for)
-				h.add_child(Kit.label(why, Kit.FONT_SMALL, Kit.COL_DIM, true))
-			else:
-				var t := Kit.label("%d (%d turn%s)" % [int(info["cost"]), int(info["turns"]), "" if int(info["turns"]) == 1 else "s"], Kit.FONT_SMALL, Kit.COL_GOLD, true)
-				h.add_child(t)
-				var bb := Kit.icon_button("Build %d" % int(info["level"]) if cur == 0 else "Upgrade", "build" if cur == 0 else "upgrade", func(): s.add_order({"t": "build", "r": r, "chain": c}), 84)
-				bb.name = "build_%s" % ch["key"]
-				bb.tooltip_text = _chain_tip(c, f, int(info["level"]), info)
-				h.add_child(bb)
-		box.add_child(h)
-
-
 ## Recruit slots: one chit per recruit this settlement raises a turn, filled
 ## (the faction colour) for a queued recruit, an outline for a free slot, the
 ## slot's number inside. title: the section's text; the header's tip says what
@@ -968,75 +727,6 @@ func _slot_header(r: int, title: String, icon: String = "recruit") -> HFlowConta
 		Kit.tip(chit, "Slot %d of %d" % [k + 1, cap], ("Taken by a queued recruit. " if filled else "Free. ") + tip_txt)
 		fl.add_child(chit)
 	return fl
-
-
-## The queued recruits of region r listed by name, each with an x that takes
-## it back (the rules' cancel is removing the order). skip_new: leave out the
-## new-army recruits (the "Raising a new army" line lists those).
-func _queue_list(box: VBoxContainer, r: int, skip_new: bool = false) -> void:
-	var k := 0
-	for o in s.orders:
-		if str(o["t"]) != "recruit" or int(o.get("r", -1)) != r:
-			continue
-		if skip_new and int(o.get("new", 0)) != 0:
-			continue
-		var qo: Dictionary = o
-		var h := Kit.hbox(4)
-		var l := Kit.label("%s%s" % [CData.unit_name(str(o["unit"]), s.f), " (new army)" if int(o.get("new", 0)) != 0 else (" (into an army)" if o.has("army") else "")],
-			Kit.FONT, Color.WHITE, true)
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(l)
-		var xb := Kit.icon_button("", "close", func(): s.remove_orders(func(x): return is_same(x, qo)), 44)
-		xb.name = "queue_cancel_%d" % k
-		Kit.tip(xb, "Take back", "Remove this recruit from the turn; its slot is free again.")
-		h.add_child(xb)
-		box.add_child(h)
-		k += 1
-
-
-func _recruit(box: VBoxContainer, r: int) -> void:
-	var ps: Dictionary = s.ps
-	var f: int = s.f
-	var rs: Dictionary = ps["regions"][r]
-	var q: Array = rs["queue"]
-	box.add_child(_slot_header(r, "Recruit"))
-	for k in q.size():
-		var ty := UT.index_of(str(q[k]))
-		var row := Kit.UnitRow.new(ty, -1, _fc(f), "planned")
-		row.name_f = f
-		row.sub_text = "arrives next turn"
-		var h := Kit.hbox(4)
-		h.add_child(row)
-		var key := str(q[k])
-		h.add_child(Kit.icon_button("", "close", func(): _cancel_recruit(r, key), 44))
-		box.add_child(h)
-	var make_rec := func(o: Dictionary) -> Control:
-		var ty := UT.index_of(str(o["t"]))
-		var why := CData.local_text(str(o["why"]), f)
-		var row := Kit.UnitRow.new(ty, -1, _fc(f), str(o["price"]))
-		row.faction = f
-		row.sub_text = "Tier %d  -  upkeep %d" % [int(o["tier"]), CState.upkeep_of(ty)] if o["ok"] else why
-		row.sub_bad = not o["ok"]
-		if o["ok"] and str(o.get("ak", "")) != "":
-			row.sub_text += "  -  + " + UT.ammo_text(UT.ammo_index(str(o["ak"])), "name").to_lower()
-			row.ak = UT.ammo_index(str(o["ak"]))
-		var key := str(o["t"])
-		row.name = "recruit_row_" + key
-		if o["lower"]:
-			row.modulate = Color(1, 1, 1, 0.82)
-		var open_page := func(): s.open_unit_page(ty,
-			(func(): s.add_order({"t": "recruit", "r": r, "unit": key})) if o["ok"] else Callable(),
-			"Recruit (%d)" % int(o["price"]), f)
-		row.pressed.connect(open_page)
-		row.long_pressed.connect(open_page)
-		var h := Kit.hbox(4)
-		h.add_child(row)
-		var add := Kit.icon_button("", "plus", func(): s.add_order({"t": "recruit", "r": r, "unit": key}), 44)
-		add.name = "recruit_" + key
-		add.disabled = not o["ok"]
-		h.add_child(add)
-		return h
-	_grouped(box, best_options(ps, f, r), make_rec, "rec")
 
 
 ## The recruit options as collapsible class groups (Foot, Spears, Missile,
@@ -1155,38 +845,6 @@ static func best_options(ps: Dictionary, f: int, r: int) -> Array:
 		shown[line] = 1
 		out.append(e)
 	return out
-
-
-## Version 6 region panel: this turn's recruit slots, the planned new army
-## (with X) and "Raise new army" (the picker).
-func _raise_section(box: VBoxContainer, r: int) -> void:
-	var ps: Dictionary = s.ps
-	var f: int = s.f
-	box.add_child(_slot_header(r, "Recruits"))
-	_queue_list(box, r, true)
-	var raising := _raise_orders(r)
-	if not raising.is_empty():
-		var names: Array[String] = []
-		for o in raising:
-			names.append(CData.unit_name(str(o["unit"]), f))
-		var h := Kit.hbox(6)
-		var l := Kit.label("Raising a new army: %d unit%s (%s), inside the walls at the end of the turn." % [raising.size(),
-			"" if raising.size() == 1 else "s", ", ".join(names)], Kit.FONT, Kit.COL_GOOD, true)
-		l.name = "raise_planned"
-		h.add_child(l)
-		var x := Kit.icon_button("", "close", func(): s.remove_orders(func(o): return _is_raise(o, r)), 44)
-		x.name = "raise_cancel"
-		h.add_child(x)
-		box.add_child(h)
-	var why := raise_why(ps, f, r)
-	var b := Kit.icon_button("Raise new army" if raising.is_empty() else "Add to the new army", "raise", func(): show_raise(r), 0)
-	b.name = "raise_army"
-	b.disabled = why != ""
-	box.add_child(b)
-	var hint := "To recruit into an army, select an army standing at %s: its card has the recruit list. Recruits arrive at the end of the turn; an army taking recruits cannot march this turn." % CData.REGIONS[r]["city"]
-	if why != "":
-		hint = "Cannot raise an army now: %s. " % why + hint
-	box.add_child(Kit.label(hint, Kit.FONT_SMALL, Kit.COL_DIM, true))
 
 
 func _is_raise(o: Dictionary, r: int) -> bool:
@@ -1390,18 +1048,6 @@ func _raise_confirm(r: int) -> void:
 	s.select_region(r)
 
 
-func _cancel_recruit(r: int, key: String) -> void:
-	# Remove the last planned recruit of this type here.
-	var idx := -1
-	for i in s.orders.size():
-		var o: Dictionary = s.orders[i]
-		if str(o["t"]) == "recruit" and int(o["r"]) == r and str(o["unit"]) == key:
-			idx = i
-	if idx >= 0:
-		var target: Dictionary = s.orders[idx]
-		s.remove_orders(func(o): return is_same(o, target))
-
-
 # ----------------------------------------------------------------- army ---
 
 func army_panel(box: VBoxContainer, id: int) -> void:
@@ -1423,209 +1069,15 @@ func army_panel(box: VBoxContainer, id: int) -> void:
 	Kit.label_icon(cnt_l, "men")
 	box.add_child(cnt_l)
 	_chars_block(box, a, mine)
-	if mine and CFleet.on(ps) and not CState.grid_on(ps):
-		_board_rows(box, a)
-	if mine and CState.grid_on(ps):
+	if mine:
 		_army_orders6(box, a)  # the buttons (Board, Merge, Exchange, Cancel, Siege / Assault) are on the command bar
-	elif mine:
-		var mv: int = s.planned_move(id)
-		var role := CRules.siege_role(ps, a)
-		if int(a["busy"]) != 0:
-			box.add_child(Kit.label("In a battle.", Kit.FONT, Kit.COL_BAD))
-		elif mv >= 0:
-			var h := Kit.vbox(4)
-			var kind: String = s.move_kind(id)
-			var verb: String = {"siege": "Lays siege to", "join": "Joins the siege of", "assault": "Assaults", "relief": "Relieves",
-				"move": "Moves to", "raid": "Marches into"}.get(kind, "Moves to")
-			var when := ""
-			if CState.moves_on(ps):
-				var rt: Dictionary = s.route(id)
-				var turns: Array = rt.get("turns", [])
-				if not turns.is_empty():
-					var last := int(turns[-1])
-					when = " (arrives this turn, %d points left)" % int(rt["left"]) if last == 0 else (" (arrives next turn)" if last == 1 else " (arrives in %d turns)" % (last + 1))
-					if s.stored_move(id) == mv and s.planned_move(id) == mv and _no_order(id):
-						when += ", marching on from an earlier turn"
-			h.add_child(Kit.label("%s %s%s" % [verb, CData.REGIONS[mv]["name"], when], Kit.FONT,
-				Kit.COL_GOOD if kind == "move" else Kit.COL_BAD, true))
-			var hb := Kit.flow(6)
-			if CState.moves_on(ps) and kind in ["raid", "siege", "assault"]:
-				var nxt := CData.MODE_SIEGE if kind == "raid" else (CData.MODE_ASSAULT if kind == "siege" else CData.MODE_MARCH)
-				var mb0 := Kit.icon_button({CData.MODE_SIEGE: "Lay siege", CData.MODE_ASSAULT: "Assault", CData.MODE_MARCH: "March only"}[nxt],
-					{CData.MODE_SIEGE: "siege", CData.MODE_ASSAULT: "assault", CData.MODE_MARCH: "move"}[nxt],
-					func(): s.set_move_mode(id, nxt), 96)
-				mb0.name = "move_mode"
-				hb.add_child(mb0)
-			elif kind == "siege" or kind == "join" or (kind == "assault" and CState.sieges_on(ps)):
-				var to_mode := CData.MODE_SIEGE if kind == "assault" else CData.MODE_ASSAULT
-				var mb := Kit.icon_button("Lay siege" if kind == "assault" else "Assault", "siege" if kind == "assault" else "assault", func(): s.set_move_mode(id, to_mode), 96)
-				mb.name = "move_mode"
-				hb.add_child(mb)
-			var cb := Kit.icon_button("Cancel move", "cancel", func(): s.set_move(id, mv), 110)
-			cb.name = "cancel_move"
-			hb.add_child(cb)
-			h.add_child(hb)
-			box.add_child(h)
-		elif role == 1:
-			var sg := CState.siege_at(ps, r)
-			var h2 := Kit.hbox(6)
-			h2.add_child(Kit.label("Besieging %s (turn %d). It stays until ordered away." % [CData.REGIONS[r]["city"],
-				int(ps["turn"]) - int(sg["turn"])], Kit.FONT, Kit.COL_GOLD, true))
-			var sp := Kit.icon_button("Siege", "siege", func(): s.select_region(r), 80)
-			sp.name = "army_siege"
-			h2.add_child(sp)
-			box.add_child(h2)
-		elif role == 2:
-			var h3 := Kit.hbox(6)
-			h3.add_child(Kit.label("Inside the besieged walls of %s: it can only leave by a sally." % CData.REGIONS[r]["city"],
-				Kit.FONT, Kit.COL_BAD, true))
-			var sp2 := Kit.icon_button("Siege", "siege", func(): s.select_region(r), 80)
-			sp2.name = "army_siege"
-			h3.add_child(sp2)
-			box.add_child(h3)
-		elif CState.moves_on(ps) and CState.at_war(ps, af, CState.owner(ps, r)):
-			var h4 := Kit.hbox(6)
-			h4.add_child(Kit.label("Raiding %s: %s gets half its income." % [CData.REGIONS[r]["name"], _fname(CState.owner(ps, r))],
-				Kit.FONT, Kit.COL_GOLD, true))
-			var rb := Kit.icon_button("Siege / assault", "siege", func(): s.select_region(r), 120)
-			rb.name = "army_raid"
-			h4.add_child(rb)
-			box.add_child(h4)
-		else:
-			box.add_child(Kit.label("Tap a highlighted region on the map to move.", Kit.FONT_SMALL, Color.WHITE, true))
-		if CState.moves_on(ps):
-			_movement_rows(box, a)
-	if CState.grid_on(ps):
-		# The units, their order, Split / Disband, recruits and the stance are on
-		# the command bar (command_bar.gd) and its popups.
-		if mine and int(a["busy"]) == 0:
-			_army_char_recruit(box, a)
-		var tl := Kit.label("Units, their order, Split, Disband, Exchange, Recruit and the stance: on the bar below.", Kit.FONT_SMALL, Kit.COL_DIM, true)
-		tl.name = "bar_note"
-		box.add_child(tl)
-		return
-	var sel: Array = _split_sel.get(id, [])
-	var units: Array = a["units"]
-	# Drag a row to reorder the army (an "arrange" order; mouse: drag; touch:
-	# long press until it lifts, then drag). Its long press without a drag
-	# opens the unit page.
-	var reorder: DragReorder = null
-	if mine and int(a["busy"]) == 0 and units.size() > 1:
-		reorder = DragReorder.new()
-		reorder.name = "unit_reorder"
-		reorder.vertical = true
-		reorder.scroll = s.side_scroll
-		box.add_child(reorder)
-		reorder.moved.connect(func(from: int, to: int): _arrange(id, from, to))
-		reorder.held.connect(func(i: int): s.open_unit_page(CState.unit_type(units[i]), Callable(), "", af, UT.ammo_index(str(units[i].get("ak", "")))))
-	# Composition strip: class glyphs with unit counts; a tap shows / hides the
-	# unit rows (state per army for the session; small armies start open).
-	var host: Control = Kit.vbox(0)
-	box.add_child(host)
-	if units.size() > 1:
-		var fkey := "army%d" % id
-		host.visible = bool(_fold.get(fkey, units.size() <= 6))
-		var strip := Button.new()
-		strip.name = "army_strip"
-		strip.focus_mode = Control.FOCUS_NONE
-		strip.custom_minimum_size = Vector2(0, 44)
-		strip.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		var counts: Array = [0, 0, 0, 0, 0, 0]
-		for u in units:
-			counts[Traits.own_class(CState.unit_type(u))] += 1
-		var sh := Kit.hbox(10)
-		sh.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		sh.alignment = BoxContainer.ALIGNMENT_BEGIN
-		strip.add_child(sh)
-		sh.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
-		for c in 6:
-			if counts[c] == 0:
-				continue
-			var cl := Kit.icon_label("%d" % counts[c], Traits.CLASS_ICONS[c], Kit.FONT)
-			cl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			sh.add_child(cl)
-		var tl := Kit.label("units  " + ("-" if host.visible else "+"), Kit.FONT_SMALL, Kit.COL_DIM)
-		tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		sh.add_child(tl)
-		strip.pressed.connect(func():
-			host.visible = not host.visible
-			_fold[fkey] = host.visible
-			tl.text = "units  " + ("-" if host.visible else "+"))
-		box.add_child(strip)
-		box.move_child(strip, host.get_index())
-	for k in units.size():
-		var u: Dictionary = units[k]
-		var ty := CState.unit_type(u)
-		var row := Kit.UnitRow.new(ty, int(u["n"]), _fc(af), "", mine)
-		row.name_f = af
-		row.ak = UT.ammo_index(str(u.get("ak", "")))
-		row.vet = Traits.vet_of(u)
-		row.vet_tip = Traits.vet_short(u)
-		row.selected = sel.has(k)
-		row.name = "unit_%d" % k
-		var kk := k
-		if reorder != null:
-			reorder.items.append(row)
-			row.gui_input.connect(func(e: InputEvent): reorder.feed(e, kk))
-		else:
-			row.long_pressed.connect(func(): s.open_unit_page(ty, Callable(), "", af, UT.ammo_index(str(u.get("ak", ""))), u, id, kk))
-		row.pressed.connect(func():
-			var cur: Array = _split_sel.get(id, [])
-			if cur.has(kk):
-				cur.erase(kk)
-			else:
-				cur.append(kk)
-			_split_sel[id] = cur
-			s.select_army(id))
-		host.add_child(row)
-	# Planned recruits joining it at the end of the turn (version 6), greyed.
-	for k in arriving.size():
-		var ro: Dictionary = arriving[k]
-		var rty := UT.index_of(str(ro["unit"]))
-		var arow := Kit.UnitRow.new(rty, -1, _fc(af).darkened(0.35), "arriving")
-		arow.name_f = af
-		arow.sub_text = "joins at the end of the turn"
-		arow.modulate = Color(1, 1, 1, 0.65)
-		arow.name = "arriving_%d" % k
-		arow.pressed.connect(func(): s.open_unit_page(rty, Callable(), "", af))
-		var ah := Kit.hbox(4)
-		ah.add_child(arow)
-		var xb := Kit.icon_button("", "close", func(): s.remove_orders(func(o): return is_same(o, ro)), 44)
-		xb.name = "recruit_cancel_%d" % k
-		ah.add_child(xb)
-		box.add_child(ah)
-	if mine and CState.grid_on(ps):
-		_army_recruit(box, a)
+	# The units, their order, Split / Disband, recruits and the stance are on
+	# the command bar (command_bar.gd) and its popups.
+	if mine and int(a["busy"]) == 0:
 		_army_char_recruit(box, a)
-	if not mine or int(a["busy"]) != 0 or CRules.siege_role(ps, a) != 0:
-		return
-	var fl := Kit.flow(6)
-	var nsel := sel.size()
-	var split := Kit.icon_button("Split off %d" % nsel, "split", func(): _split(id), 0)
-	split.name = "split"
-	split.disabled = nsel == 0 or nsel >= units.size()
-	fl.add_child(split)
-	var dis := Kit.icon_button("Disband %d" % nsel, "disband", func(): _disband(id), 0)
-	dis.disabled = nsel == 0
-	fl.add_child(dis)
-	fl.add_child(Kit.icon_button("Book", "units", func():
-		var ty := CState.unit_type(units[sel[0]] if nsel > 0 else units[0])
-		s.open_unit_page(ty, Callable(), "", af), 0))
-	var near := CState.armies_in(ps, r)
-	if CState.grid_on(ps):
-		near = []  # version 6: Merge and Exchange are at the top of the card
-	for o in near:
-		if int(o["id"]) != id and int(o["f"]) == af and int(o["busy"]) == 0 and CRules.siege_role(ps, o) == 0:
-			var oid := int(o["id"])
-			var mb := Kit.icon_button("Merge into army (%d units)" % CState.unit_count(o), "merge", func():
-				_split_sel.erase(id)
-				s.add_order({"t": "merge", "army": id, "into": oid})
-				s.select_army(oid), 0)
-			mb.disabled = CState.unit_count(o) + units.size() > CData.ARMY_MAX
-			fl.add_child(mb)
-	box.add_child(fl)
-	box.add_child(Kit.label("Tap units to choose them for splitting or disbanding. Drag a unit (on a touch screen: hold it until it lifts) to change the order the army takes the field in.",
-		Kit.FONT_SMALL, Kit.COL_DIM, true))
+	var tl := Kit.label("Units, their order, Split, Disband, Exchange, Recruit and the stance: on the bar below.", Kit.FONT_SMALL, Kit.COL_DIM, true)
+	tl.name = "bar_note"
+	box.add_child(tl)
 
 
 # ------------------------------------------------ heroes and agents (8a) ---
@@ -1893,37 +1345,6 @@ func _army_recruit(box: VBoxContainer, a: Dictionary) -> void:
 	_grouped(box, best_options(ps, f, r), make_arm, "arm")
 
 
-## Version 6, top of the army card: "Merge into army (N units)" for each
-## army of ours standing together with this one, and "Exchange units" when
-## any friendly army (ours or the allied player's) does.
-func _together_row(box: VBoxContainer, a: Dictionary) -> void:
-	var ps: Dictionary = s.ps
-	var id := int(a["id"])
-	if int(a["busy"]) != 0:
-		return
-	var fl := Kit.flow(6)
-	fl.name = "together_row"
-	var any := false
-	for o in _partners(ps, a):
-		any = true
-		var oid := int(o["id"])
-		if int(o["f"]) != int(a["f"]):
-			continue
-		var mb := Kit.icon_button("Merge into army (%d units)" % CState.unit_count(o), "merge", func():
-			_split_sel.erase(id)
-			if s.add_order({"t": "merge", "army": id, "into": oid}) == "":
-				s.select_army(oid), 0)
-		mb.name = "merge_into_%d" % oid
-		mb.disabled = CRules.merge_check(ps, int(a["f"]), id, oid) != ""
-		fl.add_child(mb)
-	if not any:
-		return
-	var xb := Kit.icon_button("Exchange units", "exchange", func(): show_exchange(id, -1), 0)
-	xb.name = "exchange_units"
-	fl.add_child(xb)
-	box.add_child(fl)
-
-
 ## Friendly armies army a may trade units with now (ours, or an allied
 ## player's for a gift), by id.
 func _partners(ps: Dictionary, a: Dictionary) -> Array:
@@ -2087,65 +1508,6 @@ func _xc_confirm() -> void:
 			s.select_army(bid)
 		else:
 			s.close_side()
-
-
-func _no_order(id: int) -> bool:
-	for o in s.orders:
-		if str(o["t"]) == "move" and int(o["army"]) == id:
-			return false
-	return true
-
-
-## Version 5 army card rows: movement points and the stance toggle (Inside
-## the walls / In the field) with what it means.
-func _movement_rows(box: VBoxContainer, a: Dictionary) -> void:
-	var ps: Dictionary = s.ps
-	var id := int(a["id"])
-	var full := CState.max_mp(a)
-	var left := CState.mp(a)
-	var rt: Dictionary = s.route(id)
-	if not rt.is_empty() and not (rt["turns"] as Array).is_empty() and int(rt["turns"][-1]) == 0:
-		left = int(rt["left"])
-	var pace := "cavalry only" if full == CData.MP_CAV else ("artillery sets the pace" if full == CData.MP_ART else "on foot")
-	var ml := Kit.label("Movement %d of %d points this turn (%s). Open ground costs %d, hills and ridges %d, heavy woods +%d; a sea lane takes a whole turn." % [
-		left, full, pace, CData.COST_OPEN, CData.COST_ROUGH, CData.COST_WOODS], Kit.FONT_SMALL, Kit.COL_DIM, true)
-	ml.name = "army_points"
-	box.add_child(ml)
-	var r := int(a["r"])
-	if int(a["busy"]) != 0 or CRules.siege_role(ps, a) != 0:
-		return
-	var own := CState.friendly(ps, int(a["f"]), CState.owner(ps, r))
-	var stance := CState.stance(a)
-	var h := Kit.hbox(6)
-	var inb := Kit.icon_button("Inside the walls" + (" (now)" if stance == CData.STANCE_GARRISON else ""), "inside",
-		func(): _set_stance(id, CData.STANCE_GARRISON), 0)
-	inb.name = "stance_inside"
-	inb.disabled = stance == CData.STANCE_GARRISON or not own
-	h.add_child(inb)
-	var fb := Kit.icon_button("In the field" + (" (now)" if stance == CData.STANCE_FIELD else ""), "field",
-		func(): _set_stance(id, CData.STANCE_FIELD), 0)
-	fb.name = "stance_field"
-	fb.disabled = stance == CData.STANCE_FIELD
-	h.add_child(fb)
-	box.add_child(h)
-	var txt := ""
-	if stance == CData.STANCE_GARRISON:
-		txt = "Inside the walls of %s: it defends the settlement with the garrison and cannot be caught in the field, but stops no enemy and supports no battle outside." % CData.REGIONS[r]["city"]
-	elif own:
-		txt = "In the field: enemy armies marching into %s must fight it, and it joins battles it can reach this turn." % CData.REGIONS[r]["name"]
-	else:
-		txt = "In the field: enemy armies marching in must fight it, and it joins battles it can reach this turn. Only a settlement of your side can shelter it."
-	box.add_child(Kit.label(txt, Kit.FONT_SMALL, Kit.COL_DIM, true))
-
-
-## Toggle a stance: an order (no points spent); back to the stance it had
-## at the start of the turn removes the order.
-func _set_stance(id: int, st_v: int) -> void:
-	s.remove_orders(func(x): return str(x["t"]) == "stance" and int(x.get("a", -1)) == id)
-	var base := CState.army(s.st, id)
-	if not base.is_empty() and CState.stance(base) != st_v:
-		s.add_order({"t": "stance", "a": id, "s": st_v})
-	s.select_army(id)
 
 
 ## A unit row of army id dropped at position `to`: one "arrange" order for
@@ -2915,7 +2277,7 @@ func _confirm_leave_alliance(g: int) -> void:
 ## while at war (+12 a turn with a trade agreement)." (CLanes.treaty_value: the lanes' halves now, a blockaded or
 ## besieged port's half not counted).
 static func lane_treaty_text(ps: Dictionary, f: int, g: int) -> String:
-	if not CState.grid_on(ps) or CData.SEA_LANES.is_empty() or not CLanes.by_agreement(ps) or CState.same_team(ps, f, g):
+	if CData.SEA_LANES.is_empty() or not CLanes.by_agreement(ps) or CState.same_team(ps, f, g):
 		return ""
 	var tv := CLanes.treaty_value(ps, f, g)
 	var n := int(tv[2])
@@ -3276,7 +2638,7 @@ func _standing_notice(seen: int, then: Callable) -> Control:
 ## attacks them (select an army, tap the raiders; or the raiders' Attack).
 func raids_on(st: Dictionary, f: int) -> Array:
 	var out: Array = []
-	if f < 0 or not CState.grid_on(st):
+	if f < 0:
 		return out
 	for r in CState.regions_of(st, f):
 		if CRules.raider(st, r) < 0:
@@ -3316,7 +2678,7 @@ func attacker_for(id: int) -> Array:
 	var st: Dictionary = s.st
 	var f: int = s.f
 	var e := CState.army(st, id)
-	if f < 0 or e.is_empty() or not CState.grid_on(st):
+	if f < 0 or e.is_empty():
 		return [-1, "Not now"]
 	if not CState.at_war(st, f, int(e["f"])):
 		return [-1, "You are not at war with %s" % CData.faction_name(int(e["f"]))]
@@ -3357,8 +2719,7 @@ func show_intro() -> void:
 	var box := Kit.vbox(8)
 	box.add_child(Kit.label("%s. You lead %s." % [CData.date_text(int(s.st["turn"])), CData.faction_name(f)], Kit.FONT, Kit.COL_GOLD, true))
 	var how := "Each turn: move your armies (tap an army, then a highlighted region; red regions mean a battle), build and recruit in your regions (tap a region), and End turn. Battles are resolved before the next turn: auto-resolve or fight them yourself."
-	if CState.grid_on(s.ps):
-		how = "Each turn: march your armies (tap an army, then the map), recruit into an army standing at one of your cities (its card) or raise a new army there (tap the city), build (tap the city), and End turn. Battles are resolved before the next turn: auto-resolve or fight them yourself."
+	how = "Each turn: march your armies (tap an army, then the map), recruit into an army standing at one of your cities (its card) or raise a new army there (tap the city), build (tap the city), and End turn. Battles are resolved before the next turn: auto-resolve or fight them yourself."
 	box.add_child(Kit.label(how, Kit.FONT, Color.WHITE, true))
 	var p := CRules.victory_progress(s.st)
 	var lose := "You lose if %s is destroyed." % ("either player" if (s.st["humans"] as Array).size() > 1 else "your faction")
@@ -4309,7 +3670,7 @@ func warnings() -> Array:
 			for e in CData.adjacent(int(a["r"])):
 				if CState.at_war(ps, f, CState.owner(ps, int(e[0]))):
 					near_enemy = true
-			if CState.grid_on(ps) and (CState.stance(a) == CData.ST_FORTIFY or CState.stance(a) == CData.ST_RAID or CRules.inside(ps, a)):
+			if (CState.stance(a) == CData.ST_FORTIFY or CState.stance(a) == CData.ST_RAID or CRules.inside(ps, a)):
 				near_enemy = false  # holding on purpose
 			if near_enemy:
 				idle += 1
@@ -4706,23 +4067,6 @@ func _cancel_withdraw(mine: Array, r: int) -> void:
 
 # ---------------------------------------------------------------- fleets ---
 
-## An army of ours beside fleets of ours: Board buttons (with room aboard).
-func _board_rows(box: VBoxContainer, a: Dictionary) -> void:
-	var ps: Dictionary = s.ps
-	for fl in CFleet.fleets_of(ps, s.f):
-		if not CFleet.near_fleet(a, fl):
-			continue
-		var fid := int(fl["id"])
-		var why := CFleet.embark_check(ps, s.f, int(a["id"]), fid)
-		var b := Kit.icon_button("Board the fleet (%d of %d places taken)" % [CFleet.carried_units(fl), CFleet.capacity(fl)], "move",
-			func(): s.embark(int(a["id"]), fid), 0)
-		b.name = "board_%d" % fid
-		b.disabled = why != ""
-		if why != "":
-			b.tooltip_text = why
-		box.add_child(b)
-
-
 ## The fleet card: its ships (hull and crew), the troops aboard, its pace
 ## and the wind, the voyage planned; for ours Board / Land / Cancel.
 func fleet_panel(box: VBoxContainer, id: int) -> void:
@@ -4865,56 +4209,6 @@ func _boarding_army(fid: int) -> int:
 		if str(o.get("t", "")) == "move" and int(o.get("fleet", -1)) == fid:
 			return int(o.get("army", -1))
 	return -1
-
-
-## The city's shipyard (a pack with ships, a port of ours): what is being
-## launched, the ships it can build, the fleets in its harbour.
-func _shipyard(box: VBoxContainer, r: int) -> void:
-	var ps: Dictionary = s.ps
-	var f: int = s.f
-	if CFleet.dock(r) < 0:
-		return
-	var yard := CState.building(ps, r, CData.SHIPYARD)
-	var yname := CData.chain_name(CData.SHIPYARD, f)
-	var sec := Kit.section("Ships (%s %d)" % [yname, yard] if yard > 0 else "Ships (no %s)" % yname, "ship")
-	sec.name = "shipyard_section"
-	box.add_child(sec)
-	var sq: Array = ps["regions"][r].get("sq", [])
-	for g in _sq_groups(sq):
-		var gk := str(g[0])
-		var h := Kit.hbox(6)
-		h.add_child(Kit.label(_sq_text(gk, int(g[1])), Kit.FONT, Kit.COL_GOOD, true))
-		h.add_child(Kit.icon_button("", "close", func(): s.remove_orders(func(o): return str(o["t"]) == "ship" and int(o["r"]) == r and str(o.get("ship", "")) == gk), 44))
-		box.add_child(h)
-	var fk := str(CData.FACTIONS[f]["key"])
-	for row in CData.ship_rows():
-		if not (row["factions"] as Array).has(fk):
-			continue
-		var key := str(row["key"])
-		var why := CFleet.ship_check(ps, f, r, key)
-		var h := Kit.hbox(6)
-		var nm := Kit.icon_label(str(row["name"]), "ship", Kit.FONT, Color.WHITE if why == "" else Kit.COL_DIM)
-		nm.custom_minimum_size.x = 130
-		nm.tooltip_text = str(row["desc"])
-		h.add_child(nm)
-		var sub := "%s, carries %d, pace %d%s; upkeep %d" % [CFleet.arms_text(row), int(row["cap"]), int(row["speed"]) / 10,
-			", coastal" if int(row["coastal"]) != 0 else "", int(row["upkeep"])]
-		h.add_child(Kit.label(sub if why == "" or why == "not enough money" or why == "already launching a ship" else CData.local_text(why, f),
-			Kit.FONT_SMALL, Kit.COL_DIM, true))
-		var bb := Kit.icon_button("%d" % int(row["cost"]), "plus", func(): s.add_order({"t": "ship", "r": r, "ship": key}), 70)
-		bb.name = "ship_" + key
-		bb.disabled = why != ""
-		bb.tooltip_text = str(row["desc"])
-		h.add_child(bb)
-		box.add_child(h)
-	for fl in CFleet.fleets(ps):
-		if CGrid.cheb(CFleet.cell(fl), CFleet.harbour(r)) <= CFleet.PORT_CELLS:
-			var fid := int(fl["id"])
-			var bt := Kit.button("%s fleet: %d ships, %d aboard" % [CData.FACTIONS[int(fl["f"])]["adj"], (fl["ships"] as Array).size(),
-				CFleet.carried_units(fl)], s.select_fleet.bind(fid))
-			bt.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			bt.add_theme_color_override("font_color", _fc(int(fl["f"])).lightened(0.5))
-			box.add_child(bt)
 
 
 # ----------------------------------------------- the command bar's popups ---

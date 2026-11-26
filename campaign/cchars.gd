@@ -170,9 +170,7 @@ static func slot_taken(st: Dictionary, id: int, slot: int) -> bool:
 
 ## Region of the city army a stands at (on its cell or next to it; the
 ## lowest index), -1 in the open. Older formats: its region.
-static func city_of(st: Dictionary, a: Dictionary) -> int:
-	if not CState.grid_on(st):
-		return int(a["r"])
+static func city_of(_st: Dictionary, a: Dictionary) -> int:
 	var c := CState.cell(a)
 	for r in CData.region_count():
 		if CGrid.cheb(c, CGrid.site(r)) <= 1:
@@ -227,10 +225,7 @@ static func recruit_check(st: Dictionary, f: int, r: int, kind: String, army: in
 		var a := CState.army(st, army)
 		if a.is_empty() or int(a["f"]) != f:
 			return "no such army"
-		if CState.grid_on(st):
-			if CGrid.cheb(CState.cell(a), CGrid.site(r)) > 1:
-				return "not at the settlement"
-		elif int(a["r"]) != r:
+		if CGrid.cheb(CState.cell(a), CGrid.site(r)) > 1:
 			return "not at the settlement"
 		if int(a["busy"]) != 0:
 			return "in a battle"
@@ -268,7 +263,7 @@ static func appear(st: Dictionary) -> void:
 			var army := int(q[1])
 			var a := CState.army(st, army) if army >= 0 else {}
 			var ok := not a.is_empty() and int(a["f"]) == f and int(a["busy"]) == 0 \
-					and not (CGrid.cheb(CState.cell(a), CGrid.site(r)) > 1 if CState.grid_on(st) else int(a["r"]) != r) \
+					and CGrid.cheb(CState.cell(a), CGrid.site(r)) <= 1 \
 					and in_slot(st, army, slot_of(kind)).is_empty()
 			var c := make_char(st, f, kind, r, army if ok else -1)
 			_rules().event(st, {"k": "char_recruited", "f": f, "r": r, "kind": kind, "name": str(c["name"])})
@@ -302,10 +297,7 @@ static func attach_check(st: Dictionary, f: int, id: int, army: int) -> String:
 	var r := int(c["r"])
 	if int(st["regions"][r]["owner"]) != f:
 		return "not in a city of yours"
-	if CState.grid_on(st):
-		if CGrid.cheb(CState.cell(a), CGrid.site(r)) > 1:
-			return "the army is not at the city"
-	elif int(a["r"]) != r:
+	if CGrid.cheb(CState.cell(a), CGrid.site(r)) > 1:
 		return "the army is not at the city"
 	if int(a["busy"]) != 0:
 		return "in a battle"

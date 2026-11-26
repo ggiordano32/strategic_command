@@ -1,5 +1,8 @@
 # Campaign rules (goals, campaign layer, story, milestones, risks, future)
 
+
+
+> **Formats below 10 were removed on 2026-11-26.** The game knows campaign format 10 only (`CState.MIN_VERSION` is 10): the region-hop rules, the old AI planning, `CState.as_format`, the migration steps and every branch on a format number below 10 are deleted; an online campaign or a local save of an older format is refused ("made by an older version of the game and cannot be continued"). Passages below that describe the older formats, `--format=5` and the like, are history.
 Moved verbatim from `docs/DESIGN.md` on 2026-10-22 (the docs split; index in `docs/DESIGN.md` and `docs/design/README.md`). Design sections first, then the "as built" sections in date order.
 
 ## 1. Goals and non-goals

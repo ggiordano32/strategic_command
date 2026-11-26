@@ -11,7 +11,8 @@ const OnlineCampaign := preload("res://game/net/online_campaign.gd")
 const CState := preload("res://campaign/cstate.gd")
 const CTurn := preload("res://campaign/cturn.gd")
 const CBattle := preload("res://campaign/cbattle.gd")
-const CRules := preload("res://campaign/crules.gd")
+const CData := preload("res://campaign/cdata.gd")
+const CGrid := preload("res://campaign/cgrid.gd")
 
 const DIR := "user://online_refusal_test/"
 var fails := 0
@@ -75,22 +76,26 @@ func _client(api: FakeApi, st: Dictionary) -> OnlineCampaign:
 	return oc
 
 
-## A state in the battles phase (a few turns of moves until two armies meet).
+## A state in the battles phase: Rome's army of Samnium, staged one march from Apulia's town, storms it
+## (the same set piece as campaign_test's battles; format 10, the only one).
 func _battle_state() -> Dictionary:
 	var st: Dictionary = CState.new_campaign("T", 11, [0, 1], {}, [], "rome")
-	for t in 40:
-		var subs: Array = []
-		for h in st["humans"]:
-			var orders: Array = []
-			for a in CState.armies_of(st, int(h)):
-				var tg := CRules.move_targets(st, a)
-				if not tg.is_empty():
-					orders.append({"t": "move", "army": int(a["id"]), "to": tg[(t + int(a["id"])) % tg.size()]})
-			subs.append(CTurn.submission(st, int(h), orders))
-		st = CTurn.resolve_turn(st, subs)
-		if not (st["battles"] as Array).is_empty():
-			return st
-	return {}
+	var rome := CData.faction_index("rome")
+	var ap := CData.region_index("apulia")
+	var a: Dictionary = CState.armies_of(st, rome)[1]
+	var site := CGrid.site(ap)
+	for c in CGrid.disc(site, 4):
+		if CGrid.region(c) == ap and CGrid.cheb(c, site) == 4 and CGrid.passable(c):
+			CState.place(a, c)
+			break
+	var subs: Array = []
+	for h in st["humans"]:
+		var orders: Array = []
+		if int(h) == rome:
+			orders.append({"t": "move", "army": int(a["id"]), "to": ap, "mode": CData.MODE_ASSAULT})
+		subs.append(CTurn.submission(st, int(h), orders))
+	st = CTurn.resolve_turn(st, subs)
+	return st if not (st["battles"] as Array).is_empty() else {}
 
 
 func _main() -> void:

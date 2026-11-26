@@ -142,26 +142,19 @@ static func act(st: Dictionary, f: int, moves: Array = [], fmoves: Array = []) -
 	_merge(st, f)
 	_cut_debt(st, f)
 	_build(st, f)
-	if CState.grid_on(st):
-		# Version 6: the moves are planned first, so the recruits go into
-		# armies that hold this turn (the mustering rule: an army taking
-		# recruits cannot march this turn; see _recruit_order).
-		fleet_reserved = {}
-		var cx := {}
-		if st.has("fleets"):
-			cx = _context6(st, f)  # (shared with the fleet AI: one pass over the enemies)
-			(load("res://campaign/cai_fleet.gd") as GDScript).call("act", st, f, moves, fmoves, cx)
-		_move_grid(st, f, moves, cx)
-		for o in retrain_orders(st, f, moves):
-			CRules.apply_order(st, f, o)
-		_recruit(st, f, moves)
-		_characters(st, f, moves)
-		return
-	_recruit(st, f)
-	if CState.moves_on(st):
-		_move_free(st, f, moves)
-	else:
-		_move(st, f)
+	# Version 6: the moves are planned first, so the recruits go into
+	# armies that hold this turn (the mustering rule: an army taking
+	# recruits cannot march this turn; see _recruit_order).
+	fleet_reserved = {}
+	var cx := {}
+	if st.has("fleets"):
+		cx = _context6(st, f)  # (shared with the fleet AI: one pass over the enemies)
+		(load("res://campaign/cai_fleet.gd") as GDScript).call("act", st, f, moves, fmoves, cx)
+	_move_grid(st, f, moves, cx)
+	for o in retrain_orders(st, f, moves):
+		CRules.apply_order(st, f, o)
+	_recruit(st, f, moves)
+	_characters(st, f, moves)
 
 
 # ----------------------------------------------------------- assessment ---
@@ -230,10 +223,7 @@ static func _merge(st: Dictionary, f: int) -> void:
 			var b: Dictionary = mine[j]
 			if CState.army_index(st, int(b["id"])) < 0 or int(b["busy"]) != 0:
 				continue
-			if CState.grid_on(st):
-				if CGrid.cheb(CState.cell(a), CState.cell(b)) > 1:
-					continue
-			elif int(b["r"]) != int(a["r"]):
+			if CGrid.cheb(CState.cell(a), CState.cell(b)) > 1:
 				continue
 			if band and CRules.amphibious(st, a) != CRules.amphibious(st, b):
 				continue
@@ -280,7 +270,7 @@ static func _cut_debt(st: Dictionary, f: int) -> void:
 static func retrain_orders(st: Dictionary, f: int, moves: Array = []) -> Array:
 	var out: Array = []
 	var kn := CP.of(st, f)
-	if kn[CP.RETRAIN] == 0 or not CRules.vet_on(st) or not CState.grid_on(st):
+	if kn[CP.RETRAIN] == 0 or not CRules.vet_on(st):
 		return out
 	var marching := {}
 	for mv in moves:
@@ -747,17 +737,16 @@ static func _recruit(st: Dictionary, f: int, moves: Array = []) -> void:
 			mix[gl] = kn[CP.GUN_MIX]
 	var fund := _fund(st, f, kn, inc)  # (docs/AI.md 76) the build-up's Workshop step saved for
 	var marching := {}  # version 6: army id -> 1, planned to march this turn
-	if CState.grid_on(st):
-		for mv in moves:
-			if int(mv[2]) == f:
-				marching[int(mv[0])] = 1
+	for mv in moves:
+		if int(mv[2]) == f:
+			marching[int(mv[0])] = 1
 	# The siege guns (docs/AI.md 75): an army marching on a walls-2+ town first takes its batteries.
-	if (kn[CP.SIEGE_GUNS] > 0 or kn[CP.SIEGE_GUNS3] > 0) and CState.grid_on(st) and not no_buildup:
+	if (kn[CP.SIEGE_GUNS] > 0 or kn[CP.SIEGE_GUNS3] > 0) and not no_buildup:
 		up = _siege_guns(st, f, moves, marching, kn, up, cap)
 	# The wagon (docs/AI.md 23): an army holding this turn with WAGON_MIN
 	# missile / artillery units and none gets one (the best tier the
 	# buildings allow) at a recruiting centre with a Workshop it stands at.
-	if kn[CP.WAGON_MIN] > 0 and CState.grid_on(st) and not no_buildup:
+	if kn[CP.WAGON_MIN] > 0 and not no_buildup:
 		for a in CState.armies_of(st, f):
 			var id := int(a["id"])
 			if int(a["busy"]) != 0 or marching.has(id) or _has_wagon(a) or _missiles(a) < kn[CP.WAGON_MIN]:
@@ -1033,8 +1022,6 @@ static func _raise_char(st: Dictionary, f: int, a: Dictionary, kind: String, flo
 static func _recruit_order(st: Dictionary, f: int, r: int, key: String, marching: Dictionary, moves: Array,
 		kn: PackedInt32Array, raised: Dictionary = {}) -> Dictionary:
 	var o := {"t": "recruit", "r": r, "unit": key}
-	if not CState.grid_on(st):
-		return o
 	var site := CGrid.site(r)
 	var hold := -1
 	var small := -1
@@ -1277,191 +1264,7 @@ static func _frontier_dist(st: Dictionary, f: int) -> Array[int]:
 	return dist
 
 
-static func _move(st: Dictionary, f: int) -> void:
-	if CState.sieges_on(st):
-		_move_sieges(st, f)
-		return
-	var kn := CP.of(st, f)
-	var ratio := kn[CP.ATTACK_RATIO] * 100 / _aggr(st)
-	var nreg := CData.region_count()
-	var dist := _frontier_dist(st, f)
-	# Attack plans: for each hostile region next to our armies, the armies
-	# that could reach it this turn.
-	var targets: Array = []
-	for t in nreg:
-		var o := CState.owner(st, t)
-		if not CState.at_war(st, f, o) or not CState.battle_at(st, t).is_empty() or _shield(st, f, t):
-			continue
-		var reach: Array = []
-		var power := 0
-		for a in CState.armies_of(st, f):
-			if int(a["busy"]) != 0 or int(a["moved"]) != 0:
-				continue
-			if CData.link(int(a["r"]), t) >= 0:
-				reach.append(a)
-				power += CState.strength(a)
-		if reach.is_empty():
-			continue
-		var d := maxi(target_defence(st, f, t), 1)
-		var val := region_value(st, t, f)
-		if o >= 0 and CState.is_human(st, o):
-			val = val * kn[CP.HUMAN_VALUE_PCT] / 100
-		targets.append({"t": t, "def": d, "power": power, "reach": reach, "score": val * 1000 / d})
-	targets.sort_custom(func(a, b): return a["score"] > b["score"] or (a["score"] == b["score"] and a["t"] < b["t"]))
-	for tg in targets:
-		if int(tg["power"]) * 100 < int(tg["def"]) * ratio:
-			continue
-		# Commit armies (strongest first) until the ratio is met, leaving
-		# threatened home regions defended.
-		var reach: Array = tg["reach"]
-		reach.sort_custom(func(a, b): return CState.strength(a) > CState.strength(b) \
-			or (CState.strength(a) == CState.strength(b) and int(a["id"]) < int(b["id"])))
-		var sent := 0
-		var go: Array = []
-		for a in reach:
-			if int(a["moved"]) != 0 or int(a["busy"]) != 0:
-				continue
-			if _must_hold(st, f, a):
-				continue
-			go.append(a)
-			sent += CState.strength(a)
-			if sent * 100 >= int(tg["def"]) * ratio * kn[CP.COMMIT_PCT] / 100:
-				break
-		if sent * 100 < int(tg["def"]) * ratio:
-			continue
-		for a in go:
-			CRules.execute_move(st, a, int(tg["t"]))
-	# Remaining armies: gather towards the frontier.
-	for a in CState.armies_of(st, f):
-		if int(a["moved"]) != 0 or int(a["busy"]) != 0:
-			continue
-		var r := int(a["r"])
-		if dist[r] == 0 or _must_hold(st, f, a):
-			continue
-		var best := -1
-		for e in CData.adjacent(r):
-			var n := int(e[0])
-			if dist[n] < dist[r] and (best < 0 or dist[n] < dist[best]):
-				if CRules.can_move(st, a, n) == "":
-					best = n
-		if best >= 0:
-			CRules.execute_move(st, a, best)
-
-
 # ---------------------------------------------------------------- sieges ---
-
-## The move step with sieges (state version 4).
-static func _move_sieges(st: Dictionary, f: int) -> void:
-	var kn := CP.of(st, f)
-	var ratio := kn[CP.ATTACK_RATIO] * 100 / _aggr(st)
-	var nreg := CData.region_count()
-	var dist := _frontier_dist(st, f)
-	_sieges(st, f, ratio)
-	# Attack plans, as in _move(); regions under siege are handled above.
-	var targets: Array = []
-	for t in nreg:
-		var o := CState.owner(st, t)
-		if not CState.at_war(st, f, o) or not CState.battle_at(st, t).is_empty() or not CState.siege_at(st, t).is_empty() \
-				or _shield(st, f, t):
-			continue
-		var reach: Array = []
-		var power := 0
-		for a in CState.armies_of(st, f):
-			if _free(st, a) and CData.link(int(a["r"]), t) >= 0:
-				reach.append(a)
-				power += CState.strength(a)
-		if reach.is_empty():
-			continue
-		var d := maxi(target_defence(st, f, t), 1)
-		var val := region_value(st, t, f)
-		if o >= 0 and CState.is_human(st, o):
-			val = val * kn[CP.HUMAN_VALUE_PCT] / 100
-		targets.append({"t": t, "def": d, "power": power, "reach": reach, "score": val * 1000 / d})
-	targets.sort_custom(func(a, b): return a["score"] > b["score"] or (a["score"] == b["score"] and a["t"] < b["t"]))
-	for tg in targets:
-		var t := int(tg["t"])
-		var d := int(tg["def"])
-		if int(tg["power"]) * 100 < d * ratio * kn[CP.SIEGE_RATIO_PCT] / 100:
-			continue
-		var reach: Array = tg["reach"]
-		reach.sort_custom(func(a, b): return CState.strength(a) > CState.strength(b) \
-			or (CState.strength(a) == CState.strength(b) and int(a["id"]) < int(b["id"])))
-		var sent := 0
-		var go: Array = []
-		var assault := int(tg["power"]) * 100 >= d * ratio
-		for a in reach:
-			if not _free(st, a) or _must_hold(st, f, a):
-				continue
-			go.append(a)
-			sent += CState.strength(a)
-			if assault and sent * 100 >= d * ratio * kn[CP.COMMIT_PCT] / 100:
-				break
-		if go.is_empty():
-			continue
-		var mode := CData.MODE_ASSAULT
-		if sent * 100 < d * ratio:
-			# Not enough to storm it: lay siege if another army can join
-			# within two turns, else leave it.
-			if sent * 100 < d * ratio * kn[CP.SIEGE_RATIO_PCT] / 100 or not _support_near(st, f, t, go):
-				continue
-			mode = CData.MODE_SIEGE
-		for a in go:
-			CRules.execute_move(st, a, t, mode)
-	# Remaining armies: gather towards the frontier (never into one of our
-	# besieged cities: that is a relief, decided above).
-	for a in CState.armies_of(st, f):
-		if not _free(st, a):
-			continue
-		var r := int(a["r"])
-		if dist[r] == 0 or _must_hold(st, f, a):
-			continue
-		var best := -1
-		for e in CData.adjacent(r):
-			var n := int(e[0])
-			if dist[n] < dist[r] and (best < 0 or dist[n] < dist[best]):
-				if CRules.can_move(st, a, n) == "" and CState.siege_at(st, n).is_empty():
-					best = n
-		if best >= 0:
-			CRules.execute_move(st, a, best)
-
-
-## An army free to act: not in a battle, not moved, not in a siege.
-static func _free(st: Dictionary, a: Dictionary) -> bool:
-	return int(a["busy"]) == 0 and int(a["moved"]) == 0 and CRules.siege_role(st, a) == 0
-
-
-## Another army of f (not in `go`) can reach a region next to t through
-## friendly land within two turns.
-static func _support_near(st: Dictionary, f: int, t: int, go: Array) -> bool:
-	var ids: Array = []
-	for a in go:
-		ids.append(int(a["id"]))
-	for a in CState.armies_of(st, f):
-		if ids.has(int(a["id"])) or int(a["busy"]) != 0 or CRules.siege_role(st, a) != 0:
-			continue
-		var r := int(a["r"])
-		if CData.link(r, t) >= 0:
-			return true
-		for e in CData.adjacent(r):
-			var n := int(e[0])
-			if CData.link(n, t) >= 0 and CState.friendly(st, f, CState.owner(st, n)):
-				return true
-	return false
-
-
-## Strength of the armies of region r's owner's side next to r (a relief).
-static func _relief_near(st: Dictionary, f: int, r: int) -> Array:
-	var o := CState.owner(st, r)
-	var out: Array = []
-	if o < 0:
-		return out
-	for e in CData.adjacent(r):
-		for a in CState.armies_in(st, int(e[0])):
-			if CState.friendly(st, int(a["f"]), o) and CState.at_war(st, f, int(a["f"])) \
-					and CRules.siege_role(st, a) == 0:
-				out.append(a)
-	return out
-
 
 static func _sum(list: Array) -> int:
 	var s := 0
@@ -1470,239 +1273,7 @@ static func _sum(list: Array) -> int:
 	return s
 
 
-## Sieges for AI faction f: its own (join, assault, lift or maintain) and
-## its besieged cities (sally or relieve).
-static func _sieges(st: Dictionary, f: int, ratio: int) -> void:
-	for sg in (st["sieges"] as Array).duplicate():
-		var r := int(sg["r"])
-		if CState.siege_at(st, r).is_empty() or not CState.battle_at(st, r).is_empty():
-			continue
-		var o := CState.owner(st, r)
-		if int(sg["f"]) == f:
-			_own_siege(st, f, sg, ratio)
-		elif o == f:
-			_besieged(st, f, r, ratio)
-
-
-static func _own_siege(st: Dictionary, f: int, sg: Dictionary, ratio: int) -> void:
-	var r := int(sg["r"])
-	var kn := CP.of(st, f)
-	# Free armies next to the siege join it.
-	for a in CState.armies_of(st, f):
-		if _free(st, a) and CData.link(int(a["r"]), r) >= 0 and not _must_hold(st, f, a) \
-				and CRules.can_move(st, a, r) == "":
-			CRules.execute_move(st, a, r, CData.MODE_SIEGE)
-	var bs := CRules.besiegers(st, r)
-	if bs.is_empty():
-		return
-	var od := CBattle.odds(st, bs, CRules.besieged_armies(st, r), r, true)
-	var relief := _relief_near(st, f, r)
-	var starving := int(sg["supply"]) <= 0
-	if int(od["att"]) * 100 >= int(od["def"]) * ratio or (starving and not relief.is_empty()):
-		CRules.order_assault(st, f, r)
-		return
-	if not relief.is_empty() and _sum(relief) > _sum(bs):
-		# A stronger army comes to relieve it: odds of that field battle
-		# (relief, garrison and armies inside against us).
-		var all := relief + CRules.besieged_armies(st, r)
-		var ro := CBattle.odds(st, all, bs, r, false, 0)
-		if int(ro["win"]) >= kn[CP.LIFT_WIN]:
-			_lift(st, f, sg)
-			return
-	if int(sg["held"]) >= CState.siege_supply(st, r) + kn[CP.SIEGE_PATIENCE]:
-		if int(od["win"]) >= kn[CP.SIEGE_ASSAULT_WIN]:
-			if int(od["win"]) < 50:
-				CP.count(CP.C_BAD_ODDS, f)
-			CRules.order_assault(st, f, r)
-		else:
-			_lift(st, f, sg)
-
-
-## Lift a siege: every besieging army of f goes back where it came from (or
-## to any friendly neighbour).
-static func _lift(st: Dictionary, f: int, sg: Dictionary) -> void:
-	var r := int(sg["r"])
-	for a in CRules.besiegers(st, r):
-		if int(a["f"]) != f or int(a["busy"]) != 0 or int(a["moved"]) != 0:
-			continue
-		var dest := -1
-		var o := CRules._siege_origin(sg, int(a["id"]))
-		if o >= 0 and CState.friendly(st, f, CState.owner(st, o)) and CState.siege_at(st, o).is_empty() \
-				and CRules.can_move(st, a, o) == "":
-			dest = o
-		if dest < 0:
-			for e in CData.adjacent(r):
-				var n := int(e[0])
-				if CState.friendly(st, f, CState.owner(st, n)) and CState.siege_at(st, n).is_empty() \
-						and CRules.can_move(st, a, n) == "":
-					dest = n
-					break
-		if dest >= 0:
-			CRules.execute_move(st, a, dest, CData.MODE_SIEGE)
-
-
-## Our city r is besieged: sally when the garrison and the armies inside
-## outnumber the besiegers by the ratio, else relieve it when the odds of
-## the free armies next to it (with the garrison and armies inside) favour
-## us.
-static func _besieged(st: Dictionary, f: int, r: int, ratio: int) -> void:
-	var bs := CRules.besiegers(st, r)
-	var inside := CRules.besieged_armies(st, r)
-	var so := CBattle.odds(st, inside, bs, r, false, 0)
-	if int(so["att"]) * 100 >= int(so["def"]) * ratio:
-		CRules.order_sally(st, f, r)
-		return
-	var rel: Array = []
-	for a in CState.armies_of(st, f):
-		if _free(st, a) and CData.link(int(a["r"]), r) >= 0 and CRules.can_move(st, a, r) == "":
-			rel.append(a)
-	if rel.is_empty():
-		return
-	var ro := CBattle.odds(st, rel + inside, bs, r, false, 0)
-	if int(ro["win"]) >= CP.of(st, f)[CP.RELIEF_WIN]:
-		for a in rel:
-			CRules.execute_move(st, a, r, CData.MODE_SIEGE)
-
-
-
 # ------------------------------------------------- free movement (v5) ---
-
-## The move step with free movement (state version 5). Plans only: the
-## moves go to `out` and run in rounds after every AI faction has planned.
-##  1. sieges: ours (join with armies that reach it this turn, assault at
-##     the ratio or when starving with a relief near, lift before a
-##     stronger relief, patience) and our besieged cities (sally, relieve);
-##  2. attacks: per target (best value per defence first) the armies that
-##     reach it this turn assault at the ratio, lay siege at half of it
-##     with support near; if the ratio needs armies a turn further away,
-##     they gather on a friendly region next to it first (concentrate);
-##  3. armies idle IDLE_TURNS turns take a target with IDLE_WIN % odds;
-##  4. one raid a turn into a rich enemy region with no field army in it;
-##  5. screens: a free army that can match a threat to one of our cities
-##     marches there and stands in the field (it intercepts);
-##  6. the rest march towards the frontier (multi-hop);
-##  7. stance: armies staying in our regions shelter inside the walls when
-##     the enemy within a turn's march is much stronger, else take the field.
-static func _move_free(st: Dictionary, f: int, out: Array) -> void:
-	var kn := CP.of(st, f)
-	var ratio := kn[CP.ATTACK_RATIO] * 100 / _aggr(st)
-	var nreg := CData.region_count()
-	var ok := _passable(st, f)
-	var rcs := {}
-	var free: Array = []
-	for a in CState.armies_of(st, f):
-		if int(a["busy"]) != 0:
-			continue
-		a["dest"] = -1
-		a["mode"] = CData.MODE_MARCH
-		if int(a["moved"]) != 0 or CRules.siege_role(st, a) == 2:
-			continue
-		rcs[int(a["id"])] = _reach(st, a, ok)
-		free.append(a)
-	var cx := _context(st, f)
-	var used := {}
-	_sieges_free(st, f, ratio, free, rcs, used, out, cx)
-	# Attack plans.
-	var targets: Array = []
-	for t in nreg:
-		var o := CState.owner(st, t)
-		if not CState.at_war(st, f, o) or not CState.battle_at(st, t).is_empty() or not CState.siege_at(st, t).is_empty():
-			continue
-		if CSea.spared(st, f, t) or _shield(st, f, t):
-			continue  # (N2) pirates leave a port they sacked lately
-		var now: Array = []
-		var soon: Array = []
-		for a in free:
-			var id := int(a["id"])
-			if used.has(id) or CRules.siege_role(st, a) != 0:
-				continue
-			var tt := int(rcs[id]["t"][t])
-			if tt == 0:
-				now.append(a)
-			elif tt == 1:
-				soon.append(a)
-		if now.is_empty() and soon.is_empty():
-			continue
-		var d := maxi(target_defence(st, f, t), 1)
-		var val := region_value(st, t, f)
-		if o >= 0 and CState.is_human(st, o):
-			val = val * kn[CP.HUMAN_VALUE_PCT] / 100
-		targets.append({"t": t, "def": d, "now": now, "soon": soon, "score": val * 1000 / d})
-	targets.sort_custom(func(x, y): return x["score"] > y["score"] or (x["score"] == y["score"] and x["t"] < y["t"]))
-	for tg in targets:
-		_attack(st, f, tg, ratio, rcs, used, out, cx)
-	# Idle armies take a fair chance.
-	for a in free:
-		var id := int(a["id"])
-		if used.has(id) or int(a.get("idle", 0)) < kn[CP.IDLE_TURNS] or CRules.siege_role(st, a) != 0 or _hold(cx, st, f, a):
-			continue
-		var best := -1
-		var best_v := 0
-		var best_win := 0
-		for tg in targets:
-			var t := int(tg["t"])
-			if int(rcs[id]["t"][t]) != 0 or not CState.siege_at(st, t).is_empty() or not CState.battle_at(st, t).is_empty():
-				continue
-			var od := CBattle.odds(st, [a], _defenders(st, t), t, true)
-			if int(od["win"]) >= kn[CP.IDLE_WIN] and region_value(st, t, f) > best_v:
-				best_v = region_value(st, t, f)
-				best = t
-				best_win = int(od["win"])
-		if best >= 0:
-			used[id] = 1
-			if best_win < 50:
-				CP.count(CP.C_BAD_ODDS, f)
-			out.append([id, best, f, CData.MODE_SIEGE, 0])
-	_raid(st, f, free, rcs, used, out, cx)
-	_screen(st, f, free, rcs, used, out, cx)
-	# The rest march towards the frontier.
-	var dist := _frontier_dist(st, f)
-	for a in free:
-		var id := int(a["id"])
-		if used.has(id) or CRules.siege_role(st, a) != 0:
-			continue
-		var r := int(a["r"])
-		if dist[r] == 0 or _hold(cx, st, f, a):
-			continue
-		var rc: Dictionary = rcs[id]
-		var best := -1
-		for n in nreg:
-			if dist[n] != 0 or int(rc["t"][n]) >= CRules.INF or not CState.siege_at(st, n).is_empty() \
-					or not CState.friendly(st, f, CState.owner(st, n)):
-				continue
-			if best < 0 or int(rc["t"][n]) < int(rc["t"][best]) \
-					or (int(rc["t"][n]) == int(rc["t"][best]) and int(rc["m"][n]) > int(rc["m"][best])):
-				best = n
-		if best >= 0:
-			used[id] = 1
-			out.append([id, best, f, CData.MODE_MARCH, 0])
-	_stances(st, f, used, cx)
-
-
-## Regions faction f may enter (1) or not (0), for _reach.
-static func _passable(st: Dictionary, f: int) -> Array[int]:
-	var ok: Array[int] = []
-	for r in CData.region_count():
-		ok.append(1 if CRules.can_enter(st, f, r) == "" else 0)
-	return ok
-
-
-## CRules.reach with the faction's passability computed once.
-static func _reach(st: Dictionary, a: Dictionary, ok: Array[int]) -> Dictionary:
-	return CRules.reach(st, a, false, ok)
-
-
-## Armies of region r's owner's side there (the defenders of its settlement).
-static func _defenders(st: Dictionary, r: int) -> Array:
-	var o := CState.owner(st, r)
-	var out: Array = []
-	if o < 0:
-		return out
-	for a in CState.armies_in(st, r):
-		if CState.friendly(st, int(a["f"]), o):
-			out.append(a)
-	return out
-
 
 static func _attack(st: Dictionary, f: int, tg: Dictionary, ratio: int, rcs: Dictionary, used: Dictionary, out: Array, cx: Dictionary) -> void:
 	var t := int(tg["t"])
@@ -1769,134 +1340,7 @@ static func _attack(st: Dictionary, f: int, tg: Dictionary, ratio: int, rcs: Dic
 			break
 
 
-## Version 5 sieges: ours and our besieged cities (see _sieges for the
-## rules; armies reach by path this turn instead of being adjacent).
-static func _sieges_free(st: Dictionary, f: int, ratio: int, free: Array, rcs: Dictionary, used: Dictionary, out: Array, cx: Dictionary) -> void:
-	for sg in (st["sieges"] as Array).duplicate():
-		var r := int(sg["r"])
-		if CState.siege_at(st, r).is_empty() or not CState.battle_at(st, r).is_empty():
-			continue
-		var o := CState.owner(st, r)
-		if int(sg["f"]) == f:
-			var bs := CRules.besiegers(st, r)
-			var join: Array = []
-			for a in free:
-				var id := int(a["id"])
-				if not used.has(id) and CRules.siege_role(st, a) == 0 and int(rcs[id]["t"][r]) == 0 and not _hold(cx, st, f, a):
-					join.append(a)
-			var od := CBattle.odds(st, bs + join, CRules.besieged_armies(st, r), r, true)
-			var relief := _relief_near(st, f, r)
-			var starving := int(sg["supply"]) <= 0
-			var storm := int(od["att"]) * 100 >= int(od["def"]) * ratio or (starving and not relief.is_empty())
-			var kn := CP.of(st, f)
-			var lift := false
-			if not storm and not relief.is_empty() and _sum(relief) > _sum(bs + join):
-				var ro := CBattle.odds(st, relief + CRules.besieged_armies(st, r), bs + join, r, false, 0)
-				lift = int(ro["win"]) >= kn[CP.LIFT_WIN]
-			if not storm and not lift and int(sg["held"]) >= CState.siege_supply(st, r) + kn[CP.SIEGE_PATIENCE]:
-				storm = int(od["win"]) >= kn[CP.SIEGE_ASSAULT_WIN]
-				lift = not storm
-				if storm and int(od["win"]) < 50:
-					CP.count(CP.C_BAD_ODDS, f)
-			if lift:
-				for a in bs:
-					if int(a["f"]) != f or int(a["busy"]) != 0 or int(a["moved"]) != 0 or not rcs.has(int(a["id"])):
-						continue
-					var back := _way_home(st, f, a, sg, rcs[int(a["id"])])
-					if back >= 0:
-						used[int(a["id"])] = 1
-						out.append([int(a["id"]), back, f, CData.MODE_MARCH, 0])
-				continue
-			for a in join:
-				used[int(a["id"])] = 1
-				out.append([int(a["id"]), r, f, CData.MODE_ASSAULT if storm else CData.MODE_SIEGE, 0])
-			for a in bs:
-				used[int(a["id"])] = 1
-			if storm and join.is_empty():
-				CRules.order_assault(st, f, r)
-		elif o == f:
-			var bs2 := CRules.besiegers(st, r)
-			var inside := CRules.besieged_armies(st, r)
-			var so := CBattle.odds(st, inside, bs2, r, false, 0)
-			if int(so["att"]) * 100 >= int(so["def"]) * ratio:
-				CRules.order_sally(st, f, r)
-				continue
-			var rel: Array = []
-			for a in free:
-				var id := int(a["id"])
-				if not used.has(id) and CRules.siege_role(st, a) == 0 and int(rcs[id]["t"][r]) == 0:
-					rel.append(a)
-			if rel.is_empty():
-				continue
-			var ro2 := CBattle.odds(st, rel + inside, bs2, r, false, 0)
-			if int(ro2["win"]) >= CP.of(st, f)[CP.RELIEF_WIN]:
-				for a in rel:
-					used[int(a["id"])] = 1
-					out.append([int(a["id"]), r, f, CData.MODE_MARCH, 0])
-
-
-## Where a besieger lifting a siege goes: where it came from if friendly,
-## else the nearest friendly region it can reach (-1 none).
-static func _way_home(st: Dictionary, f: int, a: Dictionary, sg: Dictionary, rc: Dictionary) -> int:
-	var o := CRules._siege_origin(sg, int(a["id"]))
-	if o >= 0 and CState.friendly(st, f, CState.owner(st, o)) and CState.siege_at(st, o).is_empty() \
-			and int(rc["t"][o]) < CRules.INF:
-		return o
-	var best := -1
-	for n in CData.region_count():
-		if not CState.friendly(st, f, CState.owner(st, n)) or not CState.siege_at(st, n).is_empty() or int(rc["t"][n]) >= CRules.INF:
-			continue
-		if best < 0 or int(rc["t"][n]) < int(rc["t"][best]) or (int(rc["t"][n]) == int(rc["t"][best]) and int(rc["m"][n]) > int(rc["m"][best])):
-			best = n
-	return best
-
-
-## What faction f's planning reads many times, computed once: per region
-## "thr" the strength of the enemy (at war) armies that can reach it this
-## turn, roughly (within their points' worth of land routes, or across one
-## sea lane), "foe" 1 if an enemy army stands there in the field, "here" 1
-## if any enemy army stands there; "str" strength per army id (ours and
-## enemies), "hold" _must_hold per army id (filled on demand).
-static func _context(st: Dictionary, f: int) -> Dictionary:
-	var n := CData.region_count()
-	var thr: Array[int] = []
-	var foe: Array[int] = []
-	var here: Array[int] = []
-	thr.resize(n)
-	foe.resize(n)
-	here.resize(n)
-	thr.fill(0)
-	foe.fill(0)
-	here.fill(0)
-	var sm := {}
-	for a in st["armies"]:
-		var s := CState.strength(a)
-		sm[int(a["id"])] = s
-		if int(a["busy"]) != 0 or not CState.at_war(st, f, int(a["f"])):
-			continue
-		var ar := int(a["r"])
-		here[ar] = 1
-		if CState.stance(a) == CData.STANCE_FIELD:
-			foe[ar] = 1
-		for r in _near(ar, CState.max_mp(a) / CData.COST_OPEN):
-			thr[r] += s
-	return {"thr": thr, "foe": foe, "here": here, "str": sm, "hold": {}}
-
-
 static var _near_memo := {}
-
-
-## Regions within `hops` land routes of r, or across one sea lane (r too).
-static func _near(r: int, hops: int) -> Array[int]:
-	var key := r * 16 + hops
-	if _near_memo.has(key):
-		return _near_memo[key]
-	var out: Array[int] = []
-	for x in CData.region_count():
-		if x == r or CRules.land_hops(r, x) <= hops or CData.link(r, x) >= 0:
-			out.append(x)
-	_near_memo[key] = out
-	return out
 
 
 static func _str(cx: Dictionary, a: Dictionary) -> int:
@@ -1954,104 +1398,6 @@ static func _mistake(st: Dictionary, f: int, kn: PackedInt32Array, m: int) -> bo
 	return true
 
 
-## One raid a turn: a free army marches into a rich enemy region it reaches
-## this turn with no enemy field army there and none near that outmatches it.
-static func _raid(st: Dictionary, f: int, free: Array, rcs: Dictionary, used: Dictionary, out: Array, cx: Dictionary) -> void:
-	var best_a: Dictionary = {}
-	var best_t := -1
-	var best_v := 0
-	var raid_w := CP.of(st, f)[CP.RAID_WEALTH]
-	for a in free:
-		var id := int(a["id"])
-		if used.has(id) or CRules.siege_role(st, a) != 0 or _hold(cx, st, f, a):
-			continue
-		var rc: Dictionary = rcs[id]
-		for t in CData.region_count():
-			if int(rc["t"][t]) != 0:
-				continue
-			var o := CState.owner(st, t)
-			if o < 0 or not CState.at_war(st, f, o) or int(CData.REGIONS[t]["wealth"]) < raid_w:
-				continue
-			if not CState.siege_at(st, t).is_empty() or not CState.battle_at(st, t).is_empty() or CRules.raider(st, t) >= 0 or _shield(st, f, t):
-				continue
-			if int(cx["foe"][t]) != 0 or int(cx["thr"][t]) > _str(cx, a):
-				continue
-			var v := CRules.region_income(st, t)
-			if v > best_v:
-				best_v = v
-				best_t = t
-				best_a = a
-	if best_t >= 0:
-		used[int(best_a["id"])] = 1
-		out.append([int(best_a["id"]), best_t, f, CData.MODE_MARCH, 0])
-
-
-## Screens: a threatened city of ours without a field army gets the nearest
-## free army that can match the threat (it stands there in the field).
-static func _screen(st: Dictionary, f: int, free: Array, rcs: Dictionary, used: Dictionary, out: Array, cx: Dictionary) -> void:
-	var screen_pct := CP.of(st, f)[CP.SCREEN_PCT]
-	for r in CState.regions_of(st, f):
-		if not CState.siege_at(st, r).is_empty() or not CState.battle_at(st, r).is_empty():
-			continue
-		var thr := int(cx["thr"][r])
-		if thr == 0:
-			continue
-		var guarded := false
-		for a in CState.armies_in(st, r):
-			if int(a["f"]) == f and CState.stance(a) == CData.STANCE_FIELD:
-				guarded = true
-		if guarded:
-			continue
-		var best: Dictionary = {}
-		for a in free:
-			var id := int(a["id"])
-			if used.has(id) or CRules.siege_role(st, a) != 0 or int(a["r"]) == r or int(rcs[id]["t"][r]) != 0:
-				continue
-			if _str(cx, a) * 100 < thr * screen_pct or _hold(cx, st, f, a):
-				continue
-			if best.is_empty() or _str(cx, a) > _str(cx, best):
-				best = a
-		if not best.is_empty():
-			used[int(best["id"])] = 1
-			out.append([int(best["id"]), r, f, CData.MODE_MARCH, 0])
-		elif CState.armies_in(st, r).is_empty():
-			CP.count(CP.C_EMPTY_CITY, f)
-
-
-## Stances of the armies that stay in our regions: inside the walls when the
-## enemy within a turn's march is much stronger than our armies there, in
-## the field otherwise (never riding out into a battle it would lose).
-static func _stances(st: Dictionary, f: int, used: Dictionary, cx: Dictionary) -> void:
-	var kn := CP.of(st, f)
-	for r in CState.regions_of(st, f):
-		if not CState.siege_at(st, r).is_empty() or not CState.battle_at(st, r).is_empty():
-			continue
-		var here: Array = []
-		for a in CState.armies_in(st, r):
-			if int(a["f"]) == f and int(a["busy"]) == 0 and not used.has(int(a["id"])):
-				here.append(a)
-		if here.is_empty():
-			continue
-		var thr := int(cx["thr"][r])
-		var want := CData.STANCE_FIELD
-		if thr > 0 and _sum(here) * 100 < thr * kn[CP.SHELTER_PCT]:
-			want = CData.STANCE_GARRISON
-		if want == CData.STANCE_FIELD and int(cx["here"][r]) != 0:
-			var od := CBattle.odds(st, here, _foes_in(st, f, r), r, false, -1)
-			if int(od["win"]) < kn[CP.RELIEF_WIN]:
-				want = CData.STANCE_GARRISON
-		for a in here:
-			if CState.stance(a) != want:
-				CRules.apply_order(st, f, {"t": "stance", "a": int(a["id"]), "s": want})
-
-
-static func _foes_in(st: Dictionary, f: int, r: int) -> Array:
-	var out: Array = []
-	for a in CState.armies_in(st, r):
-		if int(a["busy"]) == 0 and CState.at_war(st, f, int(a["f"])):
-			out.append(a)
-	return out
-
 ## An army stays to defend its region if the threat there exceeds the
 ## defence without it (and the region is ours).
 static func _must_hold(st: Dictionary, f: int, a: Dictionary) -> bool:
@@ -2107,7 +1453,7 @@ static func why(st: Dictionary, from: int, to: int, what: String, vs: int = -1) 
 			return "they expect to win (the war is %d of %d turns old)" % [since, kn[CP.PEACE_ACCEPT_LONG]]
 		"trade":
 			var tsc := sc + (kn[CP.AMB_TREATY] if kin_t else 0) + (kn[CP.LANE_TREATY_TRUST] if lane_t else 0)
-			if CDip.on(st) and tsc < CDip.FLOOR_TRADE:
+			if tsc < CDip.FLOOR_TRADE:
 				return "they do not trust you (%d, %d needed)" % [tsc, CDip.FLOOR_TRADE]
 			var since2 := CState.dip_since(st, from, to)
 			if since2 < kn[CP.TRADE_ACCEPT_TURNS]:
@@ -2164,8 +1510,6 @@ static func threatened(st: Dictionary, f: int, kn: PackedInt32Array) -> bool:
 ## f (the bloc a defensive call to arms would bring). Older formats: g's own.
 static func bloc_strength(st: Dictionary, f: int, g: int) -> int:
 	var s := faction_strength(st, g)
-	if not CDip.on(st):
-		return s
 	for h in CDip.allies(st, g):
 		if h != f and not CState.at_war(st, h, f) and not CDip.allied(st, h, f):
 			s += faction_strength(st, h)
@@ -2187,36 +1531,21 @@ static func _common_enemy(st: Dictionary, a: int, b: int) -> bool:
 ## team, with no war between either team, when the proposer's team is at
 ## most TEAM_ACCEPT_PCT % of our strength or we are losing a war (a region
 ## lost in the last 5 turns).
-static func _why_team(st: Dictionary, from: int, to: int, kn: PackedInt32Array) -> String:
+static func _why_team(st: Dictionary, from: int, to: int, _kn: PackedInt32Array) -> String:
 	var tf := CState.team(st, from)
 	if tf == CState.team(st, to):
 		return "already on one team"
-	if CDip.on(st):
-		for p in CState.team_members(st, tf):
-			for q in CState.team_members(st, CState.team(st, to)):
-				if CState.alive(st, p) and CState.alive(st, q) and CState.at_war(st, p, q):
-					return "their teams are at war"
-		if not CDip.allied(st, from, to):
-			return "make an alliance first"
-		if CDip.regard(st, to, from) < CDip.FLOOR_TEAM:
-			return "their regard is %d of %d" % [CDip.regard(st, to, from), CDip.FLOOR_TEAM]
-		if CDip.fought(st, to, from) < 1:
-			return "you have never fought side by side"
-		return ""
-	var theirs := 0
 	for p in CState.team_members(st, tf):
-		if not CState.alive(st, p):
-			continue
-		theirs += faction_strength(st, p)
 		for q in CState.team_members(st, CState.team(st, to)):
-			if CState.alive(st, q) and CState.dip(st, p, q) == CState.WAR:
+			if CState.alive(st, p) and CState.alive(st, q) and CState.at_war(st, p, q):
 				return "their teams are at war"
-		var since := CState.dip_since(st, p, to)
-		if since < kn[CP.TEAM_ACCEPT_TURNS]:
-			return "at peace with your team only %d of %d turns" % [since, kn[CP.TEAM_ACCEPT_TURNS]]
-	if faction_strength(st, to) * kn[CP.TEAM_ACCEPT_PCT] >= theirs * 100 or _losing_war(st, to):
-		return ""
-	return "your team is too strong to join"
+	if not CDip.allied(st, from, to):
+		return "make an alliance first"
+	if CDip.regard(st, to, from) < CDip.FLOOR_TEAM:
+		return "their regard is %d of %d" % [CDip.regard(st, to, from), CDip.FLOOR_TEAM]
+	if CDip.fought(st, to, from) < 1:
+		return "you have never fought side by side"
+	return ""
 
 
 ## At war and a region lost in the last 5 turns.
@@ -2243,7 +1572,7 @@ static func diplomacy(st: Dictionary, f: int) -> void:
 		CP.count(CP.C_TWO_FRONTS, f)
 	# (Format 10, docs/AI.md 43) stretched: two wars, or a region lost in
 	# the last 5 turns; the war we win least asks peace sooner.
-	var stretch := CDip.on(st) and kn[CP.STRETCH_PEACE_PCT] > 0
+	var stretch := kn[CP.STRETCH_PEACE_PCT] > 0
 	var least := _least_winning(st, f, my_wars) if stretch and (my_wars.size() >= 2 or _losing_war(st, f)) else -1
 	# Peace when losing a long war.
 	for g in my_wars:
@@ -2258,7 +1587,7 @@ static func diplomacy(st: Dictionary, f: int) -> void:
 				and not (kn[CP.SIEGE_PEACE] != 0 and besieging(st, f, g))  # (docs/AI.md 89)
 		if mine * 100 < theirs * kn[CP.PEACE_ASK_PCT] or long_war:
 			_propose(st, f, g, "peace")
-	if kn[CP.SK_ONE_FRONT] != 0 and my_wars.size() >= 2 and CState.grid_on(st):
+	if kn[CP.SK_ONE_FRONT] != 0 and my_wars.size() >= 2:
 		# Skilled (4.3): one front at a time: peace with every enemy but the
 		# one we press hardest (the most of its regions our armies reach
 		# next turn; ties: the weakest).
@@ -2271,7 +1600,7 @@ static func diplomacy(st: Dictionary, f: int) -> void:
 					and CState.rand(st, 100) < kn[CP.TEAM_PROPOSE]:
 				_propose(st, f, g, "team")
 	_trade_asks(st, f, kn)
-	if CDip.on(st) and kn[CP.ALLY_PROPOSE] > 0:
+	if kn[CP.ALLY_PROPOSE] > 0:
 		_seek_ally(st, f, kn)
 	if st.has("fleets"):
 		# N2: a nation at war offers pirates a letter of marque.
@@ -2283,8 +1612,7 @@ static func diplomacy(st: Dictionary, f: int) -> void:
 		return
 	if kn[CP.MK_BASE + CP.M_UNWISE_WAR] > 0 and _unwise_war(st, f, kn, mine):
 		return
-	var dip10 := CDip.on(st)
-	if dip10 and kn[CP.WAR_ONE_AT_A_TIME] != 0:
+	if kn[CP.WAR_ONE_AT_A_TIME] != 0:
 		# (docs/AI.md 43) one war at a time unless every war is winning.
 		for g in my_wars:
 			if not _winning(st, f, g, kn, mine):
@@ -2316,7 +1644,7 @@ static func diplomacy(st: Dictionary, f: int) -> void:
 		# Weaker neighbours, or ones already fighting someone else.
 		var busy := not wars(st, g).is_empty()
 		var need := kn[CP.WAR_RATIO_BUSY] if busy else kn[CP.WAR_RATIO]
-		if dip10 and CState.dip(st, f, g) == CState.TRADE:
+		if CState.dip(st, f, g) == CState.TRADE:
 			# (docs/AI.md 43) a treaty break costs repute: a better case.
 			if kn[CP.WAR_PARTNER_SOLO] != 0 and not my_wars.is_empty():
 				continue
@@ -2344,12 +1672,12 @@ static func diplomacy(st: Dictionary, f: int) -> void:
 		var big := kn[CP.BIG_REALM]
 		if owned > big:
 			chance = chance * big / owned
-		if kn[CP.SK_WAR_BORDER_PCT] > 0 and CState.grid_on(st):
+		if kn[CP.SK_WAR_BORDER_PCT] > 0:
 			# Skilled (4.8): war when their armies are away from our border,
 			# hardly ever when they stand on it.
 			chance = chance * (kn[CP.SK_WAR_WEAK_PCT] if _border_weak(st, f, g, kn) else kn[CP.SK_WAR_GUARDED_PCT]) / 100
 		if CState.rand(st, 100) < chance:
-			if dip10 and kn[CP.WAR_COVER_PCT] > 0 and CState.grid_on(st) and not war_covered(st, f, g, kn):
+			if kn[CP.WAR_COVER_PCT] > 0 and not war_covered(st, f, g, kn):
 				CP.count(CP.C_WAR_UNCOVERED, f)
 				continue  # (docs/AI.md 43) a region of ours open to g: no war on g this turn
 			CRules.declare_war(st, f, g)
@@ -2450,7 +1778,7 @@ static func _trade_asks(st: Dictionary, f: int, kn: PackedInt32Array, skip: int 
 			_propose(st, f, g, "trade")
 	if kn[CP.AMB_TREATY] > 0 and CData.ambition_treaty(f) == "kin":
 		_kin_treaty(st, f, skip)
-	if kn[CP.LANE_TREATY_MIN] > 0 and CLanes.by_agreement(st) and CState.grid_on(st) and not CData.SEA_LANES.is_empty():
+	if kn[CP.LANE_TREATY_MIN] > 0 and CLanes.by_agreement(st) and not CData.SEA_LANES.is_empty():
 		_lane_treaties(st, f, kn, skip)
 
 

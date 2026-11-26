@@ -9,35 +9,27 @@ extends SceneTree
 ## merge / split / disband, battle scenario and outcome mapping, armies
 ## joining a battle started this turn (no side cap: past 24 field units the
 ## rest are reinforcements, their outcome rows; defenders), conquest
-## and retreat, elimination, victory. Format 2 (city seeds): a saved format 1
-## campaign migrates on load, an unmigrated (online) one plays the same;
-## settlement battles on the city's own map, sim side and winner mapping
-## for an attacking and a defending human, run to a decision. Format 4
-## (sieges): start, join, lift, supplies and starvation, surrender, the
-## besieged region's economy, assault / sally / relief battles and their
-## outcomes, the odds against the formula, co-op assaults, migration.
-## Format 5 (free movement): path costs and Dijkstra ties, movement points
-## by composition, the sea lane rule, rounds (armies meeting half-way),
-## interception by field armies only (garrison stance and allies never
-## block), raiding income, a siege start fought in the field first, support
-## by range over land with its map edge, retreat along the path, multi-turn
-## marches and cancel, migration 4 -> 5 and from format 1, determinism, a
-## format 4 state ignoring the new orders. Format 6 (the continuous
-## overworld): the nav grid (every region has cells, settlements on their
+## and retreat, elimination, victory; builder data (the owner's style of a
+## building, the city dict); settlement battles on the city's own map, sim side
+## and winner mapping for an attacking and a defending human, run to a decision.
+## The game knows campaign format 10 only (2026-11-26: formats 1-9 were removed, a state below
+## MIN_VERSION is refused by CState.from_json), so every test plays a format 10 campaign: sieges (start,
+## join, lift, supplies and starvation, surrender, the besieged region's economy, assault / sally / relief
+## battles and their outcomes, the odds against the formula, co-op assaults).
+## The continuous overworld (the grid): the nav grid (every region has cells, settlements on their
 ## region, each landmass connected, routes joined, ports on the coast),
 ## path search (deterministic, around enemy zones of control, into the
 ## target's), points and partial marches across turns, contact in rounds
 ## (converging and head-on: the lower id moves first and attacks), sieges
 ## by moving onto a city (and storming on arrival), sally and relief by
 ## moving onto a besieger, support by radius with the bearing, stances
-## (forced march, fortify, raiding) and the raiders' income, migration
-## 5 -> 6 and from the format 1 file, the step log, determinism; roads,
+## (forced march, fortify, raiding) and the raiders' income, the step log, determinism; roads,
 ## rivers and hills (river steps blocked, fords and bridges, road and hill
 ## costs, the battle's "river" key and hill ground); merging
 ## by marching onto an army (same turn, following it across turns, the cap,
 ## the army gone), the exchange order both ways (an army emptied is gone),
 ## the arrange order (a permutation of the army's units: validation, JSON
-## numbers, the preview, a split after it, determinism, format 5 too),
+## numbers, the preview, a split after it, determinism),
 ## gifts to an allied human (taking refused, the event), recruiting into
 ## an army and raising a new one (slots shared, the cap, wrong / allied
 ## region and besieged refused, mustering refuses the march and keeps the
@@ -143,25 +135,16 @@ func _init() -> void:
 	_armies()
 	_battles()
 	_joining()
-	_format()
-	_format3()
+	_builders()
 	_settlement_battle()
 	_sieges()
 	_siege_economy()
 	_siege_battles()
 	_odds()
 	_coop_siege()
-	_paths()
-	_rounds()
-	_interception()
-	_raiding()
-	_siege_start_field()
-	_support_range()
-	_persist()
-	_format5()
 	_end_conditions()
 	_chronicle()
-	# Format 6: the continuous overworld.
+	# The continuous overworld (the grid).
 	_grid()
 	_grid_paths()
 	_grid_turns()
@@ -173,7 +156,6 @@ func _init() -> void:
 	_grid_support()
 	_grid_stances()
 	_grid_raiding()
-	_grid_migration()
 	_grid_steps()
 	_grid_determinism()
 	_grid_terrain()
@@ -255,43 +237,35 @@ func _f(key: String) -> int:
 	return CData.faction_index(key)
 
 
-## A new campaign as format 5 (region hops): the tests below up to
-## _format5 check the rules of formats 1-5, which online campaigns of those
-## formats still play. Format 6 (the continuous overworld): _new6 and the
-## tests from _grid on.
+## A new campaign (format 10, the only format the game knows; the grid, sieges, free movement and fog are all on).
 func _new(humans: Array = []) -> Dictionary:
-	return CState.as_format(CState.new_campaign("test", 4242, humans), 5)
+	return CState.new_campaign("test", 4242, humans)
 
 
 func _new6(humans: Array = [], sd: int = 4242) -> Dictionary:
 	return CState.new_campaign("test", sd, humans)
 
 
-## A copy of st as an older format would have it (format v: no free
-## movement below 5, no sieges below 4, no builder data below 3).
-func _downgrade(st: Dictionary, v: int) -> Dictionary:
-	var c := CState.copy(st)
-	if v < 5:
-		for a in c["armies"]:
-			for k in ["mp", "dest", "mode", "stance", "idle"]:
-				(a as Dictionary).erase(k)
-		for b in c["battles"]:
-			(b as Dictionary).erase("edge")
-	if v < 4:
-		c.erase("sieges")
-	if v < 3:
-		for rs in c["regions"]:
-			(rs as Dictionary).erase("built")
-	c["version"] = v
-	return c
-
-
-## The owner's armies in region r withdraw inside the walls (version 5: so
+## The owner's armies in region r withdraw inside the walls (so
 ## an attack on r is a settlement battle, not a field battle first).
 func _inside(st: Dictionary, r: int) -> void:
 	for a in CState.armies_in(st, r):
 		if CState.friendly(st, int(a["f"]), CState.owner(st, r)):
-			a["stance"] = CData.STANCE_GARRISON
+			CState.place(a, CGrid.site(r))
+
+
+## A passable cell of region r, d cells from its settlement (a march of one turn onto the settlement).
+func _far(r: int, d: int = 4) -> int:
+	var site := CGrid.site(r)
+	for c in CGrid.disc(site, d):
+		if CGrid.region(c) == r and CGrid.cheb(c, site) == d and CGrid.passable(c):
+			return c
+	return CState.ring_cell(r, 0)
+
+
+## Army a stands d cells from the settlement of region r.
+func _stage(a: Dictionary, r: int, d: int = 4) -> void:
+	CState.place(a, _far(r, d))
 
 
 func _data() -> void:
@@ -347,14 +321,15 @@ func _round_trip() -> void:
 func _play(st: Dictionary, turns: int, mid_save: int) -> Dictionary:
 	for t in turns:
 		if t == mid_save:
-			st = CState.from_json(CState.to_json(st), int(st["version"]))
+			st = CState.from_json(CState.to_json(st))
 		var subs: Array = []
 		for h in st["humans"]:
 			var orders: Array = []
 			for a in CState.armies_of(st, int(h)):
-				var tg := CRules.move_targets(st, a)
+				var tg := CRules.reach6(st, a)
 				if not tg.is_empty():
-					orders.append({"t": "move", "army": int(a["id"]), "to": tg[(t + int(a["id"])) % tg.size()]})
+					var c: int = tg[(t + int(a["id"])) % tg.size()]
+					orders.append({"t": "move", "army": int(a["id"]), "x": CGrid.cx(c), "y": CGrid.cy(c)})
 			subs.append(CTurn.submission(st, int(h), orders))
 		st = CTurn.resolve_turn(st, subs)
 		while str(st["phase"]) == "battles":
@@ -379,19 +354,22 @@ func _movement() -> void:
 	var a: Dictionary = CState.armies_of(st, rome)[0]  # in Latium
 	_check(int(a["r"]) == _r("latium"), "Rome's first army starts in Latium")
 	_check(CRules.can_move(st, a, _r("etruria")) == "", "move to an adjacent own region")
-	_check(CRules.can_move(_downgrade(st, 4), a, _r("apulia")) != "", "format 4: no move to a non-adjacent region")
-	_check(CRules.can_move(st, a, _r("apulia")) == "", "format 5: a march to a region two away")
+	_check(CRules.can_move(st, a, _r("apulia")) == "", "a march to a region two away")
 	_check(CRules.can_move(st, a, _r("sardinia")) != "", "Sardinia (Carthage, at peace) is blocked: " + CRules.can_move(st, a, _r("sardinia")))
 	_check(CData.link(_r("latium"), _r("sardinia")) == 1, "Latium-Sardinia is a sea lane")
 	var pv := CTurn.preview(st, rome, [{"t": "war", "to": _f("carthage")}, {"t": "move", "army": int(a["id"]), "to": _r("sardinia")}])
 	_check((pv["errors"] as Array).is_empty() and (pv["moves"] as Array).size() == 1, "declaring war opens the sea lane to Sardinia")
-	var st2 := CTurn.resolve_turn(st, [CTurn.submission(st, rome, [{"t": "war", "to": _f("carthage")},
-		{"t": "move", "army": int(a["id"]), "to": _r("sardinia"), "mode": CData.MODE_ASSAULT}])])
-	var b := CState.battle_at(st2, _r("sardinia"))
-	_check(not b.is_empty() and (b["att"] as Array).has(int(a["id"])) and str(st2["phase"]) == "battles",
-		"crossing the sea lane into Sardinia makes a pending battle")
-	var a2 := CState.army(st2, int(a["id"]))
-	_check(CRules.can_move(st2, a2, _r("corsica")) != "", "an army in a pending battle cannot move")
+	# An army that stormed a walled town stands in a pending battle: it cannot move, the turn does not resolve.
+	var sb := CState.copy(st)
+	_inside(sb, _r("apulia"))
+	var ab: Dictionary = CState.armies_of(sb, rome)[1]
+	_stage(ab, _r("apulia"))
+	var st2 := CTurn.resolve_turn(sb, [CTurn.submission(sb, rome, [{"t": "move", "army": int(ab["id"]), "to": _r("apulia"), "mode": CData.MODE_ASSAULT}])])
+	var b := CState.battle_at(st2, _r("apulia"))
+	_check(not b.is_empty() and (b["att"] as Array).has(int(ab["id"])) and str(st2["phase"]) == "battles",
+		"storming Apulia makes a pending battle")
+	var a2 := CState.army(st2, int(ab["id"]))
+	_check(CRules.can_move(st2, a2, _r("etruria")) != "", "an army in a pending battle cannot move")
 	var o2 := CTurn.resolve_turn(st2, [])
 	_check(int(o2["turn"]) == int(st2["turn"]), "resolve_turn refuses while battles are pending")
 
@@ -562,7 +540,7 @@ func _armies() -> void:
 	while CState.unit_count(big) < CData.ARMY_MAX:
 		(big["units"] as Array).append({"t": "heavy", "n": 100})
 	var other: Dictionary = CState.armies_of(st, rome)[1]
-	other["r"] = int(big["r"])
+	CState.place(other, CState.cell(big))
 	_check(CRules.apply_order(st, rome, {"t": "merge", "army": int(other["id"]), "into": int(big["id"])}) != "", "no merge past 12 units")
 
 
@@ -571,6 +549,7 @@ func _battles() -> void:
 	var rome := _f("rome")
 	_inside(st, _r("apulia"))
 	var a: Dictionary = CState.armies_of(st, rome)[1]  # Samnium
+	_stage(a, _r("apulia"))
 	var st2 := CTurn.resolve_turn(st, [CTurn.submission(st, rome, [{"t": "move", "army": int(a["id"]), "to": _r("apulia"), "mode": CData.MODE_ASSAULT}])])
 	var b := CState.battle_at(st2, _r("apulia"))
 	_check(not b.is_empty(), "attacking Apulia (Epirus) makes a pending battle")
@@ -593,7 +572,7 @@ func _battles() -> void:
 	_check(str(built2) == str(built), "the scenario is a pure function of the state")
 	# The weather (2026-11-09, campaign/cweather.gd): decided by the rules when the battle is made, the same on a second
 	# resolve of the same submissions, in the fought battle's scenario; a battle without the key is a clear day; the
-	# legacy formats (version < 10) make none.
+	# (older saves: none).
 	var st2b := CTurn.resolve_turn(st, [CTurn.submission(st, rome, [{"t": "move", "army": int(a["id"]), "to": _r("apulia"), "mode": CData.MODE_ASSAULT}])])
 	var bw := CState.battle_at(st2b, _r("apulia"))
 	var wx := str(b.get("weather", ""))
@@ -626,10 +605,6 @@ func _battles() -> void:
 	old_b.erase("weather")
 	var built_old := CBattle.build(st2, old_b, rome)
 	_check(not (built_old["scenario"] as Dictionary).has("weather") and CWeather.of(old_b) == "", "a battle from an older save (no weather key) is fought on a clear day")
-	var st8 := CState.as_format(_new([_f("rome")]), 8)
-	var b8 := {}
-	CWeather.set_on(st8, b8)
-	_check(not b8.has("weather"), "the legacy formats (version 8) give a battle no weather")
 	# Fake result: attackers win, defenders all killed.
 	var res := sim.result()
 	res["winner"] = 0
@@ -664,6 +639,7 @@ func _joining() -> void:
 	var st := _new([_f("rome")])
 	var rome := _f("rome")
 	var a: Dictionary = CState.armies_of(st, rome)[1]  # Samnium
+	_stage(a, _r("apulia"))
 	var nid := CRules.new_army_id(st, rome)
 	var sub := CTurn.submission(st, rome, [{"t": "split", "army": int(a["id"]), "units": [0], "new": nid},
 		{"t": "move", "army": int(a["id"]), "to": _r("apulia"), "mode": CData.MODE_ASSAULT}, {"t": "move", "army": nid, "to": _r("apulia"), "mode": CData.MODE_ASSAULT}])
@@ -678,22 +654,14 @@ func _joining() -> void:
 		"the joining army arrives like the army that started the battle")
 	var st2b := CTurn.resolve_turn(st, [sub])
 	_check(CState.state_hash(st2) == CState.state_hash(st2b), "joining is deterministic")
-	# A battle pending from an earlier turn still blocks.
-	var x := {"id": CRules.new_army_id(st2, rome), "f": rome, "r": _r("samnium"), "units": [{"t": "heavy", "n": 100}],
-		"from": _r("samnium"), "moved": 0, "busy": 0}
-	CRules._insert_army(st2, x)
-	_check(CRules.execute_move(st2, CState.army(st2, int(x["id"])), _r("apulia")) == "battle pending there",
-		"a battle from an earlier turn still blocks the move")
 	# No side cap (2026-10-13): three armies of 12 units join one battle; past
 	# 24 field units the third army's 12 wait as reinforcements.
 	var s3 := _new([_f("rome")])
 	var a1: Dictionary = CState.armies_of(s3, rome)[0]
 	var a2: Dictionary = CState.armies_of(s3, rome)[1]
-	a1["r"] = _r("samnium")
-	var a3id := CRules.new_army_id(s3, rome)
-	s3["factions"][rome]["next_army"] = int(s3["factions"][rome]["next_army"]) + 1
-	CRules._insert_army(s3, {"id": a3id, "f": rome, "r": _r("samnium"), "units": [{"t": "heavy", "n": 100}],
-		"from": _r("samnium"), "moved": 0, "busy": 0})
+	_stage(a1, _r("apulia"))
+	_stage(a2, _r("apulia"))
+	var a3id := int(_put(s3, rome, _far(_r("apulia"), 4), ["heavy"])["id"])
 	for arm in [a1, a2, CState.army(s3, a3id)]:
 		(arm["units"] as Array).resize(0)
 		while CState.unit_count(arm) < 12:
@@ -759,78 +727,18 @@ func _joining() -> void:
 			if k != int(m0["unit"]) and int(a3x["units"][k]["n"]) == 80:
 				whole += 1
 	_check(whole == 11, "after the battle the reserves that never arrived are unhurt (%d of 11)" % whole)
-	# Defending: an army moving into its own region attacked this turn joins the defenders.
-	var s5 := _new([_f("rome")])
-	var ep := _f("epirus")
-	var e5 := {"id": CRules.new_army_id(s5, ep), "f": ep, "r": _r("apulia"), "units": [{"t": "heavy", "n": 100}],
-		"from": _r("apulia"), "moved": 0, "busy": 0}
-	CRules._insert_army(s5, e5)
-	var e5a := CState.army(s5, int(e5["id"]))
-	_check(CRules.execute_move(s5, e5a, _r("samnium")) == "", "Epirus attacks Samnium")
-	var d: Dictionary = CState.armies_of(s5, rome)[0]  # Latium
-	_check(CRules.execute_move(s5, d, _r("samnium")) == "", "Rome's army marches to Samnium")
-	var b5 := CState.battle_at(s5, _r("samnium"))
-	_check(not b5.is_empty() and (b5["def"] as Array).has(int(d["id"])) and (b5["def"] as Array).has(int(a["id"]))
-		and int(d["busy"]) == 1, "an army entering its own region attacked this turn joins the defenders")
 
 
-## Format 2: city seeds, migration of a format 1 save, unmigrated play.
-func _format() -> void:
-	var nst := _new([0])
-	var seeds_ok := int(nst["version"]) == 5 and int(_new6()["version"]) == CState.VERSION
-	for r in 36:
-		if int(nst["regions"][r].get("city_seed", -1)) != CState.default_city_seed(r):
-			seeds_ok = false
-	_check(seeds_ok, "a new campaign (as format 5) has a city seed per settlement")
-	var distinct := {}
-	for r in 36:
-		distinct[CState.default_city_seed(r)] = true
-	_check(distinct.size() == 36, "the 36 city seeds differ")
-	var text := FileAccess.get_file_as_string("res://tests/data/campaign_v1.json")
-	_check(text.length() > 100, "the format 1 campaign file is there")
-	var raw: Dictionary = CState.normalise(JSON.parse_string(text))
-	_check(int(raw["version"]) == 1 and not (raw["regions"][0] as Dictionary).has("city_seed"), "it is a real format 1 state")
-	var mig := CState.from_json(text, 5)
-	var ok := not mig.is_empty() and int(mig["version"]) == 5
-	for r in 36:
-		if mig.is_empty() or int(mig["regions"][r].get("city_seed", -1)) != CState.default_city_seed(r):
-			ok = false
-	_check(ok, "from_json migrates format 1 -> 5: every settlement gets its city seed")
-	var sv := Saves.parse(JSON.stringify({"state": raw.duplicate(true), "session": {}}))
-	_check(not sv.is_empty() and int(sv["state"]["version"]) == CState.VERSION and int(sv["state"]["regions"][5]["city_seed"]) == CState.default_city_seed(5),
-		"Saves.parse migrates a saved format 1 campaign")
-	var same := true
-	for r in 36:
-		if CState.city_seed(raw, r) != CState.city_seed(mig, r):
-			same = false
-	_check(same, "city_seed() of an unmigrated format 1 state (online) equals the migrated value")
-	var r1 := CTurn.resolve_turn(raw.duplicate(true), [])
-	var r2 := CTurn.resolve_turn(raw.duplicate(true), [])
-	_check(int(r1["version"]) == 1 and not (r1["regions"][0] as Dictionary).has("city_seed")
-		and not (r1["regions"][0] as Dictionary).has("built") and CState.state_hash(r1) == CState.state_hash(r2), "an unmigrated format 1 state resolves as format 1, deterministically (%s)" % CState.hash_text(r1))
-	# Migrated only to format 3 (no sieges: what the previous build made of
-	# it), it plays the same turn as the unmigrated one.
-	var mig3 := _downgrade(mig, 3)
-	var r3 := CTurn.resolve_turn(mig3, [])
-	var eq := true
-	for k in ["turn", "factions", "armies", "dip", "battles", "rng"]:
-		if str(r1[k]) != str(r3[k]):
-			eq = false
-	_check(eq, "the format 3 copy plays the same turn as the unmigrated one")
-	_check(int(sv["state"]["version"]) == CState.VERSION and (sv["state"]["sieges"] as Array).is_empty(), "the full migration reaches format %d with no sieges" % CState.VERSION)
-	_check(CState.from_json(JSON.stringify({"format": CState.FORMAT, "version": CState.VERSION + 1})).is_empty(),
-		"a newer format is refused")
 
-
-## Format 3: builder data (who built what), migration of a format 2 state,
-## an unmigrated format 2 state playing like its migrated copy.
-func _format3() -> void:
+## Builder data (who built what): an empty list per settlement at the start, a building completed and a settlement
+## grown under a new owner are in the owner's style, the city dict follows; cultures and ports.
+func _builders() -> void:
 	var nst := _new([_f("rome")])
-	var ok := int(nst["version"]) >= 3
+	var ok := true
 	for r in 36:
 		if not (nst["regions"][r] as Dictionary).has("built") or not (nst["regions"][r]["built"] as Array).is_empty():
 			ok = false
-	_check(ok, "a new campaign is format 3+ with an empty builder list per settlement")
+	_check(ok, "a new campaign has an empty builder list per settlement")
 	var cul_ok := true
 	for r in 36:
 		if int(CData.REGIONS[r].get("culture", -1)) < 0 or int(CData.REGIONS[r]["culture"]) > 3:
@@ -843,22 +751,9 @@ func _format3() -> void:
 		"every region and faction has a culture")
 	_check(CData.is_port(_r("zeugitana")) and CData.is_port(_r("massalia")) and not CData.is_port(_r("attica"))
 		and not CData.is_port(_r("arverni")), "ports are the regions on sea lanes")
-	# A format 2 state (format 3 minus the builder lists).
-	var v2 := CState.copy(nst)
-	v2["version"] = 2
-	for r in 36:
-		(v2["regions"][r] as Dictionary).erase("built")
-	var mig := CState.from_json(CState.to_json(v2), 5)
-	var mok := not mig.is_empty() and int(mig["version"]) == 5
-	for r in 36:
-		if mig.is_empty() or not (mig["regions"][r] as Dictionary).has("built"):
-			mok = false
-	_check(mok and CState.state_hash(mig) == CState.state_hash(nst), "a format 2 state migrates to format 5 (equal to the new campaign)")
 	# Builder entries: a building completed and a settlement grown under a
 	# new owner are in the owner's style; nothing else changes.
 	var st := CState.copy(nst)
-	st.erase("sieges")  # format 3 against format 2: no sieges in either
-	st["version"] = 3
 	var rome := _f("rome")
 	var ap := _r("apulia")
 	var br := _r("bruttium")
@@ -866,10 +761,6 @@ func _format3() -> void:
 	st["regions"][ap]["build"] = [CData.MARKET, 2, 1]
 	st["regions"][br]["owner"] = rome
 	st["regions"][br]["growth"] = int(CData.GROWTH_TO[1]) - 1
-	var v2b := CState.copy(st)
-	v2b["version"] = 2
-	for r in 36:
-		(v2b["regions"][r] as Dictionary).erase("built")
 	var s1 := CTurn.resolve_turn(st, [])
 	var bl: Array = s1["regions"][ap]["built"]
 	_check(bl.size() == 1 and int(bl[0][0]) == CData.MARKET and int(bl[0][1]) == 2 and int(bl[0][2]) == CData.LATIN
@@ -888,41 +779,16 @@ func _format3() -> void:
 		"bstyle follows bld: the market is Roman (%s)" % str(cda))
 	_check(CBattle.city_caption(s1, br).ends_with("held by Rome") and CBattle.city_caption(s1, br).begins_with("Greek town"),
 		"caption: %s" % CBattle.city_caption(s1, br))
-	# The same turn on an unmigrated format 2 copy: no builder keys appear,
-	# everything else is the same.
-	var s2 := CTurn.resolve_turn(v2b, [])
-	_check(int(s2["version"]) == 2 and not (s2["regions"][ap] as Dictionary).has("built"), "an unmigrated format 2 state never gains builder data")
-	var eq := true
-	for k in ["turn", "factions", "armies", "dip", "battles", "rng"]:
-		if str(s1[k]) != str(s2[k]):
-			eq = false
-	for r in 36:
-		for k in ["owner", "level", "slots", "growth", "gar"]:
-			if str(s1["regions"][r][k]) != str(s2["regions"][r][k]):
-				eq = false
-	_check(eq, "the format 2 copy plays the same turn")
-	_check(CBattle.city_dict(s2, ap)["bstyle"][bpos] == CData.GREEK, "... and shows the founder's style")
-	# Battles on an unmigrated format 2 state and its migrated copy build the
-	# same scenario (integers only).
-	var w2 := CState.copy(nst)
-	w2.erase("sieges")
-	w2["version"] = 2
-	for r in 36:
-		(w2["regions"][r] as Dictionary).erase("built")
-	var a: Dictionary = CState.armies_of(w2, rome)[1]
-	var sub := [CTurn.submission(w2, rome, [{"t": "move", "army": int(a["id"]), "to": _r("apulia")}])]
-	var t2 := CTurn.resolve_turn(w2, sub)
-	var w3 := CState.from_json(CState.to_json(w2), 5)
-	w3.erase("sieges")  # migrated as far as format 3 (the build that had no sieges)
-	w3["version"] = 3
-	var t3 := CTurn.resolve_turn(w3, sub)
+	# Battles on a state build the same scenario twice (integers only).
+	_inside(nst, _r("apulia"))
+	var a: Dictionary = CState.armies_of(nst, rome)[1]
+	_stage(a, _r("apulia"))
+	var sub := [CTurn.submission(nst, rome, [{"t": "move", "army": int(a["id"]), "to": _r("apulia"), "mode": CData.MODE_ASSAULT}])]
+	var t2 := CTurn.resolve_turn(nst, sub)
 	var b2 := CState.battle_at(t2, _r("apulia"))
-	var b3 := CState.battle_at(t3, _r("apulia"))
-	_check(not b2.is_empty() and not b3.is_empty(), "the battle happens on both copies")
-	if not b2.is_empty() and not b3.is_empty():
+	_check(not b2.is_empty(), "the battle happens")
+	if not b2.is_empty():
 		var sc2: Dictionary = CBattle.build(t2, b2, rome)["scenario"]
-		var sc3: Dictionary = CBattle.build(t3, b3, rome)["scenario"]
-		_check(str(sc2) == str(sc3), "format 2 and its migrated copy build the same battle scenario")
 		_check(_ints_only(sc2["terrain"]["city"]), "the city dict carries only integers (%s)" % str(sc2["terrain"]["city"]))
 
 
@@ -949,6 +815,7 @@ func _settlement_battle() -> void:
 	var rome := _f("rome")
 	_inside(st, _r("apulia"))
 	var a: Dictionary = CState.armies_of(st, rome)[1]  # Samnium
+	_stage(a, _r("apulia"))
 	var st2 := CTurn.resolve_turn(st, [CTurn.submission(st, rome, [{"t": "move", "army": int(a["id"]), "to": _r("apulia"), "mode": CData.MODE_ASSAULT}])])
 	var b := CState.battle_at(st2, _r("apulia"))
 	if b.is_empty():
@@ -1011,333 +878,6 @@ func _army(st: Dictionary, f: int, key: String, units: Array) -> Dictionary:
 	return CState.army(st, id)
 
 
-## Movement points, path costs, Dijkstra ties, the sea lane rule.
-func _paths() -> void:
-	var st := _new([_f("rome")])
-	var rome := _f("rome")
-	_check(CState.moves_on(st) and CData.move_cost(_r("campania")) == 10 and CData.move_cost(_r("samnium")) == 15
-		and CData.move_cost(_r("etruria")) == 20 and CData.move_cost(_r("apulia")) == 10,
-		"entry costs: flat 10, ridge 15, hill with woods 45% 20, flat 10")
-	var foot := _army(st, rome, "latium", ["heavy", "cav"])
-	var cav := _army(st, rome, "latium", ["cav", "cav"])
-	var art := _army(st, rome, "latium", ["heavy", "bolt"])
-	_check(CState.max_mp(foot) == CData.MP_FOOT and CState.max_mp(cav) == CData.MP_CAV and CState.max_mp(art) == CData.MP_ART,
-		"points by the slowest arm: foot %d, cavalry only %d, with artillery %d" % [CState.max_mp(foot), CState.max_mp(cav), CState.max_mp(art)])
-	var rf := CRules.reach(st, foot)
-	_check(int(rf["t"][_r("samnium")]) == 0 and int(rf["m"][_r("samnium")]) == 5 and int(rf["t"][_r("apulia")]) == 1,
-		"foot from Latium: Samnium this turn (5 left), Apulia next turn: Italy in two turns")
-	var rc := CRules.reach(st, cav)
-	_check(int(rc["t"][_r("apulia")]) == 0 and CRules.path_of(rc, _r("apulia")) == [_r("samnium"), _r("apulia")],
-		"cavalry from Latium reach Apulia in one turn by Samnium")
-	var ra := CRules.reach(st, art)
-	_check(int(ra["t"][_r("etruria")]) == 0 and int(ra["m"][_r("etruria")]) == 0,
-		"an army with full points can always make one hop (artillery into wooded Etruria, 20 > 15)")
-	# Sea lane: needs full points. Latium -> Sardinia (war with Carthage).
-	CState.set_dip(st, rome, _f("carthage"), CState.WAR)
-	rf = CRules.reach(st, foot)
-	_check(int(rf["t"][_r("sardinia")]) == 0 and int(rf["m"][_r("sardinia")]) == 0, "with full points the sea lane to Sardinia is this turn, using them all")
-	foot["mp"] = 5
-	rf = CRules.reach(st, foot)
-	_check(int(rf["t"][_r("sardinia")]) == 1, "with points spent the sea lane waits for next turn")
-	# Ties by region index: Contestania -> Celtiberia by Edetania (14) or
-	# Carpetania (17), both 10 + 15: Edetania, the lower index.
-	var ib := _f("iberians")
-	var ia := _army(st, ib, "contestania", ["light"])
-	var ri := CRules.reach(st, ia)
-	_check(CRules.path_of(ri, _r("celtiberia")) == [_r("edetania"), _r("celtiberia")] and int(ri["t"][_r("celtiberia")]) == 1,
-		"equal paths: the one through the lower region index (Edetania): %s" % str(CRules.path_of(ri, _r("celtiberia"))))
-	# Peace blocks passage; a multi-turn destination is a valid order.
-	_check(CRules.can_move(st, CState.armies_of(st, rome)[0], _r("cisalpina")).begins_with("at peace"), "no march into a land at peace")
-	var rv := CRules.reach(st, CState.armies_of(st, rome)[0])
-	_check(not CRules.path_of(rv, _r("venetia")).has(_r("cisalpina")) and CRules.path_of(rv, _r("venetia")).has(_r("illyria")),
-		"nor through it: to Venetia by Apulia and the sea to Illyria, not through Gaul")
-	_check(CRules.move_targets(st, cav, true).has(_r("apulia")) and not CRules.move_targets(st, foot, true).has(_r("apulia"))
-		and CRules.move_targets(st, CState.armies_of(st, rome)[0]).has(_r("apulia")), "move targets: all reachable, or this turn's")
-
-
-## Rounds: two hostile armies marching at each other meet half-way.
-func _rounds() -> void:
-	var st := _new([_f("rome")])
-	var rome := _f("rome")
-	var ep := _f("epirus")
-	var a: Dictionary = CState.armies_of(st, rome)[0]  # Latium
-	var other: Dictionary = CState.armies_of(st, rome)[1]
-	other["r"] = _r("etruria")  # out of Samnium
-	var e := _army(st, ep, "apulia", ["pike", "pike", "cav"])
-	CRules.execute_moves(st, [[int(e["id"]), _r("latium"), ep, CData.MODE_MARCH, 0], [int(a["id"]), _r("apulia"), rome, CData.MODE_MARCH, 0]])
-	var bs: Array = st["battles"]
-	_check(bs.size() == 1 and int(bs[0]["r"]) == _r("samnium") and str(bs[0]["kind"]) == "field" and int(bs[0]["settlement"]) == 0,
-		"Rome to Apulia and Epirus to Latium meet in Samnium: one field battle there (%s)" % str(bs))
-	if bs.size() == 1:
-		_check((bs[0]["att"] as Array) == [int(e["id"])] and (bs[0]["def"] as Array) == [int(a["id"])] and int(bs[0]["def_f"]) == rome,
-			"round 1: Rome (lower id) reached Samnium first, Epirus ran into it")
-		_check(int(a["dest"]) == -1 and int(a["r"]) == _r("samnium") and int(CState.army(st, int(e["id"]))["r"]) == _r("samnium"),
-			"both stand in Samnium; a march without persist forgets its destination")
-
-
-## Interception: a field army stops an army entering; garrison stance and
-## allies do not.
-func _interception() -> void:
-	var rome := _f("rome")
-	var ep := _f("epirus")
-	var st := _new([rome, _f("greeks")])
-	var a: Dictionary = CState.armies_of(st, rome)[1]  # Samnium
-	var e: Dictionary = CState.armies_in(st, _r("apulia"))[0]
-	_inside(st, _r("apulia"))
-	_check(CState.stance(e) == CData.STANCE_GARRISON, "the Epirote army in Tarentum is inside the walls")
-	var s1 := CState.copy(st)
-	CRules.execute_moves(s1, [[int(a["id"]), _r("apulia"), rome, CData.MODE_MARCH, 0]])
-	_check((s1["battles"] as Array).is_empty() and int(CState.army(s1, int(a["id"]))["r"]) == _r("apulia")
-		and CState.siege_at(s1, _r("apulia")).is_empty(), "an army inside the walls does not block: Rome marches into Apulia, no battle, no siege")
-	var s2 := CState.copy(st)
-	CState.army(s2, int(e["id"]))["stance"] = CData.STANCE_FIELD
-	CRules.execute_moves(s2, [[int(a["id"]), _r("apulia"), rome, CData.MODE_SIEGE, 0]])
-	var b := CState.battle_at(s2, _r("apulia"))
-	_check(not b.is_empty() and str(b.get("kind", "")) == "field" and (b["att"] as Array).has(int(a["id"]))
-		and (b["def"] as Array).has(int(e["id"])) and CState.siege_at(s2, _r("apulia")).is_empty(),
-		"a field army intercepts: a field battle, no siege yet")
-	_check(int(CState.army(s2, int(a["id"]))["dest"]) == _r("apulia") and int(CState.army(s2, int(a["id"]))["mode"]) == CData.MODE_SIEGE,
-		"the army keeps its siege intent for after the battle")
-	if not b.is_empty():
-		var built := CBattle.build(s2, b, rome)
-		var gar := 0
-		for m in built["map"]:
-			if int(m["army"]) < 0:
-				gar += 1
-		_check(gar == 0 and not (built["scenario"]["terrain"] as Dictionary).has("city")
-			and int(built["scenario"]["terrain"]["kind"]) == int(CData.REGIONS[_r("apulia")]["terrain"])
-			and int(built["scenario"]["terrain"]["forest"]) == int(CData.REGIONS[_r("apulia")]["forest"]),
-			"the interception is a field battle on the region's ground and woods, without the garrison")
-		var od := CBattle.battle_odds(s2, b)
-		var fo := CBattle.formula(CState.copy(s2), b)
-		# (The defenders of a field battle count FIELD_DEF_PCT of their strength since the 2026-10-22 refit: Rome 101 %.)
-		_check(int(od["def"]) == CState.strength(CState.army(s2, int(e["id"]))) * int(CBattle.FIELD_DEF_PCT[0]) / 100 and int(fo["garrison_pct"]) == int(s2["regions"][_r("apulia")]["gar"]),
-			"its odds and the formula leave the garrison out")
-		# Won by Rome: Epirus falls back, the siege begins.
-		var w := CTurn.apply_battle(s2, int(b["id"]), {"winner": 0, "mode": "fought", "units": [], "garrison_pct": 0})
-		_check(int(CState.army(w, int(e["id"]))["r"]) != _r("apulia") and not CState.siege_at(w, _r("apulia")).is_empty()
-			and int(w["regions"][_r("apulia")]["gar"]) == 100 and CState.owner(w, _r("apulia")) == ep,
-			"won: the defenders fall back, the siege begins, the garrison is untouched and Tarentum not taken")
-		# Lost: Rome retreats along its path (Samnium).
-		var l := CTurn.apply_battle(s2, int(b["id"]), {"winner": 1, "mode": "fought", "units": [], "garrison_pct": 0})
-		_check(int(CState.army(l, int(a["id"]))["r"]) == _r("samnium") and int(CState.army(l, int(e["id"]))["r"]) == _r("apulia")
-			and int(CState.army(l, int(a["id"]))["dest"]) == -1, "lost: the attacker falls back the way it came")
-	# Retreat along a longer path: cavalry from Latium caught in Apulia go back to Samnium.
-	var s3 := CState.copy(st)
-	CState.army(s3, int(e["id"]))["stance"] = CData.STANCE_FIELD
-	var c := _army(s3, rome, "latium", ["cav", "cav"])
-	CState.army(s3, int(a["id"]))["r"] = _r("campania")
-	CRules.execute_moves(s3, [[int(c["id"]), _r("apulia"), rome, CData.MODE_MARCH, 0]])
-	var b3 := CState.battle_at(s3, _r("apulia"))
-	if not b3.is_empty():
-		var l3 := CTurn.apply_battle(s3, int(b3["id"]), {"winner": 1, "mode": "fought", "units": [], "garrison_pct": 0})
-		_check(int(CState.army(l3, int(c["id"]))["r"]) == _r("samnium"), "a beaten army retreats to the previous region on its path (Samnium, not Latium)")
-	else:
-		_check(false, "cavalry intercepted in Apulia")
-	# Allies never block: a Greek (allied player) army standing in Campania.
-	var s4 := CState.copy(st)
-	var g: Dictionary = CState.armies_of(s4, _f("greeks"))[0]
-	g["r"] = _r("campania")
-	var la: Dictionary = CState.armies_of(s4, rome)[0]
-	CRules.execute_moves(s4, [[int(la["id"]), _r("campania"), rome, CData.MODE_MARCH, 0]])
-	_check((s4["battles"] as Array).is_empty() and int(la["r"]) == _r("campania"), "an allied army never blocks")
-	# Through a besieged... no: peace. An army at peace cannot enter (as before).
-	_check(CRules.can_enter(st, rome, _r("cisalpina")) != "", "armies at peace cannot enter")
-
-
-## Raiding: an enemy army without a siege halves the region's income.
-func _raiding() -> void:
-	var st := _new([_f("rome")])
-	var rome := _f("rome")
-	var ap := _r("apulia")
-	_inside(st, ap)
-	var full := CRules.region_income(st, ap)
-	var a: Dictionary = CState.armies_of(st, rome)[1]
-	var s1 := CTurn.resolve_turn(st, _sub(st, rome, [{"t": "move", "army": int(a["id"]), "to": ap, "mode": CData.MODE_MARCH}]))
-	var here := int(CState.army(s1, int(a["id"]))["r"]) == ap and CState.battle_at(s1, ap).is_empty()
-	_check(here and CState.siege_at(s1, ap).is_empty() and CRules.raider(s1, ap) == rome,
-		"mode march: Rome stands in Apulia without a siege, raiding")
-	if here:
-		_check(CRules.region_income(s1, ap) == full / 2, "the owner gets half its income (%d of %d)" % [CRules.region_income(s1, ap), full])
-		var ep := _f("epirus")
-		var inc := int(CRules.income(s1, ep)["regions"])
-		var s2 := CState.copy(s1)
-		CState.army(s2, int(a["id"]))["r"] = _r("samnium")
-		_check(int(CRules.income(s2, ep)["regions"]) - inc == full - full / 2, "and gets it back when the raiders leave")
-		# Laying siege from inside: an order.
-		var pv := CTurn.preview(s1, rome, [{"t": "siege", "r": ap}])
-		_check((pv["errors"] as Array).is_empty() and CRules.can_siege(s1, rome, ap) == "", "the siege order is valid from inside")
-		var s3 := CState.copy(s1)
-		for x in CState.armies_in(s3, ap):
-			if int(x["f"]) == ep:
-				x["stance"] = CData.STANCE_GARRISON
-		var r3 := CTurn.resolve_turn(s3, _sub(s3, rome, [{"t": "siege", "r": ap}]))
-		_check(not CState.siege_at(r3, ap).is_empty() or not CState.battle_at(r3, ap).is_empty(),
-			"ordering the siege lays it (or fights the field armies first)")
-		_check(CRules.region_income(r3, ap) == 0 or not CState.battle_at(r3, ap).is_empty(), "besieged: no income at all")
-
-
-## A siege laid where enemy field armies stand: a field battle first (the
-## garrison stays in), the siege only after it is won.
-func _siege_start_field() -> void:
-	var st := _new([_f("rome")])
-	var rome := _f("rome")
-	var ep := _f("epirus")
-	var ap := _r("apulia")
-	var a: Dictionary = CState.armies_of(st, rome)[1]
-	a["r"] = ap
-	for e in CState.armies_in(st, ap):
-		if int(e["f"]) == ep:
-			e["stance"] = CData.STANCE_FIELD
-	_check(CRules.order_siege(st, rome, ap) == "", "Rome orders a siege of Tarentum with Epirus's army in the field there")
-	var b := CState.battle_at(st, ap)
-	_check(not b.is_empty() and str(b.get("kind", "")) == "field" and CState.siege_at(st, ap).is_empty()
-		and int(a["dest"]) == ap and int(a["mode"]) == CData.MODE_SIEGE, "the field army is fought first; no siege yet")
-	if not b.is_empty():
-		var w := CTurn.apply_battle(st, int(b["id"]), {"winner": 0, "mode": "formula", "units": [], "garrison_pct": 0})
-		_check(not CState.siege_at(w, ap).is_empty() and int(CState.army(w, int(a["id"]))["dest"]) == -1,
-			"won: the siege begins afterwards")
-		var l := CTurn.apply_battle(st, int(b["id"]), {"winner": 1, "mode": "formula", "units": [], "garrison_pct": 0})
-		_check(CState.siege_at(l, ap).is_empty() and int(CState.army(l, int(a["id"]))["r"]) != ap, "lost: no siege, Rome falls back")
-	# Garrison stance armies are inside: the siege starts at once and they are besieged.
-	var s2 := _new([_f("rome")])
-	var a2: Dictionary = CState.armies_of(s2, rome)[1]
-	a2["r"] = ap
-	_inside(s2, ap)
-	_check(CRules.order_siege(s2, rome, ap) == "" and not CState.siege_at(s2, ap).is_empty() and (s2["battles"] as Array).is_empty()
-		and CRules.besieged_armies(s2, ap).size() == 1, "armies inside the walls are besieged at once")
-
-
-## Support by range: unmoved field armies within a turn's march over land
-## join, with the map edge they come from; sea lanes never count.
-func _support_range() -> void:
-	var st := _new([_f("rome")])
-	var rome := _f("rome")
-	var ep := _f("epirus")
-	var sa := _r("samnium")
-	var defender: Dictionary = CState.armies_of(st, rome)[1]  # Samnium, field
-	var lat: Dictionary = CState.armies_of(st, rome)[0]       # Latium, 15 points away
-	var sar := _army(st, rome, "sardinia", ["heavy"])         # across a sea lane only
-	var cap := _army(st, rome, "campania", ["heavy"])
-	cap["stance"] = CData.STANCE_GARRISON                     # inside Capua's walls
-	var far := _army(st, rome, "etruria", ["heavy"])          # Etruria -> Latium -> Samnium: 35
-	var e := _army(st, ep, "apulia", ["pike", "pike", "cav"])
-	CRules.execute_moves(st, [[int(e["id"]), sa, ep, CData.MODE_MARCH, 0]])
-	var b := CState.battle_at(st, sa)
-	_check(not b.is_empty() and (b["def"] as Array).has(int(defender["id"])), "Epirus runs into Rome's field army in Samnium")
-	if b.is_empty():
-		return
-	CRules.add_reinforcements(st, b)
-	var rf: Array = b["reinf"]
-	_check(rf.has(int(lat["id"])) and not rf.has(int(sar["id"])) and not rf.has(int(cap["id"])) and not rf.has(int(far["id"])),
-		"support by range: Latium's army joins; Sardinia (sea), Capua's garrison stance and Etruria (too far) do not (%s)" % str(rf))
-	var edge := -2
-	for pr in b.get("edge", []):
-		if int(pr[0]) == int(lat["id"]):
-			edge = int(pr[1])
-	_check(edge == 6 and CData.sector(sa, _r("latium")) == 6 and CData.sector(sa, _r("apulia")) == 3,
-		"the Latium army comes from the west (sector %d); Epirus from the south-east" % edge)
-	var built := CBattle.build(st, b, rome)
-	var sc: Dictionary = built["scenario"]
-	var w := int(sc["width_m"])
-	var h := int(sc["height_m"])
-	var ok := true
-	var n := 0
-	for k in (built["map"] as Array).size():
-		var m: Dictionary = built["map"][k]
-		if int(m["army"]) != int(lat["id"]):
-			continue
-		n += 1
-		var u: Dictionary = sc["units"][k]
-		# Attackers (from the south-east) at the top: west is down and right.
-		if int(u["y_m"]) < h - CBattle.EDGE_IN - 60 or int(u["x_m"]) <= w / 2:
-			ok = false
-	_check(n == CState.unit_count(lat) and ok, "the Latium army deploys on the map edge it comes from (bottom right, %d units, field %dx%d)" % [n, w, h])
-	var sim := BattleSim.new()
-	sim.setup(sc, int(built["seed"]))
-	_check(sim.n_units == (built["map"] as Array).size(), "the scenario with an edge group sets up (%d units)" % sim.n_units)
-	var b2 := CBattle.build(st, b, -1)
-	_check(str(b2["scenario"]) == str(CBattle.build(st, b, -1)["scenario"]), "and is a pure function of the state")
-	# A format 4 copy: land-adjacent reinforcement as before (Latium is next to Samnium; Campania too).
-	var v4 := _downgrade(_new([rome]), 4)
-	var d4: Dictionary = CState.armies_of(v4, rome)[1]
-	var e4 := {"id": CRules.new_army_id(v4, ep), "f": ep, "r": _r("apulia"), "units": [{"t": "heavy", "n": 100}], "from": -1, "moved": 0, "busy": 0}
-	CRules._insert_army(v4, e4)
-	_check(CRules.execute_move(v4, CState.army(v4, int(e4["id"])), sa, CData.MODE_ASSAULT) == "", "format 4: Epirus attacks Samnium")
-	var b4 := CState.battle_at(v4, sa)
-	CRules.add_reinforcements(v4, b4)
-	_check((b4["reinf"] as Array).has(int(CState.armies_of(v4, rome)[0]["id"])) and not b4.has("edge") and not d4.has("stance"),
-		"format 4: the land neighbour reinforces, no edges, no stances")
-
-
-## Multi-turn marches: the destination is kept and walked on; cancel.
-func _persist() -> void:
-	var rome := _f("rome")
-	var st := _new([rome])
-	var a: Dictionary = CState.armies_of(st, rome)[0]  # Latium
-	var aid := int(a["id"])
-	var co := _r("corsica")
-	var s1 := CTurn.resolve_turn(st, _sub(st, rome, [{"t": "move", "army": aid, "to": co, "mode": CData.MODE_MARCH, "persist": 1}]))
-	var a1 := CState.army(s1, aid)
-	_check(int(a1["r"]) == _r("etruria") and int(a1["dest"]) == co and int(a1["mode"]) == CData.MODE_MARCH and int(a1["mp"]) == CState.max_mp(a1),
-		"turn 1: Etruria (20 points), still marching to Corsica; points back at the end of the turn")
-	var s2 := CTurn.resolve_turn(s1, [])
-	var a2 := CState.army(s2, aid)
-	_check(int(a2["r"]) == co and int(a2["dest"]) == -1, "turn 2: with no orders it crosses to Corsica and arrives")
-	var c2 := CTurn.resolve_turn(s1, _sub(s1, rome, [{"t": "cancel_move", "army": aid}]))
-	_check(int(CState.army(c2, aid)["r"]) == _r("etruria") and int(CState.army(c2, aid)["dest"]) == -1, "cancel_move: it stays in Etruria")
-	var n1 := CTurn.resolve_turn(st, _sub(st, rome, [{"t": "move", "army": aid, "to": co, "mode": CData.MODE_MARCH}]))
-	_check(int(CState.army(n1, aid)["r"]) == _r("etruria") and int(CState.army(n1, aid)["dest"]) == -1, "without persist the march ends where the points run out")
-	var o2 := CTurn.resolve_turn(s1, _sub(s1, rome, [{"t": "move", "army": aid, "to": _r("latium"), "mode": CData.MODE_MARCH}]))
-	_check(int(CState.army(o2, aid)["r"]) == _r("latium") and int(CState.army(o2, aid)["dest"]) == -1, "a new order replaces the stored march")
-	# Siege shortcut over two turns: lays siege on arrival.
-	var g1 := CTurn.resolve_turn(st, _sub(st, rome, [{"t": "move", "army": aid, "to": co, "mode": CData.MODE_SIEGE, "persist": 1}]))
-	var g2 := CTurn.resolve_turn(g1, [])
-	_check(not CState.siege_at(g2, co).is_empty() and int(CState.army(g2, aid)["r"]) == co, "a persisting siege march lays siege on arrival")
-	_check(CState.state_hash(g2) == CState.state_hash(CTurn.resolve_turn(CState.from_json(CState.to_json(g1), 5), [])),
-		"a stored march survives save / load and resolves the same")
-	_check(CState.state_hash(s1) == CState.state_hash(CTurn.resolve_turn(st, _sub(st, rome, [{"t": "move", "army": aid, "to": co, "mode": CData.MODE_MARCH, "persist": 1}]))),
-		"free movement resolves deterministically (%s)" % CState.hash_text(s1))
-
-
-## Format 5: migration, older formats unchanged.
-func _format5() -> void:
-	var rome := _f("rome")
-	var nst := _new([rome])
-	var keys := true
-	for a in nst["armies"]:
-		for k in ["mp", "dest", "mode", "stance", "idle"]:
-			if not (a as Dictionary).has(k):
-				keys = false
-	_check(int(nst["version"]) == 5 and keys, "a new campaign is format 5: every army has points, dest, mode, stance")
-	var v4 := _downgrade(nst, 4)
-	var mig := CState.from_json(CState.to_json(v4), 5)
-	_check(not mig.is_empty() and CState.state_hash(mig) == CState.state_hash(nst), "a format 4 state migrates to format 5 (equal to a new campaign)")
-	var v1 := CState.from_json(FileAccess.get_file_as_string("res://tests/data/campaign_v1.json"), 5)
-	var ok := not v1.is_empty() and int(v1["version"]) == 5
-	for a in v1.get("armies", []):
-		if int(a.get("mp", -1)) != CState.max_mp(a) or int(a.get("stance", -1)) != CData.STANCE_FIELD or int(a.get("dest", 0)) != -1:
-			ok = false
-	_check(ok, "the format 1 save migrates to format 5 with full points and field stances")
-	# A format 4 state: one hop a turn, the new orders refused.
-	var a: Dictionary = CState.armies_of(v4, rome)[0]
-	_check(CRules.apply_order(CState.copy(v4), rome, {"t": "stance", "a": int(a["id"]), "s": 1}) != ""
-		and CRules.apply_order(CState.copy(v4), rome, {"t": "cancel_move", "army": int(a["id"])}) != ""
-		and CRules.can_siege(v4, rome, _r("apulia")) != "", "format 4 refuses stance, cancel_move and siege orders")
-	var r4 := CTurn.resolve_turn(v4, _sub(v4, rome, [{"t": "move", "army": int(a["id"]), "to": _r("apulia"), "persist": 1}]))
-	var a4 := CState.army(r4, int(a["id"]))
-	_check(int(r4["version"]) == 4 and int(a4["r"]) == _r("latium") and not a4.has("mp") and not a4.has("dest"),
-		"format 4: a two-region move fails and no free movement keys appear")
-	# Stance orders (format 5).
-	var s := CState.copy(nst)
-	var la: Dictionary = CState.armies_of(s, rome)[0]
-	_check(CRules.apply_order(s, rome, {"t": "stance", "a": int(la["id"]), "s": 1}) == "" and CState.stance(la) == CData.STANCE_GARRISON,
-		"stance: inside the walls of Roma")
-	la["r"] = _r("apulia")
-	la["stance"] = CData.STANCE_FIELD
-	_check(CRules.apply_order(s, rome, {"t": "stance", "a": int(la["id"]), "s": 1}) == "not your settlement", "not inside an enemy's walls")
-
-
 ## The chronicle (optional key): world-level events kept for 60 turns.
 func _chronicle() -> void:
 	var st := _new([_f("rome")])
@@ -1358,6 +898,7 @@ func _chronicle() -> void:
 	var ep := _f("epirus")
 	for r in CState.regions_of(s2, ep):
 		CRules._capture(s2, r, rome)
+	_drop_armies(s2, ep)  # (a faction with no region lives on while its armies do: _rout_rules)
 	CRules.check_eliminations(s2)
 	var kinds := {}
 	for e in s2["chronicle"]:
@@ -1382,12 +923,21 @@ func _chronicle() -> void:
 				_check((CAI.why(ai, rome, g, w) == "") == CAI.accepts(ai, rome, g, w), "why() agrees with accepts() for %s/%s" % [w, g])
 
 
+func _drop_armies(st: Dictionary, f: int) -> void:
+	var keep: Array = []
+	for a in st["armies"]:
+		if int(a["f"]) != f:
+			keep.append(a)
+	st["armies"] = keep
+
+
 func _end_conditions() -> void:
 	var st := _new([_f("rome")])
 	var ep := _f("epirus")
 	var rome := _f("rome")
 	for r in CState.regions_of(st, ep):
 		st["regions"][r]["owner"] = rome
+	_drop_armies(st, ep)  # (a faction with no region lives on while its armies do: _rout_rules)
 	CRules.check_eliminations(st)
 	_check(not CState.alive(st, ep) and CState.armies_of(st, ep).is_empty(), "a faction without regions is eliminated")
 	var n := 0
@@ -1402,6 +952,7 @@ func _end_conditions() -> void:
 	var s2 := _new([_f("rome"), _f("greeks")])
 	for r in CState.regions_of(s2, _f("greeks")):
 		s2["regions"][r]["owner"] = _f("macedon")
+	_drop_armies(s2, _f("greeks"))
 	CRules.check_eliminations(s2)
 	CRules.check_victory(s2)
 	_check(int(s2["winner"]) == 0, "the players lose if either is eliminated")
@@ -1422,12 +973,12 @@ func _sub(st: Dictionary, f: int, orders: Array) -> Array:
 
 
 ## A Roman campaign at peace with Epirus (no AI war on Rome before turn 10),
-## Rome's first army in Etruria next to Corsica (independent village).
+## Rome's first army four cells from Corsica's village (independent).
 func _siege_start() -> Dictionary:
 	var st := _new([_f("rome")])
 	CState.set_dip(st, _f("rome"), _f("epirus"), CState.PEACE)
 	var a: Dictionary = CState.armies_of(st, _f("rome"))[0]
-	a["r"] = _r("etruria")
+	_stage(a, _r("corsica"))
 	return st
 
 
@@ -1437,7 +988,7 @@ func _sieges() -> void:
 	var st := _siege_start()
 	var a: Dictionary = CState.armies_of(st, rome)[0]
 	var aid := int(a["id"])
-	_check(CState.sieges_on(st) and CState.owner(st, co) < 0, "a new campaign has sieges; Corsica is independent")
+	_check(CState.owner(st, co) < 0, "Corsica is independent")
 	var s1 := CTurn.resolve_turn(st, _sub(st, rome, [{"t": "move", "army": aid, "to": co}]))
 	var sg := CState.siege_at(s1, co)
 	_check(CState.battle_at(s1, co).is_empty() and str(s1["phase"]) == "plan" and not sg.is_empty()
@@ -1456,7 +1007,7 @@ func _sieges() -> void:
 	_check(CRules.can_assault(s1, rome, co) == "" and CRules.can_sally(s1, rome, co) != "", "Rome may assault Corsica, not sally")
 	# A second army joins the siege.
 	var b2: Dictionary = CState.armies_of(s1, rome)[1]
-	b2["r"] = _r("etruria")
+	_stage(b2, _r("corsica"))
 	var bid := int(b2["id"])
 	var s2 := CTurn.resolve_turn(s1, _sub(s1, rome, [{"t": "move", "army": bid, "to": co, "mode": CData.MODE_SIEGE}]))
 	var sg2 := CState.siege_at(s2, co)
@@ -1479,11 +1030,11 @@ func _sieges() -> void:
 		var s4 := CTurn.apply_battle(s3, int(b["id"]), {"winner": 0, "mode": "fought", "units": [], "garrison_pct": 0})
 		_check(CState.owner(s4, co) == rome and CState.siege_at(s4, co).is_empty() and str(s4["phase"]) == "plan",
 			"a won assault takes the city and ends the siege")
-		# Lost: the besiegers fall back to Etruria, the siege is lifted.
+		# Lost: the besiegers fall back, the siege is lifted.
 		var s5 := CTurn.apply_battle(s3, int(b["id"]), {"winner": 1, "mode": "fought", "units": [], "garrison_pct": 80})
-		_check(int(CState.army(s5, aid)["r"]) == _r("etruria") and int(CState.army(s5, bid)["r"]) == _r("etruria")
+		_check(CState.cell(CState.army(s5, aid)) != CGrid.site(co) and CState.cell(CState.army(s5, bid)) != CGrid.site(co)
 			and CState.siege_at(s5, co).is_empty() and _events(s5, "siege_lifted").filter(func(e): return int(e["r"]) == co).size() == 1,
-			"a failed assault: the besiegers fall back where they came from and the siege is lifted")
+			"a failed assault: the besiegers fall back and the siege is lifted")
 	# Lifting by marching away: one leaves (the siege stays), then the last.
 	var l1 := CTurn.resolve_turn(s2, _sub(s2, rome, [{"t": "move", "army": aid, "to": _r("etruria")}]))
 	_check(not CState.siege_at(l1, co).is_empty() and CRules.besiegers(l1, co).size() == 1, "one army leaves: the siege goes on")
@@ -1493,13 +1044,6 @@ func _sieges() -> void:
 	# Assault mode: battle at once, as before sieges.
 	var m1 := CTurn.resolve_turn(st, _sub(st, rome, [{"t": "move", "army": aid, "to": co, "mode": CData.MODE_ASSAULT}]))
 	_check(not CState.battle_at(m1, co).is_empty() and CState.siege_at(m1, co).is_empty(), "mode 1 assaults at once")
-	# A format 3 state ignores the mode: every move into hostile land attacks.
-	var v3 := CState.copy(st)
-	v3.erase("sieges")
-	v3["version"] = 3
-	var m3 := CTurn.resolve_turn(v3, _sub(v3, rome, [{"t": "move", "army": aid, "to": co}]))
-	_check(not CState.battle_at(m3, co).is_empty() and not m3.has("sieges"), "a format 3 state (online, unmigrated) has no sieges: the move attacks")
-	_check(CRules.can_assault(v3, rome, co) != "", "and refuses assault orders")
 	# Starvation and surrender: supplies, then 25 points a turn, then the
 	# city gives up without a battle.
 	var sv := s1
@@ -1521,13 +1065,9 @@ func _sieges() -> void:
 	var t2 := CState.copy(s1)
 	for k in 4:
 		t1 = CTurn.resolve_turn(t1, [])
-		t2 = CTurn.resolve_turn(CState.from_json(CState.to_json(t2), 5), [])
+		t2 = CTurn.resolve_turn(CState.from_json(CState.to_json(t2)), [])
 	_check(CState.state_hash(t1) == CState.state_hash(t2), "a siege survives save / load and resolves the same")
-	# Migration 3 -> 4.
-	var old := _downgrade(_new([rome]), 3)
-	var mig := CState.from_json(CState.to_json(old), 5)
-	_check(int(mig["version"]) == 5 and (mig["sieges"] as Array).is_empty() and CState.state_hash(mig) == CState.state_hash(_new([rome])),
-		"a format 3 state migrates to format 5 with no sieges (equal to a new campaign)")
+
 
 
 ## Samnium (Rome's) besieged by an Epirote army from Apulia, a Roman army
@@ -1536,12 +1076,11 @@ func _besieged_samnium() -> Dictionary:
 	var st := _new([_f("rome")])
 	var ep := _f("epirus")
 	var sa := _r("samnium")
-	var e := {"id": CRules.new_army_id(st, ep), "f": ep, "r": _r("apulia"), "units": [{"t": "heavy", "n": 100}, {"t": "heavy", "n": 100},
-		{"t": "spear", "n": 100}], "from": -1, "moved": 0, "busy": 0}
-	st["factions"][ep]["next_army"] = int(st["factions"][ep]["next_army"]) + 1
-	CRules._insert_army(st, e)
-	var ea := CState.army(st, int(e["id"]))
-	_check(CRules.execute_move(st, ea, sa, CData.MODE_SIEGE) == "" and not CState.siege_at(st, sa).is_empty(), "Epirus lays siege to Samnium")
+	var site := CGrid.site(sa)
+	_inside(st, sa)
+	var ea := _put(st, ep, _far(sa, 4), ["heavy", "heavy", "spear"])
+	CRules.execute_moves6(st, [[int(ea["id"]), site, ep, CData.MODE_SIEGE, 1, -1]])
+	_check(not CState.siege_at(st, sa).is_empty(), "Epirus lays siege to Samnium")
 	ea["moved"] = 0
 	return st
 
@@ -1568,8 +1107,10 @@ func _siege_economy() -> void:
 	var men0 := CState.men(inside)
 	var ep_a: Dictionary = CRules.besiegers(st, sa)[0]
 	var ep_men := CState.men(ep_a)
+	CState.siege_at(st, sa)["supply"] = 10  # (the village's few turns of supplies must not run out in this step)
+	var camp := int(CRules.siege_info(st, sa)["camp_men"])
 	CRules.end_of_turn(st)
-	_check(CState.men(ep_a) == ep_men, "the besiegers do not replenish")
+	_check(CState.men(ep_a) == ep_men - camp, "the besiegers do not replenish (they lose only the camp's %d men)" % camp)
 	var sg := CState.siege_at(st, sa)
 	sg["supply"] = 0
 	CRules.end_of_turn(st)
@@ -1582,7 +1123,6 @@ func _siege_economy() -> void:
 
 func _siege_battles() -> void:
 	var rome := _f("rome")
-	var ep := _f("epirus")
 	var sa := _r("samnium")
 	# Sally.
 	var st := _besieged_samnium()
@@ -1611,9 +1151,9 @@ func _siege_battles() -> void:
 		sim.setup(built["scenario"], int(built["seed"]))
 		_check(sim.n_units == (built["map"] as Array).size(), "the sally scenario sets up (%d units)" % sim.n_units)
 		var won := CTurn.apply_battle(s1, int(b["id"]), {"winner": 1, "mode": "fought", "units": [], "garrison_pct": 70})
-		_check(CState.siege_at(won, sa).is_empty() and int(CState.army(won, eid)["r"]) == _r("apulia")
+		_check(CState.siege_at(won, sa).is_empty() and CGrid.cheb(CState.cell(CState.army(won, eid)), CGrid.site(sa)) > 1
 			and int(CState.army(won, iid)["r"]) == sa and int(won["regions"][sa]["gar"]) == 70,
-			"a won sally lifts the siege: the besiegers fall back to Apulia, the Romans stay home")
+			"a won sally lifts the siege: the besiegers fall back off the ring, the Romans stay home")
 		var lost := CTurn.apply_battle(s1, int(b["id"]), {"winner": 0, "mode": "fought", "units": [], "garrison_pct": 40})
 		_check(not CState.siege_at(lost, sa).is_empty() and int(CState.army(lost, iid)["r"]) == sa and int(lost["regions"][sa]["gar"]) == 40
 			and CState.owner(lost, sa) == rome, "a lost sally: the siege goes on, the garrison takes its losses, the city holds")
@@ -1638,25 +1178,13 @@ func _siege_battles() -> void:
 				gs = int(m["side"])
 		_check(gs == 1 and int(bb["sim_side"][1]) == 0, "the garrison rides out with the relief (Rome at the bottom)")
 		var w := CTurn.apply_battle(r1, int(rb["id"]), {"winner": 1, "mode": "fought", "units": [], "garrison_pct": 90})
-		_check(CState.siege_at(w, sa).is_empty() and int(CState.army(w, rid)["r"]) == sa and int(CState.army(w, eid)["r"]) == _r("apulia"),
-			"a won relief lifts the siege; the relief army stands in Samnium")
+		_check(CState.siege_at(w, sa).is_empty() and not CState.army(w, rid).is_empty() and CGrid.cheb(CState.cell(CState.army(w, eid)), CGrid.site(sa)) > 1,
+			"a won relief lifts the siege; the relief army lives and the besiegers fall back off the ring")
 		var l := CTurn.apply_battle(r1, int(rb["id"]), {"winner": 0, "mode": "fought", "units": [], "garrison_pct": 30})
 		_check(not CState.siege_at(l, sa).is_empty() and int(CState.army(l, rid)["r"]) == _r("latium")
 			and int(CState.army(l, iid)["r"]) == sa and int(l["regions"][sa]["gar"]) == 30,
 			"a lost relief: the relief falls back to Latium, the siege goes on, the garrison's losses stand")
-		# Nowhere to go: Latium and Campania are lost meanwhile.
-		var n1 := CState.copy(r1)
-		n1["regions"][_r("latium")]["owner"] = ep
-		n1["regions"][_r("campania")]["owner"] = ep
-		var nd := CTurn.apply_battle(n1, int(rb["id"]), {"winner": 0, "mode": "fought", "units": [], "garrison_pct": 30})
-		_check(CState.army(nd, rid).is_empty() and _events(nd, "destroyed").size() == 1, "a beaten relief with nowhere to go is destroyed")
-		# Besiegers with no friendly neighbour fall back to the nearest friendly region.
-		var n2 := CState.copy(r1)
-		n2["regions"][_r("apulia")]["owner"] = rome
-		var nf := CTurn.apply_battle(n2, int(rb["id"]), {"winner": 1, "mode": "fought", "units": [], "garrison_pct": 90})
-		var ea2 := CState.army(nf, eid)
-		_check(not ea2.is_empty() and CState.owner(nf, int(ea2["r"])) == ep, "beaten besiegers far from home reach the nearest friendly region (%s)" % (
-			CData.REGIONS[int(ea2["r"])]["name"] if not ea2.is_empty() else "destroyed"))
+		# (A beaten army's retreat over land, with nowhere to go or far from home, is _overland_retreat's and _rout_rules'.)
 		var r2 := CTurn.resolve_turn(st2, _sub(st2, rome, [{"t": "move", "army": rid, "to": sa}]))
 		_check(CState.state_hash(r1) == CState.state_hash(r2), "relief resolves deterministically")
 
@@ -1749,9 +1277,9 @@ func _coop_siege() -> void:
 	var st := _new([rome, gr])
 	CState.set_dip(st, rome, _f("epirus"), CState.PEACE)
 	var a: Dictionary = CState.armies_of(st, rome)[0]
-	a["r"] = _r("etruria")
+	_stage(a, co)
 	var g: Dictionary = CState.armies_of(st, gr)[0]
-	g["r"] = _r("etruria")
+	_stage(g, co)
 	var s1 := CTurn.resolve_turn(st, [CTurn.submission(st, rome, [{"t": "move", "army": int(a["id"]), "to": co}]),
 		CTurn.submission(st, gr, [{"t": "move", "army": int(g["id"]), "to": co}])])
 	_check(CRules.besiegers(s1, co).size() == 2 and int(CState.siege_at(s1, co)["f"]) == rome, "allies besiege Corsica together")
@@ -1766,12 +1294,12 @@ func _coop_siege() -> void:
 	_check(n == 1 and _events(s2, "order_failed").is_empty(), "both order the assault: one battle, no failed order")
 
 
-# ------------------------------------------------- format 6: the overworld ---
+# -------------------------------------------------- the overworld (grid) ---
 
 const CGrid := preload("res://campaign/cgrid.gd")
 
 
-## A format 6 test state with no armies: Rome (a player) at war with Epirus.
+## A test state with no armies: Rome (a player) at war with Epirus.
 func _empty6() -> Dictionary:
 	var st := _new6([_f("rome")])
 	st["armies"] = []
@@ -2190,7 +1718,7 @@ func _grid_siege() -> void:
 ## Breached walls (version 9; docs/design/campaign_rules.md "Breached walls on the campaign (as built)"): a
 ## fought assault's result reports the stretches down; the region keeps "breach": n; the next battle there opens
 ## with them (the scenario's "breaches"); the formula counts the walls a level lower; the owner mends one a turn
-## for WALL_REPAIR while the treasury holds it, not while besieged; an older format records none.
+## for WALL_REPAIR while the treasury holds it, not while besieged.
 func _breached_walls() -> void:
 	var rome := _f("rome")
 	var st := _empty6()
@@ -2220,9 +1748,6 @@ func _breached_walls() -> void:
 	_check(CState.breach(s3, ap) == 2 and CState.owner(s3, ap) == own, "a lost assault leaves the town its owner's with 2 stretches breached")
 	var s3f := CTurn.apply_battle(s2, int(b["id"]), {"winner": 1, "mode": "formula", "units": [], "garrison_pct": 80})
 	_check(CState.breach(s3f, ap) == 0 and not (s3f["regions"][ap] as Dictionary).has("breach"), "an auto-resolved battle breaches nothing")
-	var v8 := CTurn.apply_battle(CState.as_format(s2, 8), int(b["id"]), {"winner": 1, "mode": "fought", "units": [], "garrison_pct": 80, "breaches": 2})
-	_check(not (v8["regions"][ap] as Dictionary).has("breach"), "a format 8 state records no breach")
-	_check(not (CState.as_format(s3, 8)["regions"][ap] as Dictionary).has("breach"), "as format 8 the key is gone")
 	# The next battle opens with them; the formula counts the walls a level lower.
 	var s2b := CState.copy(s2)
 	s2b["regions"][ap]["breach"] = 2
@@ -2754,39 +2279,6 @@ func _grid_raiding() -> void:
 	_check(int(s1["factions"][rome]["income"]) == int(mine1["total"]), "the end of turn pays it (%d, %d)" % [int(s1["factions"][rome]["income"]), int(mine1["total"])])
 
 
-func _grid_migration() -> void:
-	var v5 := _new([_f("rome")])
-	var la := _r("latium")
-	var a: Dictionary = CState.armies_of(v5, _f("rome"))[0]
-	a["stance"] = CData.STANCE_GARRISON
-	var raider: Dictionary = CState.armies_of(v5, _f("rome"))[1]
-	raider["r"] = _r("apulia")
-	var mig := CState.from_json(CState.to_json(v5))
-	_check(int(mig["version"]) == CState.VERSION, "a format 5 save migrates to the current format (through 6)")
-	var ok := true
-	for m in mig["armies"]:
-		if not m.has("x") or CGrid.region(CState.cell(m)) != int(m["r"]) or m.has("dest") or int(m["mp"]) != CState.max_mp6(m):
-			ok = false
-	_check(ok, "every army stands on a cell of its region with full points")
-	var ma := CState.army(mig, int(a["id"]))
-	var mr := CState.army(mig, int(raider["id"]))
-	_check(CState.cell(ma) == CGrid.site(la) and CRules.inside(mig, ma) and int(ma["stance"]) == CData.ST_DEFAULT,
-		"an army inside the walls is on its settlement's cell")
-	_check(CState.cell(mr) == CGrid.camp(_r("apulia")) and int(mr["stance"]) == CData.ST_RAID, "an army in enemy land raids from its camp")
-	var other: Dictionary = CState.armies_of(mig, _f("carthage"))[0]
-	_check(CGrid.cheb(CState.cell(other), CGrid.site(int(other["r"]))) == 1, "the others stand in the field next to their settlement")
-	var v1 := CState.from_json(FileAccess.get_file_as_string("res://tests/data/campaign_v1.json"))
-	var ok1 := not v1.is_empty() and int(v1["version"]) == CState.VERSION
-	for m in v1.get("armies", []):
-		if not m.has("x"):
-			ok1 = false
-	_check(ok1, "the format 1 save migrates all the way to the current format")
-	var r1 := CTurn.resolve_turn(v1, [])
-	var r2 := CTurn.resolve_turn(CState.from_json(FileAccess.get_file_as_string("res://tests/data/campaign_v1.json")), [])
-	_check(CState.state_hash(r1) == CState.state_hash(r2) and int(r1["turn"]) == int(v1["turn"]) + 1, "and resolves a turn deterministically")
-	_check(CRules.apply_order(v5, _f("rome"), {"t": "stance", "a": int(raider["id"]), "s": CData.ST_RAID}) != "", "a format 5 state refuses the new stances")
-
-
 func _grid_steps() -> void:
 	var st := _empty6()
 	var rome := _f("rome")
@@ -2820,9 +2312,9 @@ func _grid_determinism() -> void:
 	var a := _play(_new6([0]), 12, -1)
 	var b := _play(_new6([0]), 12, -1)
 	var c := _play(_new6([0]), 12, 6)
-	_check(CState.state_hash(a) == CState.state_hash(b), "format 6: same inputs, same state after 12 turns (%s)" % CState.hash_text(a))
-	_check(CState.state_hash(a) == CState.state_hash(c), "format 6: save / load in the middle changes nothing (%s)" % CState.hash_text(c))
-	_check(_plain(a), "format 6: the state holds only ints, strings, arrays and dictionaries (no floats, no packed arrays)")
+	_check(CState.state_hash(a) == CState.state_hash(b), "same inputs, same state after 12 turns (%s)" % CState.hash_text(a))
+	_check(CState.state_hash(a) == CState.state_hash(c), "save / load in the middle changes nothing (%s)" % CState.hash_text(c))
+	_check(_plain(a), "the state holds only ints, strings, arrays and dictionaries (no floats, no packed arrays)")
 
 
 func _plain(v) -> bool:
@@ -2841,7 +2333,7 @@ func _plain(v) -> bool:
 	return false
 
 
-# ------------------------------------- format 6: merge, exchange, gifts ---
+# ------------------------------------------ merge, exchange, gifts ---
 
 ## Regions of Italy given to faction f (a clear road for the merge tests).
 func _italy(st: Dictionary, f: int) -> void:
@@ -3604,7 +3096,7 @@ func _grid_arrange() -> void:
 	_check(CState.state_hash(r1) == CState.state_hash(r2) and CState.state_hash(r1) == CState.state_hash(r3),
 		"an arrangement resolves deterministically (also from a JSON submission)")
 	_check(_plain(r1), "the state stays plain data")
-	# Format 5 (and older): the same order.
+	# A second state: the reversed order.
 	var st5 := _new([rome])
 	var a5: Dictionary = CState.armies_of(st5, rome)[0]
 	var n5 := CState.unit_count(a5)
@@ -3614,7 +3106,7 @@ func _grid_arrange() -> void:
 	var want: Array = _keys(a5)
 	want.reverse()
 	var r5 := CTurn.resolve_turn(st5, _sub(st5, rome, [{"t": "arrange", "army": int(a5["id"]), "order": rev}]))
-	_check(n5 > 1 and str(_keys(CState.army(r5, int(a5["id"])))) == str(want), "format 5: the arrangement applies as well")
+	_check(n5 > 1 and str(_keys(CState.army(r5, int(a5["id"])))) == str(want), "the arrangement applies to a new campaign's first army as well")
 
 
 func _grid_gift() -> void:
@@ -3826,7 +3318,7 @@ func _grid_auto_merge() -> void:
 	_check(CState.state_hash(r1) == CState.state_hash(s1), "the end-of-turn merge is deterministic")
 
 
-## Version 6 recruiting into armies: {r, unit, army} and {r, unit, new: 1}.
+## Recruiting into armies: {r, unit, army} and {r, unit, new: 1}.
 func _grid_recruit_army() -> void:
 	var rome := _f("rome")
 	var lat := _r("latium")
@@ -3906,7 +3398,7 @@ func _grid_recruit_army() -> void:
 	for rs in s1["regions"]:
 		no_qa = no_qa and not rs.has("qa") and (rs["queue"] as Array).is_empty()
 	_check(no_qa, "no queue (and no qa) is left after the turn")
-	var back := CState.from_json(CState.to_json(s1), int(s1["version"]))
+	var back := CState.from_json(CState.to_json(s1))
 	_check(CState.state_hash(back) == CState.state_hash(s1), "the state survives a JSON round trip")
 	if not raised.is_empty():
 		var s2 := CTurn.resolve_turn(s1, [])
@@ -3936,12 +3428,6 @@ func _grid_recruit_army() -> void:
 	var s6 := CTurn.resolve_turn(st, [CTurn.submission(st, rome, [{"t": "recruit", "r": lat, "unit": key}, _move6(a, dest)])])
 	_check(CState.cell(CState.army(s6, ida)) == site and CState.unit_count(CState.army(s6, ida)) == 3, "and that army musters too")
 	_check(CState.cell(CState.army(s6, idb)) == nb, "the army next to it was free (it did not move without orders)")
-	# Older formats do not know the targets.
-	var o5 := CState.as_format(_new6([rome]), 5)
-	o5["factions"][rome]["treasury"] = 50000
-	var a5: Dictionary = CState.armies_of(o5, rome)[0]
-	_check(CRules.apply_order(o5, rome, {"t": "recruit", "r": int(a5["r"]), "unit": key, "army": int(a5["id"])}) == "bad order",
-		"format 5 refuses a recruit into an army")
 	# Besieged: no recruiting, in any form.
 	var sa := _r("samnium")
 	var st7 := _empty6()
@@ -3967,18 +3453,13 @@ func _turn(st: Dictionary, subs: Array) -> Dictionary:
 	return s
 
 
-## Teams (version 7, docs/CAMPAIGN.md "Teams").
+## Teams (docs/CAMPAIGN.md "Teams").
 func _teams() -> void:
 	var rome := _f("rome")
 	var carth := _f("carthage")
 	var mace := _f("macedon")
 	var syra := _f("syracuse")
 	var n := CState.nf()
-	# Migration 6 -> 7.
-	var v6 := CState.as_format(CState.new_campaign("test", 4242, [rome, carth]), 6)
-	_check(int(v6["version"]) == 6 and not v6.has("teams"), "a format 6 state has no teams")
-	var m1 := CState.from_json(CState.to_json(v6), 7)
-	var m2 := CState.from_json(CState.to_json(m1), 7)
 	var want: Array = []
 	var nxt := 1
 	for f in n:
@@ -3987,14 +3468,9 @@ func _teams() -> void:
 		else:
 			want.append(nxt)
 			nxt += 1
-	_check(int(m1["version"]) == 7 and m1["teams"] == want, "migration 6 -> 7: humans on team 0, each AI alone from 1 in index order")
-	_check(CState.state_hash(m1) == CState.state_hash(m2) and CState.state_hash(m1) == CState.state_hash(v6),
-		"the migration is stable (two loads agree) and a default-teams state hashes as format 6 did")
-	_check(CState.friendly(m1, rome, carth) and not CState.friendly(m1, rome, mace) and CState.is_human(m1, carth),
-		"migrated: the two humans are friendly, the AI is not")
 	# No teams given = the old campaign.
 	var d1 := CState.new_campaign("test", 4242, [rome, carth])
-	_check(d1["teams"] == want and CState.state_hash(CState.as_format(d1, 7)) == CState.state_hash(v6), "no teams given: the default shape, the format 6 hash")
+	_check(d1["teams"] == want, "no teams given: humans on team 0, each AI alone from 1 in index order")
 	# Three humans, two on one team.
 	var teams: Array = []
 	for f in n:
@@ -4017,24 +3493,6 @@ func _teams() -> void:
 	_check(CRules.check_proposal(st, mace, syra, "team") == "" and CRules.check_proposal(st, mace, rome, "team") == "",
 		"a player may propose a team to an AI or to another player")
 	_check(CRules.check_proposal(st, rome, carth, "team") != "", "no team proposal to a team mate")
-	# Formats 7-9 (as_format 9): the old team rule. Too short a peace.
-	var young := CState.as_format(st, 9)
-	CState.set_dip(young, mace, syra, CState.PEACE)  # (dip_turn = 10)
-	_check(CAI.why(young, mace, syra, "team") != "", "refused while the peace is under TEAM_ACCEPT_TURNS old (%s)" % CAI.why(young, mace, syra, "team"))
-	_check(CAI.why(CState.as_format(st, 9), mace, syra, "team") == "", "format 9: accepted: at peace long enough, similar strength (%s)" % CAI.why(CState.as_format(st, 9), mace, syra, "team"))
-	# The strength clause.
-	var big := CState.as_format(st, 9)
-	for a in CState.armies_of(big, mace):
-		for u in a["units"]:
-			u["n"] = int(u["n"]) * 60
-	_check(CAI.why(big, mace, syra, "team") != "", "refused: the proposer's team is far stronger (%s)" % CAI.why(big, mace, syra, "team"))
-	# ... unless the AI is losing a war (a region lost in the last 5 turns).
-	var losing := CState.copy(big)
-	CState.set_dip(losing, syra, carth, CState.WAR)
-	losing["turn"] = 10
-	CRules.event(losing, {"k": "captured", "r": 0, "f": carth, "from": syra})
-	_check(CAI.why(losing, mace, syra, "team") == "" or CAI.why(losing, mace, syra, "team").contains("war"),
-		"a losing AI accepts a strong team (or says the teams are at war)")
 	# At war with a member of the proposer's team: refused.
 	var war := CState.copy(st)
 	CState.set_dip(war, syra, mace, CState.WAR)
@@ -4232,8 +3690,8 @@ func _ai_skilled() -> void:
 	# e641d961 / 1208372723 and, Easy, 1508a9cb / 256607262;) (2026-10-22: the sea lanes pay, Rome's income moves: were 3007c1ab / 4197043257 and, Easy, bd76985b / 3786296811;) were 6e1095cd / 3394658370 and 08e7391a / 694925818; then 3666c3b2 / 694925818 and d517c822 / 3622865195 before the Tempe ford and the Tempe and Haliacmon roads; then caadf49a / 1570113520 and 95bb7116 / 2555935071 before the real coasts, rivers and relief, 2026-10-10.)
 	# (2026-10-23, no trade with the enemy: were 4c8a4977 / 2580136663 and, Easy, ed0717eb / 2573862638;)
 	# (2026-10-23, Docking: the AI docks its free fleets, the repair rule splits; were 653fa85c / 3934412497 and, Easy, 123fe3e4 / 662798570;)
-	# (Format 8: hashed without the fog-of-war keys, as_format 7: the AI
-	# sees everything, so the play is the format 7 play.)
+	# (2026-11-26: the goldens were the hash of the state as the removed format 7 saw it (as_format 7); they are the
+	# format 10 state's own hash now, the RNG goldens are unchanged.)
 	# (2026-10-26, format 10 (campaign/cdip.gd): trust, AI-AI alliances and
 	# the calls to arms change the play; were 9aca1fcc / 2580136663 and, Easy, f3b40674 / 1790012962.)
 	# (2026-10-27, wars the AI can cover (docs/AI.md 43): were eb11d4a4 / 404660584 and, Easy, 7453315e / 2698612760.)
@@ -4259,8 +3717,8 @@ func _ai_skilled() -> void:
 	# and is destroyed when shattered far from friendly ground, a faction with no region lives on its melting armies;
 	# were 9721c81f / 1316599387 and, Easy, e90eb693 / 3749643915.)
 	# (Moved 2026-11-15 with Rome's stall under the walls, docs/AI.md 89; was 1a070bef, rng 2843325009.)
-	_check(CState.hash_text(CState.as_format(g, 7)) == "2189a3f0" and int(g["rng"]) == 2245296929,
-		"Average plays and draws the RNG exactly as before step 4 (%s, rng %d)" % [CState.hash_text(CState.as_format(g, 7)), int(g["rng"])])
+	_check(CState.hash_text(g) == "530b1dd0" and int(g["rng"]) == 2245296929,
+		"Average plays and draws the RNG exactly as before step 4 (%s, rng %d)" % [CState.hash_text(g), int(g["rng"])])
 	var ge := CState.new_campaign("test", 4242, [])
 	ge["factions"][_f("macedon")]["ai_skill"] = CP.EASY
 	for t in 20:
@@ -4276,8 +3734,8 @@ func _ai_skilled() -> void:
 	# (Moved 2026-11-09 with the overland retreat; was b4041bcf, rng 1610855359.)
 	# (Moved 2026-11-12 with rout losses, shattered and landless armies; was e90eb693, rng 3749643915.)
 	# (Moved 2026-11-15 with Rome's stall under the walls, docs/AI.md 89; was 5992a8b2, rng 1206756149.)
-	_check(CState.hash_text(CState.as_format(ge, 7)) == "0cae1ede" and int(ge["rng"]) == 2602892306,
-		"an Easy faction plays exactly as before step 4 (%s, rng %d)" % [CState.hash_text(CState.as_format(ge, 7)), int(ge["rng"])])
+	_check(CState.hash_text(ge) == "59a1f1a7" and int(ge["rng"]) == 2602892306,
+		"an Easy faction plays exactly as before step 4 (%s, rng %d)" % [CState.hash_text(ge), int(ge["rng"])])
 	CAI.no_beasts = false
 	CBattle.old_walls = false
 	CData.no_generals = false
@@ -5648,10 +5106,6 @@ func _lanes_by_agreement() -> void:
 	var lu := CLanes.lane_state(su, hv, {})
 	_check(not CLanes.idle(su, hv) and int(lu["pa"]) == v / 2 and int(lu["pb"]) == 0 and LaneTraders.sails(lu) == 1,
 		"lanes by agreement: an unowned (independent) end leaves the owned end's half (%d) and one sail" % int(lu["pa"]))
-	var s8 := CState.as_format(sp, 8)
-	var l8 := CLanes.lane_state(s8, hv, {})
-	_check(not CLanes.by_agreement(s8) and not CLanes.idle(s8, hv) and int(l8["pa"]) + int(l8["pb"]) == v and Panels.lane_treaty_text(s8, eng, ns) == "",
-		"lanes by agreement: a format 8 state trades at mere peace as before")
 	# The AI: two AIs at mere peace for a while, the lanes between them worth it: a proposal, taken at once.
 	var sa := CState.new_campaign("w", 11, [], {}, [], "west")
 	sa["fleets"] = []
@@ -6103,13 +5557,13 @@ func _lane_fleet(id: int, f: int, c: int) -> Dictionary:
 
 
 
-## Fog of war (format 8, campaign/csight.gd, docs/CAMPAIGN.md "Fog of war").
+## Fog of war (campaign/csight.gd, docs/CAMPAIGN.md "Fog of war").
 func _sight() -> void:
 	var rome := _f("rome")
 	var carth := _f("carthage")
 	var st := CState.new_campaign("fog", 4242, [rome])
 	_check(int(st["version"]) == CState.VERSION and int(st["fog"]) == 1 and not (st["settings"] as Dictionary).has("fog"),
-		"format 8+: fog on by default, a top-level key")
+		"fog on by default, a top-level key")
 	var off := CState.new_campaign("fog", 4242, [rome], {"fog": 0})
 	_check(int(off["fog"]) == 0 and not (off["settings"] as Dictionary).has("fog"), "the fog option 0 is kept as fog 0")
 	var mem0: Dictionary = st["factions"][rome]["mem"]
@@ -6259,29 +5713,6 @@ func _sight() -> void:
 		if int(p1["factions"][rome]["mem"]["turn"][r]) == int(p1["turn"]):
 			turned += 1
 	_check(turned > 0, "the memory is written at the end of each turn (%d regions looked at this turn)" % turned)
-	# Migration 7 -> 8 equals a fresh update of the same state.
-	var v7 := CState.as_format(p1, 7)
-	_check(int(v7["version"]) == 7 and not v7.has("fog") and not (v7["factions"][rome] as Dictionary).has("mem"), "a format 7 copy has no fog keys")
-	var mg := CState.from_json(CState.to_json(v7), 8)
-	var fresh := CState.copy(v7)
-	fresh["version"] = 8
-	fresh["fog"] = 1
-	Sight.update_memory(fresh)
-	_check(int(mg["version"]) == 8 and int(mg["fog"]) == 1 and CState.state_hash(mg) == CState.state_hash(fresh),
-		"migration 7 -> 8: fog on, memory = a fresh update of the same state")
-	# An unmigrated format 7 state (online) has no fog and is left alone.
-	var u7 := CState.from_json(CState.to_json(v7), 7)
-	var h7 := CState.state_hash(u7)
-	Sight.update_memory(u7)
-	var all_on := true
-	for b in Sight.visible(u7, rome):
-		if b == 0:
-			all_on = false
-			break
-	_check(CState.state_hash(u7) == h7 and all_on and Sight.known_owner(u7, rome, far) == CState.owner(u7, far)
-		and Sight.markers(u7, rome).is_empty(), "a format 7 state: everything in sight, no memory written")
-	var r7 := CTurn.resolve_turn(u7, [])
-	_check(int(r7["version"]) == 7 and not (r7["factions"][rome] as Dictionary).has("mem"), "a format 7 state resolves without fog keys")
 	# Battles: shown to their sides, else by sight.
 	var shown_b := true
 	for b in p1["battles"]:
@@ -6337,7 +5768,7 @@ func _sight() -> void:
 	_sight_coast("rome", rome)
 
 
-## Coasts (format 8): the sea cells within COAST_R of an owned region's coast cells, COAST_PORT_R with a harbour or walls 3.
+## Coasts: the sea cells within COAST_R of an owned region's coast cells, COAST_PORT_R with a harbour or walls 3.
 ## The faction owns one region only (every other region of it given to the next faction, armies / fleets / characters of
 ## the faction removed), so what it sees is that region, its land neighbours, CITY_R round the town and its coast.
 func _sight_coast(pack: String, f: int) -> void:
@@ -7372,10 +6803,6 @@ func _ai_ambition() -> void:
 	CAI.diplomacy(d2, iz)
 	_check(CState.dip(d2, iz, mi) == CState.PEACE, "ambition: AMB_TREATY 0, no treaty (Easy)")
 	CP.set_knob(CP.AVERAGE, CP.AMB_TREATY, amt0)
-	var s6 := CState.as_format(CState.new_campaign("ai_amb6", 91, [], {}, [], "west"), 6)
-	s6["turn"] = 5
-	CAI.diplomacy(s6, mi)
-	_check(CState.dip(s6, iz, mi) == CState.TRADE, "ambition: format 6, the same trade agreement")
 	# The target bonus: the first region most, by position; nothing off the list.
 	var p: Array[int] = []
 	for r in want_i:
@@ -7515,8 +6942,6 @@ func _native_vessels() -> void:
 	CState.set_dip(sp, mi, en, CState.WAR)
 	_check(CFleet.buildable(sp, en, en_port).has("brigantine") and CFleet.ship_check(sp, mi, cg, "brigantine") != "",
 		"native vessels: the condition binds the Miskito only (England builds brigantines at war with them)")
-	var s6 := CState.as_format(CState.copy(sp), 6)
-	_check(CFleet.ship_check(s6, mi, cg, "brigantine") == "", "native vessels: before format 10 (no treaties) nothing is refused, as for the treaty lines")
 	_check(CFleet.ship_check(st, mi, cg, "brigantine") == "" and CRules.apply_order(st, mi, {"t": "ship", "r": cg, "ship": "brigantine"}) == "",
 		"native vessels: allied to England, the Miskito order a brigantine at the Canoe yard 3")
 	st["regions"][cg].erase("sq")
@@ -8009,17 +7434,6 @@ func _diplomacy() -> void:
 					and not CState.at_war(ai, af, o) and not CDip.has_passage(ai, af, o):
 				bad += 1
 	_check(bad == 0, "no AI army ends a turn in a peaceful human's land without passage (%d)" % bad)
-	# Migration: a format 9 state loads with the arrays (zeros) and hashes stably.
-	var v9 := CState.as_format(CState.new_campaign("test", 4242, [rome]), 9)
-	_check(int(v9["version"]) == 9 and not v9.has("regard") and not v9.has("repute"), "as format 9: no trust keys")
-	var m1 := CState.from_json(CState.to_json(v9))
-	var m2 := CState.from_json(CState.to_json(m1))
-	_check(int(m1["version"]) == 10 and (m1["regard"] as Array).size() == n * n and (m1["regard_log"] as Array).size() == n * n
-		and int(m1["regard"][1]) == 0 and (m1["regard_log"][1] as Array).is_empty(), "migration 9 -> 10: the arrays, zeros")
-	_check(CState.state_hash(m1) == CState.state_hash(m2), "the migrated state hashes stably")
-	var old9 := CState.as_format(base, 9)
-	_check(CRules.can_enter(old9, rome, mr) != "" and CRules.check_proposal(old9, rome, mace, "alliance") != "",
-		"a format 9 state keeps its rules (no trespass, no alliances)")
 	# Determinism: the same state and orders twice.
 	var ds := CState.copy(base)
 	ds["factions"][rome]["treasury"] = 5000
@@ -8545,8 +7959,6 @@ func _dip_call_gains() -> void:
 	_check(not _ev(so, "call_sat_out", {"from": eng, "to": misk, "vs": tf}).is_empty() and CDip.regard(so, eng, misk) == r0 + CDip.REG_CALL_REFUSED - 1
 		and CDip.repute(so, misk) == CDip.REP_CALL_REFUSED + 1 and not so.has("answered"),
 		"the ignore cost: regard %+d, repute %+d (then the fade)" % [CDip.REG_CALL_REFUSED, CDip.REP_CALL_REFUSED])
-	# The format 9 view of a state with the record: the key goes.
-	_check(not CState.as_format(a, 9).has("answered"), "as format 9: no answered record")
 
 
 ## Military passage: granted for 10 turns, entry allowed, no trespass cost, lapses.
@@ -8598,8 +8010,6 @@ func _dip_west() -> void:
 		and CDip.regard(st, eng, misk) == 30, "West: the Miskito begin allied (and trading) with England, regard 30 both ways")
 	_check(CSea.has_marque(st, fra, bre) and CState.dip(st, fra, bre) == CState.PEACE, "West: France holds a letter of marque on the Brethren")
 	_check(not CDip.allied(st, _f("itza"), eng) and CDip.allies(st, _f("itza")).is_empty(), "the Itza begin with nobody")
-	var v9 := CState.as_format(st, 9)
-	_check(CState.dip(v9, misk, eng) == CState.PEACE and not CSea.has_marque(v9, fra, bre), "as format 9: the treaties undone (the state an older build made)")
 	var cab := CData.region_index("cabo_gracias")
 	_check(CRules.recruit_check(st, misk, cab, "musketeers") == "", "the Miskito raise musketmen at the start (%s)" % CRules.recruit_check(st, misk, cab, "musketeers"))
 	var g := CState.copy(st)
@@ -8763,8 +8173,6 @@ func _dip_deterrence() -> void:
 	_check(CAI.bloc_strength(d2, mace, epir) == CAI.faction_strength(d2, epir), "an ally already at war with us is not counted")
 	CAI.diplomacy(d2, mace)
 	_check(CState.at_war(d2, mace, epir), "... and the AI declares war on the neighbour then")
-	var d3 := CState.as_format(st, 9)
-	_check(CAI.bloc_strength(d3, mace, epir) == CAI.faction_strength(d3, epir), "format 9: the target's own strength (no alliances)")
 	CP.set_knob(CP.AVERAGE, CP.WAR_CHANCE, wc0)
 	CP.set_knob(CP.AVERAGE, CP.WAR_COVER_PCT, cov0)
 	CP.set_knob(CP.AVERAGE, CP.WAR_ONE_AT_A_TIME, one0)
@@ -8854,9 +8262,6 @@ func _war_cover() -> void:
 	_check(CAI.war_covered(a2, mace, gree, kn), "a garrison army in each region: covered")
 	CAI.diplomacy(a2, mace)
 	_check(CState.at_war(a2, mace, gree), "... and the war is declared")
-	var a3 := CState.as_format(st, 9)
-	CAI.diplomacy(a3, mace)
-	_check(not CAI.wars(a3, mace).is_empty(), "format 9: the old rules (no cover test): a war is declared")
 	# 2. A trade partner needs WAR_RATIO x WAR_PARTNER_PCT.
 	var pp0: int = kn[CP.WAR_PARTNER_PCT]
 	var sp := _cover_state(40)
@@ -9080,7 +8485,7 @@ func _shore_support() -> void:
 
 
 ## Veterancy and Retrain (2026-11-06; docs/design/campaign_rules.md "Veterancy and Retrain (as built, 2026-11-06)";
-## "--only=vet"): the setting (on for a new campaign, the option off and older formats without it), the levels, the
+## "--only=vet"): the setting (on for a new campaign, the option off), the levels, the
 ## XP of a battle (fought, won, routed off, kills and their cap, men lost, a reserve that never arrived, a landing,
 ## a siege held, the weak-enemy half), bled white, the refill (three-quarters trained, the floor), merge, split and
 ## exchange keeping it, the strength term, the level reaching the battle sim; Retrain's gate (level, buildings,
@@ -9092,8 +8497,6 @@ func _vet() -> void:
 	_check(int(st["settings"].get("vet", 0)) == 1 and CRules.vet_on(st), "veterancy: a new campaign has it on (settings.vet 1)")
 	var off := CState.new_campaign("t", 4242, [rome], {"vet": 0})
 	_check(not (off["settings"] as Dictionary).has("vet") and not CRules.vet_on(off), "veterancy: the option off writes no key and is off")
-	_check(not (CState.as_format(st, 6)["settings"] as Dictionary).has("vet") and not CRules.vet_on(CState.as_format(st, 9)),
-		"veterancy: older formats have none")
 	var lv_ok := true
 	for x in [[0, 0], [CState.VET_XP[1] - 1, 0], [CState.VET_XP[1], 1], [CState.VET_XP[2] - 1, 1], [CState.VET_XP[2], 2], [CState.VET_XP[3] - 1, 2], [CState.VET_XP[3], 3], [9000, 3]]:
 		if CState.vet_level({"xp": x[0]}) != int(x[1]):
@@ -9745,23 +9148,6 @@ func _rout_rules() -> void:
 		"landless: the last army melts away and the faction is eliminated")
 	_check(Panels.new(null).event_text(el, -1) == "Rome's last army has melted away: Rome is eliminated.",
 		"landless: the chronicle line (%s)" % Panels.new(null).event_text(el, -1))
-	# F. Older formats untouched: as format 8 the same beaten army takes no rout and is not shattered; a landless
-	#    faction is eliminated at once.
-	CData.use_pack("west")
-	var s0 := _rt_state("west", en, tf, [dar])
-	var p0 := _rt_put(s0, en, int(pr[0]), 6)
-	var e0 := _rt_put(s0, tf, int(pr[1]), 6)
-	var v8 := CState.as_format(s0, 8)
-	var s10 := _ro_fight(v8, CState.army(v8, int(p0["id"])), CState.army(v8, int(e0["id"])), 1, 80)
-	var a10 := CState.army(s10, int(p0["id"]))
-	var n80 := int(p0["units"][0]["n"]) - int(p0["units"][0]["n"]) * 80 / 100
-	_check(not a10.is_empty() and int(a10["units"][0]["n"]) == n80 and not a10.has("fell") and _ro_ev(s10, "shattered", int(p0["id"])).is_empty(),
-		"older formats: as format 8 a beaten army takes no rout losses, has no stamp and is never shattered")
-	CData.use_pack("rome")
-	var l8 := CState.as_format(_rt_state("rome", rome, syr, []), 8)
-	_rt_put(l8, rome, int(cr[0]), 4)
-	CRules.check_eliminations(l8)
-	_check(not CState.alive(l8, rome), "older formats: as format 8 a faction with no region is eliminated at once (its armies with it)")
 	CData.use_pack("rome")
 
 

@@ -10,6 +10,8 @@ const CData := preload("res://campaign/cdata.gd")
 const CState := preload("res://campaign/cstate.gd")
 const CRules := preload("res://campaign/crules.gd")
 const CAI := preload("res://campaign/cai.gd")
+const CGrid := preload("res://campaign/cgrid.gd")
+const CFleet := preload("res://campaign/cfleet.gd")
 const UT := preload("res://sim/unit_types.gd")
 
 
@@ -44,7 +46,7 @@ static func plan(st: Dictionary, f: int, attack_pct: int = 140, march: bool = fa
 			continue
 		var best := -1
 		var best_v := 0
-		for t in CRules.move_targets(ps, a, true):
+		for t in targets_now(ps, a):
 			if not CState.at_war(ps, f, CState.owner(ps, t)):
 				continue
 			var d := CAI.target_defence(ps, f, t)
@@ -62,6 +64,37 @@ static func plan(st: Dictionary, f: int, attack_pct: int = 140, march: bool = fa
 			if step >= 0:
 				orders.append({"t": "move", "army": int(a["id"]), "to": step})
 	return orders
+
+
+## Regions whose settlement army a can march to this turn (a hostile one: a cell of its ring), sorted. The scripted
+## players' target list: the rules' own helper of this name went with the formats below 10 (2026-11-26), and the
+## end-to-end tests' set pieces (an absent mate's battle taken over) hang on exactly this list.
+static func targets_now(st: Dictionary, a: Dictionary) -> Array[int]:
+	var out: Array[int] = []
+	if a.is_empty() or int(a["busy"]) != 0 or int(a["moved"]) != 0 or CRules.siege_role(st, a) == 2 \
+			or CState.full_mp(st, a) <= 0:
+		return out
+	var f := int(a["f"])
+	var amph := CRules.amphibious(st, a)
+	if amph:
+		CFleet.ensure()
+	var zm := CRules.zone_mask(st, f)
+	if zm[CState.cell(a)] > 0:
+		CRules.held_zones(st, a, zm)
+	var rt := CGrid.reach(CState.cell(a), CState.full_mp(st, a), CState.mp(a), CRules.block_mask(st, f), 0, zm, amph)
+	for r in CData.region_count():
+		if r == int(a["r"]) or CRules.can_enter(st, f, r) != "":
+			continue
+		var s := CGrid.site(r)
+		if CState.friendly(st, f, CState.owner(st, r)):
+			if rt[s] >= 0:
+				out.append(r)
+			continue
+		for c in CGrid.disc(s, 1):
+			if c != s and rt[c] >= 0:
+				out.append(r)
+				break
+	return out
 
 
 ## First step (into friendly land) on the shortest path to a region that

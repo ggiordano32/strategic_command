@@ -34,7 +34,7 @@ static var _battle_vis := {}
 
 ## Is fog applied to state st for planner pf? (The state's "fog" key, default on.)
 static func enabled(st: Dictionary, pf: int) -> bool:
-	return not all_seeing and pf >= 0 and not st.is_empty() and CState.grid_on(st) and CSightImpl.on(st) and CSightImpl.fog_setting(st) != 0
+	return not all_seeing and pf >= 0 and not st.is_empty() and CSightImpl.fog_setting(st) != 0
 
 
 ## Recompute the sight when the state (identity and a few counts), the planner or the fog setting changed.

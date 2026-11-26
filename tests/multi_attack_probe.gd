@@ -73,16 +73,6 @@ func _run(name: String, st: Dictionary, orders: Array) -> Dictionary:
 			str(CRules.move_aim(st, CState.army(st, int(orders[i]["army"])), CRules.order_cell(st, CState.army(st, int(orders[i]["army"])), orders[i]),
 				int(orders[i].get("tgt", -1)))["kind"])])
 	var s1 := CTurn.resolve_turn(st, [CTurn.submission(st, mi, orders)])
-	if OS.get_environment("PROBE_DBG") != "" and name.find(OS.get_environment("PROBE_DBG")) >= 0:
-		var sd := CState.copy(st)
-		var mv: Array = []
-		for o in orders:
-			mv.append([int(o["army"]), CRules.order_cell(sd, CState.army(sd, int(o["army"])), o), mi, CData.MODE_SIEGE, 1, int(o.get("tgt", -1)), -1, -1])
-		CRules.execute_moves6(sd, mv)
-		print("  DBG after human moves: battles ", JSON.stringify(sd["battles"]))
-		for a in sd["armies"]:
-			if int(a["f"]) == mi or int(a["f"]) == foe:
-				print("  DBG army %d (%d,%d) busy %d r %d" % [int(a["id"]), int(a["x"]), int(a["y"]), int(a["busy"]), int(a["r"])])
 	for b in s1["battles"]:
 		print("  BATTLE %d r %s att %s def %s reinf %s at (%s,%s) settlement %s kind %s" % [int(b["id"]), CData.REGIONS[int(b["r"])]["key"],
 			str(b["att"]), str(b["def"]), str(b["reinf"]), str(b.get("x", "-")), str(b.get("y", "-")), str(b.get("settlement", 0)), str(b.get("kind", ""))])

@@ -31,11 +31,6 @@ const SeaChecks := preload("res://tests/sea_checks.gd")
 
 ## A Rome AI-only campaign (seed 4242) after 20 turns, all rules as they are.
 const ROME_20 := "22c4f653"  # Rome's stall under the walls (2026-11-15, docs/AI.md 89: the AI approaches a walled town for a siege, no peace mid-siege for a long war alone; e46e0192 until then); walls with teeth (2026-11-15: garrisons by walls, no storm without kit from walls 1, the starving camp; 3033882c until then); a storm on arrival is an assault, only real gate-breakers open a stone gate (2026-11-14: the AI no longer counts scorpions as a way through stone walls; b5c98753 until then); rout losses, shattered armies, landless armies (2026-11-12: a version 10 beaten army loses a share in the pursuit, is destroyed when shattered far from friendly ground or caught twice in a turn, a faction with no region lives on its melting armies; was b5262f45, V8 47f1e34a, V7 60d003b1); the grid meets the painted map (2026-11-12: the grid data regenerated, a cell is land where the painting is land at its centre; was a5d5dd52, V8 7e902d1e, V7 97796217); the lanes trade by agreement and the overland retreat, combined (2026-11-09: the regeneration on one code; was ab3e4c61 on the retreat's branch, 0b9bccd0 on the lanes commit); the overland retreat (2026-11-09: a beaten army retreats over land only, the battle's own ring no longer shuts it in, re-embarks or holds, a draw moves nobody; was 8067f7b8, V8 7f211185, V7 30fd8575); the weather rules (2026-11-09: a pending battle's weather drawn from the state's RNG, the "weather" key; was 2248d3f2, V8 fc2c0b14, V7 40d911a5); the build order reaches the roster (2026-11-09, docs/AI.md 76: the siege train, the gun mix, the Workshop fund, the Rome live mix; was aa29df12, V8 744343fb, V7 dc6bac17); targeting the works (2026-11-07: the campaign AI's siege guns and storm wait, the Rome walls refit; was 75b8e0ce, V8 47a14683, V7 680cbe40); veterancy and Retrain (2026-11-06: units earn experience in the format 10 play, the strength term, the AI's VET_CARE; was 4daae73e, V8 b6fe6d9f, V7 6e805a45); a landing is contested, a fleet puts to sea when its port falls (2026-11-02: the fleets taken in port now put to sea; was baa3c917, V8 f01dadef, V7 5ec08908); the attack fixes (2026-11-01: across-border battles kept, the targets' cells kept out of a march, the zone lock lifted; was 21a43b4b, V8 f0dc9719, V7 7695d001); wars the AI can cover (docs/AI.md 43, 2026-10-27: the format 10 play moves; was 2e6c4e43, V8 f060bd62, V7 51767b5f); format 10 (trust, AI-AI alliances and calls to arms, 2026-10-26: the play moves; was 239212f3, V8 7d094e62, V7 de4e8cfd); format 9 (breached walls, 2026-10-24: only the version key; as format 8 it is the old 7d094e62, ROME_20_V8; no trade with the enemy, 2026-10-23: was 0f451773, V7 was 9425a021; FLEET_R 5, 2026-10-23: was 2cd9a3eb; Docking, 2026-10-23: was e588f4c3; SEA_AWAY_PCT 120 at Average, 2026-10-23: was e9ea81e2; Rome data: Syracuse start fleet, SEA_TRADE_PCT 50, 2026-10-23: was 65b64803; garrisons against landings, docs/AI.md 12.2, 2026-10-23: was a2def14b; Rome fleets, R2, 2026-10-23: was 91b91238; the AI's odds as win chances, docs/AI.md 12.1, 2026-10-22: was 244711de and 6fd1aac2 as format 7; the sea lanes pay in the income, 2026-10-22: was 70843c45 and 57aa56ba as format 7; fog-of-war memory; was 575e23d5, 2026-10-17; d60c218a until the auto-resolve refit, 3c26a0bc until the memory gained lvl / wl, 2026-10-22)
-## The same play without the fog keys (CState.as_format 7) = HEAD 1c04fbe
-## before the pack switch existed: the fog changes no rule.
-## As format 8 (CState.as_format 8) / 7: the format 10 play without the newer keys (moved with format 10, 2026-10-26).
-const ROME_20_V8 := "1033724f"  # (2bee4e89 until Rome's stall under the walls, 2026-11-15; ac864101 until walls with teeth, 2026-11-15; 445a8501 until a storm on arrival was an assault, 2026-11-14; 47f1e34a until rout losses and shattered armies, 2026-11-12; 7e902d1e until the grid met the painted map, 2026-11-12; 3b6ae091 until the lanes and the overland retreat combined, 2026-11-09; 7f211185 until the overland retreat, 2026-11-09; fc2c0b14 until the weather rules, 2026-11-09; 744343fb until the build order reaches the roster, 2026-11-09; 47a14683 until targeting the works, 2026-11-07; b6fe6d9f until veterancy, 2026-11-06; f01dadef until the contested landings, 2026-11-02)
-const ROME_20_V7 := "960c7095"  # (64889aa8 until Rome's stall under the walls, 2026-11-15; 6a5093d4 until walls with teeth, 2026-11-15; 05eed4e6 until a storm on arrival was an assault, 2026-11-14; 60d003b1 until rout losses and shattered armies, 2026-11-12; 97796217 until the grid met the painted map, 2026-11-12; fbf9ee4a until the lanes and the overland retreat combined, 2026-11-09; 30fd8575 until the overland retreat, 2026-11-09; 40d911a5 until the weather rules, 2026-11-09; dc6bac17 until the build order reaches the roster, 2026-11-09; 680cbe40 until targeting the works, 2026-11-07; 6e805a45 until veterancy, 2026-11-06; 5ec08908 until the contested landings, 2026-11-02; 7695d001 until the attack fixes, 2026-11-01; 51767b5f until wars the AI can cover, 2026-10-27; de4e8cfd until format 10, 2026-10-26; 9425a021 until no trade with the enemy, 2026-10-23; 635e25ce until Docking, 2026-10-23; 066b42cf until SEA_AWAY_PCT 120, 2026-10-23; 5a0bbec3 until the Rome data follow-up, 2026-10-23; a0016f69 until the garrisons against landings, 2026-10-23; 4a93a2f1 until Rome fleets, R2, 2026-10-23; 6fd1aac2 until the AI's odds as win chances, 2026-10-22; 57aa56ba until the lanes paid, 2026-10-22; 575e23d5 until the auto-resolve refit, 2026-10-22)
 
 var fails := 0
 
@@ -86,7 +81,6 @@ func _rome_round_trip() -> void:
 	_check(CData.gen == g0, "use_pack of the active pack is a no-op (gen %d)" % CData.gen)
 	var rome_cells := CGrid.count()
 	var rome_w := CGrid.width()
-	var hops := CRules.land_hops(0, 1)
 	# Switch to the test pack: tables, grid, calendar and names follow.
 	CData.use_pack_script("dummy", Dummy)
 	_check(CData.pack == "dummy" and CData.gen == g0 + 1, "the switch bumps gen")
@@ -98,18 +92,15 @@ func _rome_round_trip() -> void:
 		"names: by culture, by faction key, the default")
 	_check(CGrid.width() == 4 and CGrid.count() == 8 and CGrid.region(3) == 1 and CGrid.site(1) == 3
 		and CGrid.cheb(0, 7) == 3, "the grid follows the pack (CGrid rebuilt)")
-	_check(CRules.land_hops(0, 1) == 1, "crules' tables rebuilt")
 	_check(CData.sector(0, 1) == 3, "sector() with the pack's LON_PCT")
 	# And back: Rome plays exactly as before.
 	CData.use_pack("rome")
 	_check(CData.pack == "rome" and CData.gen == g0 + 2 and CData.region_count() == 36, "back to Rome")
-	_check(CGrid.count() == rome_cells and CGrid.width() == rome_w and CRules.land_hops(0, 1) == hops, "Rome's grid and tables rebuilt")
+	_check(CGrid.count() == rome_cells and CGrid.width() == rome_w , "Rome's grid rebuilt")
 	_check(CData.date_text(0) == "280 BC, summer", "Rome's calendar")
 	var b := _rome20()
-	_check(CState.hash_text(b) == CState.hash_text(a) and CState.hash_text(a) == ROME_20
-		and CState.hash_text(CState.as_format(a, 7)) == ROME_20_V7 and CState.hash_text(CState.as_format(a, 8)) == ROME_20_V8,
-		"Rome after a switch round trip: the same golden (%s, %s; expected %s; as format 7 %s, expected %s; as format 8 %s, expected %s)" % [CState.hash_text(a),
-		CState.hash_text(b), ROME_20, CState.hash_text(CState.as_format(a, 7)), ROME_20_V7, CState.hash_text(CState.as_format(a, 8)), ROME_20_V8])
+	_check(CState.hash_text(b) == CState.hash_text(a) and CState.hash_text(a) == ROME_20,
+		"Rome after a switch round trip: the same golden (%s, %s; expected %s)" % [CState.hash_text(a), CState.hash_text(b), ROME_20])
 	# A state names its pack: use_state switches (resolve_turn calls it).
 	CData.use_pack_script("dummy", Dummy)
 	var c := CTurn.resolve_turn(_rome_turn0(), [])
@@ -140,13 +131,13 @@ func _refusals() -> void:
 ## The hash of a state with a "pack" key: the server (statemeta.go hashView)
 ## keeps unknown keys, so these values are pinned in TestStateHashPack too.
 func _hash_view() -> void:
-	var def := {"format": CState.FORMAT, "humans": [0, 1], "name": "T", "pack": "west",
-		"teams": CState.default_teams([0, 1]), "turn": 3, "version": 7}
-	var own := def.duplicate(true)
+	var own := {"format": CState.FORMAT, "humans": [0, 1], "name": "T", "pack": "west",
+		"teams": [], "turn": 3, "version": 7}
 	own["teams"] = [0, 0, 2, 3, 4, 5, 6, 7]
-	print("     pack default teams %s, own teams %s" % [CState.hash_text(def), CState.hash_text(own)])
-	_check(CState.hash_text(def) == "a9a7a1e4" and CState.hash_text(own) == "a5c588a1",
-		"a \"pack\" state hashes as the server's view (%s, %s)" % [CState.hash_text(def), CState.hash_text(own)])
+	# (The default-teams view of a format 7 state, which hashed without its "teams" key, went with the older formats, 2026-11-26.)
+	print("     pack own teams %s" % CState.hash_text(own))
+	_check(CState.hash_text(own) == "a5c588a1",
+		"a \"pack\" state hashes as the server's view (%s)" % CState.hash_text(own))
 
 
 ## The West pack (campaign/data/west.gd): it loads, a new West campaign names
@@ -208,7 +199,7 @@ func _west() -> void:
 			_check(fi >= 0 and UT.index_of(str(uk)) >= 0 and carried and ent.size() == 3 and str(ent[1]).length() <= 15,
 				"Rome UNIT_NAMES %s / %s: the faction exists, its roster holds the row, name / short / line, short fits (%s)" % [fk, uk, str(ent[1])])
 	var r := _rome20()
-	_check(CState.hash_text(r) == ROME_20 and CState.hash_text(CState.as_format(r, 7)) == ROME_20_V7,
+	_check(CState.hash_text(r) == ROME_20,
 		"Rome golden after a West campaign (%s)" % CState.hash_text(r))
 	# The lane caches follow the pack (CLanes' routes, tables and cell map are stamped with CData.gen).
 	var rl := CLanes.lane(0)

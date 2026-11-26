@@ -3,11 +3,8 @@ extends Control
 ## scrollable list of samples, each drawn with the map's own painters and
 ## colours (map_overlay.gd, map_view.gd static draw_* and COL_*), so the key
 ## cannot drift from the drawing code, and what each one means. The rows
-## follow the campaign's format: version 6 (the continuous overworld: paths
-## along cells, reach, zones of control, links, merge glyphs, stances,
-## rivers, fords, bridges, roads and hills),
-## version 5 (free movement: region destinations, hops solid / dotted) or
-## older (arrows).
+## are those of the continuous overworld (paths along cells, reach, zones of control, links, merge glyphs,
+## stances, rivers, fords, bridges, roads and hills; the region-hop formats were removed on 2026-11-26).
 ##
 ## Open / closed is a view preference in user://settings.cfg ([ui]
 ## map_key), never in the campaign state. The campaign screen places the
@@ -160,7 +157,7 @@ func set_expanded(on: bool) -> void:
 	toggled.emit(on)
 
 
-## The rows for a format (6, 5 or older), rebuilt only when it changes.
+## The rows (the format argument is always 6), rebuilt only when it changes.
 func set_format(p_format: int, p_own: Color, p_enemy: Color) -> void:
 	if p_format == format and p_own == own_col and p_enemy == enemy_col and fog == FogView.on:
 		return
@@ -226,70 +223,46 @@ func rows() -> Array:
 	var m := 0.8
 	var oc := own_col
 	var ec := enemy_col
-	if format >= 6:
-		out.append(["Planned marches"])
-		out.append(["March this turn", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			Overlay.draw_path_step(ci, _l(sz), _r(sz), Overlay.COL_MOVE, true, m)])
-		out.append(["March in later turns", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			Overlay.draw_path_step(ci, _l(sz), _r(sz), Overlay.COL_MOVE, false, m)])
-		out.append(["Where this turn's march ends", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			var mid := (_l(sz) + _r(sz)) * 0.5
-			Overlay.draw_path_step(ci, _l(sz), mid, Overlay.COL_MOVE, true, m)
-			Overlay.draw_path_step(ci, mid, _r(sz), Overlay.COL_MOVE, false, m)
-			Overlay.draw_turn_end(ci, mid, Overlay.COL_MOVE, m)])
-		out.append(["Attack an army or assault a city", _path_row("attack", "", m)])
-		out.append(["Lay siege to a city", _path_row("siege", "", m)])
-		out.append(["Go inside your own walls", _path_row("inside", "", m)])
-		out.append(["Merge into your army", _path_row("merge", "", m)])
-		out.append(["Too many units to merge (over %d)" % CData.ARMY_MAX, func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			Overlay.draw_path_step(ci, _l(sz), _r(sz), Overlay.path_color("merge", "Too many"), true, m)])
-		out.append(["Selected army"])
-		out.append(["Reach this turn", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			var rc := Rect2(Vector2(6, 4), sz - Vector2(12, 8))
-			ci.draw_rect(rc, MapView.COL_REACH)
-			MapView.draw_reach_edge(ci, _closed(rc), 1.0)])
-		out.append(["Reach next turn", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			MapView.draw_next_edge(ci, _closed(Rect2(Vector2(6, 4), sz - Vector2(12, 8))), 1.0)])
-		out.append(["Enemy zone of control", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			Overlay.draw_zone(ci, sz * 0.5, sz.y * 0.42)])
-		out.append(["Support: a friendly army close enough to help", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			Overlay.draw_link(ci, _l(sz), _r(sz), 0)])
-		out.append(["Enemy it can attack this turn", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			Overlay.draw_link(ci, _l(sz), _r(sz), 1)])
-		out.append(["Your army it can merge into (in reach, room for the units)", _glyph_row(0)])
-		out.append(["Ally's army next to it: give it units", _glyph_row(1)])
-	elif format == 5:
-		out.append(["Planned marches"])
-		out.append(["March this turn", _hop_row(Overlay.COL_MOVE, true)])
-		out.append(["March in later turns", _hop_row(Overlay.COL_MOVE, false)])
-		out.append(["Attack or assault", _hop_row(Overlay.COL_ATTACK, true)])
-		out.append(["Lay siege", _hop_row(Overlay.COL_SIEGE, true)])
-	else:
-		out.append(["Planned moves"])
-		out.append(["Move", _arrow_row(Overlay.COL_MOVE)])
-		out.append(["Attack or assault", _arrow_row(Overlay.COL_ATTACK)])
-		out.append(["Lay siege", _arrow_row(Overlay.COL_SIEGE)])
-	if format <= 5:
-		out.append(["Selected army"])
-		out.append(["Can march there this turn", _target_row(false, 0)])
-		if format == 5:
-			out.append(["Can reach in later turns", _target_row(false, 1)])
-		out.append(["Enemy land: attack or siege", _target_row(true, 0)])
-		out.append(["Cannot go there (tap for why)", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			var rc := Rect2(Vector2(4, 3), sz - Vector2(8, 6))
-			ci.draw_rect(rc, MapView.COL_BLOCKED)
-			ci.draw_polyline(_closed(rc), MapView.COL_BLOCKED_EDGE, 2.0, true)
-			MapView.draw_blocked_cross(ci, sz * 0.5, 1.0)])
+	out.append(["Planned marches"])
+	out.append(["March this turn", func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		Overlay.draw_path_step(ci, _l(sz), _r(sz), Overlay.COL_MOVE, true, m)])
+	out.append(["March in later turns", func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		Overlay.draw_path_step(ci, _l(sz), _r(sz), Overlay.COL_MOVE, false, m)])
+	out.append(["Where this turn's march ends", func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		var mid := (_l(sz) + _r(sz)) * 0.5
+		Overlay.draw_path_step(ci, _l(sz), mid, Overlay.COL_MOVE, true, m)
+		Overlay.draw_path_step(ci, mid, _r(sz), Overlay.COL_MOVE, false, m)
+		Overlay.draw_turn_end(ci, mid, Overlay.COL_MOVE, m)])
+	out.append(["Attack an army or assault a city", _path_row("attack", "", m)])
+	out.append(["Lay siege to a city", _path_row("siege", "", m)])
+	out.append(["Go inside your own walls", _path_row("inside", "", m)])
+	out.append(["Merge into your army", _path_row("merge", "", m)])
+	out.append(["Too many units to merge (over %d)" % CData.ARMY_MAX, func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		Overlay.draw_path_step(ci, _l(sz), _r(sz), Overlay.path_color("merge", "Too many"), true, m)])
+	out.append(["Selected army"])
+	out.append(["Reach this turn", func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		var rc := Rect2(Vector2(6, 4), sz - Vector2(12, 8))
+		ci.draw_rect(rc, MapView.COL_REACH)
+		MapView.draw_reach_edge(ci, _closed(rc), 1.0)])
+	out.append(["Reach next turn", func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		MapView.draw_next_edge(ci, _closed(Rect2(Vector2(6, 4), sz - Vector2(12, 8))), 1.0)])
+	out.append(["Enemy zone of control", func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		Overlay.draw_zone(ci, sz * 0.5, sz.y * 0.42)])
+	out.append(["Support: a friendly army close enough to help", func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		Overlay.draw_link(ci, _l(sz), _r(sz), 0)])
+	out.append(["Enemy it can attack this turn", func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		Overlay.draw_link(ci, _l(sz), _r(sz), 1)])
+	out.append(["Your army it can merge into (in reach, room for the units)", _glyph_row(0)])
+	out.append(["Ally's army next to it: give it units", _glyph_row(1)])
 	out.append(["Armies"])
 	out.append(["Army: units in it; bar: strength (gold under 60%)", func(ci: Control, sz: Vector2):
 		_land(ci, sz)
@@ -302,7 +275,7 @@ func rows() -> Array:
 	out.append(["Selected army", func(ci: Control, sz: Vector2):
 		_land(ci, sz)
 		Overlay.draw_banner(ci, Vector2(sz.x * 0.5, sz.y * 0.42), oc, 0.75, true, 6, 1.0, 3.0)])
-	if format >= 6 and fog:
+	if fog:
 		out.append(["Last seen: an enemy army that was here on that turn (out of sight now; tap it)", func(ci: Control, sz: Vector2):
 			_land(ci, sz)
 			Overlay.draw_last_seen(ci, Vector2(sz.x * 0.5, sz.y * 0.42), 0.75, false, ec, "6")])
@@ -312,22 +285,16 @@ func rows() -> Array:
 	out.append(["Inside the walls", func(ci: Control, sz: Vector2):
 		_land(ci, sz)
 		Overlay.draw_tower(ci, Overlay.draw_banner(ci, Vector2(sz.x * 0.5, sz.y * 0.45), oc, 0.75, true, 6, 1.0), 0.75)])
-	if format >= 6:
-		out.append(["Stance: F forced march, D fortified, R raiding", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			var k := 0
-			for s in [CData.ST_FORCED, CData.ST_FORTIFY, CData.ST_RAID]:
-				var p := Vector2(sz.x * (0.22 + 0.28 * k), sz.y * 0.5)
-				Overlay.draw_stance(ci, Rect2(p - Vector2(10, 0), Vector2(10, 10)), int(s))
-				k += 1])
-	if format <= 5:
-		out.append(["Grey dot: has moved this turn", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			Overlay.draw_banner(ci, Vector2(sz.x * 0.5, sz.y * 0.45), oc, 0.75, true, 6, 1.0, 0.0, true)])
-	if format >= 6:
-		out.append(["Replay: the way an army just went", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			Overlay.draw_trail(ci, PackedVector2Array([_l(sz), Vector2(sz.x * 0.5, sz.y * 0.3), _r(sz)]), ec)])
+	out.append(["Stance: F forced march, D fortified, R raiding", func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		var k := 0
+		for s in [CData.ST_FORCED, CData.ST_FORTIFY, CData.ST_RAID]:
+			var p := Vector2(sz.x * (0.22 + 0.28 * k), sz.y * 0.5)
+			Overlay.draw_stance(ci, Rect2(p - Vector2(10, 0), Vector2(10, 10)), int(s))
+			k += 1])
+	out.append(["Replay: the way an army just went", func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		Overlay.draw_trail(ci, PackedVector2Array([_l(sz), Vector2(sz.x * 0.5, sz.y * 0.3), _r(sz)]), ec)])
 	out.append(["Map"])
 	out.append(["Battle to fight", func(ci: Control, sz: Vector2):
 		_land(ci, sz)
@@ -352,44 +319,38 @@ func rows() -> Array:
 			var c: Color = pair[1]
 			ci.draw_rect(pair[0], MapView.LAND.lerp(c, MapView.TINT))
 			ci.draw_polyline(_closed((pair[0] as Rect2).grow(-1.5)), Color(c, MapView.OWNER_EDGE_A), MapView.OWNER_EDGE_W, true)])
-	if format >= 6:
-		# Roads, rivers and hills (2026-10-09): the map's own painters.
-		out.append(["River: cross only at a ford or a bridge", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			MapView.draw_river(ci, PackedVector2Array([Vector2(4, sz.y * 0.75), Vector2(sz.x * 0.5, sz.y * 0.4),
-				Vector2(sz.x - 4, sz.y * 0.25)]), 1.0)])
-		out.append(["Ford: crossing costs %d more" % CData.GRID_FORD, func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			MapView.draw_river(ci, PackedVector2Array([Vector2(sz.x * 0.5, 2), Vector2(sz.x * 0.5, sz.y - 2)]), 1.0)
-			MapView.draw_ford(ci, sz * 0.5, Vector2(1, 0), 1.3)])
-		out.append(["Bridge: crossing at no extra cost", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			MapView.draw_river(ci, PackedVector2Array([Vector2(sz.x * 0.5, 2), Vector2(sz.x * 0.5, sz.y - 2)]), 1.0)
-			MapView.draw_bridge(ci, sz * 0.5, Vector2(1, 0), 1.3)])
-		if Ferries.has_any():
-			out.append(["Ferry crossing: a land route over water (dashed lane, a stage at each end); an army on it is aboard the ferry; costs as the land it crosses", func(ci: Control, sz: Vector2):
-				ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
-				ci.draw_dashed_line(Vector2(6, sz.y * 0.72), Vector2(sz.x - 6, sz.y * 0.72), MapView.COL_FERRY, 1.6, 5.0, true)
-				Ferries.draw_stage(ci, Vector2(sz.x * 0.14, sz.y * 0.5), Vector2(1, 0), 1.0, oc)
-				Ferries.draw_barge(ci, Vector2(sz.x * 0.58, sz.y * 0.5), Vector2(1, 0), 1.0, oc)])
-		out.append(["Road: %d a cell (open ground %d)" % [CData.GRID_ROAD, int(CData.GRID_COST[CData.FLAT])], func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			MapView.draw_road(ci, PackedVector2Array([_l(sz), Vector2(sz.x * 0.5, sz.y * 0.35), _r(sz)]), 1.0)])
-		out.append(["Hills %d a cell, ridge %d (a battle there is on that ground)" % [int(CData.GRID_COST[CData.HILL]),
-				int(CData.GRID_COST[CData.RIDGE])], func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			MapView.draw_shade_sample(ci, Rect2(Vector2.ZERO, sz))
-			var cpx := sz.y * 0.8
-			MapView.draw_hills(ci, MapView.hill_mark(Vector2(sz.x * 0.3, sz.y * 0.55), cpx, 0), 0, 1.6)
-			MapView.draw_hills(ci, MapView.hill_mark(Vector2(sz.x * 0.72, sz.y * 0.55), cpx, 1), 1, 1.6)])
-	if format >= 6:
-		out.append(["Mountains (Terrain view)", func(ci: Control, sz: Vector2): Landscape.draw_sample_peaks(ci, sz)])
-		out.append(["Woods (denser where a region is wooded)", func(ci: Control, sz: Vector2): Landscape.draw_sample_trees(ci, sz)])
-		out.append(["Desert and dry ground: rocks and scrub", func(ci: Control, sz: Vector2): Landscape.draw_sample_desert(ci, sz)])
-	if format <= 5:
-		out.append(["Land route", func(ci: Control, sz: Vector2):
-			_land(ci, sz)
-			MapView.draw_route(ci, _l(sz), _r(sz), 1.0)])
+	# Roads, rivers and hills (2026-10-09): the map's own painters.
+	out.append(["River: cross only at a ford or a bridge", func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		MapView.draw_river(ci, PackedVector2Array([Vector2(4, sz.y * 0.75), Vector2(sz.x * 0.5, sz.y * 0.4),
+			Vector2(sz.x - 4, sz.y * 0.25)]), 1.0)])
+	out.append(["Ford: crossing costs %d more" % CData.GRID_FORD, func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		MapView.draw_river(ci, PackedVector2Array([Vector2(sz.x * 0.5, 2), Vector2(sz.x * 0.5, sz.y - 2)]), 1.0)
+		MapView.draw_ford(ci, sz * 0.5, Vector2(1, 0), 1.3)])
+	out.append(["Bridge: crossing at no extra cost", func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		MapView.draw_river(ci, PackedVector2Array([Vector2(sz.x * 0.5, 2), Vector2(sz.x * 0.5, sz.y - 2)]), 1.0)
+		MapView.draw_bridge(ci, sz * 0.5, Vector2(1, 0), 1.3)])
+	if Ferries.has_any():
+		out.append(["Ferry crossing: a land route over water (dashed lane, a stage at each end); an army on it is aboard the ferry; costs as the land it crosses", func(ci: Control, sz: Vector2):
+			ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
+			ci.draw_dashed_line(Vector2(6, sz.y * 0.72), Vector2(sz.x - 6, sz.y * 0.72), MapView.COL_FERRY, 1.6, 5.0, true)
+			Ferries.draw_stage(ci, Vector2(sz.x * 0.14, sz.y * 0.5), Vector2(1, 0), 1.0, oc)
+			Ferries.draw_barge(ci, Vector2(sz.x * 0.58, sz.y * 0.5), Vector2(1, 0), 1.0, oc)])
+	out.append(["Road: %d a cell (open ground %d)" % [CData.GRID_ROAD, int(CData.GRID_COST[CData.FLAT])], func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		MapView.draw_road(ci, PackedVector2Array([_l(sz), Vector2(sz.x * 0.5, sz.y * 0.35), _r(sz)]), 1.0)])
+	out.append(["Hills %d a cell, ridge %d (a battle there is on that ground)" % [int(CData.GRID_COST[CData.HILL]),
+			int(CData.GRID_COST[CData.RIDGE])], func(ci: Control, sz: Vector2):
+		_land(ci, sz)
+		MapView.draw_shade_sample(ci, Rect2(Vector2.ZERO, sz))
+		var cpx := sz.y * 0.8
+		MapView.draw_hills(ci, MapView.hill_mark(Vector2(sz.x * 0.3, sz.y * 0.55), cpx, 0), 0, 1.6)
+		MapView.draw_hills(ci, MapView.hill_mark(Vector2(sz.x * 0.72, sz.y * 0.55), cpx, 1), 1, 1.6)])
+	out.append(["Mountains (Terrain view)", func(ci: Control, sz: Vector2): Landscape.draw_sample_peaks(ci, sz)])
+	out.append(["Woods (denser where a region is wooded)", func(ci: Control, sz: Vector2): Landscape.draw_sample_trees(ci, sz)])
+	out.append(["Desert and dry ground: rocks and scrub", func(ci: Control, sz: Vector2): Landscape.draw_sample_desert(ci, sz)])
 	if CData.ships_on():
 		if CData.pack == "rome":
 			# Rome's navy is oared galleys (the atlas's lembos / trireme / quinquereme, the corbita a merchantman).
@@ -441,47 +402,41 @@ func rows() -> Array:
 			out.append(["Wreck: a treasure ship went down here; pirate fleets show their captain's name", func(ci: Control, sz: Vector2):
 				ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
 				Overlay.draw_wreck(ci, sz * 0.5 + Vector2(0, 4), true, 1.0)])
-	if format >= 6:
-		# (beaches and cliffs along every coast, both packs, both map styles)
-		out.append(["Beach: a fleet may land or embark troops here (lit when a loaded fleet can reach it)", func(ci: Control, sz: Vector2):
-			_shore(ci, sz)
-			var tbl := MapView.table_on()
-			var line := PackedVector2Array([_l(sz) + Vector2(0, 2.4), Vector2(sz.x * 0.5, sz.y * 0.5 + 2.4), _r(sz) + Vector2(0, 2.4)])
-			var foam := PackedVector2Array([_l(sz) - Vector2(0, 0.9), Vector2(sz.x * 0.5, sz.y * 0.5 - 0.9), _r(sz) - Vector2(0, 0.9)])
-			MapView.draw_beach(ci, line, foam, 1.0, tbl)])
-		out.append(["Cliffs and rock: no landing", func(ci: Control, sz: Vector2):
-			_shore(ci, sz)
-			var tbl := MapView.table_on()
-			var line := PackedVector2Array([_l(sz) + Vector2(0, 0.7), Vector2(sz.x * 0.5, sz.y * 0.5 + 0.7), _r(sz) + Vector2(0, 0.7)])
-			var ticks := PackedVector2Array()
-			var x := 12.0
-			while x < sz.x - 10.0:
-				ticks.append(Vector2(x, sz.y * 0.5 + 0.7))
-				ticks.append(Vector2(x, sz.y * 0.5 + 4.5))
-				x += 6.0
-			MapView.draw_cliff(ci, line, ticks, 1.0, tbl)])
-	if format >= 6:
-		# (the lanes are curves through the sea, both packs, both map styles)
-		out.append(["Sea lane: a trade route, its gold paid to both ports", func(ci: Control, sz: Vector2):
+	# (beaches and cliffs along every coast, both packs, both map styles)
+	out.append(["Beach: a fleet may land or embark troops here (lit when a loaded fleet can reach it)", func(ci: Control, sz: Vector2):
+		_shore(ci, sz)
+		var tbl := MapView.table_on()
+		var line := PackedVector2Array([_l(sz) + Vector2(0, 2.4), Vector2(sz.x * 0.5, sz.y * 0.5 + 2.4), _r(sz) + Vector2(0, 2.4)])
+		var foam := PackedVector2Array([_l(sz) - Vector2(0, 0.9), Vector2(sz.x * 0.5, sz.y * 0.5 - 0.9), _r(sz) - Vector2(0, 0.9)])
+		MapView.draw_beach(ci, line, foam, 1.0, tbl)])
+	out.append(["Cliffs and rock: no landing", func(ci: Control, sz: Vector2):
+		_shore(ci, sz)
+		var tbl := MapView.table_on()
+		var line := PackedVector2Array([_l(sz) + Vector2(0, 0.7), Vector2(sz.x * 0.5, sz.y * 0.5 + 0.7), _r(sz) + Vector2(0, 0.7)])
+		var ticks := PackedVector2Array()
+		var x := 12.0
+		while x < sz.x - 10.0:
+			ticks.append(Vector2(x, sz.y * 0.5 + 0.7))
+			ticks.append(Vector2(x, sz.y * 0.5 + 4.5))
+			x += 6.0
+		MapView.draw_cliff(ci, line, ticks, 1.0, tbl)])
+	# (the lanes are curves through the sea, both packs, both map styles)
+	out.append(["Sea lane: a trade route, its gold paid to both ports", func(ci: Control, sz: Vector2):
+		ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
+		MapView.draw_sea_lane_line(ci, _lane_curve(sz), 1.0)])
+	if CData.ships_on():
+		out.append(["Sea lane at war: the ports' owners are at war, no trade", func(ci: Control, sz: Vector2):
 			ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
-			MapView.draw_sea_lane_line(ci, _lane_curve(sz), 1.0)])
-		if CData.ships_on():
-			out.append(["Sea lane at war: the ports' owners are at war, no trade", func(ci: Control, sz: Vector2):
-				ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
-				var tbl := MapView.table_on()
-				MapOverlay.draw_war_dashes(ci, MapView.dash_polyline(_lane_curve(sz), (MapView.LANE_TABLE_DASH if tbl else MapView.LANE_DASH),
-					(MapView.LANE_TABLE_GAP if tbl else MapView.LANE_GAP)), tbl)])
-			out.append(["Raided lane: an enemy fleet lies on it (its banner is tagged raider); sink it or drive it off", func(ci: Control, sz: Vector2):
-				ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
-				var a := _l(sz)
-				var b := _r(sz)
-				var dashes := MapView.dash_polyline(PackedVector2Array([a, b]), 9.0, 6.0)
-				ci.draw_multiline(dashes, Color(0, 0, 0, 0.55), 6.0, true)
-				ci.draw_multiline(dashes, Color(1.0, 0.3, 0.22), 3.4, true)])
-	else:
-		out.append(["Sea lane between ports", func(ci: Control, sz: Vector2):
+			var tbl := MapView.table_on()
+			MapOverlay.draw_war_dashes(ci, MapView.dash_polyline(_lane_curve(sz), (MapView.LANE_TABLE_DASH if tbl else MapView.LANE_DASH),
+				(MapView.LANE_TABLE_GAP if tbl else MapView.LANE_GAP)), tbl)])
+		out.append(["Raided lane: an enemy fleet lies on it (its banner is tagged raider); sink it or drive it off", func(ci: Control, sz: Vector2):
 			ci.draw_rect(Rect2(Vector2.ZERO, sz), MapView.SEA)
-			MapView.draw_sea_lane(ci, _l(sz), _r(sz), 1.0)])
+			var a := _l(sz)
+			var b := _r(sz)
+			var dashes := MapView.dash_polyline(PackedVector2Array([a, b]), 9.0, 6.0)
+			ci.draw_multiline(dashes, Color(0, 0, 0, 0.55), 6.0, true)
+			ci.draw_multiline(dashes, Color(1.0, 0.3, 0.22), 3.4, true)])
 	return out
 
 

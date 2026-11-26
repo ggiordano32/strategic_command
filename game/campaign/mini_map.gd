@@ -283,14 +283,13 @@ func refresh_marks() -> void:
 	if state.is_empty():
 		return
 	var me: int = screen.f
-	var grid := CState.grid_on(state)
 	for a in state.get("armies", []):
 		if not FogView.army_seen(state, a):
 			continue
 		var fa := int(a["f"])
-		var ap: Vector2 = MapOverlay.cell_point(CState.cell(a)) if grid else Geo.site(int(a["r"]))   # (a format 5 campaign has regions only)
+		var ap: Vector2 = MapOverlay.cell_point(CState.cell(a))
 		_marks.append({"p": ap, "k": 0, "f": fa, "id": int(a["id"]), "own": _own(state, fa, me)})
-	for fl in state.get("fleets", []) if grid else []:
+	for fl in state.get("fleets", []):
 		if not FogView.fleet_seen(state, fl) or (fl["ships"] as Array).is_empty():
 			continue
 		var ff := int(fl["f"])
@@ -299,7 +298,7 @@ func refresh_marks() -> void:
 		if not FogView.battle_seen(state, b):
 			continue
 		var p := Geo.site(int(b["r"]))
-		if grid and b.has("x"):
+		if b.has("x"):
 			p = MapOverlay.cell_point(CGrid.at(int(b["x"]), int(b["y"])))
 		_marks.append({"p": p, "k": 2, "f": -1, "id": int(b["id"]), "own": 0})
 
@@ -356,7 +355,7 @@ func _draw() -> void:
 	var state: Dictionary = screen.overlay.state
 	# a hurricane's forecast band and disc
 	var cp := float(CGrid.cell_px())
-	for s in CStorm.storms(state) if not state.is_empty() and CState.grid_on(state) else []:
+	for s in CStorm.storms(state) if not state.is_empty() else []:
 		var a := _to_chart(MapOverlay.storm_point(int(s["px"]), int(s["py"])))
 		var rad := float(s["r"]) * cp * sc
 		var b1: Array = CStorm.next_point(s, CStorm.heading_next(s))

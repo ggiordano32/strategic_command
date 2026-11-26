@@ -1,5 +1,8 @@
 # Server (milestones 4 and 5) — as built
 
+
+
+> **Formats below 10 were removed on 2026-11-26.** The game knows campaign format 10 only (`CState.MIN_VERSION` is 10): the region-hop rules, the old AI planning, `CState.as_format`, the migration steps and every branch on a format number below 10 are deleted; an online campaign or a local save of an older format is refused ("made by an older version of the game and cannot be continued"). Passages below that describe the older formats, `--format=5` and the like, are history.
 Built 2026-10-05 (milestone 5, the live battle relay: section 17). The campaign server for online co-op, the web build's file
 server and the playtest telemetry endpoint, in one Go binary with SQLite.
 Code: `server/` (Go module), client side in `game/net/` and

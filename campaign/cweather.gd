@@ -46,8 +46,7 @@ static func for_turn(turn: int, pack: String, h: int) -> String:
 ## Set pending battle b's weather (at its creation): the current rules (state version 10) only; the legacy formats' play
 ## (6, 8: campaign_sim's pinned rows, kept exact) has none, and draws nothing.
 static func set_on(st: Dictionary, b: Dictionary) -> void:
-	if int(st.get("version", 0)) >= 10:
-		b["weather"] = pick(st)
+	b["weather"] = pick(st)
 
 
 ## Pending battle b's weather ("" for a battle from before the weather rules: a clear day).

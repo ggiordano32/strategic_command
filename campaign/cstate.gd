@@ -13,14 +13,12 @@ extends RefCounted
 ##
 ## Format (VERSION 10; version 10 adds trust, alliances and passage (repute, regard, gift,
 ## passage, fought, regard_log, optional aleaving and called, settings
-## ai_alliances; campaign/cdip.gd; migrated with zeros);
+## ai_alliances; campaign/cdip.gd);
 ## version 9 adds the breached walls (regions[r].breach, optional, absent = 0);
 ## version 8 adds the fog of war ("fog", factions[f].mem);
-## version 7 adds the teams; version 1 has no city_seed, versions 1-2 no builder
-## data "built", versions 1-3 no "sieges", versions 1-4 no free movement
-## (army mp / dest / mode / stance / idle), versions 1-5 no cells (army x,
-## y, dest_x, dest_y, tgt; battle x, y, app); older states are migrated on
-## load, see migrate()), all top-level keys:
+## version 7 adds the teams; versions 1-5 (city_seed, builder data, sieges, free movement, cells) came earlier.
+## Formats below 10 were removed on 2026-11-26: such a state is refused (MIN_VERSION), never migrated), all
+## top-level keys:
 ##   format "strategic_command_campaign", version, name, seed, turn (0 =
 ##   280 BC summer), phase ("plan" | "battles" | "over"), rng,
 ##   settings {victory_regions, victory_capitals, turn_timeout_h, autoresolve
@@ -103,8 +101,9 @@ const UT := preload("res://sim/unit_types.gd")
 
 const FORMAT := "strategic_command_campaign"
 const VERSION := 10
-## Oldest format this build reads (older states are migrated on load).
-const MIN_VERSION := 1
+## Oldest format this build reads: formats below 10 were removed on 2026-11-26 (a save or an online campaign of an
+## older format is refused, never loaded).
+const MIN_VERSION := 10
 
 const WAR := 0
 const PEACE := 1
@@ -124,7 +123,7 @@ const TIMEOUT_CHOICES := [0, 12, 24, 48, 72]
 ## A new campaign. humans: faction indices (1 or 2).
 ## teams: optional team id per faction (index order, nf() ints); absent or
 ## of the wrong size: the humans on team 0, each AI faction on a team of its
-## own (default_teams), exactly the campaign of format 6.
+## own (default_teams).
 ## p_pack: the content pack (CData.use_pack; made the active one).
 static func new_campaign(p_name: String, p_seed: int, humans: Array, settings: Dictionary = {}, p_teams: Array = [],
 		p_pack: String = "rome") -> Dictionary:
@@ -303,7 +302,7 @@ static func to_json(st: Dictionary) -> String:
 ## newer version or a content pack this build does not have); else makes
 ## its pack the active one (migrate). Numbers come back from JSON as floats: normalise() turns
 ## every integral float back into an int.
-static func from_json(text: String, upto: int = VERSION) -> Dictionary:
+static func from_json(text: String) -> Dictionary:
 	var v = JSON.parse_string(text)
 	if not (v is Dictionary):
 		return {}
@@ -313,58 +312,14 @@ static func from_json(text: String, upto: int = VERSION) -> Dictionary:
 		return {}
 	if not CData.has_pack(str(st.get("pack", "rome"))):
 		return {}
-	return migrate(st, upto)
+	return migrate(st)
 
 
-## Bring a state of an older format up to VERSION (in place; returns it;
-## upto 5: only as far as format 5, for tests of the older rules).
-## 5 -> 6: the continuous overworld (_migrate6).
-## 4 -> 5: free movement: every army gets full points, no destination,
-## field stance (army_defaults).
-## 3 -> 4: no sieges yet (an empty "sieges" list switches the siege rules on).
-## 2 -> 3: every settlement gets an empty builder list "built".
-## 7 -> 8: the fog of war (_migrate8).
-## 8 -> 9: the breached walls (the version only: the key is absent = 0).
-## 9 -> 10: trust, alliances and passage: the arrays of campaign/cdip.gd, all
-## zeros (regard_log empty lists); no treaty is applied to a running game.
-## 6 -> 7: the teams (_migrate7).
-## 1 -> 2: every settlement gets its city_seed (default_city_seed, the same
-## value a new campaign gives it, so migrating on two devices agrees).
-## Makes the state's content pack the active one first (CData.use_state).
-## Online campaigns are not migrated (the server keeps the format a campaign
-## was created with): rules read city_seed() which falls back to the same
-## default, so a format 1 state plays exactly like its migrated copy.
-static func migrate(st: Dictionary, upto: int = VERSION) -> Dictionary:
+## Makes the state's content pack the active one (CData.use_state). There is no migration: formats below
+## MIN_VERSION were removed on 2026-11-26 (from_json refuses them).
+static func migrate(st: Dictionary) -> Dictionary:
 	CData.use_state(st)
-	_migrate_old(st)
-	if int(st.get("version", 0)) < 6 and upto >= 6:
-		_migrate6(st)
-	if int(st.get("version", 0)) < 7 and upto >= 7:
-		_migrate7(st)
-	if int(st.get("version", 0)) < 8 and upto >= 8:
-		_migrate8(st)
-	if int(st.get("version", 0)) < 9 and upto >= 9:
-		st["version"] = 9  # (8 -> 9: the breached walls; no town has one yet)
-	if int(st.get("version", 0)) < 10 and upto >= 10:
-		_dip().call("init", st)
-		st["version"] = 10
 	return st
-
-
-## 7 -> 8: the fog of war, on; every faction's memory is what it sees now
-## (CSight.update_memory: the same on every device).
-static func _migrate8(st: Dictionary) -> void:
-	st["version"] = 8
-	if not st.has("fog"):
-		st["fog"] = 1
-	_sight().call("update_memory", st)
-
-
-## 6 -> 7: the teams. All humans on team 0 (they were permanently allied),
-## each AI faction on a team of its own, 1.. in index order.
-static func _migrate7(st: Dictionary) -> void:
-	st["teams"] = default_teams(st.get("humans", []))
-	st["version"] = 7
 
 
 ## The teams of a campaign that sets none: the humans (sorted) on team 0,
@@ -381,14 +336,11 @@ static func default_teams(humans: Array) -> Array:
 	return out
 
 
-## Team id of faction f (independents: -1). A state without the key (format
-## 6 as built before the teams) reads the default shape.
+## Team id of faction f (independents: -1).
 static func team(st: Dictionary, f: int) -> int:
 	if f < 0:
 		return -1
-	if st.has("teams"):
-		return int((st["teams"] as Array)[f])
-	return 0 if is_human(st, f) else 1000 + f
+	return int((st["teams"] as Array)[f])
 
 
 static func same_team(st: Dictionary, a: int, b: int) -> bool:
@@ -402,154 +354,6 @@ static func team_members(st: Dictionary, t: int) -> Array:
 		if team(st, f) == t:
 			out.append(f)
 	return out
-
-
-## True if the teams are the default shape (no notices pending): the state
-## then hashes as the format 6 state it equals (state_hash).
-static func default_shape(st: Dictionary) -> bool:
-	return st.has("teams") and not st.has("leaving") and (st["teams"] as Array) == default_teams(st["humans"])
-
-
-## 5 -> 6: the continuous overworld. Every army stands on a cell: inside the
-## walls (stance 1) on its settlement's cell; besiegers and other armies in
-## friendly land in the field next to the settlement; armies in hostile land
-## without a siege on the region's camp cell, raiding (they were raiding by
-## the version 5 rule). A stored march keeps its target: a hostile
-## settlement it means to besiege or storm (its cell), else the region's
-## field cell. Pending battles get their cell (the settlement's for a
-## settlement battle, the camp for a field battle).
-static func _migrate6(st: Dictionary) -> void:
-	var regions: Array = st.get("regions", [])
-	for a in st.get("armies", []):
-		var r := int(a["r"])
-		var af := int(a["f"])
-		var o := int(regions[r]["owner"]) if r >= 0 and r < regions.size() else -1
-		var c := field_cell(r)
-		var sg := siege_at(st, r)
-		var inside := int(a.get("stance", CData.STANCE_FIELD)) == CData.STANCE_GARRISON
-		a["stance"] = CData.ST_DEFAULT
-		if friendly(st, af, o):
-			if inside or not sg.is_empty():
-				c = CGrid.site(r)  # inside (besieged armies are inside)
-		elif sg.is_empty() and at_war(st, af, o):
-			c = CGrid.camp(r)
-			if o >= 0:
-				a["stance"] = CData.ST_RAID
-		place(a, c)
-		var d := int(a.get("dest", -1))
-		a.erase("dest")
-		a["dest_x"] = -1
-		a["dest_y"] = -1
-		if d >= 0 and d != r:
-			var dc := CGrid.site(d) if int(a.get("mode", CData.MODE_MARCH)) != CData.MODE_MARCH else field_cell(d)
-			a["dest_x"] = CGrid.cx(dc)
-			a["dest_y"] = CGrid.cy(dc)
-		if int(a.get("mode", CData.MODE_MARCH)) == CData.MODE_MARCH:
-			a["mode"] = CData.MODE_SIEGE
-		army_defaults6(a)
-		a["mp"] = max_mp6(a)
-	for b in st.get("battles", []):
-		var r := int(b["r"])
-		var c := CGrid.site(r) if int(b.get("settlement", 1)) != 0 else CGrid.camp(r)
-		b["x"] = CGrid.cx(c)
-		b["y"] = CGrid.cy(c)
-	st["version"] = 6
-
-
-static func _migrate_old(st: Dictionary) -> void:
-	if int(st.get("version", 0)) < 2:
-		var regions: Array = st.get("regions", [])
-		for r in regions.size():
-			var rs: Dictionary = regions[r]
-			if not rs.has("city_seed"):
-				rs["city_seed"] = default_city_seed(r)
-		st["version"] = 2
-	if int(st.get("version", 0)) < 3:
-		# 2 -> 3: builder data; an empty list = everything in the founder's
-		# style (exactly what an unmigrated state shows).
-		var regions3: Array = st.get("regions", [])
-		for r in regions3.size():
-			var rs3: Dictionary = regions3[r]
-			if not rs3.has("built"):
-				rs3["built"] = []
-		st["version"] = 3
-	if int(st.get("version", 0)) < 4:
-		if not st.has("sieges"):
-			st["sieges"] = []
-		st["version"] = 4
-	if int(st.get("version", 0)) < 5:
-		for a in st.get("armies", []):
-			army_defaults(a)
-		st["version"] = 5
-
-
-## A copy of a NEW campaign as the build of format v (5 or older) made it:
-## for tests and AI-only simulations of the older rules (the online
-## campaigns of that format play by them). Version 5: no cells (each army
-## back on its region, full version 5 points, no destination, march mode,
-## field stance); below 5 no free movement keys; below 4 no sieges; below 3
-## no builder data.
-static func as_format(st_in: Dictionary, v: int) -> Dictionary:
-	var c := copy(st_in)
-	if v < 6:
-		# (Fleets need the overworld: a format 5 Rome state has none, as the build of its day, and no Shipyards.)
-		for k in ["fleets", "next_fleet"]:
-			c.erase(k)
-		if CData.ships_on():
-			for rs in c["regions"]:
-				var keep: Array = []
-				for sl in rs["slots"]:
-					if int(sl[0]) != CData.SHIPYARD:
-						keep.append(sl)
-				rs["slots"] = keep
-		for a in c["armies"]:
-			for k in ["x", "y", "dest_x", "dest_y", "tgt"]:
-				(a as Dictionary).erase(k)
-			a["mp"] = max_mp(a)
-			a["dest"] = -1
-			a["mode"] = CData.MODE_MARCH
-			a["stance"] = CData.STANCE_FIELD
-			a["idle"] = 0
-		for b in c["battles"]:
-			for k in ["x", "y", "app"]:
-				(b as Dictionary).erase(k)
-	if v < 10:
-		if _dip().call("undo_start_treaties", c) and v >= 8:
-			# (the memory of the start as a build without the treaties saw it: no shared sight)
-			for fs in c["factions"]:
-				(fs as Dictionary).erase("mem")
-			_sight().call("update_memory", c)
-		for k in ["repute", "regard", "gift", "passage", "fought", "regard_log", "aleaving", "called", "answered"]:
-			c.erase(k)
-		(c["settings"] as Dictionary).erase("ai_alliances")
-		(c["settings"] as Dictionary).erase("vet")  # (veterancy: version 10 only)
-		for b in c["battles"]:
-			(b as Dictionary).erase("weather")  # (the battles' weather, 2026-11-09: version 10 only)
-		for a in c["armies"]:
-			(a as Dictionary).erase("fell")  # (one retreat a turn, 2026-11-12: version 10 only)
-	if v < 9:
-		for rs in c["regions"]:
-			(rs as Dictionary).erase("breach")
-	if v < 8:
-		c.erase("fog")
-		for fs in c["factions"]:
-			(fs as Dictionary).erase("mem")
-	if v < 7:
-		c.erase("teams")
-		c.erase("leaving")
-	if v < 5:
-		for a in c["armies"]:
-			for k in ["mp", "dest", "mode", "stance", "idle"]:
-				(a as Dictionary).erase(k)
-		for b in c["battles"]:
-			(b as Dictionary).erase("edge")
-	if v < 4:
-		c.erase("sieges")
-	if v < 3:
-		for rs in c["regions"]:
-			(rs as Dictionary).erase("built")
-	c["version"] = mini(v, VERSION)
-	return c
 
 
 ## Free movement keys of a version 5 army (missing ones only): full points,
@@ -587,15 +391,6 @@ static func army_defaults6(a: Dictionary) -> void:
 		place(a, field_cell(int(a["r"])))
 	if fresh or not a.has("mp"):
 		a["mp"] = max_mp6(a)
-
-
-## The continuous overworld applies (state version 6 and later): armies on
-## the nav grid (campaign/cgrid.gd), paths of cells, zones of control,
-## contact battles, sieges by moving onto a settlement, support by radius,
-## stances. Older states keep their own rules exactly (an unmigrated online
-## campaign of format 5 keeps region hops).
-static func grid_on(st: Dictionary) -> bool:
-	return int(st.get("version", 0)) >= 6
 
 
 ## Army a's cell (version 6).
@@ -656,16 +451,9 @@ static func max_mp6(a: Dictionary) -> int:
 	return base
 
 
-## Full points a turn of army a in state st (by the state's format).
-static func full_mp(st: Dictionary, a: Dictionary) -> int:
-	return max_mp6(a) if grid_on(st) else max_mp(a)
-
-
-## Free movement rules apply (state version 5 and later). An unmigrated
-## online campaign of format 1-4 keeps one region a turn, entering hostile
-## land lays siege or attacks, and land-adjacent reinforcement.
-static func moves_on(st: Dictionary) -> bool:
-	return int(st.get("version", 0)) >= 5
+## Full points a turn of army a (st is unused: kept for the callers).
+static func full_mp(_st: Dictionary, a: Dictionary) -> int:
+	return max_mp6(a)
 
 
 ## Movement points a turn of army a (its slowest arm): riders only (any
@@ -699,12 +487,8 @@ static func stance(a: Dictionary) -> int:
 
 ## Note that chain `chain` (-1: the settlement itself) reached `level` in
 ## region r, built by its owner now (independent: the founder's culture).
-## Only states of format 3 keep this (an unmigrated online format 1-2 state
-## never gains the key, so every client on it computes the same state).
 static func record_built(st: Dictionary, r: int, chain: int, level: int) -> void:
 	var rs: Dictionary = st["regions"][r]
-	if not rs.has("built"):
-		return
 	(rs["built"] as Array).append([chain, level, owner_culture(st, r)])
 
 
@@ -734,11 +518,10 @@ static func default_city_seed(r: int) -> int:
 	return (h ^ (h >> 12)) & 0x7FFFFFFF
 
 
-## Settlement r's battle map seed (stored, or the default for a format 1
-## state, which is the same number).
+## Settlement r's battle map seed (stored).
 static func city_seed(st: Dictionary, r: int) -> int:
 	var rs: Dictionary = st["regions"][r]
-	return int(rs.get("city_seed", default_city_seed(r)))
+	return int(rs["city_seed"])
 
 
 ## Deep copy with floats turned into ints (JSON numbers) and bools into 0/1.
@@ -764,14 +547,7 @@ static func normalise(v):
 static func state_hash(st: Dictionary) -> int:
 	var ctx := HashingContext.new()
 	ctx.start(HashingContext.HASH_MD5)
-	var view := st
-	if int(st.get("version", 0)) == 7 and default_shape(st):
-		# The default teams are what format 6 always was: hash that state,
-		# so a campaign that uses no teams keeps its hash.
-		view = st.duplicate()
-		view.erase("teams")
-		view["version"] = 6
-	ctx.update(to_json(view).to_utf8_buffer())
+	ctx.update(to_json(st).to_utf8_buffer())
 	return ctx.finish().decode_u32(0)
 
 
@@ -903,17 +679,8 @@ static func battle_at(st: Dictionary, r: int) -> Dictionary:
 	return {}
 
 
-## Siege rules apply (state version 4 and later: the state has "sieges").
-## An unmigrated online campaign of format 1-3 has no sieges: every move
-## into a hostile region assaults at once, exactly as those builds did.
-static func sieges_on(st: Dictionary) -> bool:
-	return st.has("sieges")
-
-
 ## The siege of region r ({} if none).
 static func siege_at(st: Dictionary, r: int) -> Dictionary:
-	if not st.has("sieges"):
-		return {}
 	for sg in st["sieges"]:
 		if int(sg["r"]) == r:
 			return sg

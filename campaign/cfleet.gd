@@ -437,12 +437,12 @@ static func step_cost(k: int, wind: bool) -> int:
 	return _cost_w[k]
 
 
+# ----------------------------------------------------------- fleet facts ---
+
 ## The wind's pace % for direction k (WIND_PCT by the angle to the wind).
 static func wind_pct(k: int) -> int:
 	return (10 if k % 2 == 0 else 14) * 100 / maxi(step_cost(k, true), 1)
 
-
-# ----------------------------------------------------------- fleet facts ---
 
 static func on(st: Dictionary) -> bool:
 	return st.has("fleets")
@@ -1148,8 +1148,7 @@ static func _land_after(st: Dictionary, b: Dictionary, won: bool, how: String = 
 		if a.is_empty():
 			continue
 		a["moved"] = 0
-		if CState.moves_on(st):
-			a["mp"] = CState.full_mp(st, a)
+		a["mp"] = CState.full_mp(st, a)
 
 
 static func _fmerge(st: Dictionary, f: int, fid: int, into: int) -> String:

@@ -470,7 +470,7 @@ static func sack_card(s, st: Dictionary, b: Dictionary) -> Control:
 ## badly (under a quarter of its men), your army is shattered." and the same of the enemy. [] none.
 static func retreat_lines(st: Dictionary, b: Dictionary, viewer: int) -> Array:
 	var out: Array = []
-	if not CRules.rout_on(st) or b.has("sea"):
+	if b.has("sea"):
 		return out
 	var arm := CRules.battle_armies(st, b)
 	var mine := CRules.battle_side_of(st, b, viewer)
@@ -865,7 +865,7 @@ static func outcome_line(snap: Dictionary, outcome: Dictionary, st: Dictionary) 
 			t = "The defenders of %s are beaten, but no attacking army is left to take it." % city
 	else:
 		t = "%s is held; the attackers fall back." % city
-	if draw and CState.grid_on(st) and int(st.get("version", 0)) >= 10:
+	if draw:
 		# (2026-11-09, the overland retreat) a draw moves nobody
 		if kind in ["sally", "relief"]:
 			t = "Neither side broke: the siege of %s continues and both sides stay where they fought." % city

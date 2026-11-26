@@ -224,9 +224,13 @@ func _sync_once(fetch_session: bool) -> bool:
 	summary = CState.normalise(r["data"])  # JSON numbers -> ints (Array.has(int) needs ints)
 	seq = int(summary.get("seq", 0))
 	# Online states keep the format their campaign was made with (the server
-	# pins it); this build reads every format from MIN_VERSION up (rules
-	# fall back to defaults for fields an older format lacks).
-	if int(summary.get("format_version", 0)) > CState.VERSION or int(summary.get("format_version", 0)) < CState.MIN_VERSION:
+	# pins it); this build reads the formats from MIN_VERSION to VERSION and
+	# refuses any other (formats below MIN_VERSION were removed on 2026-11-26).
+	if int(summary.get("format_version", 0)) < CState.MIN_VERSION:
+		refused = "This campaign was made by an older version of the game and cannot be continued."
+		changed.emit("summary")
+		return false
+	if int(summary.get("format_version", 0)) > CState.VERSION:
 		refused = "This campaign uses save format %d; this game build reads format %d. Update the game (reload the page) before playing it." % [
 			int(summary.get("format_version", 0)), CState.VERSION]
 		changed.emit("summary")

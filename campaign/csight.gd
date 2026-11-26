@@ -40,10 +40,6 @@ extends RefCounted
 ## first's faction and name, their units summed) and dropped when its cell
 ## is in sight again. Integers and index order only; no Dictionary is
 ## iterated.
-##
-## States older than format 8 have no fog: everything is in sight and
-## update_memory leaves them alone (an unmigrated online campaign keeps its
-## rules exactly).
 
 const CData := preload("res://campaign/cdata.gd")
 const CState := preload("res://campaign/cstate.gd")
@@ -52,7 +48,6 @@ const CRules := preload("res://campaign/crules.gd")
 const CFleet := preload("res://campaign/cfleet.gd")
 const Terrain := preload("res://sim/terrain.gd")
 
-const VERSION_FOG := 8
 const ARMY_R := 1
 const HILL_R := 2
 const FLEET_R := 5
@@ -73,10 +68,6 @@ static var _m_vis := PackedByteArray()
 
 ## Every query below takes an optional last argument `vis`: the caller's
 ## copy of visible(st, f) (a view drawing many pieces passes its cached one).
-
-## Fog applies to state st (format 8 and later).
-static func on(st: Dictionary) -> bool:
-	return int(st.get("version", 0)) >= VERSION_FOG
 
 
 ## The campaign's fog setting (0 off, 1 on; the view reads it: off shows
@@ -107,9 +98,6 @@ static func compute(st: Dictionary, f: int) -> PackedByteArray:
 	var n := CGrid.count()
 	var vis := PackedByteArray()
 	vis.resize(n)
-	if not on(st):
-		vis.fill(1)
-		return vis
 	vis.fill(0)
 	if f < 0 or f >= CState.nf():
 		return vis
@@ -145,17 +133,16 @@ static func compute(st: Dictionary, f: int) -> PackedByteArray:
 			for c in _halo(r, COAST_PORT_R if _port_or_fort(st, r) else COAST_R):
 				vis[c] = 1
 	# Armies (on the grid).
-	if CState.grid_on(st):
-		for a in st["armies"]:
-			var af := int(a["f"])
-			if af < 0 or af >= mine.size() or mine[af] == 0:
-				continue
-			var c := CState.cell(a)
-			var rad := ARMY_R
-			var k := CGrid.cell_terrain(c)
-			if k == Terrain.K_HILL or k == Terrain.K_RIDGE:
-				rad = HILL_R
-			_square(vis, c, rad)
+	for a in st["armies"]:
+		var af := int(a["f"])
+		if af < 0 or af >= mine.size() or mine[af] == 0:
+			continue
+		var c := CState.cell(a)
+		var rad := ARMY_R
+		var k := CGrid.cell_terrain(c)
+		if k == Terrain.K_HILL or k == Terrain.K_RIDGE:
+			rad = HILL_R
+		_square(vis, c, rad)
 	# Fleets.
 	for fl in st.get("fleets", []):
 		var ff := int(fl["f"])
@@ -245,8 +232,6 @@ static func _square(vis: PackedByteArray, c: int, rad: int) -> void:
 
 ## Any cell of region r in sight of f's team.
 static func region_visible(st: Dictionary, f: int, r: int, vis: PackedByteArray = PackedByteArray()) -> bool:
-	if not on(st):
-		return true
 	return _region_seen(_vis(st, f, vis), r)
 
 
@@ -318,7 +303,7 @@ static func army_visible(st: Dictionary, f: int, army_index: int, vis: PackedByt
 	if army_index < 0 or army_index >= arr.size():
 		return false
 	var a: Dictionary = arr[army_index]
-	if not on(st) or CState.friendly(st, f, int(a["f"])) or not CState.grid_on(st):
+	if CState.friendly(st, f, int(a["f"])):
 		return true
 	return _vis(st, f, vis)[CState.cell(a)] != 0
 
@@ -329,7 +314,7 @@ static func fleet_visible(st: Dictionary, f: int, fleet_index: int, vis: PackedB
 	if fleet_index < 0 or fleet_index >= arr.size():
 		return false
 	var fl: Dictionary = arr[fleet_index]
-	if not on(st) or CState.friendly(st, f, int(fl["f"])):
+	if CState.friendly(st, f, int(fl["f"])):
 		return true
 	return _vis(st, f, vis)[int(fl["y"]) * CGrid.width() + int(fl["x"])] != 0
 
@@ -341,7 +326,7 @@ static func char_visible(st: Dictionary, f: int, char_index: int, vis_in: Packed
 	if char_index < 0 or char_index >= arr.size():
 		return false
 	var ch: Dictionary = arr[char_index]
-	if not on(st) or CState.friendly(st, f, int(ch["f"])):
+	if CState.friendly(st, f, int(ch["f"])):
 		return true
 	var vis := _vis(st, f, vis_in)
 	var id := int(ch["army"])
@@ -364,8 +349,6 @@ static func battle_visible(st: Dictionary, f: int, bid: int, vis: PackedByteArra
 	var b := CState.battle(st, bid)
 	if b.is_empty():
 		return false
-	if not on(st):
-		return true
 	for h in CRules.battle_humans(st, b):
 		if CState.friendly(st, f, int(h)):
 			return true
@@ -389,49 +372,12 @@ static func battle_cell(b: Dictionary) -> int:
 ## panels; the rules and the AI keep the unfiltered ones). Same results as
 ## the rules' own when the state has no fog.
 
-## Pending battles shown to viewer (battle_visible), in state order.
-static func battles_for(st: Dictionary, viewer: int, vis: PackedByteArray = PackedByteArray()) -> Array:
-	var out: Array = []
-	for b in st["battles"]:
-		if battle_visible(st, viewer, int(b["id"]), vis):
-			out.append(b)
-	return out
-
-
-## Armies filtered to those shown to viewer (state order kept).
-static func shown_armies(st: Dictionary, viewer: int, list: Array, vis: PackedByteArray = PackedByteArray()) -> Array:
-	if not on(st):
-		return list.duplicate()
-	var v := _vis(st, viewer, vis)
-	var out: Array = []
-	for a in list:
-		if CState.friendly(st, viewer, int(a["f"])) or not CState.grid_on(st) or v[CState.cell(a)] != 0:
-			out.append(a)
-	return out
-
-
-## CState.armies_in as viewer sees it.
-static func armies_in_for(st: Dictionary, r: int, viewer: int, vis: PackedByteArray = PackedByteArray()) -> Array:
-	return shown_armies(st, viewer, CState.armies_in(st, r), vis)
-
-
-## CRules.hostile_field (the enemies of f in the field in region r) as
-## viewer sees them.
-static func hostile_field_for(st: Dictionary, r: int, f: int, viewer: int, vis: PackedByteArray = PackedByteArray()) -> Array:
-	return shown_armies(st, viewer, CRules.hostile_field(st, r, f), vis)
-
-
-## CRules.zone_armies (enemy armies with a zone of control) as f sees them.
-static func zone_armies_for(st: Dictionary, f: int, vis: PackedByteArray = PackedByteArray()) -> Array:
-	return shown_armies(st, f, CRules.zone_armies(st, f), vis)
-
-
 ## CRules.raider (the faction raiding region r, -1) as viewer sees it: -1
 ## unless one of that faction's armies raiding there is in sight (raiders
 ## in viewer's team's own lands always are: the lands are in sight).
 static func raider_for(st: Dictionary, r: int, viewer: int, vis: PackedByteArray = PackedByteArray()) -> int:
 	var g := CRules.raider(st, r)
-	if g < 0 or not on(st) or not CState.grid_on(st) or CState.friendly(st, viewer, g):
+	if g < 0 or CState.friendly(st, viewer, g):
 		return g
 	var v := _vis(st, viewer, vis)
 	for a in st["armies"]:
@@ -446,8 +392,6 @@ static func raider_for(st: Dictionary, r: int, viewer: int, vis: PackedByteArray
 ## or its place (r, else x / y) was in viewer's sight at the event's turn
 ## or later (the memory's turn of that region; a cell: in sight now).
 static func event_seen(st: Dictionary, viewer: int, e: Dictionary, vis: PackedByteArray = PackedByteArray()) -> bool:
-	if not on(st):
-		return true
 	for k in ["f", "from", "to", "a", "b", "o", "by"]:
 		var x = e.get(k)
 		if (x is int) and CState.friendly(st, viewer, int(x)):
@@ -467,6 +411,8 @@ static func event_seen(st: Dictionary, viewer: int, e: Dictionary, vis: PackedBy
 	return true
 
 
+# ------------------------------------------------------------ memory ---
+
 ## The events of `list` viewer may be told (event_seen), in order.
 static func events_for(st: Dictionary, viewer: int, list: Array, vis: PackedByteArray = PackedByteArray()) -> Array:
 	var out: Array = []
@@ -476,10 +422,8 @@ static func events_for(st: Dictionary, viewer: int, list: Array, vis: PackedByte
 	return out
 
 
-# ------------------------------------------------------------ memory ---
-
 static func _mem(st: Dictionary, f: int) -> Dictionary:
-	if not on(st) or f < 0 or f >= (st["factions"] as Array).size():
+	if f < 0 or f >= (st["factions"] as Array).size():
 		return {}
 	var fs: Dictionary = st["factions"][f]
 	return fs.get("mem", {})
@@ -489,8 +433,6 @@ static func _mem(st: Dictionary, f: int) -> Dictionary:
 ## resolve_turn, after a battle is applied, a new campaign, the 7 -> 8
 ## migration). A state of an older format is left alone.
 static func update_memory(st: Dictionary) -> void:
-	if not on(st):
-		return
 	CGrid.ensure()
 	var turn := int(st.get("turn", 0))
 	var nr := CData.region_count()
@@ -531,9 +473,8 @@ static func update_memory(st: Dictionary) -> void:
 				mk.append(m)
 		var fresh: Array = []
 		var at := {}  # cell -> index in fresh (lookups only)
-		if CState.grid_on(st):
-			for a in st["armies"]:
-				_seen(st, f, vis, fresh, at, int(a["f"]), CState.cell(a), 0, CState.unit_count(a), _army_name(st, int(a["id"])), turn)
+		for a in st["armies"]:
+			_seen(st, f, vis, fresh, at, int(a["f"]), CState.cell(a), 0, CState.unit_count(a), _army_name(st, int(a["id"])), turn)
 		for fl in st.get("fleets", []):
 			_seen(st, f, vis, fresh, at, int(fl["f"]), int(fl["y"]) * CGrid.width() + int(fl["x"]), 1,
 				(fl["ships"] as Array).size(), "", turn)
@@ -608,3 +549,38 @@ static func _friends(st: Dictionary, f: int) -> int:
 		if CState.friendly(st, f, g):
 			m |= 1 << g
 	return m
+
+
+## Pending battles shown to viewer (battle_visible), in state order.
+static func battles_for(st: Dictionary, viewer: int, vis: PackedByteArray = PackedByteArray()) -> Array:
+	var out: Array = []
+	for b in st["battles"]:
+		if battle_visible(st, viewer, int(b["id"]), vis):
+			out.append(b)
+	return out
+
+
+## Armies filtered to those shown to viewer (state order kept).
+static func shown_armies(st: Dictionary, viewer: int, list: Array, vis: PackedByteArray = PackedByteArray()) -> Array:
+	var v := _vis(st, viewer, vis)
+	var out: Array = []
+	for a in list:
+		if CState.friendly(st, viewer, int(a["f"])) or v[CState.cell(a)] != 0:
+			out.append(a)
+	return out
+
+
+## CState.armies_in as viewer sees it.
+static func armies_in_for(st: Dictionary, r: int, viewer: int, vis: PackedByteArray = PackedByteArray()) -> Array:
+	return shown_armies(st, viewer, CState.armies_in(st, r), vis)
+
+
+## CRules.hostile_field (the enemies of f in the field in region r) as
+## viewer sees them.
+static func hostile_field_for(st: Dictionary, r: int, f: int, viewer: int, vis: PackedByteArray = PackedByteArray()) -> Array:
+	return shown_armies(st, viewer, CRules.hostile_field(st, r, f), vis)
+
+
+## CRules.zone_armies (enemy armies with a zone of control) as f sees them.
+static func zone_armies_for(st: Dictionary, f: int, vis: PackedByteArray = PackedByteArray()) -> Array:
+	return shown_armies(st, f, CRules.zone_armies(st, f), vis)

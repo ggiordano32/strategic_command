@@ -104,12 +104,10 @@ static func preview(st: Dictionary, f: int, orders: Array) -> Dictionary:
 				var why := CRules.apply_order(s, f, o)
 				if why != "":
 					errors.append([i, why])
-				elif CState.grid_on(s):
+				else:
 					var a6 := CState.army(s, int(o["army"]))
 					moves.append([int(o["army"]), CRules.order_cell(s, a6, o), int(o.get("mode", CData.MODE_SIEGE)),
 						int(o.get("persist", 0)), int(o.get("tgt", -1)), int(o.get("join", -1))])
-				else:
-					moves.append([int(o["army"]), int(o["to"]), int(o.get("mode", CData.MODE_SIEGE)), int(o.get("persist", 0))])
 				continue
 			var why2 := CRules.apply_order(s, f, o)
 			if why2 != "":
@@ -162,7 +160,6 @@ static func resolve_turn(st_in: Dictionary, submissions: Array) -> Dictionary:
 					CRules.event(st, {"k": "order_failed", "f": f, "order": o, "why": why})
 	CRules.check_sieges(st)
 	# 3. Moves (mode: lay siege by default, or assault).
-	var moves: Array = []
 	var seen := {}
 	for s in subs:
 		for o in s["orders"]:
@@ -171,8 +168,6 @@ static func resolve_turn(st_in: Dictionary, submissions: Array) -> Dictionary:
 				if seen.has(id):
 					continue
 				seen[id] = 1
-				moves.append([id, int(o.get("to", -1)), int(s["f"]), int(o.get("mode", CData.MODE_SIEGE))])
-	moves.sort_custom(func(a, b): return a[0] < b[0])
 	if CFleet.on(st):
 		# Fleets sail first (a pack with ships): the players' voyages, then
 		# their stored ones; troops landed this turn stay where they land.
@@ -210,46 +205,23 @@ static func resolve_turn(st_in: Dictionary, submissions: Array) -> Dictionary:
 				fm.append([int(fl["id"]), int(vy[0]), int(fl["f"]), 1, int(vy[1]), int(fl.get("dk", -1))])
 		fm = _defer_boarding_fleets(st, subs, fm)
 		CFleet.execute_moves(st, fm)
-	if CState.grid_on(st):
-		# Version 6: cells and targets; the players' armies still marching to
-		# a stored destination (or after a target) carry on.
-		var mv6: Array = []
-		for s in subs:
-			for o in s["orders"]:
-				if str(o.get("t", "")) == "move" and _first_move(mv6, int(o.get("army", -1))):
-					var a6 := CState.army(st, int(o.get("army", -1)))
-					if a6.is_empty():
-						continue
-					mv6.append([int(a6["id"]), CRules.order_cell(st, a6, o), int(s["f"]), int(o.get("mode", CData.MODE_SIEGE)),
-						int(o.get("persist", 0)), int(o.get("tgt", -1)), int(o.get("join", -1)), int(o.get("fleet", -1))])
-		for a in st["armies"]:
-			if not seen.has(int(a["id"])) and CState.is_human(st, int(a["f"])) and (int(a.get("dest_x", -1)) >= 0 or int(a.get("tgt", -1)) >= 0):
-				var dc := CGrid.at(int(a["dest_x"]), int(a["dest_y"]))
-				mv6.append([int(a["id"]), dc, int(a["f"]), int(a["mode"]), 1, int(a.get("tgt", -1)), int(a.get("dest_army", -1)), int(a.get("dest_fleet", -1))])
-		CRules.execute_moves6(st, mv6)
-		CFleet.board_on_arrival(st)
-		moves = []
-	elif CState.moves_on(st):
-		# Version 5: the orders, plus the players' armies still marching to a
-		# stored destination, walk their paths in rounds.
-		var mv: Array = []
-		for s in subs:
-			for o in s["orders"]:
-				if str(o.get("t", "")) == "move" and _first_move(mv, int(o.get("army", -1))):
-					mv.append([int(o.get("army", -1)), int(o.get("to", -1)), int(s["f"]), int(o.get("mode", CData.MODE_SIEGE)),
-						int(o.get("persist", 0))])
-		for a in st["armies"]:
-			if int(a.get("dest", -1)) >= 0 and CState.is_human(st, int(a["f"])) and not seen.has(int(a["id"])):
-				mv.append([int(a["id"]), int(a["dest"]), int(a["f"]), int(a["mode"]), 1])
-		CRules.execute_moves(st, mv)
-		moves = []
-	for m in moves:
-		var a := CState.army(st, m[0])
-		if a.is_empty() or int(a["f"]) != int(m[2]):
-			continue
-		var why := CRules.execute_move(st, a, m[1], m[3])
-		if why != "":
-			CRules.event(st, {"k": "move_failed", "f": int(m[2]), "army": int(m[0]), "to": int(m[1]), "why": why})
+	# Version 6: cells and targets; the players' armies still marching to
+	# a stored destination (or after a target) carry on.
+	var mv6: Array = []
+	for s in subs:
+		for o in s["orders"]:
+			if str(o.get("t", "")) == "move" and _first_move(mv6, int(o.get("army", -1))):
+				var a6 := CState.army(st, int(o.get("army", -1)))
+				if a6.is_empty():
+					continue
+				mv6.append([int(a6["id"]), CRules.order_cell(st, a6, o), int(s["f"]), int(o.get("mode", CData.MODE_SIEGE)),
+					int(o.get("persist", 0)), int(o.get("tgt", -1)), int(o.get("join", -1)), int(o.get("fleet", -1))])
+	for a in st["armies"]:
+		if not seen.has(int(a["id"])) and CState.is_human(st, int(a["f"])) and (int(a.get("dest_x", -1)) >= 0 or int(a.get("tgt", -1)) >= 0):
+			var dc := CGrid.at(int(a["dest_x"]), int(a["dest_y"]))
+			mv6.append([int(a["id"]), dc, int(a["f"]), int(a["mode"]), 1, int(a.get("tgt", -1)), int(a.get("dest_army", -1)), int(a.get("dest_fleet", -1))])
+	CRules.execute_moves6(st, mv6)
+	CFleet.board_on_arrival(st)
 	# 3b. Assaults and sallies (version 4) and sieges (version 5), faction by faction.
 	for s in subs:
 		var f := int(s["f"])
@@ -295,10 +267,7 @@ static func resolve_turn(st_in: Dictionary, submissions: Array) -> Dictionary:
 		CStory.actor_moves(st, ai_fleet)  # (a story campaign) the story's own fleets
 	CSea.flota_moves(st, ai_fleet)  # (N2) the treasure fleet sails by the rules
 	CFleet.execute_moves(st, ai_fleet)
-	if CState.grid_on(st):
-		CRules.execute_moves6(st, ai_moves)
-	elif CState.moves_on(st):
-		CRules.execute_moves(st, ai_moves)
+	CRules.execute_moves6(st, ai_moves)
 	CRules.check_sieges(st)
 	# 6-7. Reinforcements; formula for AI-only battles.
 	for b in st["battles"]:
@@ -365,7 +334,7 @@ static func pending_for(st: Dictionary, f: int = -1) -> Array:
 ## voyage is stored instead (the fleet sails next turn, once the army is
 ## aboard) and the event fleet_waits is recorded. Returns the moves left.
 static func _defer_boarding_fleets(st: Dictionary, subs: Array, fm: Array) -> Array:
-	if not CState.grid_on(st) or fm.is_empty():
+	if fm.is_empty():
 		return fm
 	# [fleet id, faction, army id] of every boarding march, in array order.
 	var marchers: Array = []

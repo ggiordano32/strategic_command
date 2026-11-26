@@ -65,7 +65,7 @@ func _process(delta: float) -> void:
 		return
 	var st: Dictionary = overlay.state
 	var z: float = overlay.zoom
-	on = not st.is_empty() and CState.grid_on(st) and z >= MIN_ZOOM and (st.get("regions", []) as Array).size() == CData.region_count() and _in_view()
+	on = not st.is_empty() and z >= MIN_ZOOM and (st.get("regions", []) as Array).size() == CData.region_count() and _in_view()
 	if visible != on:
 		visible = on
 		queue_redraw()
@@ -106,7 +106,7 @@ func _draw() -> void:
 	if overlay == null or not Ferries.has_any():
 		return
 	var st: Dictionary = overlay.state
-	if st.is_empty() or not CState.grid_on(st) or (st.get("regions", []) as Array).size() != CData.region_count():
+	if st.is_empty() or (st.get("regions", []) as Array).size() != CData.region_count():
 		return
 	var z: float = overlay.zoom
 	var sprites := MapView.table_on() and MapView.terrain_view

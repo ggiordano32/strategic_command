@@ -34,7 +34,7 @@ Before a lever, `ls tools/balance/out/<plan>/` shows the hashes on disk. To keep
   town x walls with the 95 % Wilson half-width, pooled rows and column, median minutes to decide, gate-down share
   and minute; two sets add a diff with `*` where the change exceeds the two intervals combined (sqrt of the sum of
   squares); a cell is compared on the seeds both sets have. open_town, sea: per group means / counts, same diff.
-  campaign_sim: each seed's hash against `pins.json` (`ok` / `DIFFERS`).
+  campaign_sim: each seed's hash against `pins.json` (`ok` / `DIFFERS`); the set is named by pack and format (`rome10`, `west10`: campaign_sim plays format 10 only).
 - `plans/*.json`: the standard plans. `probe` is `town_balance`, `open_town`, `sea` or `campaign_sim`. Keys:
   `pack`, `towns` (`key` or `key:level`), `walls`, `seeds`, `seed0`, `chunk` (seeds per process, default 4),
   `skills` (open_town), `layouts`, `modes` (sea), `packs`, `turns`, `shard` (campaign_sim: seeds per process, 0 or absent one process a pack), `args` (extra probe flags,
@@ -51,7 +51,7 @@ Before a lever, `ls tools/balance/out/<plan>/` shows the hashes on disk. To keep
   men and per 1000 gold started, and for units that throw a bursting missile the throws, the share of grenades left, the
   share of units that ran dry and the share of the side's kills that came from blasts; a second table sets each cell
   against its baseline (`*` = beyond the combined interval).
-- `pins.json`: the campaign_sim hashes in force (seeds 1000 + 77 n); `docs/STATUS.md` "Verification pins" is the source of truth. When a change legitimately moves them,
+- `pins.json`: the campaign_sim hashes in force (seeds 1000 + 77 n; the sets `rome10` and `west10`, the formats below 10 were removed on 2026-11-26); `docs/STATUS.md` "Verification pins" is the source of truth. When a change legitimately moves them,
   update this file in the same change as the STATUS row, as the pins in STATUS.
 - The probes (`tests/town_balance.gd`, `sea_probe.gd`, `open_town_probe.gd`, `campaign_sim.gd`) take
   `--json=PATH`: one JSON line a battle / sea battle / seed. Default off; their printed output is unchanged.

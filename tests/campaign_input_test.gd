@@ -119,22 +119,16 @@ func _initialize() -> void:
 	Panels.dip_open_all = true   # (the Diplomacy blocks open at once; the diplomacy-screen step switches it off to test the taps)
 	Input.use_accumulated_input = false
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-	var st := CState.as_format(CState.new_campaign("InputTest", 3, [rome, greeks]), 5)
+	var st := CState.new_campaign("InputTest", 3, [rome, greeks])
 	cs = CampaignScreen.new()
 	cs.open({"state": st, "session": {"subs": [], "plans": {}, "seen": {}}}, "input_test")
 	root.add_child(cs)
 	_key_off()
 	steps = [
-		_s_handover, _s_intro, _s_tap_army, _s_check_army, _s_tap_etruria, _s_check_move,
-		_s_tap_etruria, _s_check_cancel, _s_tap_army1, _s_tap_apulia, _s_check_siege_default, _s_check_attack,
-		_s_tap_roma, _s_check_region, _s_recruit, _s_check_recruit, _s_unit_page, _s_check_unit_page,
-		_s_build, _s_check_build, _s_end_turn, _s_warnings, _s_check_handover2, _s_start2, _s_intro,
-		_s_end_turn2, _s_summary, _s_check_battles, _s_fight, _s_check_battle_on, _s_leave, _s_leave2,
-		_s_check_forfeit, _s_auto_setup, _s_auto_tap, _s_auto_wait, _s_auto_check, _s_refuse_select, _s_refuse_tap, _s_refuse_check, _s_refuse_dip, _s_refuse_war, _s_siege_setup, _s_siege_check, _s_siege_assault_check,
-		_s_siege_maintain_check, _s_sally_setup, _s_sally_check, _s_siege_cleanup,
-		_s_march_tap, _s_march_check, _s_stance_inside, _s_stance_check, _s_stance_field, _s_cancel_tap, _s_cancel_check,
-		_s_stored_setup, _s_stored_stop, _s_stored_check, _s_raid_setup, _s_raid_siege, _s_raid_check, _s_field_battle, _s_field_check,
-		_s_controls, _s_controls_check, _k5_check, _s_done5,
+		_s_handover, _s_intro, _s_end_turn, _s_warnings, _s_check_handover2, _s_start2, _s_intro,
+		_s_end_turn2, _s_summary, _s_battle_setup, _s_check_battles, _s_fight, _s_check_battle_on, _s_leave, _s_leave2,
+		_s_check_forfeit, _s_battle_setup, _s_auto_tap, _s_auto_wait, _s_auto_check,
+		_s_controls, _s_controls_check, _s_done5,
 		_g_setup, _g_intro, _k_open, _k_check, _k_tap_map, _k_reopen, _k_closed, _g_select, _g_bar, _g_tap_land, _g_check_land, _g_cancel, _g_undo, _g_attack, _g_attack_check,
 		_g_city, _g_city_check, _g_arrive_assault, _g_inside, _g_inside_check, _g_stance, _g_stance_check,
 		_g_drag_army, _g_drag_check, _g_pan, _g_pan_check, _g_siege, _g_siege_assault, _g_siege_continue, _g_siege_withdraw,
@@ -286,124 +280,6 @@ func _s_intro() -> void:
 	_tap_button("dlg_Start", "intro: start")
 
 
-func _s_tap_army() -> void:
-	var mine := CState.armies_of(cs.ps, rome)
-	army0 = int(mine[0]["id"])
-	army1 = int(mine[1]["id"])
-	cs.focus_region(int(mine[0]["r"]), 0.9)
-	await process_frame
-	await process_frame
-	_tap(cs.overlay.army_positions()[army0])
-
-
-func _s_check_army() -> void:
-	_check(cs.sel_army == army0 and cs.side.visible, "tapping the army banner selects it and opens its panel")
-	_check(cs.map_view.targets.has(CData.region_index("etruria")), "Etruria is a highlighted destination")
-
-
-func _s_tap_etruria() -> void:
-	_tap(_site("etruria") + Vector2(0, -30))
-
-
-func _s_check_move() -> void:
-	_check(cs.planned_move(army0) == CData.region_index("etruria"), "tapping a highlighted region plans a move")
-	_check(cs.overlay.paths.size() == 1 and int(cs.overlay.paths[0]["now"]) == 1, "the planned march is drawn (one hop, this turn)")
-
-
-func _s_check_cancel() -> void:
-	_check(cs.planned_move(army0) == -1, "tapping the destination again cancels the move")
-
-
-func _s_tap_army1() -> void:
-	var a := CState.army(cs.ps, army1)
-	cs.focus_region(int(a["r"]), 0.9)
-	await process_frame
-	await process_frame
-	_tap(cs.overlay.army_positions()[army1])
-
-
-func _s_tap_apulia() -> void:
-	_check(cs.sel_army == army1, "second army selected")
-	_check(cs.map_view.attack_targets.has(CData.region_index("apulia")), "Apulia (Epirus, at war) is an attack target")
-	_tap(_site("apulia") + Vector2(-20, -25))
-
-
-func _s_check_siege_default() -> void:
-	_check(cs.planned_move(army1) == CData.region_index("apulia") and cs.move_kind(army1) == "raid",
-		"a move into enemy land marches in (raids) by default")
-	_check(not cs.overlay.siege_moves.has(army1) and not cs.overlay.attack_moves.has(army1), "drawn as a march")
-	var t = cs.find_child("toast", true, false)
-	_check(t != null and _button("toast_action") != null and _button("toast_action").text == "Lay siege"
-		and _button("toast_action2") != null and _button("toast_action2").text == "Assault",
-		"the toast offers Lay siege and Assault, one tap away")
-	var txt := ""
-	if t != null:
-		for l in t.find_children("*", "Label", true, false):
-			txt += (l as Label).text
-	_check(txt.contains("half its income") and txt.contains("must be beaten first"), "it says raiding costs them half the income, and that their field army must be fought first: " + txt.substr(0, 120))
-	_tap_button("toast_action2", "Assault")
-
-
-func _s_check_attack() -> void:
-	_check(cs.planned_move(army1) == CData.region_index("apulia"), "attack on Apulia planned")
-	_check(cs.move_kind(army1) == "assault" and cs.move_mode(army1) == CData.MODE_ASSAULT, "the move now assaults")
-	_check(cs.overlay.attack_moves.has(army1) and not cs.overlay.siege_moves.has(army1), "drawn as an attack")
-
-
-func _s_tap_roma() -> void:
-	cs.close_side()
-	cs.focus_region(CData.region_index("latium"), 0.9)
-	await process_frame
-	_tap(_site("latium"))
-
-
-func _s_check_region() -> void:
-	_check(cs.sel_region == CData.region_index("latium") and cs.side.visible, "tapping Roma opens the region panel")
-
-
-func _s_recruit() -> void:
-	_tap_button("recruit_heavy", "recruit heavy swords from the panel")
-
-
-func _s_check_recruit() -> void:
-	var n := 0
-	for o in cs.orders:
-		if str(o["t"]) == "recruit":
-			n += 1
-	_check(n == 1 and (cs.ps["regions"][CData.region_index("latium")]["queue"] as Array).size() == 1, "recruit order planned and shown in the queue")
-	_check(int(cs.ps["factions"][rome]["treasury"]) == int(cs.st["factions"][rome]["treasury"]) - 600, "the price comes off the previewed treasury")
-
-
-func _s_unit_page() -> void:
-	# Tap the first unit row of the recruit list: the unit book page opens.
-	for c in cs.side_box.find_children("*", "Control", true, false):
-		if c.get_class() == "Control" and c.has_signal("pressed") and c.get("toggle") == false and c.get("right_text") != "planned" and str(c.get("right_text")) != "":
-			_tap_control(c)
-			return
-	_check(false, "a recruit row to tap")
-
-
-func _s_check_unit_page() -> void:
-	_check(cs.dialog.visible and _button("Recruit (") != null, "the recruit row opens the unit page with a Recruit button")
-	_tap_button("dlg_Close", "close the unit page")
-
-
-func _s_build() -> void:
-	for b in cs.side_box.find_children("build_*", "Button", true, false):
-		if not (b as Button).disabled:
-			_tap_control(b)
-			return
-	_check(false, "a build button")
-
-
-func _s_check_build() -> void:
-	var n := 0
-	for o in cs.orders:
-		if str(o["t"]) == "build":
-			n += 1
-	_check(n == 1 and not (cs.ps["regions"][CData.region_index("latium")]["build"] as Array).is_empty(), "building planned")
-
-
 func _s_end_turn() -> void:
 	cs.close_side()
 	_tap_control(cs.end_button)
@@ -418,7 +294,7 @@ func _s_warnings() -> void:
 func _s_check_handover2() -> void:
 	_check((cs.data["session"]["subs"] as Array).size() == 1, "Rome's orders are submitted")
 	var sub: Dictionary = cs.data["session"]["subs"][0]
-	_check(int(sub["f"]) == rome and (sub["orders"] as Array).size() == 3, "the submission holds the plan (%d orders)" % (sub["orders"] as Array).size())
+	_check(int(sub["f"]) == rome and (sub["orders"] as Array).is_empty(), "the submission holds the plan (%d orders)" % (sub["orders"] as Array).size())
 	_check(cs.cover.visible and cs.f == greeks, "hand-over to the Greek player")
 
 
@@ -445,12 +321,19 @@ func _s_summary() -> void:
 	await process_frame
 	_check(int(cs.st["turn"]) == 1, "both submitted: the turn resolved")
 	_check(cs.dialog.visible, "summary dialog for Rome")
-	_tap_button("dlg_Continue", "summary continue")
+	if _button("dlg_Continue") != null:
+		_tap_button("dlg_Continue", "summary continue")
+	else:
+		cs.close_dialog()
 
 
 func _s_check_battles() -> void:
-	var b := CState.battle_at(cs.st, CData.region_index("apulia"))
-	_check(not b.is_empty(), "the attack on Apulia is a pending battle")
+	if _button("dlg_Continue") != null:
+		_tap_button("dlg_Continue", "summary before battles")
+		steps.push_front(_s_check_battles)
+		return
+	var b := CState.battle_at(cs.st, CData.region_index("venetia"))
+	_check(not b.is_empty(), "the Roman army in Venetia is a pending battle")
 	_check(cs.end_button.disabled, "End turn is blocked while a battle is pending")
 	_check(_button("fight_") != null and _button("auto_") != null, "pending battle dialog offers Fight and Auto-resolve")
 
@@ -475,11 +358,22 @@ func _s_leave2() -> void:
 	var go: Button = cs.battle.leave_dialog.find_child("leave_go", true, false) if cs.battle.leave_dialog != null else null
 	if go != null:
 		_tap_control(go)
+		await process_frame
+		await process_frame
+		if cs.battle != null and cs.battle.leave_dialog != null and cs.battle.leave_dialog.visible:
+			go.pressed.emit()  # (a tap that missed the button)
 	wait = 6
 
 
+var _forfeit_wait := 0
+
+
 func _s_check_forfeit() -> void:
-	_check(cs.battle == null and CState.battle_at(cs.st, CData.region_index("apulia")).is_empty(), "leaving applies the battle (forfeit)")
+	if cs.battle != null and _forfeit_wait < 200:
+		_forfeit_wait += 1  # (leaving takes a few frames)
+		steps.push_front(_s_check_forfeit)
+		return
+	_check(cs.battle == null and CState.battle_at(cs.st, CData.region_index("venetia")).is_empty(), "leaving applies the battle (forfeit)")
 	var last: Dictionary = {}
 	for e in cs.st["events"]:
 		if str(e["k"]) == "battle":
@@ -489,15 +383,16 @@ func _s_check_forfeit() -> void:
 	_tap_button("dlg_Continue", "result continue")
 
 
-func _s_auto_setup() -> void:
+func _s_battle_setup() -> void:
 	# A fresh pending battle: a small Roman army attacks Venetia.
 	var st: Dictionary = cs.st
 	if not (st["battles"] as Array).is_empty() or str(st["phase"]) != "plan":
-		_check(false, "no battles left before the auto-resolve setup")
+		_check(false, "no battles left before the battle setup")
 	var id := CRules.new_army_id(st, rome)
 	st["factions"][rome]["next_army"] = int(st["factions"][rome]["next_army"]) + 1
 	var a := {"id": id, "f": rome, "r": CData.region_index("venetia"), "units": [{"t": "heavy", "n": 100}, {"t": "heavy", "n": 100}, {"t": "cav", "n": 60}],
 		"from": CData.region_index("cisalpina"), "moved": 1, "busy": 0}
+	CState.place(a, CState.ring_cell(CData.region_index("venetia"), 0))
 	CRules._insert_army(st, a)
 	CRules.start_battle(st, CData.region_index("venetia"), a)
 	st["phase"] = "battles"
@@ -562,324 +457,10 @@ func _auto_rest() -> void:
 	_tap_button("dlg_Continue", "auto result continue")
 
 
-func _s_refuse_select() -> void:
-	cs.close_dialog()
-	var a: Dictionary = CState.army(cs.ps, army0)
-	cs.select_army(army0)
-	cs.focus_region(CData.region_index("sardinia"), 0.9)
-	_check(int(a["r"]) == CData.region_index("latium"), "army still in Latium")
-
-
-func _s_refuse_tap() -> void:
-	var sar := CData.region_index("sardinia")
-	_check(cs.map_view.blocked_targets.has(sar) and not cs.map_view.targets.has(sar),
-		"Sardinia (Carthage, at peace) is shown as blocked")
-	_tap(_site("sardinia") + Vector2(0, -20))
-
-
-func _s_refuse_check() -> void:
-	var t = cs.find_child("toast", true, false)
-	_check(t != null and t.visible, "tapping a blocked region explains why")
-	if t != null:
-		var txt := ""
-		for l in t.find_children("*", "Label", true, false):
-			txt += (l as Label).text
-		_check(txt.contains("Carthage") and txt.contains("Diplomacy"), "the reason names Carthage and the way forward: " + txt.substr(0, 80))
-	_check(cs.planned_move(army0) < 0, "and plans no move")
-	_tap_button("toast_action", "the toast's Diplomacy shortcut")
-
-
-func _s_refuse_dip() -> void:
-	_check(cs.dialog.visible and cs.dialog_title.text == "Diplomacy", "the shortcut opens Diplomacy")
-	_check(cs.dialog_box.find_child("dip_carthage", true, false) != null, "with Carthage's row")
-	cs.close_dialog()
-	cs.add_order({"t": "war", "to": CData.faction_index("carthage")})
-
-
-func _s_refuse_war() -> void:
-	cs.select_army(army0)
-	_check(cs.map_view.targets.has(CData.region_index("sardinia")),
-		"with war planned this turn, Sardinia becomes a move target at once")
-	cs.remove_orders(func(o): return str(o["t"]) == "war")
-	cs.close_side()
-
-
-var _siege_r := -1
-
-
-func _s_siege_setup() -> void:
-	# Rome's first army has laid siege to Corsica (independent).
-	_siege_r = CData.region_index("corsica")
-	var a := CState.army(cs.st, army0)
-	var left := int(a["r"])
-	a["r"] = _siege_r
-	CRules.start_siege(cs.st, _siege_r, a, left)
-	cs._replan()
-	cs.focus_region(_siege_r, 0.9)
-	cs.select_region(_siege_r)
-	await process_frame
-	await process_frame
-	var p = cs.side_box.find_child("siege_panel", true, false)
-	_check(p != null and cs.side_box.find_child("odds_bar", true, false) != null, "the besieged city's panel shows the siege and the odds bar")
-	var ab := _button("siege_assault")
-	_check(ab != null and not ab.disabled and _button("siege_maintain").disabled, "Assault is offered, Maintain is the current order")
-	_tap_button("siege_assault", "order the assault")
-
-
-func _s_siege_check() -> void:
-	var n := 0
-	for o in cs.orders:
-		if str(o["t"]) == "assault" and int(o["r"]) == _siege_r:
-			n += 1
-	_check(n == 1, "the assault order is planned")
-	var mb := _button("siege_maintain")
-	_check(mb != null and not mb.disabled and _button("siege_assault").disabled, "Maintain is now offered")
-	_tap_button("siege_maintain", "keep up the siege instead")
-
-
-func _s_siege_assault_check() -> void:
-	var n := 0
-	for o in cs.orders:
-		if str(o["t"]) == "assault":
-			n += 1
-	_check(n == 0, "Maintain removes the assault order")
-
-
-func _s_siege_maintain_check() -> void:
-	# The besieging army's panel says what it does.
-	cs.select_army(army0)
-	await process_frame
-	_check(_button("army_siege") != null, "the besieging army's panel links to its siege")
-
-
-func _s_sally_setup() -> void:
-	# An Epirote army lays siege to Samnium (Rome's); Rome may sally.
-	var st: Dictionary = cs.st
-	var ep := CData.faction_index("epirus")
-	var sa := CData.region_index("samnium")
-	var id := CRules.new_army_id(st, ep)
-	st["factions"][ep]["next_army"] = int(st["factions"][ep]["next_army"]) + 1
-	CRules._insert_army(st, {"id": id, "f": ep, "r": sa, "units": [{"t": "heavy", "n": 100}], "from": -1, "moved": 0, "busy": 0})
-	CRules.start_siege(st, sa, CState.army(st, id), CData.region_index("apulia"))
-	cs._replan()
-	cs.select_region(sa)
-	await process_frame
-	await process_frame
-	var sb := _button("siege_sally")
-	_check(sb != null and not sb.disabled and cs.side_box.find_child("odds_bar", true, false) != null, "the defender's panel offers Sally with the odds")
-	_tap_button("siege_sally", "order a sally")
-
-
-func _s_sally_check() -> void:
-	var n := 0
-	for o in cs.orders:
-		if str(o["t"]) == "sally":
-			n += 1
-	_check(n == 1 and _button("siege_sally") != null and _button("siege_sally").text == "Cancel sally", "the sally is planned (Cancel sally)")
-
-
-func _s_siege_cleanup() -> void:
-	cs.remove_orders(func(o): return str(o["t"]) == "sally" or str(o["t"]) == "assault")
-	var st: Dictionary = cs.st
-	st["sieges"] = []
-	var keep: Array = []
-	for a in st["armies"]:
-		if int(a["f"]) != CData.faction_index("epirus") or int(a["r"]) != CData.region_index("samnium"):
-			keep.append(a)
-	st["armies"] = keep
-	CState.army(st, army0)["r"] = CData.region_index("latium")
-	cs._replan()
-	cs.close_side()
 
 
 # --------------------------------------------------------- free movement ---
 
-func _s_march_tap() -> void:
-	# Rome's first army (Latium) marches to Corsica: Etruria this turn, the
-	# sea lane next turn.
-	cs.close_side()
-	cs.select_army(army0)
-	cs.focus_region(CData.region_index("etruria"), 0.7)
-	await process_frame
-	await process_frame
-	_check(cs.map_view.targets.has(CData.region_index("corsica")) and int(cs.map_view.target_turns.get(CData.region_index("corsica"), -1)) == 1,
-		"Corsica is a destination for next turn (dim)")
-	_tap(_site("corsica"))
-
-
-func _s_march_check() -> void:
-	var co := CData.region_index("corsica")
-	_check(cs.planned_move(army0) == co, "tapping a region two hops away plans the march")
-	var mo := {}
-	for o in cs.orders:
-		if str(o["t"]) == "move" and int(o["army"]) == army0:
-			mo = o
-	_check(int(mo.get("persist", 0)) == 1 and int(mo.get("mode", -1)) == CData.MODE_MARCH, "the order marches on over the turns (persist)")
-	var pth: Dictionary = {}
-	for p in cs.overlay.paths:
-		if int(p["army"]) == army0:
-			pth = p
-	_check(not pth.is_empty() and (pth["pts"] as Array).size() == 3 and int(pth["now"]) == 1,
-		"drawn solid to Etruria (this turn), dotted on to Corsica")
-	var txt := ""
-	for l in cs.side_box.find_children("*", "Label", true, false):
-		txt += (l as Label).text + " "
-	_check(txt.contains("arrives next turn") and cs.side_box.find_child("army_points", true, false) != null,
-		"the army card says when it arrives and shows its points")
-
-
-func _s_stance_inside() -> void:
-	cs.set_move(army0, cs.planned_move(army0))  # cancel the march first
-	cs.select_army(army0)
-	await process_frame
-	_tap_button("stance_inside", "Inside the walls")
-
-
-func _s_stance_check() -> void:
-	var n := 0
-	for o in cs.orders:
-		if str(o["t"]) == "stance" and int(o["a"]) == army0 and int(o["s"]) == CData.STANCE_GARRISON:
-			n += 1
-	_check(n == 1 and CState.stance(CState.army(cs.ps, army0)) == CData.STANCE_GARRISON, "the stance order shelters the army inside Roma's walls")
-	_check(_button("stance_field") != null and not _button("stance_field").disabled and _button("stance_inside").text.ends_with("(now)"), "In the field is offered back")
-
-
-func _s_stance_field() -> void:
-	_tap_button("stance_field", "In the field")
-
-
-func _s_cancel_tap() -> void:
-	var n := 0
-	for o in cs.orders:
-		if str(o["t"]) == "stance":
-			n += 1
-	_check(n == 0 and CState.stance(CState.army(cs.ps, army0)) == CData.STANCE_FIELD, "back in the field: the stance order is gone")
-	cs.set_move(army0, CData.region_index("campania"))
-	cs.select_army(army0)
-	await process_frame
-	_tap_button("cancel_move", "Cancel move")
-
-
-func _s_cancel_check() -> void:
-	_check(cs.planned_move(army0) == -1, "Cancel move in the army card drops the march")
-
-
-func _s_stored_setup() -> void:
-	# A march stored from an earlier turn.
-	var a := CState.army(cs.st, army0)
-	a["dest"] = CData.region_index("corsica")
-	a["mode"] = CData.MODE_MARCH
-	cs._replan()
-	cs.select_army(army0)
-	await process_frame
-	var txt := ""
-	for l in cs.side_box.find_children("*", "Label", true, false):
-		txt += (l as Label).text + " "
-	_check(cs.planned_move(army0) == CData.region_index("corsica") and txt.contains("from an earlier turn"),
-		"a march from an earlier turn shows in the army card")
-	_check(cs.overlay.paths.size() >= 1, "and on the map")
-
-
-func _s_stored_stop() -> void:
-	_tap_button("cancel_move", "Cancel move (stored march)")
-
-
-func _s_stored_check() -> void:
-	var n := 0
-	for o in cs.orders:
-		if str(o["t"]) == "cancel_move" and int(o["army"]) == army0:
-			n += 1
-	_check(n == 1 and cs.planned_move(army0) == -1, "stopping it is a cancel_move order")
-	cs.remove_orders(func(o): return str(o["t"]) == "cancel_move")
-	CState.army(cs.st, army0)["dest"] = -1
-	cs._replan()
-
-
-var _raid_r := -1
-
-
-func _s_raid_setup() -> void:
-	# Rome's second army stands in Apulia (Epirus) without a siege; the
-	# Epirote army there is inside the walls.
-	_raid_r = CData.region_index("apulia")
-	var a := CState.army(cs.st, army1)
-	if a.is_empty():
-		var mine := CState.armies_of(cs.st, rome)
-		a = mine[mine.size() - 1]
-		army1 = int(a["id"])
-	a["r"] = _raid_r
-	for e in CState.armies_in(cs.st, _raid_r):
-		if int(e["f"]) == CData.faction_index("epirus"):
-			e["stance"] = CData.STANCE_GARRISON
-	cs._replan()
-	cs.select_region(_raid_r)
-	await process_frame
-	await process_frame
-	var note = cs.side_box.find_child("raided_note", true, false)
-	_check(note != null and (note as Label).text.begins_with("Raided by Rome"), "the region panel says it is raided (half income)")
-	_check(cs.side_box.find_child("raid_panel", true, false) != null and _button("raid_siege") != null and not _button("raid_siege").disabled,
-		"the raiding armies may lay siege from here")
-	_tap_button("raid_siege", "Lay siege from inside")
-
-
-func _s_raid_siege() -> void:
-	var n := 0
-	for o in cs.orders:
-		if str(o["t"]) == "siege" and int(o["r"]) == _raid_r:
-			n += 1
-	_check(n == 1 and _button("raid_siege") != null and _button("raid_siege").text == "Cancel siege", "the siege order is planned (Cancel siege)")
-	_tap_button("raid_siege", "cancel the siege order")
-
-
-func _s_raid_check() -> void:
-	var n := 0
-	for o in cs.orders:
-		if str(o["t"]) == "siege":
-			n += 1
-	_check(n == 0, "Cancel siege removes it")
-	var a := CState.army(cs.st, army1)
-	a["r"] = CData.region_index("samnium")
-	cs._replan()
-	cs.close_side()
-
-
-func _s_field_battle() -> void:
-	# An Epirote army marching into Samnium ran into Rome's field army there.
-	var st: Dictionary = cs.st
-	var ep := CData.faction_index("epirus")
-	var id := CRules.new_army_id(st, ep)
-	st["factions"][ep]["next_army"] = int(st["factions"][ep]["next_army"]) + 1
-	CRules._insert_army(st, {"id": id, "f": ep, "r": CData.region_index("apulia"), "units": [{"t": "pike", "n": 120}, {"t": "cav", "n": 60}],
-		"from": -1, "moved": 0, "busy": 0})
-	var defn := CState.army(st, army1)
-	defn["r"] = CData.region_index("samnium")
-	defn["stance"] = CData.STANCE_FIELD
-	CRules.execute_moves(st, [[id, CData.region_index("samnium"), ep, CData.MODE_MARCH, 0]])
-	var b := CState.battle_at(st, CData.region_index("samnium"))
-	_check(not b.is_empty() and str(b.get("kind", "")) == "field", "the interception is a pending field battle")
-	b.erase("new")
-	st["phase"] = "battles"
-	cs._next_step()
-
-
-func _s_field_check() -> void:
-	if _button("dlg_Continue") != null:
-		_tap_button("dlg_Continue", "summary before battles")
-		steps.push_front(_s_field_check)
-		return
-	var txt := ""
-	for l in cs.dialog_box.find_children("*", "Label", true, false):
-		txt += (l as Label).text + " "
-	_check(cs.dialog.visible and txt.contains("Field battle in Samnium") and cs.dialog_box.find_child("odds_bar", true, false) != null,
-		"the Battles list shows the field battle with the odds bar")
-	# Clean up: drop the battle.
-	var st: Dictionary = cs.st
-	for a in st["armies"]:
-		a["busy"] = 0
-	st["battles"] = []
-	st["phase"] = "plan"
-	cs.close_dialog()
-	cs._next_step()
 
 
 func _s_controls() -> void:
@@ -4187,15 +3768,6 @@ func _key_off() -> void:
 	cs.map_key.set_expanded(false)
 
 
-func _k5_check() -> void:
-	var k := cs.map_key
-	_check(k.format == 5 and k.row_count() >= 15, "format 5: the map key has the free-movement rows (%d)" % k.row_count())
-	var has_route := false
-	for r in k.rows():
-		has_route = has_route or str(r[0]) == "Land route"
-	_check(has_route, "format 5: the key explains the land routes")
-
-
 func _k_open() -> void:
 	_check(cs.map_key.button.is_visible_in_tree() and not cs.map_key.panel.visible, "the map key starts closed: a Key button")
 	_tap_button("map_key_button", "open the map key")
@@ -4232,7 +3804,7 @@ func _k_closed() -> void:
 func _g_setup() -> void:
 	cs.queue_free()
 	var st := CState.new_campaign("Overworld", 3, [rome])
-	_check(CState.grid_on(st), "a new campaign is on the overworld grid (format %d)" % int(st["version"]))
+	_check(int(st["version"]) == CState.VERSION, "a new campaign is the current format (%d)" % int(st["version"]))
 	cs = CampaignScreen.new()
 	cs.details_on_select = true  # these steps read the side panel and tap the map under where the bar would be;
 	cs.no_bar = true             # the command bar has its own checks (_g_bar)

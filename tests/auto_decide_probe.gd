@@ -112,8 +112,7 @@ func _state(c: Array) -> Dictionary:
 			var cnt := maxi(UT.size_of(ty) * int(c[5 + side]) / 100, 4)
 			units.append({"t": key, "n": cnt})
 		var a := {"id": side + 1, "f": side, "r": r, "units": units, "from": -1, "moved": 1, "busy": 1}
-		if CState.grid_on(st):
-			CState.place(a, CState.ring_cell(r, 0 if side == 0 else 1))
+		CState.place(a, CState.ring_cell(r, 0 if side == 0 else 1))
 		(st["armies"] as Array).append(a)
 	var b := {"id": 1, "r": r, "turn": 5, "att": [1], "def": [2], "att_f": 0, "def_f": 1, "reinf": [],
 		"settlement": 0 if walls < 0 else 1, "kind": "field" if walls < 0 else "assault"}

@@ -95,8 +95,7 @@ func _pending() -> int:
 		CRules.declare_war(cs.st, rome, o)
 	var left := int(a1["r"])
 	a1["r"] = target
-	if CState.grid_on(cs.st):
-		CState.place(a1, CState.ring_cell(target, 0))
+	CState.place(a1, CState.ring_cell(target, 0))
 	var sg := CRules.start_siege(cs.st, target, a1, left)
 	sg["turn"] = int(cs.st["turn"]) - 2
 	var b := CRules.start_siege_battle(cs.st, target, "assault")

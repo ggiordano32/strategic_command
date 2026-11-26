@@ -199,7 +199,7 @@ static func side_owner(st: Dictionary, i: int, side: int) -> int:
 ## that crossing is not drawn; else the crossing's idle ferry.
 static func ferries(st: Dictionary, pos_override: Dictionary = {}, seen: Callable = Callable(), t: float = -1.0) -> Array:
 	var out: Array = []
-	if st.is_empty() or not CState.grid_on(st) or not has_any():
+	if st.is_empty() or not has_any():
 		return out   # (an old-format state has no cells)
 	if t < 0.0:
 		t = clock()

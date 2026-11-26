@@ -27,12 +27,13 @@ class FakeApi extends Node:
 	var posts: Array = []
 	var fail_resolve_input := false
 	var all_in := true
+	var fmt := CState.VERSION
 	var posted_text := ""
 
 	func call_api(method: String, path: String, body = null, _token: String = "", _opts: Dictionary = {}) -> Dictionary:
 		var p := path.get_slice("?", 0)
 		if method == "GET" and p == "/api/c/cid":
-			return _ok({"version": version, "format_version": CState.VERSION, "phase": "plan", "all_in": all_in, "seq": version,
+			return _ok({"version": version, "format_version": fmt, "phase": "plan", "all_in": all_in, "seq": version,
 				"submitted": [], "battles": [], "missing": [], "seats": []})
 		if method == "GET" and p == "/api/c/cid/state":
 			var s: Dictionary = st if posted_text == "" else JSON.parse_string(posted_text)
@@ -90,6 +91,7 @@ func _main() -> void:
 	await _stale(st)
 	await _auto(st)
 	await _pack(st)
+	await _old_format(st)
 	_walk()
 	print("online_stale_test: %s" % ("PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails > 0 else 0)
@@ -171,6 +173,24 @@ func _pack(st: Dictionary) -> void:
 	_eq("sync refused", await oc.sync(), false)
 	_eq("refusal names the pack", oc.refused.contains("atlantis"), true)
 	_eq("state not adopted", oc.st.is_empty(), true)
+	oc.queue_free()
+	api.queue_free()
+
+
+## A campaign whose server summary says format 9 is refused with the older-version sentence.
+func _old_format(st: Dictionary) -> void:
+	var api := FakeApi.new()
+	api.fmt = 9
+	get_root().add_child(api)
+	var oc: OnlineCampaign = OnlineCampaign.new()
+	oc.setup(api, "cid", 0, "tok", "rules1", "build1")
+	oc.cache_dir = DIR
+	get_root().add_child(oc)
+	api.st = st
+	api.st_hash = CState.hash_text(st)
+	_eq("old format: sync refused", await oc.sync(), false)
+	_eq("old format: the refusal", oc.refused, "This campaign was made by an older version of the game and cannot be continued.")
+	_eq("old format: state not adopted", oc.st.is_empty(), true)
 	oc.queue_free()
 	api.queue_free()
 

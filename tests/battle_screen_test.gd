@@ -120,8 +120,7 @@ func _assault(a: Dictionary, damage: bool) -> void:
 		CRules.declare_war(st, rome, o)
 	var left := int(a["r"])
 	a["r"] = target
-	if CState.grid_on(st):
-		CState.place(a, CState.ring_cell(target, 0))
+	CState.place(a, CState.ring_cell(target, 0))
 	var sg := CRules.start_siege(st, target, a, left)
 	sg["turn"] = int(st["turn"]) - 2
 	var b := CRules.start_siege_battle(st, target, "assault")
@@ -712,11 +711,11 @@ func _end_pursue() -> void:
 		"End battle on the top-right button ends it (%s), the return timer set" % _eb.sim.end_how())
 
 
-## Format 5: an Epirote army marching into Samnium runs into Rome's army
+## An Epirote army marching into Samnium runs into Rome's army
 ## standing there (a field battle, no garrison).
 func _field() -> void:
 	cs.queue_free()
-	var st := CState.as_format(CState.new_campaign("BattleScreenField", 3, [rome]), 5)
+	var st := CState.new_campaign("BattleScreenField", 3, [rome])
 	var ep := CData.faction_index("epirus")
 	CRules.declare_war(st, rome, ep)
 	var id := CRules.new_army_id(st, ep)
@@ -729,7 +728,12 @@ func _field() -> void:
 	mine["units"] = [{"t": "heavy", "n": 100}, {"t": "heavy", "n": 80}, {"t": "spear", "n": 100}, {"t": "light", "n": 120}, {"t": "cav", "n": 60}]
 	for k in 21:
 		(mine["units"] as Array).append({"t": "light", "n": 50})  # (26 units: 2 past the 24 field slots)
-	CRules.execute_moves(st, [[id, CData.region_index("samnium"), ep, CData.MODE_MARCH, 0]])
+	CState.place(mine, CState.ring_cell(CData.region_index("samnium"), 0))
+	var ea: Dictionary = CState.army(st, id)
+	ea["r"] = CData.region_index("samnium")
+	CState.place(ea, CState.ring_cell(CData.region_index("samnium"), 1))
+	ea["moved"] = 1
+	CRules.start_field_battle(st, CData.region_index("samnium"), [ea], [mine])
 	var b := CState.battle_at(st, CData.region_index("samnium"))
 	_check(not b.is_empty() and str(b.get("kind", "")) == "field", "the interception is a pending field battle")
 	b.erase("new")

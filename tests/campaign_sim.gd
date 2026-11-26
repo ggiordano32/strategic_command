@@ -1,17 +1,15 @@
 extends SceneTree
 ## AI-only campaign simulation (pacing and economy check).
-##   godot --headless --script res://tests/campaign_sim.gd [-- --seeds=4 --turns=60 --every=5 --format=5 --no-sieges --twice --pack=west]
+##   godot --headless --script res://tests/campaign_sim.gd [-- --seeds=4 --turns=60 --every=5 --twice --pack=west]
 ## Every faction is AI. Reports per seed: regions per faction every N turns,
 ## eliminations, treasury ranges, army counts, battles and time per turn,
 ## the sieges (started, assaulted, sallies, reliefs, lifted, surrendered,
-## the longest) and, with free movement (format 5), interceptions, raids
-## and field battles; at the end a pacing table (largest faction at turns
-## 15 / 30 / 60, eliminations, the first turn a faction holds 20 regions
-## with 3 key cities). --format=5 plays a format 5 state (region hops: the
-## rules before the continuous overworld), --format=4 the rules before free
-## movement, --no-sieges (= --format=3) the rules before sieges; --twice
-## plays every seed again and compares the final hashes. Format 6 also
-## reports contact battles, zone stops are not counted, and the moves
+## the longest), interceptions, raids and field battles; at the end a pacing
+## table (largest faction at turns 15 / 30 / 60, eliminations, the first turn a
+## faction holds 20 regions with 3 key cities). It plays the current format only
+## (CState.VERSION, 10; --format=10 is accepted, any other value is refused: the
+## formats below 10 were removed on 2026-11-26); --twice plays every seed again
+## and compares the final hashes. It also reports contact battles, zone stops are not counted, and the moves
 ## refused as "mustering" (an army taking recruits that turn). Each seed also
 ## prints the campaign AI's competency counters (campaign/cai_profile.gd).
 ## --skill=easy|average|skilled sets every AI faction's campaign skill
@@ -64,8 +62,7 @@ var seeds := 4
 var seed0 := 0               # --seed0=N: the first seed index (shards a long run: seeds 1000 + 77 n for n in seed0 .. seed0 + seeds - 1)
 var turns := 60
 var every := 5
-var no_sieges := false
-var fmt := 6
+var fmt := CState.VERSION
 var twice := false
 var pack := "rome"             # --pack=west: the content pack played (CData.use_pack)
 var pacing: Array = []
@@ -117,12 +114,11 @@ func _init() -> void:
 			turns = int(a.get_slice("=", 1))
 		elif a.begins_with("--every="):
 			every = int(a.get_slice("=", 1))
-		elif a == "--no-sieges":
-			no_sieges = true
-			fmt = 3
 		elif a.begins_with("--format="):
-			fmt = int(a.get_slice("=", 1))
-			no_sieges = fmt <= 3
+			if int(a.get_slice("=", 1)) != CState.VERSION:
+				push_error("campaign_sim plays format %d only (the older formats were removed on 2026-11-26)" % CState.VERSION)
+				quit(1)
+				return
 		elif a.begins_with("--pack="):
 			pack = a.get_slice("=", 1)
 		elif a == "--twice":
@@ -312,7 +308,7 @@ func _lane_tally(st: Dictionary, t: int) -> void:
 	for f in n:
 		peace_paid.append(0)
 		peace_pot.append(0)
-	if CState.grid_on(st) and not CData.SEA_LANES.is_empty():
+	if not CData.SEA_LANES.is_empty():
 		var rt := CLanes.raiders(st)
 		for id in CLanes.count():
 			var ls := CLanes.lane_state(st, id, rt)
@@ -414,8 +410,6 @@ func _run(sd: int, verbose: bool) -> String:
 			w_reg[f] = [0, 0, 0]
 			w_dead[f] = -1
 			dg[int(f)] = {}
-		if fmt < CState.VERSION:
-			st = CState.as_format(st, fmt)
 		if verbose:
 			print("\n=== seed %d" % (1000 + sd * 77))
 			print("turn  " + "  ".join(short) + "  indep | armies units | treasury min..max | battles | wars | ms/turn")
@@ -770,8 +764,6 @@ static func _faction(v: String) -> int:
 ## (events of turn t).
 ## Army id -> landmass of its region (sea crossings in the report).
 func _retreat_tally(st: Dictionary, t: int, run: Dictionary) -> void:
-	if not CState.grid_on(st):
-		return
 	for e in st["events"]:
 		if int(e["turn"]) != t:
 			continue

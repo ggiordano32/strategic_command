@@ -281,7 +281,8 @@ def pins_check(rows, pins_path):
     res = collections.OrderedDict()
     for pack in sorted(set(r["pack"] for r in rows)):
         got = [r["hash"] for r in sorted((r for r in rows if r["pack"] == pack), key=lambda r: r["seed"])]
-        want = pins.get(pack, [])
+        fmt = max(int(r.get("fmt", 10)) for r in rows if r["pack"] == pack)
+        want = pins.get("%s%d" % (pack, fmt), [])  # the sets are named by pack and format: rome10, west10
         res[pack] = {"got": got, "want": want, "match": got == want[:len(got)] and len(got) > 0 and bool(want)}
     return res
 

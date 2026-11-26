@@ -157,7 +157,7 @@ static func parse(text: String) -> Dictionary:
 	var data: Dictionary = CState.normalise(v)
 	var st: Dictionary = data["state"]
 	var keep := CData.pack   # (migrate makes the save's pack the active one; listing saves must not leave the title on another setting)
-	CState.migrate(st)  # older local saves get the new fields
+	CState.migrate(st)  # (makes the save's pack the active one; saves of formats below MIN_VERSION never get here: _why refuses them)
 	CData.use_pack(keep)
 	if not data.has("session"):
 		data["session"] = {}
@@ -184,7 +184,7 @@ static func _why(v) -> String:
 	if int(st.get("version", 0)) > CState.VERSION:
 		return "made by a newer version of the game: reload the page to update"
 	if int(st.get("version", 0)) < CState.MIN_VERSION:
-		return "too old for this version of the game"
+		return "made by an older version of the game and cannot be continued"
 	if not CData.has_pack(str(st.get("pack", "rome"))):
 		return "made for a setting this version of the game does not have (%s)" % str(st.get("pack", "rome"))
 	return ""

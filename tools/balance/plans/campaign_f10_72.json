@@ -6,6 +6,5 @@
  ],
  "seeds": 72,
  "turns": 60,
- "shard": 6,
- "args": ["--format=10"]
+ "shard": 6
 }

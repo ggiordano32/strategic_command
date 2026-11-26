@@ -1,5 +1,8 @@
 # AI competency
 
+
+
+> **Formats below 10 were removed on 2026-11-26.** The game knows campaign format 10 only (`CState.MIN_VERSION` is 10): the region-hop rules, the old AI planning, `CState.as_format`, the migration steps and every branch on a format number below 10 are deleted; an online campaign or a local save of an older format is refused ("made by an older version of the game and cannot be continued"). Passages below that describe the older formats, `--format=5` and the like, are history.
 Design for how the AI plays, how skill levels differ, and how we measure
 it. Written 2026-10-06 with the user. Status: **design, steps 1-4 built**
 (profiles as data, section 9; Easy, section 10; Skilled battle and

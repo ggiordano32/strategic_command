@@ -547,8 +547,7 @@ func _apply_debug_args() -> void:
 				CRules.declare_war(st, f, o4)
 			var left := int(a4["r"])
 			a4["r"] = to4
-			if CState.grid_on(st):
-				CState.place(a4, CState.ring_cell(to4, 0))  # version 6: on the ring
+			CState.place(a4, CState.ring_cell(to4, 0))  # on the ring
 			var sg4 := CRules.start_siege(st, to4, a4, left)
 			var n4 := int(v.get_slice(":", 2)) if v.get_slice_count(":") > 2 else 1
 			sg4["turn"] = int(st["turn"]) - n4
@@ -583,29 +582,6 @@ func _apply_debug_args() -> void:
 				if int(d7["f"]) == o7:
 					d7["stance"] = CData.STANCE_GARRISON
 			_replan()
-		elif a.begins_with("--camp-intercept="):
-			var mine8 := CState.armies_of(st, f)
-			var r8 := CData.region_index(v.get_slice(":", 1))
-			var e8 := CData.faction_index(v.get_slice(":", 2))
-			var a8: Dictionary = mine8[int(v.get_slice(":", 0))]
-			if not CState.at_war(st, f, e8):
-				CRules.declare_war(st, f, e8)
-			a8["r"] = r8
-			a8["stance"] = CData.STANCE_FIELD
-			var from8 := -1
-			for e in CData.adjacent(r8):
-				if int(e[1]) == 0 and from8 < 0 and CState.owner(st, int(e[0])) != f:
-					from8 = int(e[0])
-			var id8 := CRules.new_army_id(st, e8)
-			st["factions"][e8]["next_army"] = int(st["factions"][e8]["next_army"]) + 1
-			CRules._insert_army(st, {"id": id8, "f": e8, "r": from8, "units": [{"t": "heavy", "n": 100}, {"t": "heavy", "n": 100},
-				{"t": "spear", "n": 100}, {"t": "light", "n": 100}, {"t": "cav", "n": 60}], "from": -1, "moved": 0, "busy": 0})
-			CRules.execute_moves(st, [[id8, r8, e8, CData.MODE_MARCH, 0]])
-			for b8 in st["battles"]:
-				CRules.add_reinforcements(st, b8)
-				b8.erase("new")
-			st["phase"] = "battles"
-			_next_step()
 		elif a.begins_with("--camp-attack="):
 			# --camp-attack=N:region: the player's Nth army attacks now (war if needed).
 			var mine3 := CState.armies_of(st, f)
@@ -949,7 +925,7 @@ var _home_raid_state = null
 
 
 func grid_raid_check_due() -> bool:
-	if f < 0 or st.is_empty() or not CState.grid_on(st):
+	if f < 0 or st.is_empty():
 		return false
 	return _home_raid_turn != int(st.get("turn", -1)) or not is_same(_home_raid_state, st)
 
@@ -960,7 +936,7 @@ func grid_raid_check_due() -> bool:
 func _drop_home_raids() -> void:
 	_home_raid_turn = int(st.get("turn", -1))
 	_home_raid_state = st
-	if f < 0 or not CState.grid_on(st) or not CTurn.pending_for(st).is_empty():
+	if f < 0 or not CTurn.pending_for(st).is_empty():
 		return
 	var dropped: Array = []
 	for a in CState.armies_of(st, f):
@@ -1085,228 +1061,71 @@ func undo() -> void:
 	_t("campaign_input", {"what": "undo"})
 
 
-## Where army is ordered this turn: its move order, else (state version 5)
-## the destination it is still marching to; -1 if none.
+## Where army is ordered this turn: its move order, else the destination it is still marching to; -1 if none.
 func planned_move(army: int) -> int:
-	if _g():
-		var p6 := plan6(army)
-		return CGrid.region(int(p6["cell"])) if not p6.is_empty() and int(p6["cell"]) >= 0 else -1
-	for m in moves:
-		if int(m[0]) == army:
-			return int(m[1])
-	return stored_move(army)
-
-
-## Version 5: the destination army keeps marching to from an earlier turn
-## (and was not stopped this turn), else -1.
-func stored_move(army: int) -> int:
-	if not CState.moves_on(ps):
+	if not _g():
 		return -1
-	var a := CState.army(ps, army)
-	if a.is_empty() or int(a["busy"]) != 0 or int(a.get("dest", -1)) == int(a["r"]):
-		return -1
-	return int(a.get("dest", -1))
+	var p6 := plan6(army)
+	return CGrid.region(int(p6["cell"])) if not p6.is_empty() and int(p6["cell"]) >= 0 else -1
 
 
 func set_move(army: int, to: int) -> void:
-	if _g():
-		# A region (tests, the v5 callers): its settlement.
-		set_move6(army, CGrid.site(to) if to >= 0 else -1, -1)
+	if not _g():
 		return
-	var cur := planned_move(army)
-	var had_order := false
-	for o in orders:
-		if str(o["t"]) == "move" and int(o["army"]) == army:
-			had_order = true
-	remove_orders(func(o): return str(o["t"]) == "move" and int(o["army"]) == army)
-	if cur == to:
-		if not had_order and stored_move(army) == to:
-			add_order({"t": "cancel_move", "army": army})  # stop a march from an earlier turn
-		_t("campaign_input", {"what": "move_cancel"})
-		return
-	var mo := {"t": "move", "army": army, "to": to}
-	if CState.moves_on(st):
-		# March there over as many turns as it takes; entering enemy land
-		# raids it (laying siege or assaulting is one tap away in the toast).
-		mo["mode"] = CData.MODE_MARCH
-		mo["persist"] = 1
-	elif CState.sieges_on(st):
-		mo["mode"] = CData.MODE_SIEGE  # the default: lay siege (Assault is one tap away)
-	if add_order(mo) == "":
-		_t("campaign_input", {"what": "move"})
-		if move_kind(army) != "move":
-			move_toast(army)
+	# A region (tests): its settlement.
+	set_move6(army, CGrid.site(to) if to >= 0 else -1, -1)
 
 
 ## Mode of army's planned move (CData.MODE_*; -1 if none).
 func move_mode(army: int) -> int:
-	if _g():
-		var p6 := plan6(army)
-		return int(p6["mode"]) if not p6.is_empty() else -1
-	for m in moves:
-		if int(m[0]) == army:
-			return int(m[2]) if (m as Array).size() > 2 else CData.MODE_SIEGE
-	if stored_move(army) >= 0:
-		return int(CState.army(ps, army)["mode"])
-	return -1
+	if not _g():
+		return -1
+	var p6 := plan6(army)
+	return int(p6["mode"]) if not p6.is_empty() else -1
 
 
-## Version 5: the planned (or stored) march of army: {path [regions],
-## turns [turn each hop is reached: 0 this turn], to, mode}; {} if none.
+## The planned (or stored) march of army: {path, turns, ...}; {} if none.
 func route(army: int) -> Dictionary:
-	if _g():
-		return route6(army)
-	var to := planned_move(army)
-	var a := CState.army(ps, army)
-	if to < 0 or a.is_empty() or not CState.moves_on(ps):
+	if not _g():
 		return {}
-	var rc := CRules.reach(ps, a)
-	var path := CRules.path_of(rc, to)
-	var turns: Array = []
-	for r in path:
-		turns.append(int(rc["t"][r]))
-	return {"path": path, "turns": turns, "to": to, "mode": move_mode(army), "left": int(rc["m"][to]) if not path.is_empty() else 0}
+	return route6(army)
 
 
 ## What army's planned move does: "move" (friendly land), "siege" (lays
 ## siege), "join" (joins our siege), "assault" (storms it now), "relief"
-## (relieves our besieged city), "raid" (version 5: marches into enemy land
-## without attacking its settlement), "" (no move).
+## (relieves our besieged city), "raid" (marches into enemy land without
+## attacking its settlement), "" (no move).
 func move_kind(army: int) -> String:
-	if _g():
-		var p6 := plan6(army)
-		var a6 := CState.army(ps, army)
-		if p6.is_empty() or a6.is_empty():
-			return ""
-		return str(CRules.move_aim(ps, a6, int(p6["cell"]), int(p6["tgt"]), int(p6["mode"]), int(p6.get("join", -1)))["kind"])
-	var to := planned_move(army)
-	var a := CState.army(ps, army)
-	if to < 0 or a.is_empty():
+	if not _g():
 		return ""
-	var af := int(a["f"])
-	var o := CState.owner(ps, to)
-	if not CState.sieges_on(ps):
-		return "assault" if CState.at_war(ps, af, o) else "move"
-	var sg := CState.siege_at(ps, to)
-	if not sg.is_empty():
-		if CState.friendly(ps, af, o):
-			return "relief"
-		return "assault" if move_mode(army) == CData.MODE_ASSAULT else "join"
-	if CState.at_war(ps, af, o):
-		match move_mode(army):
-			CData.MODE_ASSAULT:
-				return "assault"
-			CData.MODE_MARCH:
-				return "raid"
-		return "siege"
-	return "move"
+	var p6 := plan6(army)
+	var a6 := CState.army(ps, army)
+	if p6.is_empty() or a6.is_empty():
+		return ""
+	return str(CRules.move_aim(ps, a6, int(p6["cell"]), int(p6["tgt"]), int(p6["mode"]), int(p6.get("join", -1)))["kind"])
 
 
-## Switch army's planned move between laying siege and assaulting (and,
-## version 5, marching in without attacking).
+## Switch army's planned move between laying siege, assaulting and marching in without attacking.
 func set_move_mode(army: int, mode: int) -> void:
-	if _g():
-		var p6 := plan6(army)
-		if p6.is_empty():
-			return
-		_push_undo()
-		var found6 := false
-		for o in orders:
-			if str(o["t"]) == "move" and int(o["army"]) == army:
-				o["mode"] = mode
-				found6 = true
-		if not found6:
-			var mo := {"t": "move", "army": army, "x": CGrid.cx(int(p6["cell"])), "y": CGrid.cy(int(p6["cell"])), "mode": mode, "persist": 1}
-			if int(p6["tgt"]) >= 0:
-				mo["tgt"] = int(p6["tgt"])
-			orders.append(mo)
-		_replan()
-		save_plan()
-		_t("campaign_input", {"what": "move_mode", "mode": mode})
+	if not _g():
 		return
-	var found := false
+	var p6 := plan6(army)
+	if p6.is_empty():
+		return
+	_push_undo()
+	var found6 := false
 	for o in orders:
 		if str(o["t"]) == "move" and int(o["army"]) == army:
 			o["mode"] = mode
-			found = true
-	if not found and stored_move(army) >= 0:
-		# A march from an earlier turn: re-issue it with the new mode.
-		orders.append({"t": "move", "army": army, "to": stored_move(army), "mode": mode, "persist": 1})
+			found6 = true
+	if not found6:
+		var mo := {"t": "move", "army": army, "x": CGrid.cx(int(p6["cell"])), "y": CGrid.cy(int(p6["cell"])), "mode": mode, "persist": 1}
+		if int(p6["tgt"]) >= 0:
+			mo["tgt"] = int(p6["tgt"])
+		orders.append(mo)
 	_replan()
 	save_plan()
 	_t("campaign_input", {"what": "move_mode", "mode": mode})
-	move_toast(army)
-
-
-## The toast after planning a move into hostile land: what it does, the
-## odds of storming the city now, and the other choice one tap away.
-func move_toast(army: int) -> void:
-	if _g():
-		return  # version 6: the intent is drawn at the path's end
-	var kind := move_kind(army)
-	var to := planned_move(army)
-	if to < 0 or kind == "move" or kind == "":
-		return
-	var po: Dictionary = panels.plan_odds(to)
-	var od: Dictionary = po["od"]
-	var odds := "%d%% (%s)%s" % [Kit.shown_pct(od), Kit.BAND_WORDS[int(od["band"])],
-		" " + str(od["no_way"]) if str(od.get("no_way", "")) != "" else ""]
-	var city := str(CData.REGIONS[to]["city"])
-	if CState.moves_on(ps):
-		_march_toast(army, kind, to, odds)
-		return
-	match kind:
-		"siege":
-			show_toast("Lays siege to %s: no battle this turn; its supplies last %d turns, then it starves. Ladders after a turn of siege, a ram after two. Storming it now: %s." % [
-				city, CState.siege_supply(ps, to), odds], ["Assault now", func(): set_move_mode(army, CData.MODE_ASSAULT)])
-		"join":
-			show_toast("Joins the siege of %s. Storming it now with every besieger: %s." % [city, odds],
-				["Assault now", func(): set_move_mode(army, CData.MODE_ASSAULT)])
-		"assault":
-			if CState.sieges_on(ps):
-				show_toast("Storms %s at once: %s." % [city, odds], ["Lay siege", func(): set_move_mode(army, CData.MODE_SIEGE)])
-		"relief":
-			show_toast("Relieves %s: a field battle outside the walls, the garrison and the armies inside on your side: %s." % [city, odds])
-
-
-## Version 5 toast: when the march arrives, what it does there (raid, lay
-## siege, storm), a field battle first if enemy armies stand in the field
-## there, and the other two choices one tap away.
-func _march_toast(army: int, kind: String, to: int, odds: String) -> void:
-	var rt := route(army)
-	var city := str(CData.REGIONS[to]["city"])
-	var reg := str(CData.REGIONS[to]["name"])
-	var o := CState.owner(ps, to)
-	var turns: Array = rt.get("turns", [])
-	var last := int(turns[-1]) if not turns.is_empty() else 0
-	var when := "this turn" if last == 0 else ("next turn" if last == 1 else "in %d turns" % (last + 1))
-	var text := ""
-	var acts: Array = []
-	var raid := ["March only", func(): set_move_mode(army, CData.MODE_MARCH)]
-	var siege := ["Lay siege", func(): set_move_mode(army, CData.MODE_SIEGE)]
-	var storm := ["Assault", func(): set_move_mode(army, CData.MODE_ASSAULT)]
-	match kind:
-		"raid":
-			text = "Marches into %s (%s) and raids it: %s loses half its income. Storming %s instead: %s." % [
-				reg, when, CData.faction_name(o), city, odds]
-			acts = [siege, storm]
-		"siege":
-			text = "Lays siege to %s on arrival (%s): no battle; supplies for %d turns. Storming it instead: %s." % [
-				city, when, CState.siege_supply(ps, to), odds]
-			acts = [storm, raid]
-		"join":
-			text = "Joins the siege of %s (%s). Storming it with every besieger: %s." % [city, when, odds]
-			acts = [storm]
-		"assault":
-			text = "Storms %s on arrival (%s): %s." % [city, when, odds]
-			acts = [siege, raid]
-		"relief":
-			text = "Relieves %s (%s): a field battle, the garrison and the armies inside with you: %s." % [city, when, odds]
-	var fo: Dictionary = panels.field_odds(army, to)
-	if not fo.is_empty():
-		text += " %s's army in the field there must be beaten first: %d%% (%s)." % [
-			CData.faction_name(int(fo["by"])), Kit.shown_pct(fo["od"]), Kit.BAND_WORDS[int(fo["od"]["band"])]]
-	show_toast(text, acts)
 
 
 ## Why the selected army cannot move to region r, and what to do about it,
@@ -2042,8 +1861,7 @@ func _refresh_key() -> void:
 		if k != fs and not CState.friendly(ps, fs, k):
 			en = k
 			break
-	var fmt := 6 if _g() else (5 if CState.moves_on(ps) else 4)
-	map_key.set_format(fmt, CData.faction_color(fs), CData.faction_color(en))
+	map_key.set_format(6, CData.faction_color(fs), CData.faction_color(en))
 
 
 ## Phones (and narrow windows): the open map key covers the map, so a tap on
@@ -2204,10 +2022,6 @@ func _update_hint() -> void:
 		hint.text = "Tap (or drag the army to) a spot inside the shaded area to march there this turn, further on for later turns; tap an enemy army to attack it, a city to besiege it. Same spot again: cancel." + _paddle_hint()
 	elif _g():
 		hint.text = "Tap an army to move it or recruit into it (at a city), a city for buildings or a new army." + _fog_hint()
-	elif sel_army >= 0 and CState.moves_on(ps):
-		hint.text = "Tap a region to march there (bright: this turn, dim: later turns; red: enemy land). Tap it again to cancel."
-	elif sel_army >= 0:
-		hint.text = "Tap a highlighted region to move there (red: siege or attack; dark: not allowed, tap for why). Tap it again to cancel."
 	else:
 		hint.text = "Tap an army to move it, a region for buildings and recruits."
 
@@ -2225,107 +2039,22 @@ func _refresh_map() -> void:
 	overlay.grid = false
 	overlay.player = f
 	overlay.selected_army = sel_army
-	overlay.moves = moves
-	var att: Array[int] = []
-	var sgm: Array[int] = []
-	var shown: Array = moves.duplicate()
-	var free_moves := not ps.is_empty() and CState.moves_on(ps)
-	if free_moves:
-		for a in CState.armies_of(ps, f):
-			if stored_move(int(a["id"])) >= 0 and planned_move(int(a["id"])) == stored_move(int(a["id"])) and _first(moves, int(a["id"])):
-				shown.append([int(a["id"]), stored_move(int(a["id"])), int(a["mode"])])
-	for m in shown:
-		var o := CState.owner(ps, int(m[1]))
-		var kind := move_kind(int(m[0]))
-		if (CState.at_war(ps, f, o) and kind != "raid") or kind == "relief":
-			att.append(int(m[0]))
-		if kind == "siege" or kind == "join":
-			sgm.append(int(m[0]))
-	overlay.attack_moves = att
-	overlay.siege_moves = sgm
-	var paths: Array = []
-	if free_moves:
-		overlay.moves = []
-		for m in shown:
-			var rt := route(int(m[0]))
-			if rt.is_empty() or (rt["path"] as Array).is_empty():
-				continue
-			var a0 := CState.army(ps, int(m[0]))
-			var pts: Array = [Geo.site(int(a0["r"]))]
-			var now := 0
-			for k in (rt["path"] as Array).size():
-				pts.append(Geo.site(int(rt["path"][k])))
-				if int(rt["turns"][k]) == 0:
-					now = k + 1
-			paths.append({"army": int(m[0]), "pts": pts, "now": now})
-	overlay.paths = paths
+	overlay.moves = []
+	overlay.attack_moves = []
+	overlay.siege_moves = []
+	overlay.paths = []
 	map_view.targets = []
 	map_view.attack_targets = []
 	map_view.blocked_targets = []
 	map_view.target_turns = {}
-	if sel_army >= 0 and free_moves:
-		var a := CState.army(ps, sel_army)
-		if not a.is_empty() and int(a["f"]) == f and int(a["busy"]) == 0:
-			_free_targets(a)
-	elif sel_army >= 0:
-		var a := CState.army(ps, sel_army)
-		if not a.is_empty() and int(a["f"]) == f:
-			var tg := CRules.move_targets(ps, a) if int(a["busy"]) == 0 else ([] as Array[int])
-			var bl: Array[int] = []
-			for e in CData.adjacent(int(a["r"])):
-				if not tg.has(int(e[0])) and planned_move(sel_army) != int(e[0]):
-					bl.append(int(e[0]))
-			map_view.blocked_targets = bl
-			map_view.targets = tg
-			var at: Array[int] = []
-			for r in tg:
-				if CState.at_war(ps, f, CState.owner(ps, r)):
-					at.append(r)
-			map_view.attack_targets = at
 	map_view.selected_region = sel_region
 	map_view.queue_redraw()
 	overlay.queue_redraw()
 
 
-static func _first(list: Array, id: int) -> bool:
-	for m in list:
-		if int(m[0]) == id:
-			return false
-	return true
-
-
-## Version 5 destinations of the selected army: every region it can reach,
-## by the turn it gets there (map_view shades this turn bright, the next
-## dimmer); unreachable neighbours of this turn's reach are blocked.
-func _free_targets(a: Dictionary) -> void:
-	var tg := CRules.move_targets(ps, a)
-	var rc := CRules.reach(ps, a)
-	var turns := {}
-	var at: Array[int] = []
-	for r in tg:
-		turns[r] = int(rc["t"][r])
-		if CState.at_war(ps, f, CState.owner(ps, r)):
-			at.append(r)
-	var near := {int(a["r"]): 1}
-	for r in tg:
-		if int(rc["t"][r]) == 0:
-			near[r] = 1
-	var bl: Array[int] = []
-	for r in near:
-		for e in CData.adjacent(int(r)):
-			var n := int(e[0])
-			if n != int(a["r"]) and not tg.has(n) and not bl.has(n) and planned_move(sel_army) != n:
-				bl.append(n)
-	bl.sort()
-	map_view.targets = tg
-	map_view.attack_targets = at
-	map_view.blocked_targets = bl
-	map_view.target_turns = turns
-
-
-## Version 6: the state is on the grid.
+## A campaign state is loaded (every state is on the overworld grid).
 func _g() -> bool:
-	return not ps.is_empty() and CState.grid_on(ps)
+	return not ps.is_empty()
 
 
 ## The faction whose land a planned march (CRules.plan_path's result) ends a turn in without a right to be there (a
@@ -2901,7 +2630,7 @@ func path_entry(a: Dictionary, rt: Dictionary) -> Dictionary:
 ## Version 6: remember the positions shown; a newer turn with step logs
 ## queues a replay from the positions last shown.
 func _note_positions() -> void:
-	if st.is_empty() or not CState.grid_on(st):
+	if st.is_empty():
 		return
 	var turn := int(st["turn"])
 	if _shown_turn >= 0 and turn == _shown_turn + 1 and not _shown_cells.is_empty():
@@ -4646,7 +4375,7 @@ func _tap6(p: Vector2) -> void:
 ## (Sea lanes) A tap on a raided lane (or its badge) or on a lane between ports at war says why: who raids it and how to
 ## stop it, or that the ports at war do not trade. True when it was one.
 func _lane_tap(p: Vector2) -> bool:
-	if CData.SEA_LANES.is_empty() or not CState.grid_on(ps):
+	if CData.SEA_LANES.is_empty():
 		return false
 	var id := overlay.lane_at_info(p)
 	if id < 0:

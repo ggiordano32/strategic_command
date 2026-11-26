@@ -1,5 +1,8 @@
 # Campaign (milestone 3) — as built
 
+
+
+> **Formats below 10 were removed on 2026-11-26.** The game knows campaign format 10 only (`CState.MIN_VERSION` is 10): the region-hop rules, the old AI planning, `CState.as_format`, the migration steps and every branch on a format number below 10 are deleted; an online campaign or a local save of an older format is refused ("made by an older version of the game and cannot be continued"). Passages below that describe the older formats, `--format=5` and the like, are history.
 Design agreed with the user on 2026-10-05; built 2026-10-05; the continuous
 overworld (state format 6) built 2026-10-06. This file is the
 campaign's design intent plus the rules and numbers as they are in the code.

@@ -101,8 +101,6 @@ func _run(sd: int) -> void:
 	if mixed:
 		for f in CState.nf():
 			st["factions"][f]["ai_skill"] = CP.SKILLED if (f + sd) % 2 == 0 else CP.AVERAGE
-	if 6 < CState.VERSION:
-		st = CState.as_format(st, 6)
 	var sieges := []  # [r, f, open 1 / taken 2 / lifted 3]
 	var dead_at := {}
 	var big60 := 0

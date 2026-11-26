@@ -751,7 +751,7 @@ static func _ai_profiles(st: Dictionary, b: Dictionary, sim_side: Array, ai: Arr
 	var sy := [CP.BALANCED, CP.BALANCED]
 	var pl := [CData.PLAYS_ALL, CData.PLAYS_ALL]
 	var sd := [0, 0]
-	var arm: Array = CRules.battle_armies(st, b) if CRules.rout_on(st) else [[], []]
+	var arm: Array = CRules.battle_armies(st, b)
 	for cs in 2:
 		var ss := int(sim_side[cs])
 		if not ai.has(ss):

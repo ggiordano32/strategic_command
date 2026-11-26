@@ -143,25 +143,25 @@ static func init(st: Dictionary) -> void:
 # -------------------------------------------------------------- queries ---
 
 static func regard(st: Dictionary, a: int, b: int) -> int:
-	if not on(st) or a < 0 or b < 0 or a == b:
+	if a < 0 or b < 0 or a == b:
 		return 0
 	return int(st["regard"][a * _n() + b])
 
 
 static func repute(st: Dictionary, f: int) -> int:
-	if not on(st) or f < 0:
+	if f < 0:
 		return 0
 	return int(st["repute"][f])
 
 
 static func gift_share(st: Dictionary, a: int, b: int) -> int:
-	if not on(st) or a < 0 or b < 0 or a == b:
+	if a < 0 or b < 0 or a == b:
 		return 0
 	return int(st["gift"][a * _n() + b])
 
 
 static func fought(st: Dictionary, a: int, b: int) -> int:
-	if not on(st) or a < 0 or b < 0 or a == b:
+	if a < 0 or b < 0 or a == b:
 		return 0
 	return int(st["fought"][a * _n() + b])
 
@@ -173,7 +173,7 @@ static func score(st: Dictionary, to: int, from: int) -> int:
 
 ## The last LOG_MAX [turn, delta, why] of how a regards b.
 static func regard_log(st: Dictionary, a: int, b: int) -> Array:
-	if not on(st) or a < 0 or b < 0 or a == b:
+	if a < 0 or b < 0 or a == b:
 		return []
 	return st["regard_log"][a * _n() + b]
 
@@ -195,7 +195,7 @@ static func allies(st: Dictionary, f: int) -> Array:
 
 ## b may cross a's land (a passage treaty in force).
 static func has_passage(st: Dictionary, b: int, a: int) -> bool:
-	if not on(st) or a < 0 or b < 0 or a == b:
+	if a < 0 or b < 0 or a == b:
 		return false
 	return int(st["passage"][a * _n() + b]) > int(st["turn"])
 
@@ -204,7 +204,7 @@ static func has_passage(st: Dictionary, b: int, a: int) -> bool:
 ## friendly: with passage, or (a trespass) a human army. The AI never
 ## trespasses (CRules.can_enter stays strict for it).
 static func may_cross(st: Dictionary, f: int, o: int) -> bool:
-	if not on(st) or f < 0 or o < 0 or f == o or CState.friendly(st, f, o):
+	if f < 0 or o < 0 or f == o or CState.friendly(st, f, o):
 		return false
 	var d := CState.dip(st, f, o)
 	if d != CState.PEACE and d != CState.TRADE:
@@ -224,7 +224,7 @@ static func leaving_since(st: Dictionary, f: int, g: int) -> int:
 
 ## regard[a][b] += d (clamped), logged and evented.
 static func add_regard(st: Dictionary, a: int, b: int, d: int, why: String, extra: Dictionary = {}) -> void:
-	if not on(st) or a < 0 or b < 0 or a == b or d == 0:
+	if a < 0 or b < 0 or a == b or d == 0:
 		return
 	var i := a * _n() + b
 	st["regard"][i] = clampi(int(st["regard"][i]) + d, -REGARD_MAX, REGARD_MAX)
@@ -240,7 +240,7 @@ static func add_regard(st: Dictionary, a: int, b: int, d: int, why: String, extr
 
 
 static func add_repute(st: Dictionary, f: int, d: int, why: String, extra: Dictionary = {}) -> void:
-	if not on(st) or f < 0 or d == 0:
+	if f < 0 or d == 0:
 		return
 	st["repute"][f] = clampi(int(st["repute"][f]) + d, -REPUTE_MAX, REPUTE_MAX)
 	var e := {"k": "repute", "f": f, "d": d, "why": why}
@@ -272,8 +272,6 @@ static func fade(st: Dictionary) -> void:
 
 ## "" if f may give g `gold` from its treasury now, else why not.
 static func gift_check(st: Dictionary, f: int, g: int, gold: int) -> String:
-	if not on(st):
-		return "no gifts in this campaign's format"
 	if g < 0 or g >= _n() or g == f or not CState.alive(st, g):
 		return "no such faction"
 	if CState.at_war(st, f, g):
@@ -311,8 +309,6 @@ static func gift(st: Dictionary, f: int, g: int, gold: int) -> String:
 ## unprovoked. The alliance is a defensive pact: every ally of g (the
 ## attacked) is called; f's allies are not.
 static func on_war(st: Dictionary, f: int, g: int, why: String, old: int) -> void:
-	if not on(st):
-		return
 	if why != "called" and why != "trespass":
 		if old == CState.TRADE or old == CState.ALLIED:
 			add_repute(st, f, REP_TREATY_BREAK, "treaty_broken")
@@ -375,7 +371,7 @@ static func _prune_answered(st: Dictionary) -> void:
 ## regard[a][b] + REG_KEPT_FAITH, repute[b] + REP_KEPT_FAITH, the
 ## "answered" record for the gains of the war. Once per (a, b, c).
 static func _kept_faith(st: Dictionary, a: int, b: int, c: int) -> void:
-	if not on(st) or not CState.at_war(st, b, c):
+	if not CState.at_war(st, b, c):
 		return
 	var l: Array = (st["answered"] as Array).duplicate() if st.has("answered") else []
 	for e in l:
@@ -395,8 +391,6 @@ static func _kept_faith(st: Dictionary, a: int, b: int, c: int) -> void:
 static func on_capture(st: Dictionary, old: int, f: int, r: int = -1) -> void:
 	if old >= 0 and f >= 0 and old != f:
 		add_regard(st, old, f, REG_CITY_TAKEN, "city_taken")
-		if not on(st):
-			return
 		var callers := callers_vs(st, f, old)
 		if callers.is_empty():
 			return
@@ -422,8 +416,6 @@ static func on_sack(st: Dictionary, o: int, f: int) -> void:
 ## losing side, earns regard[a][b] + REG_CALL_BATTLE (once per battle and
 ## caller).
 static func on_battle(st: Dictionary, sides: Array, winner: int = -1) -> void:
-	if not on(st):
-		return
 	if winner == 0 or winner == 1:
 		var win: Array = (sides[winner] as Array).duplicate()
 		var lose: Array = (sides[1 - winner] as Array).duplicate()
@@ -464,8 +456,6 @@ static func on_cancel_trade(st: Dictionary, f: int, g: int) -> void:
 ## "" if f may propose an alliance to g (format 10, peace or trade, no war
 ## between the two sides: f and its allies against g and its allies).
 static func alliance_check(st: Dictionary, f: int, g: int) -> String:
-	if not on(st):
-		return "no alliances in this campaign's format"
 	var d := CState.dip(st, f, g)
 	if d != CState.PEACE and d != CState.TRADE:
 		return "make peace first"
@@ -613,8 +603,6 @@ static func open_calls(st: Dictionary, b: int, c: int) -> Array:
 ## call (why "called": no unprovoked-war repute) and each counts as kept.
 ## Returns false when no call is open (the order is an ordinary war).
 static func war_answers_call(st: Dictionary, b: int, c: int) -> bool:
-	if not on(st):
-		return false
 	var callers := open_calls(st, b, c)
 	if callers.is_empty():
 		return false
@@ -644,8 +632,6 @@ static func _drop_called(st: Dictionary, a: int, b: int, c: int) -> void:
 # -------------------------------------------------------------- passage ---
 
 static func passage_check(st: Dictionary, f: int, g: int) -> String:
-	if not on(st):
-		return "no passage treaties in this campaign's format"
 	var d := CState.dip(st, f, g)
 	if d != CState.PEACE and d != CState.TRADE:
 		return "make peace first"
@@ -667,7 +653,7 @@ static func grant_passage(st: Dictionary, f: int, g: int) -> void:
 ## (CData.TREATY_LINES: faction key -> line -> faction keys a trade
 ## agreement with which unlocks it), else why not.
 static func line_why(st: Dictionary, f: int, line: String) -> String:
-	if not on(st) or f < 0 or CData.TREATY_LINES.is_empty():
+	if f < 0 or CData.TREATY_LINES.is_empty():
 		return ""
 	var fk := str(CData.FACTIONS[f]["key"])
 	if not CData.TREATY_LINES.has(fk):
@@ -697,7 +683,7 @@ static func ship_why(st: Dictionary, f: int, row: Dictionary) -> String:
 	if f < 0 or not row.has("ally"):
 		return ""
 	var al = (row["ally"] as Dictionary).get(str(CData.FACTIONS[f]["key"]))
-	if al == null or not on(st):
+	if al == null:
 		return ""
 	if _trades_with(st, f, al):
 		return ""
@@ -715,14 +701,14 @@ static func ally_names(keys: Array) -> String:
 	return ", ".join(nm.slice(0, nm.size() - 1)) + " or " + str(nm[-1])
 
 
+# ------------------------------------------------- the starting treaties ---
+
 static func unit_why(st: Dictionary, f: int, key: String) -> String:
 	var ty := UT.index_of(key)
 	if ty < 0:
 		return ""
 	return line_why(st, f, UT.line_of(ty))
 
-
-# ------------------------------------------------- the starting treaties ---
 
 ## A new campaign (CState.new_campaign, after the dip matrix, the teams and
 ## the fleets): the pack's START_TREATIES. "alliance": allied (and so
@@ -747,51 +733,6 @@ static func start_treaties(st: Dictionary) -> void:
 					_sea().call("grant", st, a, b)
 
 
-## Undo start_treaties on a copy of a NEW campaign (CState.as_format below
-## 10: the state an older build made). True if a treaty was undone.
-static func undo_start_treaties(st: Dictionary) -> bool:
-	var any := false
-	for t in CData.START_TREATIES:
-		var a := CData.faction_index(str(t[0]))
-		var b := CData.faction_index(str(t[1]))
-		if a < 0 or b < 0 or a == b:
-			continue
-		match str(t[2]):
-			"alliance":
-				if not CState.same_team(st, a, b) and CState.dip(st, a, b) == CState.ALLIED:
-					CState.set_dip(st, a, b, CState.PEACE)
-					any = true
-			"marque":
-				if st.has("marques"):
-					var keep: Array = []
-					for m in st["marques"]:
-						if not ((int(m[0]) == a and int(m[1]) == b) or (int(m[0]) == b and int(m[1]) == a)):
-							keep.append(m)
-					if keep.size() == (st["marques"] as Array).size():
-						continue
-					any = true
-					if keep.is_empty():
-						st.erase("marques")
-					else:
-						st["marques"] = keep
-					var s: Dictionary = st["stats"]
-					s["marques"] = int(s.get("marques", 0)) - 1
-					if int(s["marques"]) <= 0:
-						s.erase("marques")
-					for k in ["events", "chronicle"]:
-						if not st.has(k):
-							continue
-						var ke: Array = []
-						for e in st[k]:
-							if not (str(e.get("k", "")) == "marque" and int(e.get("turn", -1)) == int(st["turn"])):
-								ke.append(e)
-						if k == "chronicle" and ke.is_empty():
-							st.erase("chronicle")
-						else:
-							st[k] = ke
-	return any
-
-
 # ----------------------------------------------------------- end of turn ---
 
 ## CRules.end_of_turn: alliances whose notice ran out end; calls sat out
@@ -801,8 +742,6 @@ static func undo_start_treaties(st: Dictionary) -> bool:
 ## pair); an AI regarding a trespasser below WAR_LINE declares war on it
 ## ("trespass"); passage treaties that run out next turn lapse.
 static func end_turn(st: Dictionary) -> void:
-	if not on(st):
-		return
 	var n := _n()
 	var turn := int(st["turn"])
 	# Alliances leaving with notice.
