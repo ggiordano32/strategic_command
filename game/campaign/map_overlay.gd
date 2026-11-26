@@ -54,6 +54,18 @@ const LaneTraders := preload("res://game/campaign/lane_traders.gd")
 const ARMY_W := 30.0
 const ARMY_H := 26.0
 const ARMY_GAP := 4.0
+## Marks keep their place across the zoom (2026-11-26): every mark has a FOOT, the point of the map it stands on, chosen from the
+## state alone (never from the zoom); the mark's size is a screen size that scales about that foot. A banner's foot is the
+## bottom of its pole, BANNER_FOOT from the banner's centre in marker units (sm, below). Armies of one place stand in fixed
+## slots, in map px: side by side SLOT_X apart, a town's stack one under the other SLOT_Y; the banner's room for placing (a
+## besieger pushed off a taken spot, tents) is its size at REF_ZOOM: no overlap at zoom 0.8 and up (a little at 0.4 to 0.8).
+const BANNER_FOOT := Vector2(-9.0, 8.0)
+const REF_ZOOM := 0.8
+const SLOT_X := 42.0
+const SLOT_Y := 36.0
+const ROUNDEL_UP := 47.7      # a painted ship's count roundel: this high above the ship's foot and this far right, in the ship's px (Minis.ship_px)
+const ROUNDEL_SIDE := 13.3
+const FLEET_SLOT := 48.0      # map px between fleets side by side (docked: 0.8 of it)
 const SITE_R := [5.0, 7.0, 9.5]
 const SITE_HIT := 22.0      # px: a settlement's tap radius round its anchor (touch-sized; was 16)
 const FONT := 13
@@ -388,13 +400,30 @@ static func put(ci, at: Vector2, text: String, fs: int, col: Color, ow := 0, oc 
 	tl.draw(rid, top, col)
 
 
-## Screen position of each army marker: {id: Vector2}.
+## Marker scale of a standard (and what hangs on it): it keeps a readable size when zoomed out.
+func mark_sm() -> float:
+	return maxf(mk(), 0.8)
+
+
+## Screen position of each army marker (the banner's CENTRE): {id: Vector2}. The banner stands with its pole's foot on
+## `army_feet()` (a map point), so the centre is that point's screen place less the foot's offset at this marker scale.
 func army_positions() -> Dictionary:
 	var out := {}
 	if state.is_empty():
 		return out
+	var feet := army_feet()
+	var back := BANNER_FOOT * mark_sm()
+	for id in feet:
+		out[id] = to_screen(feet[id]) - back
+	return out
+
+
+## The foot of each army marker in MAP px: {id: Vector2}, from the state alone (the army's cell or town, its slot in the
+## stack): the same at every zoom.
+func army_feet() -> Dictionary:
 	if grid:
-		return _army_positions6()
+		return _army_feet6()
+	var out := {}
 	var by_region := {}
 	for a in state["armies"]:
 		var r := int(a["r"])
@@ -403,13 +432,10 @@ func army_positions() -> Dictionary:
 		by_region[r].append(a)
 	for r in by_region:
 		var list: Array = by_region[r]
-		var m := mk()
-		var c := to_screen(Geo.site(r)) + Vector2(0, (ARMY_H * 0.5 + 12.0) * m)
+		var c: Vector2 = Geo.site(r) + Vector2(0, ARMY_H * 0.5 + 12.0) + BANNER_FOOT
 		var n := list.size()
-		var step := (ARMY_W + ARMY_GAP) * m * (0.8 if m < 0.8 else 1.0)
 		for k in n:
-			var off := (k - (n - 1) * 0.5) * step
-			out[int(list[k]["id"])] = c + Vector2(off, 0)
+			out[int(list[k]["id"])] = c + Vector2((k - (n - 1) * 0.5) * SLOT_X, 0)
 	return out
 
 
@@ -419,7 +445,7 @@ func army_at(p: Vector2) -> int:
 	var best_d := 1e9
 	for id in pos:
 		var q: Vector2 = pos[id]
-		var d := q.distance_to(p)
+		var d := minf(q.distance_to(p), (q + BANNER_FOOT * mark_sm()).distance_to(p))   # (the banner's centre or its foot: a tap on either is this army's)
 		var hit := absf(p.x - q.x) <= ARMY_W * 0.5 * mk() + 6.0 and absf(p.y - q.y) <= ARMY_H * 0.5 * mk() + 8.0
 		if hit and d < best_d:
 			best = int(id)
@@ -427,9 +453,19 @@ func army_at(p: Vector2) -> int:
 	return best
 
 
-## Screen position of each fleet marker: {id: Vector2} (fleets sharing a
-## cell side by side).
+## Screen position of each fleet marker: {id: Vector2} (fleets sharing a cell side by side): the ship's foot, a map point
+## (`fleet_feet`) at every zoom.
 func fleet_positions() -> Dictionary:
+	var out := {}
+	var feet := fleet_feet()
+	for id in feet:
+		out[id] = to_screen(feet[id])
+	return out
+
+
+## The foot of each fleet marker in MAP px (the cell's centre, a slot beside it for a second ship's fleet, the town plan's
+## water spot for a fleet docked), from the state alone: the same at every zoom.
+func fleet_feet() -> Dictionary:
 	var out := {}
 	if state.is_empty() or not state.has("fleets"):
 		return out
@@ -443,50 +479,40 @@ func fleet_positions() -> Dictionary:
 			groups[c] = []
 			order.append(c)
 		(groups[c] as Array).append(int(fl["id"]))
-	var m := mk()
-	var port_of := {}   # harbour / dock cell -> region (miniatures: fleets in port stand beside the town)
-	if Minis.on_sites:
+	var port_of := {}   # harbour / dock cell -> region (miniatures: fleets in port stand at the town plan's water spot)
+	if Minis.plans_on:
 		for r in CData.region_count():
 			for pc in [CFleet.harbour(r), CFleet.dock(r)]:
 				if int(pc) >= 0 and not port_of.has(int(pc)):
 					port_of[int(pc)] = r
 	for c in order:
 		var ids: Array = groups[c]
-		var base := to_screen(cell_point(int(c)))
+		var base := cell_point(int(c))
 		if port_of.has(int(c)):
 			var pr: int = port_of[int(c)]
 			var side := port_side(pr)
-			var spot := Minis.fleet_spot(pr, to_screen(site_point(pr)), side, zoom, to_screen)
-			var stp := (FLEET_W + 4.0) * m * 0.8
+			var spot := Minis.fleet_spot_map(pr, site_point(pr), side)
 			for k in ids.size():
-				out[int(ids[k])] = spot + Vector2(side * k * stp, 0)
+				out[int(ids[k])] = spot + Vector2(side * k * FLEET_SLOT * 0.8, 0)
 			continue
 		for k in ids.size():
-			out[int(ids[k])] = base + Vector2((k - (ids.size() - 1) * 0.5) * (FLEET_W + 4.0) * m, 0)
+			out[int(ids[k])] = base + Vector2((k - (ids.size() - 1) * 0.5) * FLEET_SLOT, 0)
 	return out
 
 
 ## Banners at towns (version 6; owner 2026-10-22, reworked 2026-10-23: a garrison stands ON its town, and no army moves
-## with the zoom). The rule, in `_army_positions6` / `_garrison_centre` / `_ring_nudge`, one pass in this order:
+## with the zoom). The rule, in `_army_feet6` / `_garrison_centre` / `_ring_nudge`, one pass in this order:
 ##   1. a free army (a march, a replay, a field cell, also beside a town) stands on its own cell, side by side with the
 ##      others of the cell: the same place at every zoom;
 ##   2. the armies inside a town make one stack, the first banner centred on the settlement's marker (relief style) or
-##      its model's footprint centre (table style), the others one banner height further down each (the name is above);
+##      its model's footprint centre (table style), the others SLOT_Y map px further down each (the name is above);
 ##      the planned path of such an army starts at the settlement's site point;
 ##   3. a besieger stands on its cell of the ring of the besieged town; when that spot is taken (by the garrison, a tent
-##      or another banner) it is pushed along the ring (the same radius, screen pixels: not zoom-stable), then along
+##      or another banner) it is pushed along the ring (the same radius, in map px at REF_ZOOM's banner size: the same spot at every zoom), then along
 ##      the rings a banner's height further out, to the nearest free spot wholly on land.
 ## `banner_reach(r)` is the screen rectangle a garrison's banners touch at least (footprint + 8 px).
-var _land_cache := {}       # "tag_k" -> bool: the spot is wholly on land (world-fixed, kept per ~5 % band of zoom)
-var _spot_zoom := -99999
+var _land_cache := {}       # "tag_k_cells" -> bool: the spot is wholly on land (map-fixed: kept for good)
 const RING_N := 24
-
-
-func _land_band() -> void:
-	var band := int(floor(log(maxf(zoom, 0.01)) * 20.0))
-	if band != _spot_zoom:
-		_land_cache.clear()
-		_spot_zoom = band
 
 
 ## The town's footprint relative to its anchor (screen px): the model's built-up core, or the marker with its wall ring.
@@ -523,36 +549,36 @@ func siege_ring_radius(r: int) -> float:
 	return sr
 
 
-## The rectangle of a stack of n banners whose first one is centred at c (stack: one under the other; else side by side).
-func _group_rect(c: Vector2, n: int, stack: bool, m: float) -> Rect2:
-	var hw := ARMY_W * 0.5 * m
-	var hh := ARMY_H * 0.5 * m
+## The room (MAP px) of a stack of n banners whose first one is centred at map point c (stack: one under the other; else side
+## by side), a banner taking its size at REF_ZOOM.
+func _group_rect(c: Vector2, n: int, stack: bool) -> Rect2:
+	var hw := ARMY_W * 0.5 / REF_ZOOM
+	var hh := ARMY_H * 0.5 / REF_ZOOM
 	if stack:
-		return Rect2(c.x - hw, c.y - hh, hw * 2.0, hh * 2.0 + (n - 1) * (ARMY_H * m * 0.9 + 3.0))
-	var step := (ARMY_W + ARMY_GAP) * m * (0.8 if m < 0.8 else 1.0)
-	var x0 := c.x - (n - 1) * 0.5 * step - hw
-	return Rect2(x0, c.y - hh, hw * 2.0 + (n - 1) * step, hh * 2.0)
+		return Rect2(c.x - hw, c.y - hh, hw * 2.0, hh * 2.0 + (n - 1) * SLOT_Y)
+	var x0 := c.x - (n - 1) * 0.5 * SLOT_X - hw
+	return Rect2(x0, c.y - hh, hw * 2.0 + (n - 1) * SLOT_X, hh * 2.0)
 
 
 func _free(rc: Rect2, placed: Array) -> bool:
-	var g := rc.grow(1.5)
+	var g := rc.grow(1.5 / REF_ZOOM)
 	for o in placed:
 		if g.intersects(o):
 			return false
 	return true
 
 
-## The tents of the sieges in sight as rectangles (`draw_siege_ring` puts five on the upper half of the ring).
+## The tents of the sieges in sight as rectangles in map px (`draw_siege_ring` puts five on the upper half of the ring; the ring
+## is 1.1 cells out and the tent 5.5 px at REF_ZOOM, a mark of the town: the room is the same at every zoom).
 func _tent_rects() -> Array:
 	var out: Array = []
-	var m := mk()
-	var ts := 5.5 * m
+	var ts := 5.5 / REF_ZOOM
 	for sg in state.get("sieges", []):
 		var r := int(sg["r"])
 		if not FogView.region_seen(r):
 			continue
-		var p := to_screen(site_point(r))
-		var rr := siege_ring_radius(r) + 6.0 * m
+		var p := site_point(r)
+		var rr := CGrid.cell_px() * 1.1 + 6.0 / REF_ZOOM
 		for k in 5:
 			var a := PI + PI * (k + 0.5) / 5
 			var c := p + Vector2(cos(a), sin(a)) * rr
@@ -560,57 +586,54 @@ func _tent_rects() -> Array:
 	return out
 
 
-## Where a garrison's stack stands (2026-10-23): the first banner centred on the settlement's marker (relief style) or
-## on its model's footprint centre (table style).
+## Where a garrison's stack stands (the centre of its first banner, MAP px): the centre of the town model's built-up core
+## (table style: the plan's, the same at every zoom) or the settlement's marker (relief style).
 func _garrison_centre(r: int) -> Vector2:
-	var fp := _footprint(r)
-	return to_screen(site_point(r)) + fp.position + fp.size * 0.5
+	return site_point(r) + Minis.plan_centre(r)
 
 
-## A besieger's group at screen point c (n banners side by side) round town r: the cell's spot when free, else the
-## nearest free spot on the same ring, wholly on land (alternating sides, 12 steps each way), then on the rings
-## outside it (a banner's height further out each, three of them).
-func _ring_nudge(c: Vector2, n: int, r: int, key: String, placed: Array, m: float) -> Vector2:
-	_land_band()
-	if _free(_group_rect(c, n, false, m), placed):
+## A besieger's group at map point c (n banners side by side) round town r: the cell's spot when free, else the nearest free
+## spot on the same ring, wholly on land (alternating sides, 12 steps each way), then on the rings outside it (a banner's
+## height further out each, three of them). All in map px and at REF_ZOOM's banner size: the same spot at every zoom.
+func _ring_nudge(c: Vector2, n: int, r: int, key: String, placed: Array) -> Vector2:
+	if _free(_group_rect(c, n, false), placed):
 		return c
-	var site := to_screen(site_point(r))
+	var site := site_point(r)
 	var d := c - site
 	var rad0 := maxf(d.length(), 8.0)
 	var ang := d.angle()
 	for need_land in [true, false]:   # (a narrow spit or an islet: then a banner may stand over the water, never over another)
 		for j in 4:
-			var rad := rad0 + j * (ARMY_H * m * 0.9 + 2.0)
-			var step := (ARMY_W * m * maxf(n, 1) + ARMY_GAP + 4.0) / rad
+			var rad := rad0 + j * (ARMY_H * 0.9 + 2.0) / REF_ZOOM
+			var step := (SLOT_X * maxf(n, 1) + ARMY_GAP + 4.0) / rad
 			for k in range(0 if j > 0 else 1, 13):
 				for sgn in ([1.0, -1.0] if k > 0 else [1.0]):
 					var q: Vector2 = site + Vector2.from_angle(ang + sgn * k * step) * rad
-					if not _free(_group_rect(q, n, false, m), placed):
+					if not _free(_group_rect(q, n, false), placed):
 						continue
 					if not need_land:
 						return q
-					var tag := "b%s_%d_%d" % [key, j, int(sgn) * k]
+					var tag := "b%s_%d_%d_%d" % [key, j, int(sgn) * k, CGrid.count()]
 					if not _land_cache.has(tag):
-						_land_cache[tag] = _banner_on_land(q, m)
+						_land_cache[tag] = _banner_on_land(q)
 					if _land_cache[tag]:
 						return q
 	return c
 
 
-## True when a banner centred at screen point c (marker scale m) stands wholly on land.
-func _banner_on_land(c: Vector2, m: float) -> bool:
-	var inv := xform.affine_inverse()
-	var hx := ARMY_W * 0.5 * m
-	var hy := ARMY_H * 0.5 * m
+## True when a banner centred at map point c (its size at zoom 1) stands wholly on land.
+func _banner_on_land(c: Vector2) -> bool:
+	var hx := ARMY_W * 0.5
+	var hy := ARMY_H * 0.5
 	for d in [Vector2.ZERO, Vector2(-hx, -hy), Vector2(hx, -hy), Vector2(-hx, hy), Vector2(hx, hy)]:
-		if Geo.region_at(inv * (c + d)) < 0:
+		if Geo.region_at(c + d) < 0:
 			return false
 	return true
 
 
 ## -1 / +1: the side (left / right) of its town where region r's harbour lies.
 func port_side(r: int) -> float:
-	if Minis.on_sites:
+	if Minis.plans_on:
 		var ps := Minis.harbour_side(r)
 		if ps != 0.0:
 			return ps
@@ -699,14 +722,15 @@ func _town_at(p: Vector2) -> int:
 	return best
 
 
-## Version 6: armies at their cells; armies sharing a cell side by side; the armies of a town (inside its walls or
-## standing at its model) one stack beside the town; besiegers on the ring; no two banners overlap (see "Banners at
-## towns" above); during a replay at replay_pos.
-func _army_positions6() -> Dictionary:
+## Version 6, in MAP px: where each army's banner stands (the foot of its pole): armies at their cells; armies sharing a cell
+## side by side; the armies of a town (inside its walls or standing at its model) one stack on the town; besiegers on the
+## ring; no two banners overlap (see "Banners at towns" above); during a replay at replay_pos. Everything is chosen from
+## the state in map px (slots, the nudge, the town's plan centre), never from the zoom or the screen: an army stays on the
+## same point of the map while the map zooms.
+func _army_feet6() -> Dictionary:
 	var out := {}
 	var groups := {}
 	var order: Array = []
-	var m := mk()
 	var besieger := {}   # army id -> the region it besieges
 	for sg in state.get("sieges", []):
 		var sr := int(sg["r"])
@@ -722,7 +746,7 @@ func _army_positions6() -> Dictionary:
 		var kind := 0   # 0 free, 1 at a town (a stack), 2 besieging (kind of the ring's town in g[3])
 		var town_r := -1
 		if replay_pos.has(id):
-			c = to_screen(replay_pos[id])
+			c = replay_pos[id]
 			key = "p%d_%d" % [int(c.x / 6.0), int(c.y / 6.0)]
 		elif CRules.inside(state, a):
 			town_r = CGrid.site_region(CState.cell(a))
@@ -730,12 +754,12 @@ func _army_positions6() -> Dictionary:
 			key = "s%d" % town_r
 			kind = 1
 		elif besieger.has(id):
-			c = to_screen(cell_point(CState.cell(a)))
+			c = cell_point(CState.cell(a))
 			key = "c%d" % CState.cell(a)
 			kind = 2
 			town_r = besieger[id]
 		else:
-			c = to_screen(cell_point(CState.cell(a)))
+			c = cell_point(CState.cell(a))
 			key = "c%d" % CState.cell(a)
 		if not groups.has(key):
 			groups[key] = [c, [], kind, town_r]
@@ -745,11 +769,6 @@ func _army_positions6() -> Dictionary:
 			groups[key][2] = 2
 			groups[key][3] = town_r
 	var placed: Array = _tent_rects()
-	var step := (ARMY_W + ARMY_GAP) * m * (0.8 if m < 0.8 else 1.0)
-	var soft: Array = []   # the besiegers' own cells
-	for key in order:
-		if int(groups[key][2]) == 2:
-			soft.append(_group_rect(groups[key][0], (groups[key][1] as Array).size(), false, m))
 	for pass_kind in [0, 1, 2]:
 		for key in order:
 			var g: Array = groups[key]
@@ -759,13 +778,13 @@ func _army_positions6() -> Dictionary:
 			var n := ids.size()
 			var c: Vector2 = g[0]
 			if pass_kind == 2:
-				c = _ring_nudge(c, n, int(g[3]), str(key), placed, m)
-			placed.append(_group_rect(c, n, pass_kind == 1, m))
+				c = _ring_nudge(c, n, int(g[3]), str(key), placed)
+			placed.append(_group_rect(c, n, pass_kind == 1))
 			for k in n:
 				if pass_kind == 1:
-					out[int(ids[k])] = c + Vector2(0, k * (ARMY_H * m * 0.9 + 3.0))
+					out[int(ids[k])] = c + BANNER_FOOT + Vector2(0, k * SLOT_Y)
 				else:
-					out[int(ids[k])] = c + Vector2((k - (n - 1) * 0.5) * step, 0)
+					out[int(ids[k])] = c + BANNER_FOOT + Vector2((k - (n - 1) * 0.5) * SLOT_X, 0)
 	return out
 
 
@@ -809,6 +828,10 @@ var _raid_epoch := -1        # the state redraw _raider_ids is of
 ## Profiling only (tests/look_prof.gd --parts): parts of the overlay left out: "markers", "names", "standards",
 ## "lastseen", "fleets", "lanes" (the lanes at war and raided, blockades, wrecks, storms, the flota's course).
 static var prof_off := {}
+## Test probe (tests/army_pin_test.gd): what the last draw put where, by mark: "a<army id>" / "f<fleet id>" -> {foot, rnd, bar...}
+## in screen px (the point the mark stands on, its count roundel, the strength bar's left end).
+static var pin_probe := false
+static var probe_marks := {}
 
 
 func _ready() -> void:
@@ -1239,7 +1262,7 @@ func _armies_body() -> void:
 		_army_marker(pos[id], a)
 	for mm in merge_marks:
 		if int(mm[1]) in [0, 1] and pos.has(int(mm[0])):
-			var gp: Vector2 = pos[int(mm[0])] + Vector2(-ARMY_W * 0.5, ARMY_H * 0.5) * m
+			var gp: Vector2 = pos[int(mm[0])] + Vector2(-ARMY_W * 0.5, ARMY_H * 0.5) * mark_sm()
 			if int(mm[0]) == merge_tap:
 				_ci.draw_arc(gp, 7.0 * m + 4.0 + 1.5 * sin(pulse * 6.0), 0, TAU, 20, Color(1, 1, 1, 0.9), 2.0, true)
 			draw_merge_glyph(_ci, gp, int(mm[1]), m)
@@ -1251,13 +1274,13 @@ func marker_spots() -> Array:
 	var out: Array = []
 	if not FogView.on or not grid:
 		return out
-	var m := mk()
+	var back := BANNER_FOOT * mark_sm()
 	var by_cell := {}
 	for mkr in FogView.marks:
 		var c := int(mkr["cell"])
 		var k: int = by_cell.get(c, 0)
 		by_cell[c] = k + 1
-		out.append([mkr, to_screen(cell_point(c)) + Vector2(k * (ARMY_W + ARMY_GAP) * m, 0)])
+		out.append([mkr, to_screen(cell_point(c) + BANNER_FOOT + Vector2(k * SLOT_X, 0)) - back])   # (stands where an army of that cell would)
 	return out
 
 
@@ -1951,24 +1974,24 @@ func _flota_course(fpos: Dictionary) -> void:
 ## badge there). Returns the banner's rect.
 static func draw_banner(ci, c: Vector2, col: Color, m: float, human: bool, count: int, frac: float,
 		glow: float = 0.0, moved: bool = false, emblem: String = "") -> Rect2:
-	var rect := Rect2(c - Vector2(ARMY_W, ARMY_H) * 0.5 * m, Vector2(ARMY_W, ARMY_H) * m)   # (the tap area: unchanged)
+	var sm := maxf(m, 0.8)   # the standard keeps a readable size when zoomed out (the tap area, army_at, shrinks, it does not)
+	var rect := Rect2(c - Vector2(ARMY_W, ARMY_H) * 0.5 * sm, Vector2(ARMY_W, ARMY_H) * sm)   # (what hangs on the banner: scaled with it, about its foot)
 	var sel := glow > 0.0
-	var sm := maxf(m, 0.8)   # the standard keeps a readable size when zoomed out (the hit rect shrinks, it does not)
 	var o := c + Vector2(0, -3.0 * sm if sel else 0.0)   # the selected standard lifts a little
 	var rim := COL_SELECTED if sel else Color(1, 1, 1)
 	# The pole, then the swallow-tailed pennant in the faction colour with the crest (a glyph on a batch).
 	_glyph(ci, ["std", col, sm, human, sel, emblem], o, func(gb, q: Vector2): _standard(gb, q, col, sm, human, sel, rim, emblem))
 	# The strength on a parchment roundel with an ink rim at the pole's foot.
-	var rc := Vector2(o.x - 9.0 * sm + 4.0 * sm, o.y + 6.0 * sm)
+	var rc := Vector2(o.x + BANNER_FOOT.x * sm + 4.0 * sm, o.y + 6.0 * sm)
 	var rr := 9.0 * sm
 	var n := str(count)
 	var afs := int(round(14 * maxf(m, 0.75)))
 	if text_w(n, afs) > rr * 1.75:
 		afs = maxi(int(afs * rr * 1.75 / text_w(n, afs)), 9)
 	_glyph(ci, ["rnd", rr, human or sel, rim, n, afs], rc, func(gb, q: Vector2): _roundel(gb, q, rr, human or sel, rim, n, afs))
-	var by := rect.end.y + 5.0 * m
-	ci.draw_rect(Rect2(rect.position.x, by, rect.size.x, 4 * m), Color(0, 0, 0, 0.7))
-	ci.draw_rect(Rect2(rect.position.x, by, rect.size.x * frac, 4 * m), BAR_GOOD if frac > 0.6 else BAR_LOW)
+	var by := rect.end.y + 5.0 * sm
+	ci.draw_rect(Rect2(rect.position.x, by, rect.size.x, 4 * sm), Color(0, 0, 0, 0.7))
+	ci.draw_rect(Rect2(rect.position.x, by, rect.size.x * frac, 4 * sm), BAR_GOOD if frac > 0.6 else BAR_LOW)
 	if moved:
 		ci.draw_circle(rect.position + Vector2(rect.size.x, 0), 3.5, COL_MOVED)
 	return rect
@@ -1976,10 +1999,11 @@ static func draw_banner(ci, c: Vector2, col: Color, m: float, human: bool, count
 
 ## The standard's pole, finial and pennant with the crest, the standard at o (draw_banner).
 static func _standard(ci, o: Vector2, col: Color, sm: float, human: bool, sel: bool, rim: Color, emblem: String) -> void:
-	var pole_x := o.x - 9.0 * sm
+	var pole_x := o.x + BANNER_FOOT.x * sm
 	var top := o.y - 17.0 * sm
-	ci.draw_line(Vector2(pole_x, top - 4.0 * sm), Vector2(pole_x, o.y + 8.0 * sm), COL_OUTLINE, 3.2, true)
-	ci.draw_line(Vector2(pole_x, top - 3.0 * sm), Vector2(pole_x, o.y + 8.0 * sm), Color(0.55, 0.42, 0.26), 1.5, true)
+	var foot_y := o.y + BANNER_FOOT.y * sm   # the pole's foot: the point the banner stands on
+	ci.draw_line(Vector2(pole_x, top - 4.0 * sm), Vector2(pole_x, foot_y), COL_OUTLINE, 3.2, true)
+	ci.draw_line(Vector2(pole_x, top - 3.0 * sm), Vector2(pole_x, foot_y), Color(0.55, 0.42, 0.26), 1.5, true)
 	ci.draw_circle(Vector2(pole_x, top - 4.0 * sm), 2.0, COL_OUTLINE)
 	ci.draw_circle(Vector2(pole_x, top - 4.0 * sm), 1.0, Color(0.85, 0.7, 0.35))
 	var pw := 27.0 * sm
@@ -2131,7 +2155,7 @@ func _path6(pth: Dictionary, pos: Dictionary) -> void:
 	if home >= 0:
 		sp[0] = to_screen(site_point(home))   # (an army in a town: the path leads straight out of it)
 	elif pos.has(id) and not pth.has("drag"):
-		sp[0] = pos[id]
+		sp[0] = pos[id] + BANNER_FOOT * mark_sm()   # (the line leaves the banner's foot, a map point)
 	var now := int(pth["now"])
 	for k in pts.size() - 1:
 		var a: Vector2 = sp[k]
@@ -2373,8 +2397,17 @@ func _fleet_marker(c: Vector2, fl: Dictionary) -> void:
 	var txt := str((fl["ships"] as Array).size())
 	var fs := int(round(14 * maxf(m, 0.75)))
 	var rr := 8.5 * maxf(m, 0.8)
-	var tp := xf * Vector2(0, -1.05 * s - (Minis.label_lift() * 0.5 if Minis.on_ships else 0.0)) + Vector2(4.0 * m + rr, fs * 0.2 - rr * 0.6)
+	var tp := xf * Vector2(0, -1.05 * s) + Vector2(4.0 * m + rr, fs * 0.2 - rr * 0.6)
+	if Minis.on_ships:   # (a painted ship: the roundel hangs on the ship's own scale, so it keeps its place on the ship at every zoom)
+		var pxm := Minis.ship_px(zoom)
+		tp = xf * Vector2(0, -ROUNDEL_UP * pxm) + Vector2(ROUNDEL_SIDE * pxm, fs * 0.34)   # (the roundel's centre is fs * 0.34 above the text's baseline)
+		if pin_probe:   # (the roundel's centre without the bob and roll, which move with time)
+			probe_marks["f%d" % int(fl["id"])] = {"foot": c, "rnd": c + Vector2(ROUNDEL_SIDE, -ROUNDEL_UP) * pxm, "m": m}
 	_glyph(_ci, ["frnd", rr, human, txt, fs], tp, func(gb, q: Vector2): _fleet_roundel(gb, q, rr, human, txt, fs))
+	if pin_probe and not Minis.on_ships:
+		probe_marks["f%d" % int(fl["id"])] = {"foot": c, "rnd": tp, "m": m}
+	if Minis.on_ships:
+		tp.y += fs * 0.2 - rr * 0.6 - fs * 0.34   # (the raider tag keeps its old place under the roundel)
 	tp += Vector2(-rr, rr * 0.4)
 	if _raider_ids.has(int(fl["id"])):   # (lanes) the fleet raiding a lane
 		var rfs := int(round(10 * maxf(m, 0.8)))
@@ -2435,14 +2468,19 @@ func _army_marker(c: Vector2, a: Dictionary) -> void:
 	var glow := 1.0 if int(a["id"]) == selected_army or extra_armies.has(int(a["id"])) else 0.0   # (the selected standard lifts and has a gold rim; its halo pulses: its own part)
 	var rect := draw_banner(_ci, c, CData.faction_color(f), m, human, CState.unit_count(a), frac, glow,
 		int(a["moved"]) != 0 and human and not grid, CData.FACTIONS[f]["key"] if f >= 0 else "")
+	if pin_probe:
+		var psm := maxf(m, 0.8)
+		var lift := Vector2(0, -3.0 * psm if glow > 0.0 else 0.0)
+		probe_marks["a%d" % int(a["id"])] = {"foot": c + lift + BANNER_FOOT * psm, "rnd": c + lift + Vector2(-5.0, 6.0) * psm,
+			"bar": Vector2(rect.position.x, rect.end.y + 5.0 * psm), "sm": psm, "rect": rect}
 	if grid:
 		draw_stance(_ci, rect, CState.stance(a))
 	if human and f == player and trespass_owner(state, f, int(a["r"])) >= 0:
 		draw_intent(_ci, rect.position + Vector2(rect.size.x, 0), "trespass", COL_TRESPASS, m * 0.7)   # (standing in land at peace without passage)
 	if (not grid and int(a.get("stance", 0)) == CData.STANCE_GARRISON) or (grid and CRules.inside(state, a)):
-		draw_tower(_ci, rect, m)
+		draw_tower(_ci, rect, mark_sm())
 	if grid and CRules.afloat(a):
-		draw_canoe(_ci, rect, m)   # (amphibious, afloat on the coastal sea)
+		draw_canoe(_ci, rect, mark_sm())   # (amphibious, afloat on the coastal sea)
 
 
 ## A march: from the army's banner along the region sites; this turn's

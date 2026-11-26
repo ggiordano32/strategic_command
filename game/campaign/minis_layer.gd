@@ -26,6 +26,9 @@ const OvBatch := preload("res://game/campaign/ov_batch.gd")
 
 static var on_sites := false
 static var on_ships := false
+## The town plans exist (table style, town layer on): what anchors things to a town (the army stack's centre, the fleets'
+## water spot, the harbour side) comes from the plan at EVERY zoom, so a mark never moves when `on_sites` flips at 0.55.
+static var plans_on := false
 static var towns: Node = null   # the town layer (town_layer.gd), set by the campaign screen
 static var _label_lift := 0.0
 static var _headings := {}   # fleet id -> last heading 0..7
@@ -72,8 +75,8 @@ const FIG_ORIGIN := {   # name -> [big origin, small origin, big height px, smal
 static var _fig_tex := {}      # "name" / "name_small" -> Texture2D
 const FIG_TINT := preload("res://game/campaign/fig_tint.gdshader")
 const FIG_TINTED := ["captain", "rook"]   # Mercy's red coat is her identity: no faction tint
-const FIG_STEP := 0.96         # a further figure of the same banner stands this many figure widths further left ...
-const FIG_BACK := 0.25         # ... and this much of its height further up the screen (drawn first, the front one overlaps it)
+const FIG_FEET := Vector2(-23.4, 5.0)    # (map px) where the first figure stands from its banner's foot ...
+const FIG_SLOT := Vector2(-55.7, -14.5)  # ... and a further figure of the same banner this much further each (drawn first, the front one overlaps it)
 var _figs: Node2D
 var _figs_tint: Node2D         # the coats' faction tint, a multiply pass over the figures (skipped on Quality Low)
 var _fig_list: Array = []      # [[army id, sprite name, slot], ...] for the current state
@@ -141,10 +144,10 @@ static func weak(zoom: float, r: int) -> bool:
 	return float(i["half_w"]) * 2.0 * zoom < 96.0 or int(i.get("n", 0)) <= 20
 
 
-## Where fleets in port wait: in the water off the harbour (the town plan's water spot, on the real sea),
-## else beside the model on the harbour side (side -1 / +1), a little below its anchor.
-static func fleet_spot(r: int, site: Vector2, side: float, zoom: float, to_screen: Callable) -> Vector2:
-	var i := _info(r)
+## Where fleets in port wait, in MAP px (the same at every zoom): in the water off the harbour (the town plan's water spot, on
+## the real sea), else the rules' dock cell, else beside the model on the harbour side (side -1 / +1), a little below its anchor.
+static func fleet_spot_map(r: int, site: Vector2, side: float) -> Vector2:
+	var i := _plan(r)
 	# (2026-11-25) the rules' dock cell is where the fleet lies: a plan water spot farther than SPOT_MAX_CELLS from it (the plan
 	# looked for water along its own shore: up to 5 cells off), or none, is not where the port's water is: draw the dock cell
 	var dk := CFleet.dock(r)
@@ -154,15 +157,25 @@ static func fleet_spot(r: int, site: Vector2, side: float, zoom: float, to_scree
 		dock_pt = Vector2((CGrid.cx(dk) + 0.5) * cpx, (CGrid.cy(dk) + 0.5) * cpx)
 	if not i.is_empty() and (i["water"] as Vector2) != Vector2.ZERO:
 		if dk < 0 or (i["water"] as Vector2).distance_to(dock_pt) <= SPOT_MAX_CELLS * float(CGrid.cell_px()):
-			return to_screen.call(i["water"])
+			return i["water"]
 	if dk >= 0:
-		return to_screen.call(dock_pt)
-	return site + Vector2(side * (half_w(zoom, r) + 24.0), tile_px(zoom) * 0.3)
+		return dock_pt
+	var hw := 48.4 if i.is_empty() else float(i["half_w"])
+	return site + Vector2(side * (hw + 24.0), 26.4)
+
+
+## Where the army stack of town r stands, in MAP px from the town's site point: the centre of the built-up model (the plan's
+## centre and the middle of its height), (0, 0) with no plan (the relief style's marker).
+static func plan_centre(r: int) -> Vector2:
+	var i := _plan(r)
+	if i.is_empty():
+		return Vector2.ZERO
+	return ((i["c"] as Vector2) - (i["p0"] as Vector2)) + Vector2(0.0, (float(i["bottom"]) - float(i["top"])) * 0.5)
 
 
 ## -1 / +1 the side the harbour of r lies on (from the plan), 0 when the plan has none.
 static func harbour_side(r: int) -> float:
-	var i := _info(r)
+	var i := _plan(r)
 	return 0.0 if i.is_empty() else float(i["side"])
 
 
@@ -189,10 +202,22 @@ static func label_lift_of(zoom: float, r: int) -> float:
 	return minf(float(i["top"]) * zoom * 0.8, 60.0 + 80.0 * zoom)
 
 
+## The town layer's summary of r whenever the plans exist (any zoom).
+static func _plan(r: int) -> Dictionary:
+	if towns == null or not is_instance_valid(towns) or not plans_on:
+		return {}
+	return towns.call("info", r)
+
+
 static func _info(r: int) -> Dictionary:
 	if towns == null or not is_instance_valid(towns) or not on_sites:
 		return {}
 	return towns.call("info", r)
+
+
+## What one px of a ship sprite's own scale is on screen at this zoom (the scale `_ship` draws with).
+static func ship_px(zoom: float) -> float:
+	return tile_px(zoom) / TILE_M * ship_k(zoom)
 
 
 ## Ship scale factor: smaller at mid zoom so a fleet is no taller than a town.
@@ -215,7 +240,8 @@ func _process(delta: float) -> void:
 	var z: float = overlay.zoom
 	var st: Dictionary = overlay.state
 	var tbl := MapView.table_on() and MapView.terrain_view   # the miniatures are the map-table style's
-	var s_on := tbl and not st.is_empty() and z >= SITE_MIN_ZOOM and towns != null and bool(towns.get("on")) and bool(towns.call("planned"))
+	plans_on = tbl and not st.is_empty() and towns != null and bool(towns.call("planned"))   # (the plans are kept at every zoom: only the drawing waits for `on`)
+	var s_on := plans_on and z >= SITE_MIN_ZOOM and bool(towns.get("on"))
 	var sh_on := tbl and not st.is_empty() and z >= SHIP_MIN_ZOOM and CData.ships_on()
 	on_sites = s_on
 	on_ships = sh_on
@@ -310,7 +336,7 @@ func _draw_body() -> void:
 		return
 	material = sd[1]
 	for it in items:
-		_ship(it[2], it[3], tile / TILE_M * ship_k(z), table, shade)
+		_ship(it[2], it[3], ship_px(z), table, shade)
 	_under.queue_redraw()
 
 
@@ -475,17 +501,19 @@ static func _figure_army(st: Dictionary, f: int) -> int:
 	return best
 
 
-## Where a figure stands: [feet point, scale, sprite origin, small?] or an empty array (out of sight, off screen).
+## Where a figure stands: [feet point, scale, sprite origin, small?] or an empty array (out of sight, off screen). Its feet are a
+## fixed MAP offset from its army's foot (FIG_FEET, and a further figure of the banner FIG_SLOT further each): the figure keeps
+## its place beside the banner at every zoom, and its size (FIG_H at the marker scale) scales about its feet.
 func _fig_place(e: Array, pos: Dictionary, m: float, small: bool, vp: Rect2) -> Array:
 	var id: int = e[0]
 	if not pos.has(id):
 		return []
-	var c: Vector2 = pos[id]
 	var o: Array = FIG_ORIGIN[e[1]]
 	var k := FIG_H * m / float(o[3] if small else o[2])
 	var org: Vector2 = o[1] if small else o[0]
 	var slot := float(e[2])
-	var feet := Vector2(c.x - overlay.ARMY_W * 0.5 * m - FIG_H * m * (0.30 + FIG_STEP * slot), c.y + overlay.ARMY_H * 0.5 * m - FIG_H * m * FIG_BACK * slot)
+	var foot: Vector2 = (pos[id] as Vector2) + overlay.BANNER_FOOT * overlay.mark_sm()   # the banner's foot (a map point)
+	var feet: Vector2 = foot + (FIG_FEET + FIG_SLOT * slot) * overlay.zoom
 	if not vp.has_point(feet):
 		return []
 	return [feet, k, org]

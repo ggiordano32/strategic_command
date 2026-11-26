@@ -25,6 +25,7 @@ var fb := 1   # the besiegers'
 var jobs: Array = []   # [region, zoom, besiegers]
 var ji := 0
 var wait := 0
+var warm := false
 var fails := 0
 var checked := 0
 var shown := 0
@@ -122,6 +123,11 @@ func _process(_d: float) -> bool:
 	var st := _state_for(r, int(job[2]))
 	cs.overlay.state = st
 	cs.overlay._epoch += 1
+	if not warm:   # (the first focus reaches the overlay's view one frame later)
+		warm = true
+		wait = 3
+		ji -= 1
+		return false
 	if pack == "west" and not Minis.on_sites:
 		wait = 2
 		ji -= 1
@@ -170,7 +176,9 @@ func _check(r: int, z: float, nb: int, st: Dictionary) -> void:
 		else:
 			# a besieger: on the ring of the besieged town, or pushed out along up to three outer rings
 			var d := rc.get_center().distance_to(site)
-			if d > ring + 6.0 * m + 3.0 * (Overlay.ARMY_H * m * 0.9 + 2.0) + Overlay.ARMY_W * m or d < ring * 0.5:
+			# (2026-11-26: the nudge is in map px at the banner's size at REF_ZOOM, so its reach is a map distance)
+			var reach_map := float(CGrid.cell_px()) * 1.1 + (6.0 + 3.0 * (Overlay.ARMY_H * 0.9 + 2.0) + Overlay.ARMY_W) / Overlay.REF_ZOOM
+			if d / z > reach_map or d < ring * 0.5:
 				fails += 1
 				print("FAIL ", tag, ": a besieger at ", d, " px from the town, ring ", ring)
 	# the garrison: its banners touch the town's footprint and a margin (a banner stands just outside the footprint)
