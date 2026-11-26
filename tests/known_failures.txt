@@ -1,10 +1,7 @@
 # Known failures of tests/*_test.gd, read by tools/run_tests.sh: name|reason (class). A listed test that fails prints XFAIL and does not
 # fail the run; one that passes prints XPASS (remove its line). Written 2026-11-25 from a run of every test on commit 4a74b9b; the faults
 # are in docs/history/2026-11.md (row 2026-11-26 "Test suite cleaned") with their evidence. Delete a line when the fault is fixed.
-ambush_test|(c) game: the ambushed AI column does not stay as placed: 2 of its pikemen units end tick 0 6-10 m off, turned to face 224
-roles_sim_test|(c, unconfirmed) siege AI: grenadiers-only attack stays in SP_APPROACH 240 s, nearest 109 m from the shut gate, never hacks it
 menu_test|(c) game: Options (a Figures row added in adf4051) needs 675 px at fit level 3, 646 are there at 1024x576 M: it scrolls
 oblique_sheets_test|(c) assets: kit_ob has no p_ferry_stage__y0 / __y4 (the ferry stage spec of cc38dc8 never rendered into the oblique kit)
-tutorial_native_test|(c, unconfirmed) the native tutorial battle is not won by the test's scripted attack in 900 s (46 men left), so the closing card never shows
 campaign_input_test|(b, unfinished) stale: the flow after End turn changed (resolution is deferred, fixed here) and a later step finds no pending Apulia battle; also mini_map script errors
 city_read_test|(b, unfinished) stale: the test drives the 2D camera (b.camera, canvas transform); the 3D view is the only view since Stage B, so taps miss the buildings

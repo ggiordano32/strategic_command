@@ -8,6 +8,7 @@ extends SceneTree
 ## company attacks the nearest Spaniard) to the win and the closing card; a second battle for Skip and Leave the
 ## tutorial. Windowed with --shots=DIR it also saves each step's card and pointer as DIR/nat_<n>.png:
 ##   godot --path . --resolution 1280x720 -s tests/tutorial_native_test.gd -- --shots=DIR
+## --seed=N plays the battles on seed N (default 1671; the game draws its seed from the clock).
 ## Exits 0 on success, 1 on failure.
 
 const Battle := preload("res://game/battle.gd")
@@ -34,6 +35,7 @@ class ErrCount extends Logger:
 var _errs := ErrCount.new()
 var failures := 0
 var shots := ""
+var seed_v := 1671
 var bt: Battle = null
 var _keep_pack := ""
 
@@ -43,6 +45,8 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
 			shots = a.get_slice("=", 1)
+		elif a.begins_with("--seed="):
+			seed_v = int(a.get_slice("=", 1))
 	_keep_pack = CData.pack
 	_run.call_deferred()
 
@@ -72,7 +76,7 @@ func _shot(nm: String) -> void:
 func _launch() -> Battle:
 	var b := Battle.new()
 	b.scenario_id = "tutorial_native"
-	b.seed_value = 1671
+	b.seed_value = seed_v
 	b.tutorial = TutorialNative.new()
 	if CData.has_pack("west"):
 		CData.use_pack("west")

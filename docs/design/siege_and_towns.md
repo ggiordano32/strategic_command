@@ -3698,6 +3698,11 @@ the citadel) now play a West palisade (the city params "west" and a native found
 6,000 ticks (was 3,000) and cit_ops 4,800 (was 3,200) with the attack and the march on the citadel ordered again at
 3,000 / 3,600; `--only=reach` and `--run=KEY` run them alone. Its goldens are unmoved.
 
+2026-11-26: the native lesson's ring village (city key `"wring"`, `Scenarios.native_lesson` only) is a timber
+palisade too, so `city_timber` is also set there: its gates were at 3 since 2026-11-15, the warriors and Holcan could
+not hack a gate whose fire had gone out, and the lesson's storm stood at a half-burnt gate unless the fire bowmen
+kept shooting it until it fell (tests/tutorial_native_test.gd's scripted attack: 8 of 8 seeds won, 150-489 s).
+
 ### Street widths (as built, 2026-11-20)
 
 The owner: "one thing maybe to widen the streets in some of these towns too". A survey of every town kind

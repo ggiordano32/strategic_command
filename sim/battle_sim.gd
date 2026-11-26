@@ -3661,6 +3661,8 @@ func _setup_terrain(terr: Dictionary, p_seed: int) -> void:
 	_setup_map(mf)
 	var cpar: Dictionary = terr["city"] if terr.get("city") is Dictionary else {}
 	city_timber = 1 if city_walls == 1 and int(cpar.get("west", 0)) != 0 and not MapGen.is_west(cpar) else 0
+	if city_walls == 1 and int(cpar.get("wring", 0)) != 0:
+		city_timber = 1  # (the native lesson's ring village: a timber palisade and gate, 2026-11-26)
 	_clr_build(terr.get("blocks", []))
 	var ctx := HashingContext.new()
 	ctx.start(HashingContext.HASH_MD5)
@@ -26031,9 +26033,19 @@ func _setup_deploy(sc: Dictionary) -> void:
 		var keep := pending_orders
 		pending_orders = []
 		BattleAI.think(self)
+		var ambushed := int(sc.get("ambush", -1))  # (the side caught on the march keeps its column as placed)
+		if ambushed == 0 or ambushed == 1:
+			# (Its tick-0 moves are dropped before they apply: a move shorter than
+			# REFORM_IN_PLACE_DIST re-dresses the anchor at once, so undoing O_MOVE
+			# below missed it, 2026-11-26.)
+			var ko: Array = []
+			for o in pending_orders:
+				var ou := int(o.get("unit", -1))
+				if (int(o["type"]) != ORDER_MOVE and int(o["type"]) != ORDER_ADVANCE) or ou < 0 or ou >= n_units or u_side[ou] != ambushed:
+					ko.append(o)
+			pending_orders = ko
 		_apply_orders()
 		pending_orders.append_array(keep)
-		var ambushed := int(sc.get("ambush", -1))  # (the side caught on the march keeps its column as placed)
 		for u in n_units:
 			if ai_sides[u_side[u]] == 0 or u_state[u] != U_READY or u_order[u] != O_MOVE:
 				continue

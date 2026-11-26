@@ -1893,7 +1893,10 @@ file, plus small hooks in `setup`, `step`, `_apply_orders`,
   scenario key `"ambush": s` (campaign ambush, campaign_rules.md "Ambush
   battles"): `field_zones` gives side s a strip along the map's axis and
   the other side two bands, one each side of it, and `_setup_deploy` does
-  not deploy side s with the AI (its column stands as placed).
+  not deploy side s with the AI (its column stands as placed: its tick-0
+  move orders are dropped before they apply, since 2026-11-26; undoing
+  them after missed a move under `REFORM_IN_PLACE_DIST`, which re-dresses
+  the anchor at once, so two pike blocks shifted 6-10 m and turned).
 - **Phase.** `phase` is `PHASE_DEPLOY` from setup while `dep_left` (sim
   ticks) > 0. A deployment step applies the players' orders (scripted
   orders, player 50, and AI orders wait for the battle), counts down, and

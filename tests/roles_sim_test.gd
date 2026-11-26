@@ -405,6 +405,9 @@ func _snapshot() -> void:
 # -------------------------------------------------------------------- ai ---
 
 ## SIEGE_ARMY without its batteries, plus 60 grenadiers, against a level 2 town with walls 1; both AI at `skill`.
+## (Walls with teeth, 618036f 2026-11-15: swords no longer hack a stone walls-1 gate, so the town is a West palisade,
+## city_timber, whose timber gate they still hack (down at 1135, 974 on the old walls-1 gate); "west" and a Celtic founder
+## change no map, as determinism_test's walls-1 runs.)
 func _gren_siege_sc(skill: int) -> Dictionary:
 	var att: Array = []
 	for e in Scenarios.SIEGE_ARMY:
@@ -412,7 +415,7 @@ func _gren_siege_sc(skill: int) -> Dictionary:
 			att.append(e.duplicate())
 	att.append([UT.index_of("grenadiers"), 60])
 	var dfn: Array = [[UT.HEAVY, 60], [UT.SPEAR, 60], [UT.ARCHER, 60], [UT.HEAVY, 100]]
-	var city := {"seed": 32, "level": 2, "walls": 1, "bld": [1, 2, 4]}
+	var city := {"seed": 32, "level": 2, "walls": 1, "bld": [1, 2, 4], "west": 1, "founder": MapGen.CUL_CELTIC}
 	var terr := {"kind": Terrain.K_FLAT, "seed": 32 * 7 + 3, "forest": MapGen.PALETTE_FOREST[MapGen.PAL_DRY], "ground": MapGen.PAL_DRY}
 	var sc: Dictionary = Scenarios.settlement(city, terr, att, dfn, 1, [0, 1], {})["scenario"]
 	sc["ai_skill"] = [skill, skill]
