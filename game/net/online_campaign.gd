@@ -30,6 +30,7 @@ signal desync(version: int, local_hash: String, server_hash: String)
 
 const AudioFx := preload("res://game/audio.gd")
 const CState := preload("res://campaign/cstate.gd")
+const CData := preload("res://campaign/cdata.gd")
 const CTurn := preload("res://campaign/cturn.gd")
 const CRules := preload("res://campaign/crules.gd")
 const CStory := preload("res://campaign/cstory.gd")
@@ -37,6 +38,7 @@ const CStory := preload("res://campaign/cstory.gd")
 const PLAN_DEBOUNCE := 1.5
 const HEARTBEAT := 30.0
 const POLL_TIMEOUT := 25
+const STALE_TEXT := "A new version of the game is out. Reload to go on with this campaign."
 
 var api: Node                 ## game/net/api.gd
 var id := ""
@@ -59,6 +61,8 @@ var verify_enabled := true
 var resolve_grace := 4.0
 var refused := ""             ## why this campaign cannot be played here ("" = fine)
 var offline := false
+var stale := false            ## the server's build is not the one this device runs: it neither resolves nor uploads (reload)
+var stale_check := Callable() ## testing aid: returns true when the server runs another build (replaces the Net probe)
 var last_resolve := {}        ## {base, computed, result: won / already / lost / ...}
 var resolve_barrier := Callable()  ## testing aid: awaited between computing and uploading
 
@@ -73,6 +77,8 @@ var _flushing := false
 var _outbox_retry := 0.0      ## seconds until the next outbox attempt (0 = none)
 var _outbox_backoff := 3.0
 var _auto_resolve_for := -1
+var _auto_retry := 0.0        ## seconds until a failed auto-resolve is tried again (0 = none)
+var _auto_backoff := 3.0
 var _tele: Node = null
 
 
@@ -171,6 +177,11 @@ func _process(delta: float) -> void:
 		if _outbox_retry <= 0.0:
 			_outbox_retry = 0.0
 			_flush_outbox()
+	if _auto_retry > 0.0:
+		_auto_retry -= delta
+		if _auto_retry <= 0.0:
+			_auto_retry = 0.0
+			_maybe_auto_resolve()
 
 
 # ------------------------------------------------------------------ sync ---
@@ -215,6 +226,11 @@ func _sync_once(fetch_session: bool) -> bool:
 			return false
 		var d: Dictionary = r2["data"]
 		var nst: Dictionary = CState.normalise(d.get("state", {}))
+		var why := pack_refusal(nst)
+		if why != "":
+			refused = why
+			changed.emit("summary")
+			return false
 		var h := CState.hash_text(nst)
 		if h != str(d.get("hash", "")):
 			note.emit("The downloaded campaign did not match its checksum; trying again later.", "error")
@@ -238,6 +254,36 @@ func _sync_once(fetch_session: bool) -> bool:
 	changed.emit("summary")
 	_maybe_auto_resolve()
 	return true
+
+
+## "" when this build has the state's content pack, else the message to show.
+static func pack_refusal(nst: Dictionary) -> String:
+	var pk := str(nst.get("pack", "rome"))
+	if CData.has_pack(pk):
+		return ""
+	return "This campaign uses the content pack \"%s\", which this game build does not have. Update the game (reload the page) before playing it." % pk
+
+
+## A fresh look at the server's build stamp (not the periodic flag). Sets
+## `stale` (and tells the screen) when the server runs another build than this
+## device; true when it is fine or the stamp cannot be reached (offline: as before).
+func build_ok() -> bool:
+	var now := false
+	if stale_check.is_valid():
+		now = bool(await stale_check.call())
+	else:
+		var net := get_node_or_null("/root/Net")
+		if net != null and net.has_method("build_is_stale"):
+			now = bool(await net.build_is_stale())
+	if now != stale:
+		stale = now
+		changed.emit("summary")
+	return not now
+
+
+## The result of a refused write: the same shape as a failed _api call.
+func _blocked(error: String, message: String) -> Dictionary:
+	return {"ok": false, "network": false, "status": 0, "error": error, "message": message, "data": {}}
 
 
 func _watch_loop() -> void:
@@ -378,7 +424,16 @@ func _maybe_auto_resolve() -> void:
 		return
 	await sync()
 	if version == v and bool(summary.get("all_in", false)) and str(summary.get("phase", "")) == "plan":
-		await resolve_now(false)
+		var res := await resolve_now(false)
+		if res in ["ok", "already", "lost", "not_ready", "story"]:
+			_auto_backoff = 3.0
+		elif not _closed:
+			# A failed attempt (network, busy, stale build, an error): try this
+			# version again after a growing pause, not at once.
+			if _auto_resolve_for == v:
+				_auto_resolve_for = -1
+			_auto_retry = _auto_backoff
+			_auto_backoff = minf(_auto_backoff * 2.0, 60.0)
 
 
 ## Resolve the turn here and upload it. forced: the deadline has passed and
@@ -394,6 +449,8 @@ func resolve_now(forced: bool = false) -> String:
 
 
 func _resolve(forced: bool) -> String:
+	if refused != "":
+		return "refused"
 	var r := await _api("GET", "/resolve-input")
 	if not r["ok"]:
 		return "network" if r["network"] else str(r["error"])
@@ -407,11 +464,16 @@ func _resolve(forced: bool) -> String:
 	if CStory.blocked(st):
 		return "story"  # (a story choice, or a crew vote, is open: the turn waits for it)
 	var subs: Array = CState.normalise(d.get("submissions", []))
+	# A device on an old page must not decide the shared state: ask the server
+	# for its build now, and do not resolve unless it is the one we run.
+	if not await build_ok():
+		return "stale_build"
 	var t0 := Time.get_ticks_msec()
 	var base := st
-	var nst := CTurn.resolve_turn(base, subs)
-	var text := CState.to_json(nst)
-	var h := CState.hash_text(nst)
+	var rt := _round_trip(CTurn.resolve_turn(base, subs))
+	var nst: Dictionary = rt["st"]
+	var text: String = rt["text"]
+	var h: String = rt["hash"]
 	var ms := Time.get_ticks_msec() - t0
 	if resolve_barrier.is_valid():
 		await resolve_barrier.call()
@@ -441,6 +503,15 @@ func _resolve(forced: bool) -> String:
 	return "network" if up["network"] else str(up["error"])
 
 
+## Serialise, parse, normalise: what every other client will hold after it
+## downloads this version (so the resolver keeps the same types, not its
+## in-memory result). Returns {st, text, hash} of the parsed copy.
+static func _round_trip(nst: Dictionary) -> Dictionary:
+	var parsed: Dictionary = CState.normalise(JSON.parse_string(CState.to_json(nst)))
+	var text := CState.to_json(parsed)
+	return {"st": parsed, "text": text, "hash": CState.hash_text(parsed)}
+
+
 func _adopt(nst: Dictionary, v: int, h: String) -> void:
 	# The notification sound: a new turn (or a battle waiting) arrived.
 	if not st.is_empty() and int(nst.get("turn", 0)) != int(st.get("turn", 0)):
@@ -468,15 +539,20 @@ static func gz64(text: String) -> String:
 ## it still applies. Returns the server's reply (ok, or error / message;
 ## "refused" when the choice is no longer ours to answer).
 func answer_story(pid: int, k: int) -> Dictionary:
+	if refused != "":
+		return _blocked("refused", refused)
+	if not await build_ok():
+		return _blocked("stale_build", STALE_TEXT)
 	for attempt in 5:
 		var why := CStory.answer_check(st, f, pid, k)
 		if why != "":
 			return {"ok": false, "network": false, "status": 0, "error": "refused", "message": why}
-		var nst := CStory.answer(st, f, pid, k)
-		var h := CState.hash_text(nst)
+		var rt := _round_trip(CStory.answer(st, f, pid, k))
+		var nst: Dictionary = rt["st"]
+		var h: String = rt["hash"]
 		var base := version
 		var r := await _api("POST", "/state", {"base_version": base, "kind": "story", "story_pid": pid, "story_k": k,
-			"hash": h, "state_gz": gz64(CState.to_json(nst)), "rules": rules, "build": build}, {"retries": 2})
+			"hash": h, "state_gz": gz64(str(rt["text"])), "rules": rules, "build": build}, {"retries": 2})
 		if r["ok"]:
 			_t("online_story_answer", {"pid": pid, "k": k, "turn": int(st["turn"])})
 			if version == base:
@@ -570,7 +646,18 @@ func _flush_outbox() -> String:
 		return "busy"
 	_flushing = true
 	var result := "ok"
+	var build_checked := false
 	while not outbox.is_empty() and not _closed:
+		if refused != "":
+			result = "refused"
+			break
+		if not build_checked:
+			# The result stays in the outbox; it goes up once this build is the server's.
+			build_checked = true
+			if not await build_ok():
+				result = "stale_build"
+				_outbox_retry = 30.0
+				break
 		var item: Dictionary = outbox[0]
 		var bid := int(item["bid"])
 		if CState.battle(st, bid).is_empty():
@@ -597,11 +684,11 @@ func _flush_outbox() -> String:
 				_t("online_battle_dropped" if not mine_already else "online_battle_confirmed", {"battle": bid})
 				continue
 		var outcome: Dictionary = item["outcome"]
-		var nst := CTurn.apply_battle(st, bid, outcome)
-		var text := CState.to_json(nst)
-		var h := CState.hash_text(nst)
+		var rt := _round_trip(CTurn.apply_battle(st, bid, outcome))
+		var nst: Dictionary = rt["st"]
+		var h: String = rt["hash"]
 		var base := version
-		var gz := gz64(text)
+		var gz := gz64(str(rt["text"]))
 		item["base"] = base
 		item["hash"] = h
 		item["gz"] = gz
@@ -739,7 +826,8 @@ func _load_cache() -> void:
 	var d: Dictionary = CState.normalise(v)
 	if d.get("state") is Dictionary and str(d["state"].get("format", "")) == CState.FORMAT \
 			and int(d["state"].get("version", 0)) <= CState.VERSION \
-			and int(d["state"].get("version", 0)) >= CState.MIN_VERSION:
+			and int(d["state"].get("version", 0)) >= CState.MIN_VERSION \
+			and pack_refusal(d["state"]) == "":
 		st = d["state"]
 		version = int(d.get("version", 0))
 		state_hash = CState.hash_text(st)

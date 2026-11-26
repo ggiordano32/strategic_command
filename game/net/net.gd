@@ -332,6 +332,22 @@ func check_server() -> bool:
 	return available
 
 
+## A fresh look at the server's build stamp, for the guard before a client
+## resolves or uploads (the periodic flag can be minutes old). True when the
+## server that also serves this page runs another build; false when it
+## cannot be reached (offline play goes on as before).
+func build_is_stale() -> bool:
+	if not has_server():
+		return false
+	var r: Dictionary = await api.call_api("GET", "/api/info", null, "", {"timeout": 6, "retries": 0})
+	if not (r["ok"] and r["data"] is Dictionary and str(r["data"].get("server", "")) == "strategic-command"):
+		return false
+	info = r["data"]
+	var sb := str(info.get("build", ""))
+	new_build_available = OS.has_feature("web") and server_url() == _page_origin() and sb != "" and build != "dev" and sb != build
+	return new_build_available
+
+
 func labels() -> Dictionary:
 	var fs: Array = []
 	for i in CData.faction_count():

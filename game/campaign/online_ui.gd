@@ -103,17 +103,39 @@ func _on_changed(what: String) -> void:
 		step()
 	elif oc.refused != "" and s.dialog_kind != "refused":
 		step()
+	elif oc.stale and s.dialog_kind != "stale" and s.battle == null and s._resolver == null:
+		step()
+	elif not oc.stale and s.dialog_kind == "stale":
+		step()
+
+
+## The server runs another build than this device: nothing is resolved or
+## uploaded from here until the page is reloaded (a battle result waits in the
+## outbox and goes up afterwards). Web: a Reload button; desktop: update.
+func show_stale() -> void:
+	var web := OS.has_feature("web")
+	var box := Kit.vbox(8)
+	box.add_child(Kit.label(oc.STALE_TEXT if web else "A new version of the game is out. Update the game to go on with this campaign.", Kit.FONT, Kit.COL_BAD, true))
+	var btns: Array = []
+	if web:
+		btns.append(["Reload", func(): JavaScriptBridge.eval("window.location.reload()")])
+	btns.append(["Main menu", func(): s.request_exit()])
+	s.show_dialog("New version available", box, btns, 520)
+	s.dialog_kind = "stale"
 
 
 ## What happens next (the online version of the screen's _next_step).
 func step() -> void:
-	if s.dialog_kind in ["online_battles", "connecting", "waiting", "refused", ""]:
+	if s.dialog_kind in ["online_battles", "connecting", "waiting", "refused", "stale", ""]:
 		s.close_dialog()
 	if oc.refused != "":
 		var box := Kit.vbox(8)
 		box.add_child(Kit.label(oc.refused, Kit.FONT, Kit.COL_BAD, true))
 		s.show_dialog("Cannot open this campaign", box, [["Main menu", func(): s.request_exit()]], 520)
 		s.dialog_kind = "refused"
+		return
+	if oc.stale:
+		show_stale()
 		return
 	if oc.st.is_empty():
 		var box2 := Kit.vbox(8)
@@ -363,7 +385,9 @@ func _ping(bid: int) -> void:
 
 func _force() -> void:
 	var res: String = await oc.resolve_now(true)
-	if res not in ["ok", "already", "lost"]:
+	if res == "stale_build":
+		step()  # (the reload notice)
+	elif res not in ["ok", "already", "lost"]:
 		s.show_toast("Could not resolve the turn (%s)." % res)
 
 
@@ -628,6 +652,8 @@ func upload(bid: int, outcome: Dictionary) -> void:
 		var msg := "The result is saved on this device and will be sent as soon as the server can be reached. You can close the game; it is sent next time."
 		if res == "waiting":
 			msg = "Your ally's device is resolving this battle too. Your result is kept and sent if theirs does not arrive."
+		elif res == "stale_build":
+			msg = "%s Your result is kept on this device and is sent after the reload." % oc.STALE_TEXT
 		elif res not in ["network", "busy"]:
 			msg = "The server did not accept the result (%s)." % res
 		b2.add_child(Kit.label(msg, Kit.FONT, Color.WHITE, true))

@@ -282,6 +282,19 @@ so "read, check, write" is atomic.
   resolves after a grace period (4 s) if nobody has, which covers a closed
   page. A client that resolves runs `CTurn.resolve_turn(state,
   submissions)` and uploads.
+- **A stale build never decides the state.** Before it resolves a turn,
+  uploads a battle result or answers a story choice, the client fetches
+  `/api/info` afresh (`Net.build_is_stale`, not the periodic flag); when the
+  server that serves the page runs another build it does not resolve or
+  upload, and the screen shows a blocking "A new version of the game is out.
+  Reload..." notice with a Reload button. Nothing is lost: a battle result
+  stays in the outbox (retried every 30 s, flushed after the reload and
+  recomputed by the new build's rules from the stored outcome), and any
+  current client resolves the turn. An unreachable stamp (offline) does not
+  block. A campaign whose content pack the build lacks is refused by name,
+  like a newer save format. The resolver adopts the JSON-parsed copy of its
+  new state (as every other client does), and a failed auto-resolve is
+  retried with a 3 to 60 s back-off. Test: `tests/online_stale_test.gd`.
 - **Turn timeout (decided):** the deadline starts when the turn's **first
   submission** arrives (`deadline = first submit + timeout`) and clears when
   every submission is withdrawn or the turn is resolved. The alternative,
