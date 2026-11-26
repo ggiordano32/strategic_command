@@ -1,5 +1,5 @@
 """Shared helpers for tools/balance: code hash, plan loading, result loading, statistics."""
-import hashlib, json, math, os, sys
+import hashlib, json, math, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -7,7 +7,9 @@ OUT = os.path.join(HERE, "out")
 
 
 def code_hash():
-    """Short hash of every file under sim/ and campaign/ (path + bytes, sorted)."""
+    """The OLD cache key: short hash of every file under sim/ and campaign/ (path + bytes, sorted). Kept so caches
+    written before 2026-11-26 can still be read by naming them (`plan@<old hash>`); new runs use plan_hash(). An old cache
+    is never taken for the new key on its own: the probe scripts and Godot version of an old run were not recorded."""
     h = hashlib.sha1()
     for top in ("sim", "campaign"):
         base = os.path.join(ROOT, top)
@@ -21,6 +23,50 @@ def code_hash():
                 with open(p, "rb") as fh:
                     h.update(fh.read())
                 h.update(b"\0")
+    return h.hexdigest()[:10]
+
+
+PROBE_SCRIPT = {"town_balance": "town_balance", "open_town": "open_town_probe", "sea": "sea_probe",
+                "campaign_sim": "campaign_sim", "unit_probe": "unit_probe"}
+_GODOT_VER = []
+
+
+def godot_version():
+    if not _GODOT_VER:
+        try:
+            out = subprocess.run([os.environ.get("GODOT", "godot"), "--version"], capture_output=True, text=True, timeout=60).stdout
+            _GODOT_VER.append(out.strip().splitlines()[0] if out.strip() else "unknown")
+        except (OSError, subprocess.SubprocessError):
+            _GODOT_VER.append("unknown")
+    return _GODOT_VER[0]
+
+
+def probe_files(plan):
+    """The test script the plan's probe runs and every .gd it preloads / loads under tests/, tools/, game/ (transitively)
+    -> sorted list of repo-relative paths (sim/ and campaign/ are in the key already)."""
+    start = "tests/%s.gd" % PROBE_SCRIPT.get(plan["probe"], plan["probe"])
+    seen, todo = set(), [start]
+    while todo:
+        f = todo.pop()
+        if f in seen or not os.path.isfile(os.path.join(ROOT, f)):
+            continue
+        seen.add(f)
+        with open(os.path.join(ROOT, f), errors="replace") as fh:
+            for m in re.finditer(r'(?:preload|load)\(\s*"res://([^"]+\.gd)"', fh.read()):
+                r = m.group(1)
+                if r.split("/")[0] in ("tests", "tools", "game"):
+                    todo.append(r)
+    return sorted(seen)
+
+
+def plan_hash(plan):
+    """The cache key of a plan: the old sim/ + campaign/ hash, the probe scripts it runs (and what they load) and
+    the Godot version."""
+    h = hashlib.sha1(code_hash().encode())
+    for f in probe_files(plan):
+        with open(os.path.join(ROOT, f), "rb") as fh:
+            h.update(b"\0" + f.encode() + b"\0" + fh.read())
+    h.update(b"\0godot " + godot_version().encode())
     return h.hexdigest()[:10]
 
 
@@ -49,7 +95,13 @@ def resolve(spec):
     if os.path.isdir(spec):
         return os.path.join(spec, "results.jsonl")
     name, _, h = spec.partition("@")
-    return os.path.join(OUT, name, h or code_hash(), "results.jsonl")
+    if not h:
+        pf = os.path.join(HERE, "plans", name + ".json")
+        if os.path.isfile(pf):
+            h = plan_hash(load_plan(pf))
+        else:
+            h = code_hash()
+    return os.path.join(OUT, name, h, "results.jsonl")
 
 
 def wilson(k, n, z=1.96):

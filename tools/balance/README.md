@@ -6,10 +6,12 @@ agent edits the sim and reads only a few-hundred-token summary, never battle log
 ## A balance pass
 
 1. **Before.** `python3 tools/balance/measure.py tools/balance/plans/west_walls.json` on HEAD. The first run
-   measures (one Godot process per town x walls x 4 seeds, `cores - 2` at a time); later runs on the same code
+   measures (one Godot process per town x walls x 4 seeds, `min(cores - 2, (free RAM - 4 GB) / 0.6 GB)` at a time by default); later runs on the same code
    print `cached` and return at once.
 2. **Change.** The change agent edits `sim/` or `campaign/`. Nothing else is needed: the cache key is a hash of
-   every file under `sim/` and `campaign/`, so the edit is a new key and the "before" results stay.
+   every file under `sim/` and `campaign/`, the probe script the plan runs (`tests/*.gd`, with the `.gd` files it
+   loads) and the Godot version, so the edit is a new key. A cache written under the older key (sim/ + campaign/
+   only, before 2026-11-26) is never taken for the new key on its own; name it (`west_walls@<old hash>`) to read it.
 3. **After.** The same `measure.py` command again (new code hash, measured afresh). Note the printed hashes.
 4. **Compare.** `python3 tools/balance/table.py west_walls@<before-hash> west_walls` prints a Markdown
    before -> after table (for STATUS / AI.md); add `--json` for the summary. With no `@hash` a name means the

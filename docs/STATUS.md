@@ -441,6 +441,7 @@ The determinism goldens (four flat digests, every `--only=` pin) are in `tests/d
 ## How to run things
 
 ```sh
+# Release and machines (docs/SETUP.md): tools/release_chain.sh <commit> <tag> [--dry-run | --rollback], tools/release_gate.py <summary>, tools/check_env.sh, tools/check_scripts.sh [files]
 # Campaign tests
 godot --headless --script res://tests/campaign_test.gd      # rules, determinism, JSON
 godot --headless --script res://tests/campaign_sim.gd -- --seeds=6 --turns=60   # AI pacing (format 6; --format=5 the region-hop rules)

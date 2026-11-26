@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Run a balance plan with N Godot processes in parallel; results are cached by a hash of sim/ and campaign/.
+"""Run a balance plan with N Godot processes in parallel; results are cached by a hash of sim/ and campaign/, the probe
+scripts the plan runs (tests/*.gd it names and the .gd files they load) and the Godot version.
 
   measure.py plans/west_named.json [--jobs N] [--seeds N] [--force] [--dry]
 
@@ -111,10 +112,22 @@ def run_job(job, rundir, timeout):
     return jid, rows, ok, time.time() - t0, log
 
 
+def default_jobs():
+    """Parallel Godot processes: cores - 2, but no more than the memory allows (about 0.6 GB a process, 4 GB left free)."""
+    cores = max(1, (os.cpu_count() or 4) - 2)
+    try:
+        with open("/proc/meminfo") as f:
+            kb = next(int(l.split()[1]) for l in f if l.startswith("MemAvailable:"))
+        mem = max(1, int((kb / 1048576.0 - 4.0) / 0.6))
+    except (OSError, StopIteration, ValueError):
+        mem = cores
+    return max(1, min(cores, mem))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("plan")
-    ap.add_argument("--jobs", type=int, default=None, help="parallel Godot processes (default: plan, else cores - 2)")
+    ap.add_argument("--jobs", type=int, default=None, help="parallel Godot processes (default: plan, else min(cores - 2, (free RAM - 4 GB) / 0.6 GB))")
     ap.add_argument("--seeds", type=int, default=None, help="override the plan's seed count")
     ap.add_argument("--force", action="store_true", help="re-measure even if cached")
     ap.add_argument("--dry", action="store_true", help="list the jobs, run nothing")
@@ -125,8 +138,8 @@ def main():
     plan = L.load_plan(a.plan)
     if a.seeds:
         plan["seeds"] = a.seeds
-    par = a.jobs or int(plan.get("parallelism") or 0) or max(1, (os.cpu_count() or 4) - 2)
-    h = L.code_hash()
+    par = a.jobs or int(plan.get("parallelism") or 0) or default_jobs()
+    h = L.plan_hash(plan)
     rundir = os.path.join(L.OUT, plan["name"], h)
     resf = os.path.join(rundir, "results.jsonl")
     donef = os.path.join(rundir, "done.txt")
