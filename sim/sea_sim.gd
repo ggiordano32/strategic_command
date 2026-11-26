@@ -431,6 +431,14 @@ var wx_t := PackedInt32Array([0, 0, 0, 0, 0])
 var wx_on: int = 0
 var wx_rl: int = 0       # the guns' reload, % longer
 var wx_sight: int = 0    # metres a ship's guns reach at most (0: no limit)
+## (2026-11-26) The deck fight and the galleys' missiles (docs/design/sea.md "Weather on deck and for the galleys'
+## missiles"): powder (s_ck_pw, s_tk_pw: the crew kit's arms, the troop kit's unit row m_gun) kills 100 / (100 + wx_rl)
+## of the clear day's on deck and in the small arms, a powder missile reloads wx_rl % slower, every missile and the
+## small arms hit 100 / (100 + wx_spr) as often, and a fire ship / fire canoe is not lit by her crew when not
+## Wx.fire_ok. Derived at setup from the scenario and the hashed tiers: not hashed themselves.
+var wx_spr: int = 0      # missile scatter, % more
+var s_ck_pw := PackedInt32Array()    # 1: the ship's crew kit shoots powder (its arms name a pistol or a musket)
+var s_tk_pw := PackedInt32Array()    # TK_MAX per ship: 1: the troop kit's volley is powder (no kit: muskets)
 var s_rl := PackedInt32Array()       # 2 per ship: reload work left (ticks x 1000)
 var s_grap := PackedInt32Array()
 var s_boarder := PackedInt32Array()
@@ -586,6 +594,7 @@ func setup(scn: Dictionary, p_seed: int) -> void:
 	wx_on = 1 if Wx.any(wx_t) else 0
 	wx_rl = Wx.reload_pct(wx_t)
 	wx_sight = Wx.sight_m(wx_t)
+	wx_spr = Wx.spread_pct(wx_t)
 	var ai: Array = scn.get("ai_sides", [0, 1])
 	ai_sides = PackedInt32Array([int(ai[0]), int(ai[1])])
 	var sk: Array = scn.get("ai_skill", [AVERAGE, AVERAGE])
@@ -627,6 +636,10 @@ func setup(scn: Dictionary, p_seed: int) -> void:
 		set(nm, a4)
 	s_tkp.resize(n_units * TK_MAX * TKP)
 	s_tkp.fill(0)
+	s_ck_pw.resize(n_units)
+	s_ck_pw.fill(0)
+	s_tk_pw.resize(n_units * TK_MAX)
+	s_tk_pw.fill(0)
 	u_hand.resize(n_units)
 	u_hand.fill(-1)
 	u_pack.resize(n_units)
@@ -721,6 +734,8 @@ func _setup_kits(s: int, d: Dictionary) -> void:
 	s_ck_rng[s] = int(ck["rng"])
 	s_ck_sh[s] = int(ck["shots"])
 	s_ck_rl[s] = int(ck["rl"])
+	var arms := str(ck.get("arms", ""))
+	s_ck_pw[s] = 1 if arms.contains("pistol") or arms.contains("musket") else 0
 	s_cq[s] = clampi(int(d.get("cq", 100)), 50, 250)
 	var tk: Array = d.get("tk", []) if d.get("tk") is Array else []
 	var k := 0
@@ -733,6 +748,7 @@ func _setup_kits(s: int, d: Dictionary) -> void:
 			continue
 		var b := (s * TK_MAX + k) * TKP
 		s_tkp[b] = pct
+		s_tk_pw[s * TK_MAX + k] = 1 if ty < 0 or UT.stat(ty, "m_gun") != 0 else 0  # (no row: DECK_TROOPS, muskets)
 		if ty < 0:
 			s_tkp[b + 1] = int(ST.DECK_TROOPS["atk"])
 			s_tkp[b + 2] = int(ST.DECK_TROOPS["def"])
@@ -1269,7 +1285,7 @@ func _order(o: Dictionary) -> void:
 		return
 	match typ:
 		O_LIGHT:
-			if ST.is_fire(s_type[s]):
+			if ST.is_fire(s_type[s]) and _can_light():
 				_light(s)
 		O_DOUSE:
 			_set_douse(s, int(o.get("on", 1)))
@@ -1994,7 +2010,7 @@ func _fire_heading(s: int) -> int:
 	var b := FM.atan2_a(ty - s_y[s], tx - s_x[s])
 	s_sail[s] = 2
 	var rowed := ST.stat(s_type[s], "oars") != 0
-	if s_lit[s] < 0 and d < (FS_LIGHT_OARS_M if rowed else FS_LIGHT_M):
+	if s_lit[s] < 0 and d < (FS_LIGHT_OARS_M if rowed else FS_LIGHT_M) and _can_light():
 		_light(s)
 	var ab_m := FS_ABANDON_OARS_M if rowed else FS_ABANDON_M
 	if s_lit[s] >= 0 and s_aband[s] == 0 and (d < ab_m or tick - s_lit[s] >= FS_ABANDON_TICKS):
@@ -2016,6 +2032,12 @@ func _light(s: int) -> void:
 	_event(EV_LIT, s, 0, s_tgt[s], 0, 0)
 	if s_mode[s] != M_FIRE:
 		_abandon(s, heading(s))
+
+
+## (2026-11-26, the weather) A fire ship's crew can light her: not in rain (tier 2+) or a blizzard (Wx.fire_ok, the
+## land's rule for fire shot). A fire set by a shot into her combustibles or by a burning ship still lights her.
+func _can_light() -> bool:
+	return wx_on == 0 or Wx.fire_ok(wx_t)
 
 
 ## Her crew lash the helm on heading h and take to the boat.
@@ -2647,7 +2669,8 @@ func _deck_side(m: int, side: int, ship: int, crew: int, troops: int) -> void:
 			cx = x0 + 2
 		cells.erase(cy * 256 + cx)
 		_fig(base, cx, cy, side, 2, cap_n, s_ck_atk[ship] * s_bq[ship] / 100 * ST.DECK_CAPTAIN_ATK / 100 * s_cq[ship] / 100,
-			s_ck_def[ship] * ST.DECK_CAPTAIN_DEF / 100 * s_cq[ship] / 100, s_ck_shot[ship], s_ck_rng[ship], 2, 10)
+			s_ck_def[ship] * ST.DECK_CAPTAIN_DEF / 100 * s_cq[ship] / 100, _wx_pw(s_ck_shot[ship], s_ck_pw[ship]),
+			s_ck_rng[ship], 2, 10)
 		slot = 1
 		crew -= cap_n
 		nf -= 1
@@ -2688,11 +2711,11 @@ func _deck_side(m: int, side: int, ship: int, crew: int, troops: int) -> void:
 			ci += 1
 			var n := gm / gf + (1 if i < gm % gf else 0)
 			if b >= 0:
-				_fig(base + slot, c % 256, c / 256, side, 1, n, s_tkp[b + 1], s_tkp[b + 2], s_tkp[b + 3], s_tkp[b + 4],
-					s_tkp[b + 5], s_tkp[b + 6])
+				_fig(base + slot, c % 256, c / 256, side, 1, n, s_tkp[b + 1], s_tkp[b + 2],
+					_wx_pw(s_tkp[b + 3], s_tk_pw[ship * TK_MAX + k]), s_tkp[b + 4], s_tkp[b + 5], s_tkp[b + 6])
 			else:
 				_fig(base + slot, c % 256, c / 256, side, 1, n, int(ST.DECK_TROOPS["atk"]), int(ST.DECK_TROOPS["def"]),
-					int(ST.DECK_TROOPS["shot"]), int(ST.DECK_TROOPS["rng"]), int(ST.DECK_TROOPS["shots"]),
+					_wx_pw(int(ST.DECK_TROOPS["shot"]), 1), int(ST.DECK_TROOPS["rng"]), int(ST.DECK_TROOPS["shots"]),
 					int(ST.DECK_TROOPS["rl"]))
 			slot += 1
 	nc = mini(nc + maxi(left_f, 0), crew)
@@ -2703,8 +2726,16 @@ func _deck_side(m: int, side: int, ship: int, crew: int, troops: int) -> void:
 		ci += 1
 		var n2 := crew / nc + (1 if i < crew % nc else 0)
 		_fig(base + slot, c2 % 256, c2 / 256, side, 0, n2, s_ck_atk[ship] * s_bq[ship] / 100, s_ck_def[ship] * s_bq[ship] / 100,
-			s_ck_shot[ship], s_ck_rng[ship], s_ck_sh[ship], s_ck_rl[ship])
+			_wx_pw(s_ck_shot[ship], s_ck_pw[ship]), s_ck_rng[ship], s_ck_sh[ship], s_ck_rl[ship])
 		slot += 1
+
+
+## The weather on deck: a volley's shot % `shot` of a powder weapon (pw 1) kills 100 / (100 + wx_rl) of the clear day's
+## (the land's reload factor as an effect: a deck volley is one or two shots, so a longer reload would not show).
+func _wx_pw(shot: int, pw: int) -> int:
+	if wx_rl == 0 or pw == 0:
+		return shot
+	return shot * 100 / (100 + wx_rl)
 
 
 func _fig(i: int, x: int, y: int, side: int, kind: int, n: int, atk: int, df: int, shot: int, rng: int, shots: int,
@@ -2774,6 +2805,9 @@ func _deck_step(s: int) -> void:
 			if s_douse[ships[sd]] != 0:
 				p = p * DOUSE_DECK_PCT / 100  # (her men half at the buckets)
 			k = mini((f_n[fi] * p + _roll(1000)) / 1000, f_n[fb])
+			stats["deck_steel_men"] = int(stats.get("deck_steel_men", 0)) + k
+			stats["deck_steel_pm"] = int(stats.get("deck_steel_pm", 0)) + f_n[fi] * p
+			stats["deck_steel_n"] = int(stats.get("deck_steel_n", 0)) + f_n[fi]
 			f_hit[fi] = tick
 		elif f_sh[fi] > 0 and f_ld[fi] == 0 and bd <= f_rng[fi]:
 			# A volley: pistols over the rail, muskets, bows.
@@ -2781,6 +2815,8 @@ func _deck_step(s: int) -> void:
 			if s_douse[ships[sd]] != 0:
 				vp = vp * DOUSE_DECK_PCT / 100
 			k = mini((f_n[fi] * vp + _roll(1000)) / 1000, f_n[fb])
+			stats["deck_shot_men"] = int(stats.get("deck_shot_men", 0)) + k  # (read-only counters: tests/sea_wx_test.gd)
+			stats["deck_shot_pm"] = int(stats.get("deck_shot_pm", 0)) + f_n[fi] * vp
 			f_sh[fi] -= 1
 			f_ld[fi] = f_rl[fi]
 			f_hit[fi] = tick
@@ -3095,6 +3131,10 @@ func _small_arms() -> void:
 			pw = pw * ST.SMALL_ARMS_GRAP_PCT / 100
 		if s_douse[s] != 0:
 			pw = pw / 4
+		if wx_rl != 0 and s_ck_pw[s] != 0:
+			pw = pw * 100 / (100 + wx_rl)  # (the weather: muskets and swivels fire slower in rain and snow)
+		if wx_spr != 0:
+			pw = pw * 100 / (100 + wx_spr)  # (... and every shot scatters wider)
 		pw /= tg.size()
 		for t in tg:
 			var men := (pw + _roll(100000)) / 100000
@@ -3393,7 +3433,7 @@ func _morale() -> void:
 
 
 func _strike_or_light(s: int) -> void:
-	if ST.is_fire(s_type[s]):
+	if ST.is_fire(s_type[s]) and _can_light():
 		_light(s)  # (a fire ship's volunteers never strike: they fire her)
 	else:
 		_strike(s)
@@ -4394,6 +4434,23 @@ func _troop_shot(s: int) -> int:
 	return acc / sum
 
 
+## (2026-11-26, the weather) The % of ship s's missile troops (the kits with a volley, by their % of the troops, as
+## _troop_shot weighs them) whose missile is powder; no kit: DECK_TROOPS, muskets (100).
+func _troop_pw(s: int) -> int:
+	var sum := 0
+	var pw := 0
+	for k in TK_MAX:
+		var b := (s * TK_MAX + k) * TKP
+		if s_tkp[b] > 0 and s_tkp[b + 4] > 0:
+			sum += s_tkp[b]
+			pw += s_tkp[b] * s_tk_pw[s * TK_MAX + k]
+		elif s_tkp[b] > 0:
+			sum += s_tkp[b]
+	if sum == 0:
+		return 100
+	return pw * 100 / sum
+
+
 ## Galleys' missiles before contact: every `reload` seconds her troops (the
 ## marines) throw at the nearest enemy within MSL_M (firing at will, or her
 ## ordered target), killing crew only: troops x shot % x DECK_SHOT_PM / 1000.
@@ -4409,7 +4466,8 @@ func _missiles() -> void:
 		if s_troops[s] <= 0:
 			continue
 		var best := -1
-		var bd := MSL_M * U + 1
+		var reach := MSL_M if wx_sight <= 0 else mini(MSL_M, wx_sight)  # (the weather: nothing thrown blind)
+		var bd := reach * U + 1
 		for t in ordr:
 			if u_side[t] == u_side[s] or u_state[t] != S_SAIL or s_lit[t] >= 0 or s_grap[t] >= 0:
 				continue
@@ -4417,7 +4475,7 @@ func _missiles() -> void:
 				continue
 			var dx := s_x[t] - s_x[s]
 			var dy := s_y[t] - s_y[s]
-			if absi(dx) > MSL_M * U or absi(dy) > MSL_M * U:
+			if absi(dx) > reach * U or absi(dy) > reach * U:
 				continue
 			var d := FM.approx_len(dx, dy)
 			if d < bd:
@@ -4425,14 +4483,21 @@ func _missiles() -> void:
 				best = t
 		if best < 0:
 			continue
-		var kills := mini((s_troops[s] * _troop_shot(s) * DECK_SHOT_PM + _roll(1000)) / 1000, s_crew[best])
+		var mp := _troop_shot(s) * DECK_SHOT_PM
+		if wx_spr != 0:
+			mp = mp * 100 / (100 + wx_spr)  # (the weather: wider scatter, fewer hits)
+		var kills := mini((s_troops[s] * mp + _roll(1000)) / 1000, s_crew[best])
 		s_crew[best] -= kills
 		s_kills[s] += kills
 		if kills > 0:
 			s_mor[best] -= kills * 150 / maxi(s_crew0[best], 1) + 1
 			s_hit_t[best] = tick
 		s_msl[s] = ST.stat(s_type[s], "reload") * 10
+		if wx_rl != 0:
+			s_msl[s] = s_msl[s] * (100 + wx_rl * _troop_pw(s) / 100) / 100  # (powder reloads slower; bows do not)
 		stats["missiles"] = int(stats.get("missiles", 0)) + 1
+		stats["missile_men"] = int(stats.get("missile_men", 0)) + kills
+		stats["missile_pm"] = int(stats.get("missile_pm", 0)) + s_troops[s] * mp
 		_event(EV_MISSILE, s, 0, best, kills, 0)
 
 

@@ -2068,3 +2068,70 @@ The sea screen has one view, the 3D one (`game/sea_view3d.gd`, `SeaBattle.v3`, a
   and now run the 3D projection); `sea3d_test`'s "view-less run" is a bare `SeaSim` run. `server/cmd/webcheck -sea` now checks that `?sea-view=2d`
   is ignored (the removal line is logged) and the 3D view is built.
 
+
+### Weather on deck and for the galleys' missiles (as built, 2026-11-26)
+
+Rules (sim/sea_sim.gd), with the land's numbers from `sim/wx.gd`. Nothing new is hashed: the tiers are hashed already whenever some
+rule applies. A fight without weather hashes exactly as before. STATUS had listed this gap: "the deck fight and galleys' missiles at sea
+have no weather".
+
+- **Powder on deck** (`_wx_pw`, applied when the deck figures are made in `_deck_side`). The deck fight has two terms: cold steel
+  (`f_atk` / `f_def`, figures next to each other) and the volley (`f_shot` x `DECK_SHOT_PM`, at range on deck). In rain or snow a powder
+  volley's shot % becomes `shot x 100 / (100 + Wx.reload_pct)`, with integer rounding down (a downpour: x 100 / 135, so 26 -> 19 and
+  22 -> 16). The reload factor is applied to the effect, not the reload, because a deck volley is only one or two shots. Which volleys
+  count as powder:
+  - The crew kit's volley (crew and captain figures), when the kit's `arms` (`ST.DECK_CREWS`) name a pistol or a musket. That is navy,
+    england, dutch, france and brethren. new_spain and tierra_firme ("sword and buckler"), the Miskito and Itza bows, and Rome's,
+    Carthage's and the Greeks' javelins, slings and bows do not count.
+  - A troop kit, when its unit row has `m_gun` 1 (muskets, buccaneers, pistols, dragoons, marines, militia). Troops with no kit count
+    (`DECK_TROOPS`, musket and bayonet).
+  - Grenades are not touched. The grenadiers' and boarding grenadiers' rows have `m_gun` 0, as on land, where their throws are not slowed
+    either.
+  - Cold steel (blades, pikes, axes, the captain's attack) is not touched.
+- **Small arms** (`_small_arms`: a tall ship's muskets and swivels at a low craft close alongside). Men killed x 100 / (100 + reload %)
+  when the crew kit is powder, and x 100 / (100 + scatter %) always. It fires every `SMALL_ARMS_TICKS`, so the rate factor and the
+  effect factor are the same thing here.
+- **Galleys' missiles** (`_missiles`). Hits are `troops x shot % x DECK_SHOT_PM x 100 / (100 + Wx.spread_pct)`. On land the
+  scatter grows; at sea there is no scatter, so the hit chance falls the same way. The reload timer `s_msl` is
+  `reload x 10 x (100 + reload % x powder share / 100) / 100`. The powder share (`_troop_pw`) is the powder kits' part of the shooting
+  troops, by their % of the troops, as `_troop_shot` weighs them. Bows, javelins and slings keep their rate.
+- **Sight.** A missile is thrown within `min(MSL_M, Wx.sight_m)`. The smallest sight is 100 m (fog, a blizzard), which is more than
+  `MSL_M` (60 m), so the cap never binds today. The guns' cap was already in `shot_range`.
+- **Fire.** A fire ship or fire canoe is not lit by her crew when `Wx.fire_ok` is false (rain 2+, a blizzard). This covers the O_LIGHT
+  order, the AI lighting her close to her mark (`_fire_heading`) and her morale breaking (`_strike_or_light`: she strikes instead).
+  A shot into her combustibles or a burning ship still sets her alight. The sea has no fire arrows, fire pots or heated shot. The
+  ships' guns start fires by chance (`FIRE_PM`), which is not fire shot and is not touched.
+- **The player.** `Weather.effects(w, true)` adds three lines: "Pistols and muskets on deck and at the rail kill 26 % fewer." (a
+  downpour), "Arrows, javelins and bullets between ships scatter a fifth more." and "Fire ships cannot be lit by their crews.". The
+  last line now reads "No effect on the wind, morale or cold steel."
+
+Measured by `tests/sea_wx_test.gd` (headless, deterministic, 12 seeds a case):
+
+| Case | Clear | Downpour | Fog |
+|---|---|---|---|
+| Deck: powder casualties a minute of deck fight (two England brigantines, 40 troops half musketeers half cutlass, first minute) | 42.04 | 25.22 | - |
+| Deck: a volley's expected casualties | 1 | x 0.726 (factor 0.741, the shot % rounded down) | - |
+| Deck: cold steel per mille a man-strike | 11.8 | 11.5 (morale only) | - |
+| Galley (trireme, 40 archers, 50 m): volleys a minute | 8 | 8 | 8 |
+| ... hits a minute | 28.80 | 24.00 | 24.00 |
+| Galley of musketeers: volleys in 5 minutes | 38 | 28 (x 0.737) | - |
+| Archers' reach | 60 m | 60 m | 60 m (sight 100 m) |
+| Fire ship lit (an order, her morale breaking, the AI in the "fireship" scenario, 4 seeds) | yes, yes, 4 of 4 | rain: no, she strikes, 0 of 4 | - |
+
+Per minute, the deck's powder casualties fall by more than the factor (x 0.60). The volleys are a fixed number (one or two a figure),
+and the fight lasts longer when they kill fewer: 3.5 -> 4.1 deck minutes over the 12 boardings.
+
+Without weather, the "melee", "galleys" and "canoes" scenarios hash every tick as before (36 of 36 traces against
+`tests/data/sea_wx_base.json`, recorded on the tree before the change). The balance plan `sea` is identical cell for cell
+(`sea@c70a862a4b` -> `sea@65b97215f9`, 240 battles, every result row equal).
+
+Still without weather at sea:
+- cold steel (as on land, by design);
+- ramming and the corvus;
+- the wind (the sea sim's own);
+- fires already burning (the land's `Wx.burn_pct` is not applied at sea);
+- the deck volley's scatter (a few metres across a deck: only the powder factor);
+- mud and snow cover (the land's).
+
+The AI still sends a fire ship at her mark in rain. She cannot be lit, so she sails alongside until she strikes, is taken or the battle
+ends; choosing not to send her is AI work, not done here.
