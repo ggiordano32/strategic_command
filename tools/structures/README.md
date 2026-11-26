@@ -114,6 +114,8 @@ only (roofs and walls stay matte), contrast and saturation x 1.10. Rebuild: rend
 
 - `spec.json` "tints" (`gen_spec.py` `TINTS`): a material named there keeps its own colour in the shade pass and gets a
   partial primary mask of that strength, so the game lays the owner's colour over it as a glaze (`roof_tile`: 0.8).
+- A later block of `gen_spec.py` replaces a piece by name with `repiece(name, parts)` (the towns pass, piece 2): the same
+  key, footprint and yaw count, new parts; `thatch_t` is the thatch that takes the owner's colour as a light glaze (0.42).
 - `gen_spec.py` `ZEXP`: a piece's own height exaggeration where the kit's `ZEX` (1.7) is not wanted.
 - A changed atlas PNG needs `godot --headless --import` before a run that is not the editor shows it.
 

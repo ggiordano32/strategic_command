@@ -806,3 +806,36 @@ Owner (2026-11-26): "It would be nice if the army position stayed in the same pl
 - **Spread.** A stack spreads in map px, so from zoom 1.2 up three armies of one town stand 43 px or more apart (they were 26 to 30): the room a banner needs at zoom 0.8. Besiegers of a fully ringed town (8) reach about 128 map px out (they reached 96).
 - **Left, by design.** Names, the siege ring and tents, blockade and dock-mark glyphs, the harbour anchor and the town's own marks hang on the town or harbour cell with offsets in screen px (a label above the model, a ring round the site) and scale about it: they are marks of the town, not of an army. The merge / link lines run between banner centres (a few px off the foot between zoom 0.4 and 1.4). The selected standard lifts 3 px (a selection cue, not a placement). A ship's sprite anchor differs by about one sprite px between the small and the big atlas (switch at zoom 1.09: up to 1.6 map px at 1.1); `game/minis_atlas.gd` is not ours. The sail glyph (no painted ship, zoom under 0.35 or the relief style) stands on its centre, not the waterline point.
 - **Tests.** `tests/army_pin_test.gd` (windowed; `-- --pack=west|rome [--table]`, `--story` / `--story-open` for the hero figures): ten cases of armies and fleets, foot in map px at 0.37 (the pack's minimum), 0.6, 1.0, 1.2, 1.8, 2.5 and 50 in-between zooms (at most 1.5 map px from the zoom 1.0 place from 0.6 up, 3 below), roundel and bar offsets in the mark's own units, and a tap on the foot picks that mark. `tests/banner_test.gd` bounds the besiegers' reach in map px now.
+## The towns pass, piece 2: the native villages, the buccaneers' camp, adobes, the tavern and the well (as built, 2026-11-26, view only)
+
+The second set of the main session's models (`tools/structures/gen_spec.py`, the block "The towns pass, piece 2", which
+replaces pieces by name with `repiece`; footprints stay inside `CTown.PD`, nothing under `campaign/`). The old pieces were a
+flat owner-colour cone on a drum (the hut, 106 placements in the West's starting towns, the commonest piece of the pack), the
+same cone scaled 1.6 for the chief, boxes for the rest.
+
+- **Thatch** is the material `thatch_t`: straw with the owner's colour as a light glaze (spec.json "tints" 0.42, where the
+  tiles take 0.8). At the tiles' strength a green or blue owner turned a conical hut into a small fir tree; at 0.42 the roof
+  is straw with the owner's cast, and the owner is said again by a band in the full colour: the hut's eave ring and topknot,
+  the ridge roll of the long houses, every door cloth.
+- **The hut** (bohio): a round cane wall with posts and a doorway, a conical thatch in two tiers over wide eaves.
+- **The chief's house** (`hut_big`, the caney): a rectangular cane house under a hipped thatch, a low porch on posts, a carved
+  post with a skull by the door.
+- **The palapa**: four posts, a hipped thatch, a hammock in the owner's colour and a bench.
+- **The Maya house** (na): an apsidal house of limed wattle on a low stone platform, a steep thatch with rounded ends.
+- **The long house** (the council's): a long cane hall under one thatch, two doors, a carved and painted post.
+- **The stilt house** (shores): six posts, a plank floor, cane walls, a thatch, a ladder.
+- **The shacks**: ship's planks on a tarred sill, a barrel by the door; `shack_a` under a palm-thatch gable, `shack_b` under a
+  lean-to of boards with a sailcloth patch and a stove pipe.
+- **The tent**: a sailcloth ridge tent, its mouth to the front, a pennant in the owner's colour, a chest and a cask.
+- **The adobes** (`adobe_sa`, `adobe_wh`): a flat roof behind a parapet, the roof beams' ends along the front, a door in the
+  owner's colour, a ladder, a blanket aired on the roof, an olla by the wall.
+- **The tavern**: a stone ground floor, a jettied timber storey with lit windows, a tile roof, the sign over the door, casks,
+  an outside stair and a chimney.
+- **The well**: a stone ring and windlass under a small tile roof.
+
+Height exaggeration (`ZEXP`) is 1.9 for the dwellings and 1.8 for the long house, tent and tavern, as the colonial houses
+take 1.9 to 1.95. 93 sprites (13 pieces; the well has one yaw) were rendered at both sizes and packed with `pack.py --append`
+(big atlas 2048 x 1600, small 2048 x 512). Checked on kit sheets in four owners' colours (Itza green, Miskito purple,
+Brethren grey, New Spain gold) and in the game at Tayasal, Cabo Gracias a Dios and Port-de-Paix. Next pieces: 3 the
+fortifications (walls, bastions, forts and towers still carry onion caps in the owner's colour), 4 Rome's dwellings and
+temples and the harbour and wall pieces the Rome update asked for, 5 the harbour kit, 6 English, French and Dutch house forms.

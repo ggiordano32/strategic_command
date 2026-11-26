@@ -1581,6 +1581,226 @@ piece("camp_earth", [box([0, 0, 0], [7.0, 2.4, 1.2], "earth"), box([0, 0.4, 1.2]
                      cyl([-2.6, -1.5, 0], 0.7, 1.9, "palisade", n=6), cyl([0, -1.5, 0], 0.7, 1.9, "palisade", n=6), cyl([2.6, -1.5, 0], 0.7, 1.9, "palisade", n=6)], Y4)
 piece("camp_flag", [cyl([0, 0, 0], 0.28, 11, "dark_wood", n=6), box([-3.0, 0, 6.8], [6.0, 0.16, 3.8], "primary"), box([-3.0, 0, 8.6], [6.02, 0.18, 1.2], "secondary", ol=0)], 1)
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The towns pass, piece 2 (2026-11-26, the main session's models): the native villages, the buccaneers' camp, the adobe
+# houses, the tavern and the well, in place of gold cones and boxes. Thatch is "thatch_t": straw with the owner's colour
+# as a lighter glaze than the tiles' (a thatched village still shows whose it is); cane and daub walls, door cloths in
+# the owner's colour. Footprints stay inside campaign/ctown.gd PD.
+MAT.update({"thatch_t": [1.0, 0.90, 0.66], "thatch_dk": [0.60, 0.48, 0.28], "cane": [0.82, 0.70, 0.48],
+            "daub": [0.80, 0.68, 0.52], "adobe": [0.86, 0.72, 0.50], "board": [0.62, 0.47, 0.30]})
+TINTS["thatch_t"] = 0.42
+TH = "thatch_t"
+
+
+def repiece(name, parts, yaws=None):
+    """Replaces a piece defined above (or adds one): the same name, the new parts."""
+    DEFS["pc_" + name] = parts
+    for i in range(len(PIECES)):
+        if PIECES[i][0] == name:
+            if yaws is not None:
+                PIECES[i] = (name, yaws)
+            return
+    PIECES.append((name, 8 if yaws is None else yaws))
+
+
+def stadium(hl, hw, n=5, sc=1.0):
+    """A house plan with rounded ends: half length hl along x, half width hw."""
+    cx = hl - hw
+    pts = []
+    for i in range(n + 1):
+        a = -math.pi / 2 + math.pi * i / n
+        pts.append([(cx + hw * math.cos(a)) * sc, hw * math.sin(a) * sc])
+    for i in range(n + 1):
+        a = math.pi / 2 + math.pi * i / n
+        pts.append([(-cx + hw * math.cos(a)) * sc, hw * math.sin(a) * sc])
+    return pts
+
+
+def thatch_hip(cx, cy, z, sx, sy, rise, ridge=0.5, over=0.55, along="x"):
+    """A hipped thatch roof in two tiers (the skirt and the crown), its eave shadow, a dark ridge roll."""
+    q = [box([cx, cy, z - 0.16], [sx + 2 * over - 0.1, sy + 2 * over - 0.1, 0.18], "shadow", ol=0)]
+    r = 0 if along == "x" else 90
+    a, b = (sx, sy) if along == "x" else (sy, sx)
+    q.append(roof([cx, cy, z], [a + 2 * over, b + 2 * over, rise], TH, ridge=ridge, r=r))
+    q.append(roof([cx, cy, z + rise * 0.34], [(a + 2 * over) * 0.80, (b + 2 * over) * 0.74, rise * 0.76], TH, ridge=ridge * 1.08, r=r))
+    rl = (a + 2 * over) * 0.80 * ridge * 1.08
+    if along == "x":
+        q.append(box([cx, cy, z + rise * 1.06], [rl + 0.3, 0.28, 0.16], "thatch_dk", ol=0))
+    else:
+        q.append(box([cx, cy, z + rise * 1.06], [0.28, rl + 0.3, 0.16], "thatch_dk", ol=0))
+    return q
+
+
+def door_cloth(x, wall, w=0.9, h=1.6, m="primary"):
+    """A doorway on a south wall: the dark opening, a wooden lintel, a cloth hung half across it."""
+    return [box([x, wall - 0.02, 0], [w, 0.12, h], "shadow", ol=0), box([x, wall - 0.05, h], [w + 0.34, 0.14, 0.16], "dark_wood", ol=0),
+            box([x - w * 0.22, wall - 0.07, h * 0.42], [w * 0.5, 0.06, h * 0.58], m, ol=0)]
+
+
+def hut_round():
+    """The bohio: a round cane wall, a conical thatch in two tiers over wide eaves, a topknot."""
+    r, wall, rise = 2.0, 1.85, 2.9
+    q = [cyl([0, 0, 0], r, wall, "cane", n=8)]
+    q += door_cloth(0, -r * 0.924, 0.85, 1.5)
+    q += [cyl([r * 0.93 * math.cos(math.radians(a)), r * 0.93 * math.sin(math.radians(a)), 0], 0.1, wall, "dark_wood", n=4, ol=0)
+          for a in (225, 315, 180, 0)]
+    q += [cyl([0, 0, wall - 0.14], r + 0.5, 0.16, "shadow", n=12, ol=0)]
+    q += [cyl([0, 0, wall], r + 0.62, rise * 0.46, TH, n=12, rad2=(r + 0.62) * 0.58)]
+    q += [cone([0, 0, wall + rise * 0.38], (r + 0.62) * 0.70, rise * 0.66, TH, n=12)]
+    q += [cyl([0, 0, wall + rise * 0.40], (r + 0.62) * 0.71, 0.16, "primary", n=12, ol=0)]
+    q += [cyl([0, 0, wall + rise * 1.0], 0.22, 0.40, "primary", n=6, ol=0)]
+    return q
+
+
+def hut_chief():
+    """The caney: the chief's long house, a porch on posts across its front."""
+    q = [box([0, 0.6, 0], [5.6, 4.0, 2.5], "cane"), box([0, 0.6, 0], [5.7, 4.1, 0.3], "dark_wood", ol=0)]
+    q += thatch_hip(0, 0.6, 2.5, 5.6, 4.0, 3.1, ridge=0.5)
+    q += door_cloth(0, -1.4, 1.1, 1.8)
+    q += [box([x, -1.42, 1.0], [0.6, 0.08, 0.7], "shadow", ol=0) for x in (-1.8, 1.8)]
+    q += [cyl([sx, -2.5, 0], 0.12, 1.7, "wood", n=5) for sx in (-2.3, 2.3)]
+    q += [box([0, -2.0, 1.7], [5.4, 1.1, 0.16], TH)]
+    q += [box([0, 0.6, 2.5 + 3.1 * 1.06 + 0.16], [3.0, 0.3, 0.14], "primary", ol=0)]
+    q += [cyl([-2.9, -3.0, 0], 0.2, 2.8, "wood", n=5), box([-2.9, -3.12, 1.8], [0.5, 0.14, 0.5], "primary", ol=0),
+          sph([-2.9, -3.0, 2.95], [0.3, 0.3, 0.26], "bone", n=5, ol=0)]
+    return q
+
+
+def palapa_new():
+    """An open shelter: four posts, a thatch over a hammock and a bench."""
+    q = [cyl([sx, sy, 0], 0.14, 2.1, "dark_wood", n=5) for sx in (-1.8, 1.8) for sy in (-1.4, 1.4)]
+    q += [box([0, -1.4, 1.95], [3.8, 0.14, 0.14], "dark_wood", ol=0), box([0, 1.4, 1.95], [3.8, 0.14, 0.14], "dark_wood", ol=0)]
+    q += thatch_hip(0, 0, 2.1, 3.9, 3.1, 2.1, ridge=0.42, over=0.5)
+    q += [box([0.2, 0.2, 0.75], [2.9, 0.7, 0.1], "primary", ol=0, r=[0, 0, 8]), box([-0.9, -0.9, 0], [1.3, 0.5, 0.42], "board", ol=0)]
+    return q
+
+
+def maya_house_new():
+    """The Maya na: an apsidal house of limed wattle on a low stone platform, a steep thatch with rounded ends."""
+    hl, hw, rise = 2.5, 1.75, 3.1
+    q = [poly_up(stadium(hl, hw, sc=1.14), 0, 0.34, "stone_lt"), poly_up(stadium(hl, hw), 0.34, 2.15, "whitewash")]
+    q += [box([0, -hw - 0.0, 0.34], [0.9, 0.12, 1.5], "shadow", ol=0), box([0, -hw - 0.04, 1.84], [1.24, 0.14, 0.16], "dark_wood", ol=0),
+          box([-0.2, -hw - 0.06, 1.0], [0.44, 0.06, 0.84], "primary", ol=0)]
+    q += [poly_up(stadium(hl, hw, sc=1.24), 2.0, 2.16, "shadow", ol=0)]
+    cx = hl - hw
+    q += [roof([0, 0, 2.15], [2 * cx + 0.1, 2 * (hw + 0.5), rise], TH, ridge=1.0),
+          cone([cx, 0, 2.15], hw + 0.5, rise, TH, n=12), cone([-cx, 0, 2.15], hw + 0.5, rise, TH, n=12),
+          box([0, 0, 2.15 + rise - 0.1], [2 * cx + 0.9, 0.3, 0.2], "primary", ol=0)]
+    return q
+
+
+def longhouse_new():
+    """The council house: a long cane hall under one thatch, two doors, a carved post by the main one."""
+    q = [box([0, 0.3, 0], [10.2, 4.0, 2.3], "cane")]
+    q += thatch_hip(0, 0.3, 2.3, 10.2, 4.0, 3.4, ridge=0.80, over=0.6)
+    q += [box([0, 0.3, 2.3 + 3.4 * 1.06 + 0.16], [7.0, 0.3, 0.14], "primary", ol=0)]
+    q += door_cloth(-2.4, -1.7, 1.0, 1.7) + door_cloth(2.6, -1.7, 0.9, 1.6, m="secondary")
+    q += [cyl([-3.5, -2.5, 0], 0.24, 3.4, "wood", n=5), box([-3.5, -2.64, 2.0], [0.6, 0.14, 0.6], "primary", ol=0),
+          box([-3.5, -2.64, 1.1], [0.6, 0.14, 0.3], "jade", ol=0), cone([-3.5, -2.5, 3.4], 0.3, 0.6, "accent", n=5, ol=0)]
+    q += [box([x, 0.3, 2.3 + 3.4 * 1.0], [0.14, 1.5, 0.14], "dark_wood", ol=0, r=[0, 0, a]) for x, a in ((-4.3, 0), (4.3, 0))]
+    return q
+
+
+def stilt_house_new():
+    """A shore house on posts: a plank floor, cane walls, a thatch, a ladder to the door."""
+    q = [cyl([sx, sy, 0], 0.16, 2.0, "dark_wood", n=5) for sx in (-1.9, 0, 1.9) for sy in (-1.5, 1.5)]
+    q += [box([0, 0, 1.9], [4.8, 3.9, 0.22], "board"), box([0, 0.15, 2.12], [3.9, 3.0, 1.8], "cane")]
+    q += thatch_hip(0, 0.15, 3.92, 3.9, 3.0, 2.3, ridge=0.45, over=0.5)
+    q += [box([0.3, -1.37, 2.12], [0.8, 0.12, 1.35], "shadow", ol=0), box([0.1, -1.41, 2.7], [0.4, 0.06, 0.75], "primary", ol=0),
+          box([0.3, -2.3, 0.0], [0.7, 0.12, 2.5], "dark_wood", ol=0, r=[-32, 0, 0])]
+    return q
+
+
+def shack(kind):
+    """A buccaneer's shack of ship's planks: a patched roof, a barrel by the door. kind 0: a palm thatch gable; 1: a lean-to
+    of boards with a sailcloth patch and a stove pipe."""
+    q = [box([0, 0.1, 0], [4.6, 3.6, 2.25], "wood"), box([0, 0.1, 0], [4.7, 3.7, 0.3], "dark_wood", ol=0)]
+    q += [box([x, -1.72, 0.3], [0.07, 0.06, 1.95], "dark_wood", ol=0) for x in (-1.9, -1.2, 1.15, 1.9)]
+    q += [box([-0.2, -1.72, 0], [0.95, 0.12, 1.7], "shadow", ol=0), box([1.5, -1.72, 1.0], [0.7, 0.1, 0.6], "dark_wood", ol=0)]
+    if kind == 0:
+        q += [box([0, 0.1, 2.1], [5.2, 4.3, 0.16], "shadow", ol=0), roof([0, 0.1, 2.25], [5.4, 4.5, 1.7], TH, ridge=1.0),
+              roof([0, 0.1, 2.25 + 0.6], [5.5, 3.2, 1.25], TH, ridge=1.0), box([0, 0.1, 4.0], [5.6, 0.26, 0.14], "thatch_dk", ol=0)]
+    else:
+        q += [wedge_w(0, 0.1, 2.25, 5.3, 4.4, 1.3, "board"), box([0.9, -0.5, 2.9], [1.5, 1.4, 0.08], "sail_dark", ol=0, r=[0, 13.5, 0]),
+              cyl([-1.6, 1.0, 3.2], 0.13, 1.2, "iron", n=5, ol=0)]
+    q += [cyl([-1.7, -2.15, 0], 0.4, 0.85, "wood", n=7), cyl([-1.7, -2.15, 0.55], 0.42, 0.08, "iron", n=7, ol=0),
+          box([-0.2, -1.8, 1.72], [1.3, 0.3, 0.1], "primary", ol=0)]
+    return q
+
+
+def wedge_w(cx, cy, z, sx, sy, rise, m):
+    """A lean-to roof, high along the west side."""
+    return part("wedge", [cx, cy, z], m, sz=[sx, sy, rise])
+
+
+def tent_new():
+    """A sailcloth ridge tent, its mouth to the front, a pennant on the pole."""
+    q = [roof([0, 0, 0], [3.9, 4.4, 2.5], "sail", ridge=1.0, r=90)]
+    q += [box([0, -1.97, 0], [1.3, 0.06, 1.45], "shadow", ol=0), box([-0.55, -2.0, 0], [0.5, 0.05, 1.3], "sail_dark", ol=0, r=[0, -14, 0])]
+    q += [cyl([0, -1.95, 0], 0.07, 3.2, "dark_wood", n=4, ol=0), box([0.5, -1.95, 2.72], [1.0, 0.05, 0.42], "primary", ol=0)]
+    q += [box([1.7, -1.6, 0], [0.7, 0.6, 0.55], "board"), cyl([-1.9, -1.5, 0], 0.32, 0.7, "wood", n=6)]
+    return q
+
+
+def adobe_new(W):
+    """A flat-roofed adobe: a parapet, the roof beams' ends along the front, a ladder to the roof, a blanket aired on
+    the wall."""
+    q = [box([0, 0, 0], [5.2, 4.2, 2.7], W), box([0, 0, 0], [5.3, 4.3, 0.35], "plinth", ol=0),
+         box([0, 0, 2.7], [5.36, 4.36, 0.34], W), box([0, 0, 3.0], [4.7, 3.7, 0.06], "dirt", ol=0)]
+    q += [box([x, -2.22, 2.2], [0.16, 0.34, 0.16], "dark_wood", ol=0) for x in (-2.0, -1.2, -0.4, 0.4, 1.2, 2.0)]
+    q += door("s", -1.0, -2.1, w=0.9, h=1.8, frame="dark_wood", m="primary")
+    q += [panel("s", 1.2, -2.1, 1.0, 0.7, 0.8, "shadow"), box([1.2, -2.2, 0.92], [0.9, 0.12, 0.1], "dark_wood", ol=0)]
+    q += [box([2.72, 0.5, 0], [0.1, 0.6, 3.2], "dark_wood", ol=0, r=[0, -9, 0]), box([-1.7, 1.2, 3.04], [1.3, 0.8, 0.08], "primary", ol=0)]
+    q += [sph([2.0, -2.75, 0.0], [0.55, 0.55, 0.62], W, n=6), box([2.0, -3.02, 0], [0.3, 0.1, 0.3], "shadow", ol=0)]
+    return q
+
+
+def tavern_new():
+    """The tavern: a stone ground floor, a jettied timber storey, a tile roof, the sign over the door, barrels, an outside
+    stair."""
+    q = [box([0, 0.2, 0], [8.0, 5.4, 2.8], "stone_lt"), box([0, 0.2, 0], [8.1, 5.5, 0.4], "plinth", ol=0),
+         box([0, 0.05, 2.8], [8.5, 5.9, 2.5], "whitewash"), box([0, 0.05, 2.8], [8.6, 6.0, 0.22], "dark_wood", ol=0),
+         box([0, 0.05, 5.12], [8.6, 6.0, 0.2], "dark_wood", ol=0)]
+    q += [box([x, -2.92, 2.8], [0.16, 0.08, 2.5], "dark_wood", ol=0) for x in (-4.2, -2.1, 0.0, 2.1, 4.2)]
+    q += tile_roof(0, 0.05, 5.3, 8.5, 5.9, 2.5, ridge=1.0)
+    q += door("s", -0.6, -2.5, w=1.3, h=2.1, frame="dark_wood") + window("s", -2.9, -2.5, z=0.9, w=1.0, h=1.1) + window("s", 2.3, -2.5, z=0.9, w=1.0, h=1.1)
+    q += [panel("s", x, -2.9, 3.55, 0.9, 1.1, "glass") for x in (-3.1, -1.05, 1.05, 3.1)]
+    q += [box([1.0, -3.3, 2.3], [0.1, 1.0, 0.1], "iron", ol=0), box([1.0, -3.75, 1.5], [1.1, 0.1, 0.75], "primary", ol=0)]
+    q += [cyl([3.2, -3.1, 0], 0.5, 1.0, "wood", n=7), cyl([3.2, -3.1, 0.62], 0.52, 0.09, "iron", n=7, ol=0), cyl([2.2, -3.2, 0], 0.42, 0.9, "wood", n=7)]
+    q += [box([3.6, 2.0, 5.3], [0.9, 0.9, 3.4], "stone_lt"), box([3.6, 2.0, 8.7], [1.1, 1.1, 0.2], "stone", ol=0)]
+    q += [part("wedge", [-4.75, 0.6, 0], "board", sz=[1.3, 3.6, 2.8], r=90), box([-4.75, -1.5, 2.6], [1.3, 0.9, 0.2], "board", ol=0)]
+    return q
+
+
+def well_new():
+    q = [cyl([0, 0, 0], 1.15, 0.95, "stone", n=8), cyl([0, 0, 0.95], 0.85, 0.06, "shadow", n=8, ol=0),
+         box([-1.0, 0, 0.9], [0.2, 0.2, 2.0], "dark_wood"), box([1.0, 0, 0.9], [0.2, 0.2, 2.0], "dark_wood"),
+         cyl([-1.0, 0, 2.1], 0.13, 2.0, "wood", n=5, r=[0, 90, 0], ol=0)]
+    q += [box([0, 0, 2.82], [2.7, 2.1, 0.12], "shadow", ol=0), roof([0, 0, 2.9], [2.9, 2.3, 1.1], RT, ridge=1.0)]
+    return q
+
+
+repiece("hut", hut_round())
+repiece("hut_big", hut_chief())
+repiece("palapa", palapa_new())
+repiece("maya_house", maya_house_new())
+repiece("longhouse", longhouse_new())
+repiece("stilt_house", stilt_house_new())
+repiece("shack_a", shack(0))
+repiece("shack_b", shack(1))
+repiece("tent", tent_new())
+repiece("adobe_sa", adobe_new("adobe"))
+repiece("adobe_wh", adobe_new("whitewash"))
+repiece("tavern", tavern_new())
+repiece("well", well_new())
+for _n in ("hut", "hut_big", "palapa", "maya_house", "stilt_house", "shack_a", "shack_b", "adobe_sa", "adobe_wh"):
+    ZEXP[_n] = 1.9
+for _n in ("longhouse", "tent", "tavern"):
+    ZEXP[_n] = 1.8
+P2_NAMES = ["hut", "hut_big", "palapa", "maya_house", "longhouse", "stilt_house", "shack_a", "shack_b", "tent", "adobe_sa", "adobe_wh",
+            "tavern", "well"]
+# (end of the towns pass, piece 2)
+
 for _nm, _yaws in PIECES:
     for _k in (range(_yaws) if isinstance(_yaws, int) else _yaws):
         S["p_%s__y%d" % (_nm, _k)] = {"name": "p_%s y%d" % (_nm, _k), "zex": ZEXP.get(_nm, ZEX), "frame": "auto",
