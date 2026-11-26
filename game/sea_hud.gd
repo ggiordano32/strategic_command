@@ -236,14 +236,15 @@ func build_sea(sea_sim, side: int, can_act: bool, title: String, pack: String, v
 	_layout_cards()
 
 
-## (2026-11-26) The top bar on a narrow screen: under 700 px the buttons that carry words (Withdraw, Ships, Keys, Orders) are
+## (2026-11-26) The top bar on a narrow screen: under 940 px (a phone held sideways, 844: the full-word row would run over the rose and the
+## weather chip) the buttons that carry words (Withdraw, Ships, Keys, Orders) are
 ## icon-only and smaller (their tips name them), under 520 px (a phone upright) the Key and Keys buttons leave the bar for the
 ## menu, which has both rows, so the whole row of buttons fits at 412 px with the 3D view's two chits. Called by the screen
 ## on every layout; nothing happens unless the width crossed a limit.
 var _top_tier := -1
 
 func fit_top(vp_w: float) -> void:
-	var tier := 2 if vp_w < 520.0 else (1 if vp_w < 700.0 else 0)
+	var tier := 2 if vp_w < 520.0 else (1 if vp_w < 940.0 else 0)
 	if tier == _top_tier or withdraw_sea_button == null:
 		return
 	_top_tier = tier

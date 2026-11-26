@@ -36,6 +36,8 @@ const ORDER_Y := 1.9               # the order ribbons ride this far over the wa
 const WAKE_EVERY := 0.3            # a wake point this often (seconds) ...
 const WAKE_KEEP := 28              # ... and this many kept: a wake about 8 s long, over a ship length and a half at speed
 const WAKES_EVERY := 0.05
+const BIG_FLEET := 8               # above this many ships the per-frame meshes (flags, order lines) are rebuilt every other frame
+var _frame_n := 0
 const SPLINTER_CAP := 60
 const RIG_EVERY := 0.05            # a ship's sails are rebuilt at most this often (seconds)
 
@@ -601,7 +603,10 @@ func _update_ship(s: int, dt: float) -> void:
 		SeaShip.rig(b, ty, VIS3, rigf, furled, float(rel), drv, wtl, s, lee, swing)
 		b.mesh((n["rig"] as MeshInstance3D).mesh as ArrayMesh)
 		rig_builds += 1
-	# The flags, every frame: her colour, white struck, the captor's when taken.
+	# The flags, every frame: her colour, white struck, the captor's when taken. (With more than 8 ships the flags of half the
+	# fleet are rebuilt on each frame, the other half on the next: a flutter at 30 Hz, and a dozen ships cost half as much.)
+	if sim.n_units > BIG_FLEET and ((_frame_n + s) & 1) != 0:
+		return
 	var col: Color = host._ship_col(s)
 	var ens := col
 	if st == SeaSim.S_STRUCK:
@@ -741,6 +746,7 @@ func _update_splinters(dt: float) -> void:
 
 func update(delta: float) -> void:
 	_clock += delta
+	_frame_n += 1
 	var sim = host.sim
 	if follow >= 0:
 		if follow >= sim.n_units or sim.u_state[follow] != SeaSim.S_SAIL:
@@ -767,7 +773,7 @@ class Lines:
 	var mesh: ImmediateMesh
 	var mpp := 1.0
 	var y := 0.4
-	var verts: Array = []
+	var verts := PackedVector3Array()
 	var cols: PackedColorArray = PackedColorArray()
 
 	func seg(a: Vector2, b: Vector2, c: Color, px: float) -> void:
@@ -776,13 +782,12 @@ class Lines:
 			return
 		var w := px * mpp * 0.5
 		var pr := Vector2(-d.y, d.x).normalized() * w
-		var p0 := a + pr
-		var p1 := a - pr
-		var p2 := b - pr
-		var p3 := b + pr
-		for q in [p0, p1, p2, p0, p2, p3]:
-			verts.append(Vector3((q as Vector2).x, y, (q as Vector2).y))
-			cols.append(c)
+		var v0 := Vector3(a.x + pr.x, y, a.y + pr.y)
+		var v1 := Vector3(a.x - pr.x, y, a.y - pr.y)
+		var v2 := Vector3(b.x - pr.x, y, b.y - pr.y)
+		var v3 := Vector3(b.x + pr.x, y, b.y + pr.y)
+		verts.append_array(PackedVector3Array([v0, v1, v2, v0, v2, v3]))   # (the six corners of the two triangles, one packed append)
+		cols.append_array(PackedColorArray([c, c, c, c, c, c]))
 
 	func dashed(a: Vector2, b: Vector2, c: Color, px: float, dash_px: float) -> void:
 		var d := a.distance_to(b)
@@ -808,9 +813,8 @@ class Lines:
 		for i in 6:
 			var a0 := TAU * float(i) / 6.0
 			var a1 := TAU * float(i + 1) / 6.0
-			for q in [ctr, ctr + Vector2(cos(a0), sin(a0)) * r, ctr + Vector2(cos(a1), sin(a1)) * r]:
-				verts.append(Vector3((q as Vector2).x, y, (q as Vector2).y))
-				cols.append(c)
+			verts.append_array(PackedVector3Array([Vector3(ctr.x, y, ctr.y), Vector3(ctr.x + cos(a0) * r, y, ctr.y + sin(a0) * r), Vector3(ctr.x + cos(a1) * r, y, ctr.y + sin(a1) * r)]))
+			cols.append_array(PackedColorArray([c, c, c]))
 
 	func commit() -> void:
 		mesh.clear_surfaces()
@@ -825,6 +829,8 @@ class Lines:
 
 func _draw_orders() -> void:
 	var sim = host.sim
+	if sim.n_units > BIG_FLEET and (_frame_n & 1) != 0:
+		return   # (a big fleet: the lines are rebuilt every other frame, the half-frame lag is under a metre of a ship's way)
 	var L := Lines.new()
 	L.mesh = _orders_mesh
 	L.mpp = metres_per_px()

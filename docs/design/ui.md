@@ -2322,7 +2322,7 @@ Test: `tests/sea_orders_test.gd` (2D and `-- --sea-view=3d`).
   in the order they lie across it (as since 2026-11-12), then any two ships whose courses would cross swap places (a swap of two
   crossing segments always shortens their sum, so the pass ends with no crossing pair); the same code for the ghost and the order.
   Line ahead and As they are are unchanged (the leader is the ship nearest the tap; offsets are kept).
-- **Narrow screens.** Under 700 px the top bar's word buttons (Withdraw, Ships, Keys, Orders) are icon-only (the tips name them), and
+- **Narrow screens.** Under 940 px (844 sideways: at 700 the row ran over the rose and the weather chip) the top bar's word buttons (Withdraw, Ships, Keys, Orders) are icon-only (the tips name them), and
   under 520 px the Key and Keys buttons leave the bar for the menu (it has both), so the row fits at 412 px with the 3D chits
   (before it was 612 px wide in 2D, 714 in 3D, and ran off the left edge of a phone held upright). The status sentence under the
   bar ("3 ships selected. Tap the sea to sail ...") is a word-wrapped label whose height the toast layout measures: two lines on

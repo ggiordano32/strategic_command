@@ -109,13 +109,16 @@ static func build_wakes(mesh: ImmediateMesh, ships: Array, lift: Callable) -> in
 		var speed: float = sh["speed"]
 		var acc := 0.0
 		# The ribbon: a cross-section at every point, the width and the alpha by age.
-		var left: Array = []
-		var right: Array = []
-		var lifts: Array = []   # the swell's height at each cross-section (one sample a point, not a vertex)
-		var us: Array = []
-		var als: Array = []
+		var left := PackedVector2Array()
+		var right := PackedVector2Array()
+		var lifts := PackedFloat32Array()   # the swell's height at each cross-section (one sample a point, not a vertex)
+		var us := PackedFloat32Array()
+		var als := PackedFloat32Array()
+		var fn := float(n - 1)
+		var u_k := 1.0 / (beam * 3.0)
+		var a_k := 0.55 * clampf(0.35 + speed, 0.0, 1.0)
 		for i in n:
-			var f := float(i) / float(n - 1)
+			var f := float(i) / fn
 			var a: Vector2 = pts[maxi(i - 1, 0)]
 			var b: Vector2 = pts[mini(i + 1, n - 1)]
 			var tang := (b - a)
@@ -129,25 +132,49 @@ static func build_wakes(mesh: ImmediateMesh, ships: Array, lift: Callable) -> in
 			lifts.append(float(lift.call(pts[i])))
 			left.append(pts[i] + nrm * wd)
 			right.append(pts[i] - nrm * wd)
-			us.append(acc / (beam * 3.0))
-			als.append(0.55 * pow(f, 0.9) * clampf(0.35 + speed, 0.0, 1.0))
+			us.append(acc * u_k)
+			als.append(a_k * pow(f, 0.9))
 		for i in n - 1:
 			if (pts[i + 1] - pts[i]).length() < 0.3:
 				continue
 			if not started:
 				mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 				started = true
-			var quad := [[left[i], us[i], 0.0, als[i], lifts[i]], [right[i], us[i], 1.0, als[i], lifts[i]], [right[i + 1], us[i + 1], 1.0, als[i + 1], lifts[i + 1]],
-				[left[i], us[i], 0.0, als[i], lifts[i]], [right[i + 1], us[i + 1], 1.0, als[i + 1], lifts[i + 1]], [left[i + 1], us[i + 1], 0.0, als[i + 1], lifts[i + 1]]]
-			for q in quad:
-				mesh.surface_set_color(Color(1, 1, 1, float(q[3])))
-				mesh.surface_set_uv(Vector2(float(q[1]), float(q[2])))
-				mesh.surface_add_vertex(Vector3((q[0] as Vector2).x, WAKE_Y + float(q[4]), (q[0] as Vector2).y))
+			var j := i + 1
+			var ua := us[i]
+			var ub := us[j]
+			var ca := Color(1, 1, 1, als[i])
+			var cb := Color(1, 1, 1, als[j])
+			var ya := WAKE_Y + lifts[i]
+			var yb := WAKE_Y + lifts[j]
+			var la := left[i]
+			var ra := right[i]
+			var lb := left[j]
+			var rb := right[j]
+			# (two triangles: la ra rb, la rb lb; the colour, uv and vertex written in line, no per-vertex arrays)
+			mesh.surface_set_color(ca)
+			mesh.surface_set_uv(Vector2(ua, 0.0))
+			mesh.surface_add_vertex(Vector3(la.x, ya, la.y))
+			mesh.surface_set_color(ca)
+			mesh.surface_set_uv(Vector2(ua, 1.0))
+			mesh.surface_add_vertex(Vector3(ra.x, ya, ra.y))
+			mesh.surface_set_color(cb)
+			mesh.surface_set_uv(Vector2(ub, 1.0))
+			mesh.surface_add_vertex(Vector3(rb.x, yb, rb.y))
+			mesh.surface_set_color(ca)
+			mesh.surface_set_uv(Vector2(ua, 0.0))
+			mesh.surface_add_vertex(Vector3(la.x, ya, la.y))
+			mesh.surface_set_color(cb)
+			mesh.surface_set_uv(Vector2(ub, 1.0))
+			mesh.surface_add_vertex(Vector3(rb.x, yb, rb.y))
+			mesh.surface_set_color(cb)
+			mesh.surface_set_uv(Vector2(ub, 0.0))
+			mesh.surface_add_vertex(Vector3(lb.x, yb, lb.y))
 			count += 1
 		# The bow wave.
 		if speed > 0.08:
 			var head := pts[n - 1]
-			var bow_lift := float(lifts[n - 1])
+			var bow_lift: float = lifts[n - 1]
 			var fw := Vector2(cos(float(sh["heading"])), sin(float(sh["heading"])))
 			var sd := Vector2(-fw.y, fw.x)
 			for sg in [-1.0, 1.0]:

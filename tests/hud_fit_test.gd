@@ -1270,8 +1270,8 @@ func _sea_fit() -> void:
 		if left.end.x > first_top.position.x + 0.5:
 			bad.append("the rose and the weather chip (%s) reach the buttons (%s)" % [str(left), str(first_top)])
 		_check(bad.is_empty(), "%s: the top bar's controls are inside the viewport, clear of each other, touch sized (%s)" % [tag, ", ".join(bad)])
-		_check(h.withdraw_sea_button.visible and h.book_button.text == "Ships" and h.controls_button.visible and h.menu_button.visible and h.pause_button.visible
-			and h.speed_button.visible and not h.orders_button.visible, "%s: Withdraw, Ships, Keys, Pause, the speed button and the menu are on the bar" % tag)
+		_check(h.withdraw_sea_button.visible and h.book_button.text == ("Ships" if sz[0] >= 940 else "") and h.controls_button.visible and h.menu_button.visible and h.pause_button.visible
+			and h.speed_button.visible and h.orders_button.visible, "%s: Withdraw, Ships, Keys, Orders, Pause, the speed button and the menu are on the bar" % tag)
 		var cards: Rect2 = h.cards_bar.get_global_rect()
 		var chips: Rect2 = h.chips_box.get_global_rect()
 		var info: Rect2 = sb._info.get_global_rect()
