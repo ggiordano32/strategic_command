@@ -52,6 +52,10 @@ var u_enemy := -1
 
 
 func _initialize() -> void:
+	if DisplayServer.get_name() == "headless":   # (the one way every window-only test says so: tools/run_tests.sh counts it as skipped)
+		print("SKIP: needs a window")
+		quit(0)
+		return
 	Input.use_accumulated_input = false
 	# Unfocused windows can stall on vsync (Wayland); the test needs real
 	# frame timing for double taps.

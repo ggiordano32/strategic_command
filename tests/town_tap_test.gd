@@ -11,6 +11,10 @@ var cs
 var frame := 0
 
 func _initialize() -> void:
+	if DisplayServer.get_name() == "headless":   # (the one way every window-only test says so: tools/run_tests.sh counts it as skipped)
+		print("SKIP: needs a window")
+		quit(0)
+		return
 	MapView.load_view_pref()
 	MapView.set_style("table", false)
 	PackView.use_pack("west")

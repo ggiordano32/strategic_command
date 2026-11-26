@@ -36,6 +36,10 @@ func _check(c: bool, what: String) -> void:
 
 
 func _initialize() -> void:
+	if DisplayServer.get_name() == "headless":   # (the one way every window-only test says so: tools/run_tests.sh counts it as skipped)
+		print("SKIP: needs a window")
+		quit(0)
+		return
 	load("res://game/figures3d.gd").force_off = true   # (checks the painted cards: the figures are the default since 2026-11-22)
 	BoardView.force = "3d"
 	_run.call_deferred()

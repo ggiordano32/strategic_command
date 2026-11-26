@@ -26,6 +26,10 @@ var px := 20.0
 
 
 func _process(_d: float) -> bool:
+	if DisplayServer.get_name() == "headless":   # (the one way every window-only test says so: tools/run_tests.sh counts it as skipped)
+		print("SKIP: needs a window")
+		quit(0)
+		return true
 	frame += 1
 	if frame >= 8 and not started:
 		started = true

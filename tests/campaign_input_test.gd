@@ -111,6 +111,10 @@ var _poll := 0
 
 
 func _initialize() -> void:
+	if DisplayServer.get_name() == "headless":   # (the one way every window-only test says so: tools/run_tests.sh counts it as skipped)
+		print("SKIP: needs a window")
+		quit(0)
+		return
 	OS.add_logger(_errs)
 	Panels.dip_open_all = true   # (the Diplomacy blocks open at once; the diplomacy-screen step switches it off to test the taps)
 	Input.use_accumulated_input = false
@@ -431,6 +435,14 @@ func _s_end_turn2() -> void:
 
 
 func _s_summary() -> void:
+	# The resolution runs two frames after the End turn tap, under a "Resolving the turn" dialog (campaign_screen.gd _resolve_soon),
+	# longer when the last resolve was slow (the loading panel): wait for it instead of assuming it is done.
+	var guard := 0
+	while int(cs.st["turn"]) != 1 and guard < 600:
+		await process_frame
+		guard += 1
+	await process_frame
+	await process_frame
 	_check(int(cs.st["turn"]) == 1, "both submitted: the turn resolved")
 	_check(cs.dialog.visible, "summary dialog for Rome")
 	_tap_button("dlg_Continue", "summary continue")

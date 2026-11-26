@@ -930,6 +930,9 @@ func _look_at_house(h: Vector3) -> Vector3:
 ## (the pool's full) brightens, the houses 40-75 m and the ones beyond 80 m from every flash do not (below 1 % of the near ones'
 ## change; the town is too small for 300 m with eight spread flashes: a single flash alone showed no leak at 300 m even before), and lightning still lifts every house.
 func _check_flash_reach() -> void:
+	if DisplayServer.get_name() == "headless":   # (it reads rendered pixels: the header's "the same checks but the probe")
+		print("SKIP: flash reach needs a window (reads rendered pixels)")
+		return
 	await _open("west_town")
 	var v3 = battle.view3d
 	var ov = battle.overlay

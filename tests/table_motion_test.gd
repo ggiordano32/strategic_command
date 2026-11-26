@@ -32,6 +32,10 @@ func _frames(n: int) -> void:
 
 
 func _initialize() -> void:
+	if DisplayServer.get_name() == "headless":   # (the one way every window-only test says so: tools/run_tests.sh counts it as skipped)
+		print("SKIP: needs a window")
+		quit(0)
+		return
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
 			_shots = a.get_slice("=", 1)
@@ -99,6 +103,9 @@ func _die_checks() -> void:
 
 
 func _dive_checks() -> void:
+	# The dive reads the saved setting ([video] battle_dive): a machine whose player turned it off made every check below fail
+	# (an environment fault in the test, found 2026-11-25); the checks run with it on and _restore_settings puts the file back.
+	TableMotion.save_pref(true)
 	TableMotion.force = true
 	var b := Battle.new()
 	b.scenario_id = "skirmish"

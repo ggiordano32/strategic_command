@@ -292,8 +292,11 @@ func _run() -> void:
 	sb.sim.tick = t0
 	sb.marks.flood[s0] = 200
 	sb._show_plate(s0, 30.0)
-	await _f(2)
+	# (checked at once: _show_plate fills the plate in the call. The injected flood lives only until the marks' next update from the
+	# sim, which a window's frame clock runs within two frames and a headless run mostly does not: after the wait the plate closed
+	# because the ship had no mark any more, a race of the test, not of the plate. 2026-11-25)
 	_check(sb._plate.visible and sb._plate.find_child("sea_plate_line_0", true, false) != null, "the plate shows a ship's mark sentence")
+	await _f(2)
 	sb._close_plate()
 	_check(not sb._plate.visible, "... and closes")
 	var f2 = h._faces[s0]

@@ -37,6 +37,10 @@ func _check(c: bool, what: String) -> void:
 
 
 func _initialize() -> void:
+	if DisplayServer.get_name() == "headless":   # (the one way every window-only test says so: tools/run_tests.sh counts it as skipped)
+		print("SKIP: needs a window")
+		quit(0)
+		return
 	UiScale.load_settings()
 	ConfirmOrders.force = "off"
 	BoardView.force = "3d"

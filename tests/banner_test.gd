@@ -31,6 +31,10 @@ var shown := 0
 
 
 func _initialize() -> void:
+	if DisplayServer.get_name() == "headless":   # (the one way every window-only test says so: tools/run_tests.sh counts it as skipped)
+		print("SKIP: needs a window")
+		quit(0)
+		return
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--pack="):
 			pack = a.get_slice("=", 1)

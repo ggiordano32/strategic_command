@@ -452,6 +452,8 @@ The determinism goldens (four flat digests, every `--only=` pin) are in `tests/d
 
 ## How to run things
 
+The whole Godot test suite in one command (2026-11-25): `tools/run_tests.sh` runs every `tests/*_test.gd` but `determinism_test` (the release's 30-50 minutes) headless, three at a time, each under a timeout, one line a test (`PASS`, `SKIP`, `FAIL`, `TIMEOUT`, `XFAIL`, `XPASS`) and a last line `RESULT: PASS|FAIL (n of m)`. A test that needs a window prints `SKIP: needs a window` and exits 0 when run headless (one way everywhere: `DisplayServer.get_name() == "headless"`); `tools/run_tests.sh --window` also runs those in a window with the flags their headers name (under `xvfb-run -a -s "-screen 0 1280x720x24"` when there is no `DISPLAY`, software rendering). `--only=a,b`, `-j N`; logs in `~/.cache/sc_test_runs`. A failure written down with its reason in `tests/known_failures.txt` (a real fault in the game, or an unfinished test rewrite) prints `XFAIL` and does not fail the run; when it passes it prints `XPASS`: delete its line. A passing test with `SCRIPT ERROR` lines in its log is marked `(n script errors in the log)`. The webcheck's audio check judges the clip's position only when it moved by 0.5 s (software audio reports a block at most: noted as inconclusive, `-audio-strict-position` fails it) and its default timeout is 35 minutes.
+
 ```sh
 # Release and machines (docs/SETUP.md): tools/release_chain.sh <commit> <tag> [--dry-run | --rollback], tools/release_gate.py <summary>, tools/check_env.sh, tools/check_scripts.sh [files]
 # Campaign tests

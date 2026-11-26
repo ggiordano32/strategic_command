@@ -139,7 +139,7 @@ func main() {
 	chrome := flag.String("chrome", "/usr/bin/chromium", "Chromium binary")
 	shots := flag.String("shots", "", "directory for phone-size screenshots (optional)")
 	invite := flag.String("invite", "", "invite key if the server needs one")
-	timeout := flag.Duration("timeout", 8*time.Minute, "overall timeout")
+	timeout := flag.Duration("timeout", 35*time.Minute, "overall timeout (the full run takes about 25 minutes; the single-topic flags finish much sooner)")
 	flag.BoolVar(&verbose, "v", false, "print every console line")
 	live := flag.Bool("live", false, "check a live co-op battle instead of the turn flow")
 	figuresOnly := flag.Bool("figures", false, "only check that ?soldiers=model draws the 3D figures (game/figures3d.gd)")
@@ -152,6 +152,7 @@ func main() {
 	audioOnly := flag.Bool("audio", false, "only check that sound plays after the first input")
 	audioAutoplay := flag.Bool("audio-autoplay", false, "also run the sound check with --autoplay-policy=no-user-gesture-required")
 	audioLoop := flag.Bool("audio-loop", false, "only check that the ambient bed loops without a gap (plays bed_map for 54 s)")
+	flag.BoolVar(&audioStrictPosition, "audio-strict-position", false, "count an unmoving clip position as a failure (a real device or a browser with a sound card; headless software audio reports at most a block)")
 	audioQuery := flag.String("audio-query", "", "extra URL query for the sound check (diagnosis, e.g. '&audio-exp=master')")
 	flag.Parse()
 

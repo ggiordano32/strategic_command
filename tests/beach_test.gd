@@ -112,7 +112,7 @@ func _landing(st: Dictionary) -> void:
 	var rt := CFleet.reach(st, fl, 0)
 	ov.set_sea_reach(rt)
 	_check(not ov.set_landing(st, f, fl, {}) or ov.landing_cells.is_empty(), "an empty fleet lights nothing")
-	(fl["carry"] as Array).append({"id": 99999, "f": f})
+	(fl["carry"] as Array).append({"id": 99999, "f": f, "units": [{"t": "musketeers"}]})  # (carried_units counts the army's "units")
 	var changed := ov.set_landing(st, f, fl, {})
 	var want := PackedInt32Array()
 	for c in CGrid.count():

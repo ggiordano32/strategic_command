@@ -34,6 +34,10 @@ func _frames(n: int) -> void:
 
 
 func _initialize() -> void:
+	if DisplayServer.get_name() == "headless":   # (the one way every window-only test says so: tools/run_tests.sh counts it as skipped)
+		print("SKIP: needs a window")
+		quit(0)
+		return
 	# The flat soldier layers are what this test draws (the 3D view hides them): the oblique developer aid, until stage C
 	# converts or deletes the test (--battle-view=top|oblique still picks the other flat view).
 	var picked := false
