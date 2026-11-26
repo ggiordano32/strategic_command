@@ -800,7 +800,7 @@ func _start() -> void:
 	var lp := LoadingPanel.open(get_tree().root, "Preparing the campaign", 5)
 	await lp.step("Creating the campaign")
 	var st := build_state(nm, sd)
-	var slot := Saves.slot_for(nm, sd)
+	var slot := Saves.free_slot(Saves.slot_for(nm, sd))
 	var data := {"state": st, "session": {"subs": [], "plans": {}, "seen": {}}}
 	Saves.save(slot, data)
 	start.emit(data, slot, lp)
@@ -846,7 +846,7 @@ func _start_story(coop: bool = false) -> void:
 		if settings.has(k):
 			stt[k] = settings[k]
 	var st := CStory.new_story(nm, sd, stt, "brethren", coop)
-	var slot := Saves.slot_for(nm, sd)
+	var slot := Saves.free_slot(Saves.slot_for(nm, sd))
 	var data := {"state": st, "session": {"subs": [], "plans": {}, "seen": {}}}
 	Saves.save(slot, data)
 	start.emit(data, slot, lp)

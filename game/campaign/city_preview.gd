@@ -23,6 +23,15 @@ const DITCH := Color(0.30, 0.24, 0.17)
 
 
 static var _cache := {}
+const CACHE_MAX := 8   # the last 8 previews are kept (each holds a texture of about 0.7 MB)
+
+
+## Store `out` under `key`, dropping the oldest entries beyond CACHE_MAX (a Dictionary keeps insertion order).
+static func _keep(key: String, out: Dictionary) -> void:
+	_cache.erase(key)
+	_cache[key] = out
+	while _cache.size() > CACHE_MAX:
+		_cache.erase(_cache.keys()[0])
 
 var data: Dictionary = {}   # {"tex", "crop": Rect2 (m), "lay", "pal"}
 
@@ -52,7 +61,7 @@ static func make(terr: Dictionary) -> Dictionary:
 	var img := _ground(t, f, pal, x0, y0, x1, y1)
 	var out := {"tex": ImageTexture.create_from_image(img), "crop": crop, "lay": lay, "pal": pal,
 		"houses": (lay["buildings"] as Array).size()}
-	_cache[key] = out
+	_keep(key, out)
 	return out
 
 
@@ -80,7 +89,7 @@ static func make_crossing(terr: Dictionary, river: Dictionary, w_m: int = 560, h
 	var img := _ground(t, f, pal, 0, y0, w_m, y1)
 	var out := {"tex": ImageTexture.create_from_image(img), "crop": crop, "river": rl, "pal": pal,
 		"field": Vector2i(w_m, h_m)}
-	_cache[key] = out
+	_keep(key, out)
 	return out
 
 

@@ -64,6 +64,8 @@ var orders  # OrderPreview: predicted order state including not-yet-applied orde
 # each refreshed once a sim second (they read the sim, change nothing).
 var _chip := {}        # unit -> [sim second, cover rating 0-2, threat bearing (sim angle), troop kind]
 var _hit := {}         # source unit * 4096 + enemy -> [sim second, 1 hittable / 0 blocked]
+var _range_cache := {}   # (unit, sector) -> [signature, ring points] (_draw_range); cleared when it passes RANGE_CACHE_MAX
+const RANGE_CACHE_MAX := 96
 var _ring := {}        # unit -> [sim second, cx, cy, PackedInt32Array radii per ring step (house cut)]
 var _fsv := {}         # unit * 4096 + target -> [sim second, Vector3i]: the order preview's fire spot when the sim keeps none
 var _dpr := 1.0        # window px per CSS px (UiScale), read once a second
@@ -2563,8 +2565,42 @@ func _draw_range(u: int, a0: float, a1: float, col: Color, w: float) -> Array:
 	var c := to_px(cx, cy)
 	var full := a1 - a0 >= TAU - 0.001
 	var steps := RANGE_STEPS if full else maxi(int(RANGE_STEPS * (a1 - a0) / TAU) + 2, 4)
-	var pts := PackedVector2Array()
 	var lob: bool = sim.lobber(u)
+	# The ring's points are costly (73 rays, each with ground height reads): kept per unit and sector, and rebuilt when an
+	# input changes: the unit's place, height or range, the sector, the scale, or the sim second (the ground, houses and
+	# walls the rays read can change: the same cadence as the house cut below).
+	var sec: int = sim.tick / BattleSim.TICKS_PER_SECOND
+	var ck := Vector3i(u, int(a0 * 1000.0), int(a1 * 1000.0))
+	var sig := [sec, cx, cy, int(sim.u_h[u]), rng, ty, lob, px_per_m, steps]
+	var pts: PackedVector2Array
+	var ce = _range_cache.get(ck, null)
+	if ce != null and ce[0] == sig:
+		pts = ce[1]
+	else:
+		pts = _range_pts(u, a0, a1, steps, full, lob, rng, cx, cy, ty, c)
+		if _range_cache.size() >= RANGE_CACHE_MAX:
+			_range_cache.clear()
+		_range_cache[ck] = [sig, pts]
+	if full and not _up_on:
+		# The range ring is a brass rule (a grey one when the ammunition is gone): `col`'s alpha says how strong.
+		var strong := clampf(col.a / 0.45, 0.0, 1.0)
+		BrassRule.band(self, pts, px_per_m, zoom, sim.u_ammo[u] > 0, lerpf(0.55, 1.0, strong))
+		var al := lerpf(0.55, 1.0, strong)
+		BrassRule.ticks(self, pts, c, px_per_m, zoom, Callable(self, "_rule_label"), al, false)
+		# (A ring's numbers would be lengths along the circle: one label with its range, at the top, instead.)
+		if pts.size() > 54:
+			var top := pts[54]
+			_rule_label(top + Vector2(0.0, BrassRule.width_px(px_per_m, zoom) * 1.6), "%d m" % int(round(float(rng) / M)),
+				maxf(5.0, 11.0 / zoom), Color(BrassRule.BRASS_HI if sim.u_ammo[u] > 0 else Color(0.9, 0.92, 0.95), 0.95 * al))
+	else:
+		_dp(pts, col, w)
+	return [pts[0], pts[pts.size() - 1]]
+
+
+## The points of unit u's range ring from a0 to a1 in steps (see _draw_range).
+func _range_pts(u: int, a0: float, a1: float, steps: int, full: bool, lob: bool, rng: int, cx: int, cy: int, ty: int,
+		c: Vector2) -> PackedVector2Array:
+	var pts := PackedVector2Array()
 	var hcut := _house_cut(u, rng) if full and not lob else PackedInt32Array()
 	for k in steps + 1:
 		var ang := a0 + (a1 - a0) * k / steps
@@ -2584,20 +2620,7 @@ func _draw_range(u: int, a0: float, a1: float, col: Color, w: float) -> Array:
 		elif full and hcut.size() > k:
 			r = mini(r, hcut[k])  # (a flat weapon's ring pulled in to the house, wall or tower in the way: 2026-11-06)
 		pts.append(c + dir * (r * px_per_m / M))
-	if full and not _up_on:
-		# The range ring is a brass rule (a grey one when the ammunition is gone): `col`'s alpha says how strong.
-		var strong := clampf(col.a / 0.45, 0.0, 1.0)
-		BrassRule.band(self, pts, px_per_m, zoom, sim.u_ammo[u] > 0, lerpf(0.55, 1.0, strong))
-		var al := lerpf(0.55, 1.0, strong)
-		BrassRule.ticks(self, pts, c, px_per_m, zoom, Callable(self, "_rule_label"), al, false)
-		# (A ring's numbers would be lengths along the circle: one label with its range, at the top, instead.)
-		if pts.size() > 54:
-			var top := pts[54]
-			_rule_label(top + Vector2(0.0, BrassRule.width_px(px_per_m, zoom) * 1.6), "%d m" % int(round(float(rng) / M)),
-				maxf(5.0, 11.0 / zoom), Color(BrassRule.BRASS_HI if sim.u_ammo[u] > 0 else Color(0.9, 0.92, 0.95), 0.95 * al))
-	else:
-		_dp(pts, col, w)
-	return [pts[0], pts[pts.size() - 1]]
+	return pts
 
 
 ## A flat missile weapon's range ring cut where houses block (2026-11-06): per ring step (RANGE_STEPS + 1 rays from the

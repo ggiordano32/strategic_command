@@ -806,6 +806,8 @@ func _ld_finish() -> void:
 ## gives unit U an attack order on unit T; --refill=U puts battery U into
 ## its refill mode (80 ticks run).
 func _apply_debug_args() -> void:
+	if coop != null:
+		return   # (these flags write sim state: never in a live co-op battle)
 	if "--ai-both" in OS.get_cmdline_user_args():
 		sim.ai_sides[0] = 1  # screenshots: the AI fights for both sides
 	for a in OS.get_cmdline_user_args():
@@ -1531,12 +1533,11 @@ func _after_tick(ms: float) -> void:
 		_sim_ms.remove_at(0)
 	if bench_mode:
 		_bench_ticks.append(ms)
-	if sim.tick % 10 == 0:
+	if sim.tick % 10 == 0 and sim.tick in HASH_CHECKPOINTS:   # (the whole state is hashed at the checkpoints only; the readout hashes while it is open; co-op's hashes are Lockstep's own)
 		_hash_text = "%08x" % sim.state_hash()
-		if sim.tick in HASH_CHECKPOINTS:
-			_checkpoint_hashes[str(sim.tick)] = _hash_text
-			_t("hash_checkpoint", {"scenario": scenario_id, "seed": seed_value,
-				"tick": sim.tick, "hash": _hash_text, "player_orders": _player_orders})
+		_checkpoint_hashes[str(sim.tick)] = _hash_text
+		_t("hash_checkpoint", {"scenario": scenario_id, "seed": seed_value,
+			"tick": sim.tick, "hash": _hash_text, "player_orders": _player_orders})
 	if sim.tick % 5 == 0 or hud.kill_button.visible:
 		_refresh_kill_button()
 	var lost := false
@@ -1576,6 +1577,8 @@ func _after_tick(ms: float) -> void:
 
 
 func _update_stats_label() -> void:
+	if hud.stats_expanded:
+		_hash_text = "%08x" % sim.state_hash()
 	var avg := 0.0
 	var worst := 0.0
 	for v in _sim_ms:
@@ -1779,8 +1782,8 @@ func _on_page_hiding() -> void:
 		_send_perf_sample()
 	_t("scenario_snapshot", {"scenario": scenario_id, "seed": seed_value, "tick": sim.tick,
 		"winner": sim.winner, "alive0": sim.alive_count(0), "alive1": sim.alive_count(1),
-		"wall_s": (Time.get_ticks_msec() - _start_msec) / 1000.0, "hash": _hash_text,
-		"hash_tick": sim.tick - sim.tick % 10, "player_orders": _player_orders})
+		"wall_s": (Time.get_ticks_msec() - _start_msec) / 1000.0, "hash": "%08x" % sim.state_hash(),
+		"hash_tick": sim.tick, "player_orders": _player_orders})
 
 
 ## Auto 3D resolution (game/render_scale.gd): the scale in force goes on the window's 3D at once; Auto also starts the governor.

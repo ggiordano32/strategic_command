@@ -14,6 +14,18 @@ const CData := preload("res://campaign/cdata.gd")
 const DIR := "user://campaigns/"
 const EXPORT_PREFIX := "SCC1:"
 const TESTS_SUBDIR := "tests/"
+## A save is written as slot.json.tmp, then renamed over slot.json with the previous one kept as slot.json.bak.
+## Reading tries a complete slot.json.tmp (newest: the write got that far), then slot.json, then slot.json.bak.
+const SUFFIXES := [".tmp", "", ".bak"]
+const FAIL_TEXT := "Could not save: the browser's storage is full or blocked."
+## Largest unpacked size an import accepts (the size in the pasted text is not trusted).
+const MAX_IMPORT_BYTES := 64 * 1024 * 1024
+## True when the latest save failed (the screens that open a campaign show FAIL_TEXT).
+static var failed := false
+## A plain sentence for the next campaign screen to show once (a save was kept apart from another), then cleared.
+static var notice := ""
+static var _list_sig := ""
+static var _list_cache: Array = []
 
 ## Sub-folder of DIR that saves go to ("" = the player's own list, which the
 ## Continue screen reads; Saves.list() never looks into sub-folders). Set to
@@ -50,14 +62,17 @@ static func dir() -> String:
 	return DIR + subdir
 
 
-## Existing file for a slot: the current folder's, else the top folder's.
-static func _path(slot: String) -> String:
-	var p := dir() + slot + ".json"
-	if subdir != "" and not FileAccess.file_exists(p):
-		var top := DIR + slot + ".json"
-		if FileAccess.file_exists(top):
-			return top
-	return p
+## Folder holding a slot's files: the current folder's when it has any of them, else the top folder's.
+static func _base(slot: String) -> String:
+	var d := dir()
+	if subdir != "":
+		for suf in SUFFIXES:
+			if FileAccess.file_exists(d + slot + ".json" + suf):
+				return d
+		for suf in SUFFIXES:
+			if FileAccess.file_exists(DIR + slot + ".json" + suf):
+				return DIR
+	return d
 
 
 static func slot_for(name: String, p_seed: int) -> String:
@@ -83,32 +98,64 @@ static func save(slot: String, data: Dictionary) -> bool:
 		"pack": str(st.get("pack", "rome")),
 		"saved_at": int(Time.get_unix_time_from_system()), "phase": str(st["phase"])}
 	CData.use_pack(keep)
-	var f := FileAccess.open(dir() + slot + ".json", FileAccess.WRITE)
+	failed = not _write(dir() + slot + ".json", JSON.stringify(data, "", true))
+	_list_sig = ""
+	return not failed
+
+
+## Temporary file first, then the previous save to .bak and the temporary file over the save.
+## Whatever step is cut short, one of slot.json, a complete slot.json.tmp or slot.json.bak holds a whole save.
+static func _write(path: String, text: String) -> bool:
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return false
-	f.store_string(JSON.stringify(data, "", true))
+	f.store_string(text)
+	var err := f.get_error()
 	f.close()
-	return true
+	if err != OK or FileAccess.get_file_as_string(tmp).length() != text.length():
+		DirAccess.remove_absolute(tmp)
+		return false
+	if FileAccess.file_exists(path):
+		if not _parses(path):   # (a damaged save must not replace a good .bak)
+			DirAccess.remove_absolute(path)
+		else:
+			DirAccess.copy_absolute(path, path + ".bak")
+	if _cut_at == 1:
+		return false
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+	if _cut_at == 2:
+		return false
+	return DirAccess.rename_absolute(tmp, path) == OK
+
+
+## Test hook: stop a write after the temporary file (1) or after the old save is gone (2), as a closed tab would.
+static var _cut_at := 0
+
+
+static func _parses(path: String) -> bool:
+	return not parse(FileAccess.get_file_as_string(path)).is_empty()
 
 
 static func load_slot(slot: String) -> Dictionary:
-	var f := FileAccess.open(_path(slot), FileAccess.READ)
-	if f == null:
-		return {}
-	var text := f.get_as_text()
-	f.close()
-	return parse(text)
+	var base := _base(slot)
+	for suf in SUFFIXES:
+		var p: String = base + slot + ".json" + suf
+		if not FileAccess.file_exists(p):
+			continue
+		var data := parse(FileAccess.get_file_as_string(p))
+		if not data.is_empty():
+			return data
+	return {}
 
 
 static func parse(text: String) -> Dictionary:
-	var v = JSON.parse_string(text)
-	if not (v is Dictionary) or not (v as Dictionary).has("state"):
+	var v = _json(text)
+	if _why(v) != "":
 		return {}
 	var data: Dictionary = CState.normalise(v)
 	var st: Dictionary = data["state"]
-	if str(st.get("format", "")) != CState.FORMAT or int(st.get("version", 0)) > CState.VERSION \
-			or int(st.get("version", 0)) < CState.MIN_VERSION:
-		return {}
 	var keep := CData.pack   # (migrate makes the save's pack the active one; listing saves must not leave the title on another setting)
 	CState.migrate(st)  # older local saves get the new fields
 	CData.use_pack(keep)
@@ -117,29 +164,112 @@ static func parse(text: String) -> Dictionary:
 	return data
 
 
+## Why save text cannot be opened, in words for the player ("" when it can).
+static func problem(text: String) -> String:
+	return _why(_json(text))
+
+
+## Parsed JSON, or null (a JSON object's parse() reports a bad text quietly, parse_string() logs an engine error).
+static func _json(text: String):
+	var j := JSON.new()
+	return j.data if j.parse(text) == OK else null
+
+
+static func _why(v) -> String:
+	if not (v is Dictionary) or not ((v as Dictionary).get("state", null) is Dictionary):
+		return "damaged: the file is cut short or not a campaign"
+	var st: Dictionary = v["state"]
+	if str(st.get("format", "")) != CState.FORMAT:
+		return "not a campaign save of this game"
+	if int(st.get("version", 0)) > CState.VERSION:
+		return "made by a newer version of the game: reload the page to update"
+	if int(st.get("version", 0)) < CState.MIN_VERSION:
+		return "too old for this version of the game"
+	if not CData.has_pack(str(st.get("pack", "rome"))):
+		return "made for a setting this version of the game does not have (%s)" % str(st.get("pack", "rome"))
+	return ""
+
+
+## True when a slot has a file (a save, a temporary file or a backup) in its folder.
+static func slot_exists(slot: String) -> bool:
+	var base := _base(slot)
+	for suf in SUFFIXES:
+		if FileAccess.file_exists(base + slot + ".json" + suf):
+			return true
+	return false
+
+
+## A slot no saved campaign uses: `slot` itself, else slot_2, slot_3 ... (a new campaign or an import with the same name and
+## seed must not replace a saved one). Sets `notice` when it had to change the name.
+static func free_slot(slot: String) -> String:
+	if not slot_exists(slot):
+		return slot
+	var k := 2
+	while slot_exists("%s_%d" % [slot, k]):
+		k += 1
+	var out := "%s_%d" % [slot, k]
+	notice = "A saved campaign already had this name and seed, so this one is saved beside it as \"%s\"." % out
+	return out
+
+
 ## Saved campaigns, newest first: [{slot, name, turn, date, factions, saved_at, story (1 for a story campaign)}].
+## The result is kept until a file of the folder changes (a name or a modified time), so the menu does not parse every save on each visit.
 static func list() -> Array:
-	var out: Array = []
 	var d := DirAccess.open(dir())
 	if d == null:
-		return out
+		return []
+	var slots: Array = []
+	var sig := dir()
 	for fn in d.get_files():
-		if not fn.ends_with(".json"):
+		var sl := ""
+		for suf in SUFFIXES:
+			if fn.ends_with(".json" + suf):
+				sl = fn.trim_suffix(".json" + suf)
+		if sl == "":
 			continue
-		var data := load_slot(fn.trim_suffix(".json"))
-		if data.is_empty() or not data.has("meta"):
+		sig += "|" + fn + ":" + str(FileAccess.get_modified_time(dir() + fn))
+		if not slots.has(sl):
+			slots.append(sl)
+	if sig == _list_sig:
+		return _list_cache.duplicate(true)
+	var out: Array = []
+	for sl in slots:
+		var data := load_slot(sl)
+		if data.is_empty():
+			out.append(_unreadable(sl))
+			continue
+		if not data.has("meta"):
 			continue
 		var m: Dictionary = data["meta"]
-		m["slot"] = fn.trim_suffix(".json")
+		m["slot"] = sl
 		var stt = data.get("state", {})
 		m["story"] = 1 if (stt is Dictionary and stt.get("story", null) != null) else 0   # (the Story Campaign page lists these; the Grand Campaign page the rest)
 		out.append(m)
 	out.sort_custom(func(a, b): return int(a.get("saved_at", 0)) > int(b.get("saved_at", 0)))
+	_list_sig = sig
+	_list_cache = out.duplicate(true)
 	return out
 
 
+## The row of a save that cannot be opened (and has no readable backup): {slot, name, unreadable: the reason, saved_at, ...}.
+static func _unreadable(slot: String) -> Dictionary:
+	var base := _base(slot)
+	var why := "damaged: the file is cut short or not a campaign"
+	var at := 0
+	for suf in SUFFIXES:
+		var p: String = base + slot + ".json" + suf
+		if FileAccess.file_exists(p):
+			why = problem(FileAccess.get_file_as_string(p))
+			at = FileAccess.get_modified_time(p)
+			break
+	return {"slot": slot, "name": slot, "unreadable": why, "saved_at": at, "turn": 0, "date": "", "factions": [],
+		"pack": "rome", "story": 0}
+
+
 static func delete(slot: String) -> void:
-	DirAccess.remove_absolute(dir() + slot + ".json")
+	for suf in SUFFIXES:
+		DirAccess.remove_absolute(dir() + slot + ".json" + suf)
+	_list_sig = ""
 
 
 static func export_text(data: Dictionary) -> String:
@@ -158,6 +288,8 @@ static func import_text(text: String) -> Dictionary:
 	if colon < 0:
 		return {}
 	var n := int(t.substr(0, colon))
+	if n <= 0 or n > MAX_IMPORT_BYTES:
+		return {}
 	var packed := Marshalls.base64_to_raw(t.substr(colon + 1))
 	if packed.is_empty():
 		return {}

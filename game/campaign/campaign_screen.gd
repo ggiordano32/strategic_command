@@ -709,6 +709,9 @@ func _notification(what: int) -> void:
 		save()
 
 
+var _save_bad := false   # the last save failed (the notice shows once per run of failures)
+
+
 func save() -> void:
 	_save_due = 0
 	if online != null:
@@ -721,6 +724,11 @@ func save() -> void:
 	data["state"] = st
 	if not Saves.save(slot, data):
 		_t("campaign_error", {"what": "save failed", "slot": slot})
+		if not _save_bad:
+			show_toast(Saves.FAIL_TEXT)
+		_save_bad = true
+	else:
+		_save_bad = false
 	ZProf.add("h_save", t_sv)
 
 

@@ -4397,17 +4397,18 @@ func show_export() -> void:
 	var text := Saves.export_text(s.data)
 	var box := Kit.vbox(8)
 	box.add_child(Kit.label("Copy this text and send it to the other player; they paste it under Story Campaign > Import on the main menu. It holds the whole campaign, including plans not yet ended.", Kit.FONT_SMALL, Color.WHITE, true))
+	# (a short preview: a wrapping box over one line of hundreds of KB can freeze a phone; Copy takes the whole text)
 	var te := TextEdit.new()
-	te.text = text
+	te.text = text.substr(0, 200) + ("..." if text.length() > 200 else "")
 	te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	te.custom_minimum_size = Vector2(300, 140)
+	te.custom_minimum_size = Vector2(300, 90)
 	te.editable = false
 	box.add_child(te)
 	var copy := Kit.icon_button("Copy to clipboard", "copy", func():
 		DisplayServer.clipboard_set(text)
 		s._flash("Copied."), 0)
 	box.add_child(copy)
-	box.add_child(Kit.label("%d characters." % text.length(), Kit.FONT_SMALL, Kit.COL_DIM))
+	box.add_child(Kit.label("%d characters (the box shows the first 200; Copy takes all of it)." % text.length(), Kit.FONT_SMALL, Kit.COL_DIM))
 	s.show_dialog("Export", box, [["Close", Callable()]], 620)
 
 

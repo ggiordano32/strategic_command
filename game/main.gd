@@ -778,7 +778,10 @@ func _layout_home() -> void:
 ## The most recent save, local or online (online ones are ordered by when they were added: no play time is kept).
 func _find_recent() -> Dictionary:
 	var best := {}
-	var list := Saves.list()
+	var list: Array = []
+	for lm in Saves.list():
+		if not lm.has("unreadable"):
+			list.append(lm)
 	if not list.is_empty():
 		var m: Dictionary = list[0]
 		best = {"kind": "local", "slot": str(m["slot"]), "name": str(m.get("name", m["slot"])), "turn": int(m.get("turn", 0)) + 1,
@@ -1319,6 +1322,10 @@ func _fill_saves(box: VBoxContainer, story: bool) -> void:
 		var sl := str(m["slot"])
 		h.add_child(Emblem.make(str(m.get("pack", "rome")), 32))
 		var b := _menu_button("%s - %s - %s" % [m.get("name", sl), " & ".join(m.get("factions", [])), m.get("date", "")], Callable())
+		if m.has("unreadable"):
+			b.text = "%s - cannot be opened: %s" % [sl, m["unreadable"]]
+			b.disabled = true
+			b.tooltip_text = str(m["unreadable"])
 		b.pressed.connect(func():
 			# (off at once: a second tap cannot open it twice; the panel follows in the same frame)
 			b.disabled = true
@@ -1476,9 +1483,11 @@ func _do_import() -> void:
 		_import_info.text = "That text is not a campaign save (or is cut short)."
 		return
 	var st: Dictionary = d["state"]
-	var sl := Saves.slot_for(str(st["name"]), int(st["seed"]))
-	Saves.save(sl, d)
-	_import_info.text = ""
+	var sl := Saves.free_slot(Saves.slot_for(str(st["name"]), int(st["seed"])))
+	if not Saves.save(sl, d):
+		_import_info.text = Saves.FAIL_TEXT + " The campaign opens, but it will be lost when you leave."
+	else:
+		_import_info.text = ""
 	_open_campaign(d, sl)
 
 
@@ -1844,6 +1853,9 @@ func _open_campaign(d: Dictionary, sl: String, lp = null) -> void:
 	campaign.exit_requested.connect(_close_campaign)
 	get_tree().root.add_child(campaign)
 	await _finish_loading(lp)
+	if campaign != null and (Saves.failed or Saves.notice != ""):
+		campaign.show_toast(Saves.FAIL_TEXT if Saves.failed else Saves.notice)
+	Saves.notice = ""
 
 
 ## The map's bake steps (MapView.prepare_steps) on the panel.

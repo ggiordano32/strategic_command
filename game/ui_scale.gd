@@ -24,6 +24,9 @@ static var _loaded := false
 static var _dpr_override := 0.0
 static var _touch_override := -1
 static var _last := Vector2i.ZERO
+const TOUCH_REFRESH_MS := 2000   # the browser is asked again at most this often (a tablet that gets a mouse switches within it)
+static var _touch_web := false
+static var _touch_at := -TOUCH_REFRESH_MS
 
 
 static func load_settings() -> void:
@@ -65,8 +68,11 @@ static func is_touch() -> bool:
 	if _touch_override >= 0:
 		return _touch_override != 0
 	if OS.has_feature("web"):
-		var c = JavaScriptBridge.eval("window.matchMedia && matchMedia('(pointer: coarse)').matches", true)
-		return c == true
+		var now := Time.get_ticks_msec()
+		if now - _touch_at >= TOUCH_REFRESH_MS:
+			_touch_at = now
+			_touch_web = JavaScriptBridge.eval("window.matchMedia && matchMedia('(pointer: coarse)').matches", true) == true
+		return _touch_web
 	return DisplayServer.is_touchscreen_available() and OS.has_feature("mobile")
 
 
@@ -83,6 +89,7 @@ static func scale_for(win: Window) -> float:
 
 ## Set the window's logical size for the current device and setting.
 static func apply(win: Window) -> void:
+	_touch_at = -TOUCH_REFRESH_MS   # (a resize asks the browser again)
 	var s := scale_for(win)
 	var logical := Vector2i(maxi(int(win.size.x / s), 1), maxi(int(win.size.y / s), 1))
 	if logical == _last and win.content_scale_size == logical:
