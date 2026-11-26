@@ -350,6 +350,7 @@ func _build_cmds(r: int, aname: String, table: Dictionary, shade: Texture2D) -> 
 	var nr := rc.size()
 	var ti := 0
 	var nt := trees.size()
+	var cul := TownPlan.skin_of(r)
 	for it in items:
 		var ii: Array = it
 		var pos: Vector2 = ii[0]
@@ -362,12 +363,15 @@ func _build_cmds(r: int, aname: String, table: Dictionary, shade: Texture2D) -> 
 		if stars.has(pos) and (str(ii[1]) == "fort" or str(ii[1]) == "harbour_fort"):
 			continue
 		var pn := str(ii[1])
-		var ck := "%s|%d|%s" % [pn, int(ii[2]), aname]
+		var sn := TownPlan.skin(pn, cul)   # the founding people's manner (the Rome pack); pn stays the plan's name
+		var ck := "%s|%d|%s" % [sn, int(ii[2]), aname]
 		var key: String
 		if _keycache.has(ck):
 			key = _keycache[ck]
 		else:
-			key = TownPlan.sprite(table, pn, int(ii[2]))
+			key = TownPlan.sprite(table, sn, int(ii[2]))
+			if key == "" and sn != pn:
+				key = TownPlan.sprite(table, pn, int(ii[2]))
 			_keycache[ck] = key
 		if key == "":
 			continue
@@ -438,6 +442,7 @@ func _draw_town_body(kid: Node2D, r: int) -> void:
 	var nr := rc.size()
 	var stars: Array = pl.get("hidden", [])
 	var pend: Array = []   # ring stretches waiting for the next piece to be drawn (they join into one draw call)
+	var cul := TownPlan.skin_of(r)
 	for it in items:
 		var ii: Array = it
 		var pos: Vector2 = ii[0]
@@ -453,12 +458,15 @@ func _draw_town_body(kid: Node2D, r: int) -> void:
 			continue
 		if low and not TownPlan.drawn_at(pn, pos, true):
 			continue
-		var ck := "%s|%d|%s" % [pn, int(ii[2]), aname]
+		var sn := TownPlan.skin(pn, cul)   # the founding people's manner (the Rome pack); pn stays the plan's name
+		var ck := "%s|%d|%s" % [sn, int(ii[2]), aname]
 		var key: String
 		if _keycache.has(ck):
 			key = _keycache[ck]
 		else:
-			key = TownPlan.sprite(table, pn, int(ii[2]))
+			key = TownPlan.sprite(table, sn, int(ii[2]))
+			if key == "" and sn != pn:
+				key = TownPlan.sprite(table, pn, int(ii[2]))
 			_keycache[ck] = key
 		if key == "":
 			continue

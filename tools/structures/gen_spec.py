@@ -2476,6 +2476,356 @@ ZEXP.update({"roman_house": 1.85, "roman_house_b": 1.8, "roman_house_c": 1.8, "h
 P4_NAMES = ["roman_house", "roman_house_b", "roman_house_c", "hovel", "temple", "shrine", "basilica", "capitol", "tower_rome", "rome_tower", "rome_gate"]
 # (end of the towns pass, piece 4)
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The towns pass, piece 5 (2026-11-26, the main session's models): the other peoples of the Rome pack. A town is DRAWN
+# in the manner of the people who founded it (CData.region_culture; TownPlan.SKIN exchanges the Italic set's names at
+# draw time, the plan and its footprints are the Italic set's): the Greeks' cities (a Doric temple on its steps with
+# the colonnade all round, a stoa, a round shrine, limewashed courtyard houses under low tiled gables), the Punic
+# towns (cubic houses of several storeys with roof terraces and awnings, a walled sanctuary with a chapel under an
+# Egyptian cornice and two pillars before it, a hall on piers) and the hill peoples' strongholds from Iberia to
+# Illyria (timber and daub under steep thatch, round stone houses, a chief's hall with shields on its gable, a sacred
+# enclosure of posts). Every piece stands inside the footprint of the Italic piece it is drawn for.
+MAT.update({"lime": [0.97, 0.95, 0.88], "lime_sh": [0.68, 0.66, 0.60], "clay_roof": [0.86, 0.76, 0.60], "dry_stone": [0.66, 0.62, 0.55]})
+
+
+def doric(x, y, z, h, r=0.36, m="marble", n=8):
+    """A Doric column: no base, a strong taper, the cushion and the square slab of its capital."""
+    return [cyl([x, y, z], r, h - 0.42, m, n=n, rad2=r * 0.76), cyl([x, y, z + h - 0.42], r * 0.8, 0.2, m, n=n, rad2=r * 1.25, ol=0),
+            box([x, y, z + h - 0.22], [r * 2.7, r * 2.7, 0.22], m, ol=0)]
+
+
+def crepis(L, W, z=0.0, n=3, tread=0.36, rise=0.3):
+    """The stepped platform of a Greek temple: n steps all round, the top one L x W."""
+    return [box([0, 0, z + rise * i], [L + 2 * tread * (n - 1 - i), W + 2 * tread * (n - 1 - i), rise], "marble" if i % 2 == 0 else "stone_lt") for i in range(n)]
+
+
+def doric_temple(L=11.0, W=6.2, colh=3.7, nl=8, ns=4, rise=1.25, cr=0.36, band="primary"):
+    """A Doric temple, its long side to the south and its door to the east: three steps all round, the colonnade
+    all round the cella, the frieze banded in the owner's colour, low gables east and west in the owner's colour,
+    gilt figures on the gables."""
+    q = crepis(L, W)
+    z0 = 0.9
+    px, py = L / 2 - cr - 0.12, W / 2 - cr - 0.12
+    for i in range(nl):
+        x = -px + 2 * px * i / (nl - 1)
+        q += doric(x, -py, z0, colh, cr) + doric(x, py, z0, colh, cr)
+    for j in range(1, ns - 1):
+        y = -py + 2 * py * j / (ns - 1)
+        q += doric(-px, y, z0, colh, cr) + doric(px, y, z0, colh, cr)
+    cl, cw = L - 3.6, W - 2.9
+    q += [box([-0.3, 0, z0], [cl, cw, colh], "lime"), box([-0.3, 0, z0], [cl + 0.1, cw + 0.1, 0.5], "stone_lt", ol=0),
+          panel("s", -0.3, -cw / 2, z0 + 0.5, cl, colh - 0.5, "lime_sh", d=0.05), panel("e", 0, -0.3 + cl / 2, z0, 1.5, colh * 0.75, "dark_wood", d=0.1)]
+    zt = z0 + colh
+    q += [box([0, 0, zt], [L, W, 0.3], "marble"), box([0, 0, zt + 0.3], [L + 0.04, W + 0.04, 0.26], band, ol=0), box([0, 0, zt + 0.56], [L + 0.3, W + 0.3, 0.16], "marble", ol=0)]
+    zr = zt + 0.72
+    q += tile_roof(0, 0, zr, L, W, rise, ridge=1.0, along="x", over=0.25)
+    for s in (-1, 1):
+        xg = s * (L / 2 + 0.25)
+        q.append(roof([xg + s * 0.03, 0, zr + rise * 0.1], [0.14, (W + 0.5) * 0.84, rise * 0.8], "primary", ridge=1.0, ol=0))
+        q += [sph([xg - s * 0.1, 0, zr + rise + 0.05], [0.2, 0.2, 0.34], "gold", n=5, ol=0)]
+        q += [box([xg - s * 0.15, t * (W / 2 + 0.1), zr + 0.05], [0.3, 0.3, 0.45], "gold", ol=0) for t in (-1, 1)]
+    return q
+
+
+def tholos():
+    """A round shrine: steps, a ring of columns round the cella, a frieze in the owner's colour, a cone of tiles."""
+    q = [cyl([0, 0, 0.25 * i], 3.0 - 0.3 * i, 0.25, "marble" if i % 2 == 0 else "stone_lt", n=16) for i in range(3)]
+    z0 = 0.75
+    for i in range(10):
+        a = math.radians(18 + 36 * i)
+        q += doric(2.05 * math.cos(a), 2.05 * math.sin(a), z0, 3.0, 0.24)
+    q += [cyl([0, 0, z0], 1.35, 3.0, "lime", n=12), box([0, -1.33, z0], [0.8, 0.1, 2.0], "dark_wood", ol=0)]
+    zt = z0 + 3.0
+    q += [cyl([0, 0, zt], 2.4, 0.26, "marble", n=16), cyl([0, 0, zt + 0.26], 2.42, 0.22, "primary", n=16, ol=0), cyl([0, 0, zt + 0.48], 2.55, 0.14, "marble", n=16, ol=0)]
+    q += [cone([0, 0, zt + 0.62], 2.75, 1.35, RT, n=16), sph([0, 0, zt + 1.95], [0.2, 0.2, 0.3], "gold", n=5, ol=0)]
+    return q
+
+
+def stoa():
+    """The colonnade on the market square: two steps, a row of columns along the front, shops behind in the shade,
+    a long low roof of tiles; the frieze in the owner's colour."""
+    L, D = 12.0, 5.2
+    cy = 0.2
+    q = [box([0, cy, 0], [L + 0.5, D + 0.5, 0.25], "stone_lt"), box([0, cy, 0.25], [L, D, 0.25], "marble")]
+    z0, colh = 0.5, 3.5
+    yf = cy - D / 2 + 0.4
+    for i in range(9):
+        q += doric(-L / 2 + 0.45 + i * (L - 0.9) / 8, yf, z0, colh, 0.3)
+    yb = cy + D / 2
+    q += [box([0, yb - 1.1, z0], [L, 2.2, colh], "lime"), panel("s", 0, yb - 2.2, z0, L, colh, "lime_sh", d=0.05)]
+    q += [panel("s", -L / 2 + 1.3 + i * (L - 2.6) / 4, yb - 2.24, z0, 1.0, 2.1, "dark_wood", d=0.1) for i in range(5)]
+    q += [box([s * (L / 2 - 0.15), cy, z0], [0.3, D, colh], "lime") for s in (-1, 1)]
+    zt = z0 + colh
+    q += [box([0, cy, zt], [L, D, 0.28], "marble"), box([0, cy, zt + 0.28], [L + 0.04, D + 0.04, 0.22], "primary", ol=0), box([0, cy, zt + 0.5], [L + 0.24, D + 0.24, 0.14], "marble", ol=0)]
+    q += tile_roof(0, cy, zt + 0.64, L, D, 1.0, ridge=1.0, along="x", over=0.25)
+    return q
+
+
+def greek_house(two=False, shop=False):
+    """A Greek house: limewashed wings on a stone footing round a court closed to the street, a porch on posts along
+    the main wing, low tiled gables; `two` raises the side wing to two storeys, `shop` opens a workshop on the street."""
+    W = "lime"
+    Hm = 3.7
+    q = [box([0, 1.2, 0], [5.4, 2.2, Hm], W), box([0, 1.2, 0], [5.5, 2.3, 0.5], "plinth", ol=0)]
+    q += tile_roof(0, 1.2, Hm, 5.4, 2.2, 0.7, ridge=1.0, over=0.28)
+    h2 = 3.4 if two else 2.15
+    q += [box([-1.75, -0.95, 0], [1.9, 2.3, h2], W), box([-1.75, -0.95, 0], [2.0, 2.4, 0.5], "plinth", ol=0)]
+    q += tile_roof(-1.75, -0.95, h2, 1.9, 2.3, 0.55, ridge=1.0, along="y", over=0.22)
+    # the court: its wall and door on the street, the porch, the paving, jars and the house altar
+    q += [box([0.95, -0.95, 0], [3.5, 2.3, 0.06], "cobble", ol=0)]
+    q += [wall_run([(-0.8, -2.0), (2.6, -2.0), (2.6, 0.1)], 0.24, 0.24, 1.7, m=W)]
+    q += [box([1.2, -2.14, 0], [1.2, 0.08, 1.62], "stone_lt", ol=0), box([1.2, -2.16, 0], [0.9, 0.1, 1.45], "dark_wood", ol=0)]
+    q += [box([0.9, -0.28, 1.86], [3.3, 0.72, 0.1], "shadow", ol=0), part("wedge", [0.9, -0.3, 1.94], RT, sz=[0.8, 3.4, 0.4], r=-90)]
+    q += [box([x, -0.62, 0], [0.13, 0.13, 1.94], "dark_wood", ol=0) for x in (-0.6, 0.9, 2.4)]
+    q += [cyl([2.1, -1.5, 0], 0.26, 0.62, "terracotta", n=6, rad2=0.18, ol=0), cyl([1.7, -1.6, 0], 0.2, 0.46, "terracotta", n=6, rad2=0.14, ol=0),
+          box([0.1, -1.3, 0], [0.5, 0.4, 0.6], "stone_lt", ol=0)]
+    zw = Hm - 1.15
+    q += [panel("s", x, 0.1, zw, 0.55, 0.65, "shadow") for x in (0.2, 1.7)] + [panel("n", x, 2.3, zw, 0.55, 0.65, "shadow") for x in (-1.5, 0.0, 1.5)]
+    q += [panel("e", 1.2, 2.7, zw, 0.55, 0.65, "shadow"), panel("w", 1.2, -2.7, zw, 0.55, 0.65, "shadow"), panel("n", 1.0, 2.3, 0.0, 0.8, 1.7, "dark_wood")]
+    if two:
+        q += [panel("w", -0.95, -2.7, 2.2, 0.5, 0.65, "shadow"), panel("s", -1.75, -2.1, 2.2, 0.5, 0.65, "shadow")]
+    if shop:
+        q += [panel("s", -1.75, -2.1, 0.0, 1.3, 1.6, "shadow"), box([-1.75, -2.22, 0], [1.3, 0.2, 0.6], "board", ol=0),
+              box([-1.75, -2.5, 1.75], [1.7, 0.7, 0.08], "primary", ol=0)]
+    else:
+        q += [panel("s", -1.75, -2.1, 1.15, 0.5, 0.5, "shadow")]
+    return q
+
+
+def RECT(hx, hy, cx=0.0, cy=0.0):
+    return [[cx - hx, cy - hy], [cx + hx, cy - hy], [cx + hx, cy + hy], [cx - hx, cy + hy]]
+
+
+def terrace(cx, cy, z, sx, sy, par=0.6, W="lime", awn=None, hut=True, jars=True):
+    """A flat roof used as a terrace: the parapet, the clay floor, the stair hut, jars, an awning on four posts
+    (awn: (dx, dy, w, d) from the centre; in the owner's colour)."""
+    t = 0.22
+    q = [box([cx, cy, z], [sx - 0.1, sy - 0.1, 0.08], "clay_roof", ol=0), wall_run(RECT(sx / 2 - t / 2, sy / 2 - t / 2, cx, cy), t, t, par, z0=z, m=W, closed=True)]
+    if hut:
+        q += [box([cx + sx / 2 - 0.85, cy + sy / 2 - 0.8, z], [1.3, 1.2, 1.5], W), box([cx + sx / 2 - 0.85, cy + sy / 2 - 0.8, z + 1.5], [1.42, 1.32, 0.1], "clay_roof", ol=0),
+              box([cx + sx / 2 - 0.85, cy + sy / 2 - 1.42, z], [0.6, 0.08, 1.2], "shadow", ol=0)]
+    if jars:
+        q += [cyl([cx - sx / 2 + 0.6, cy + sy / 2 - 0.6, z + 0.08], 0.22, 0.5, "terracotta", n=6, rad2=0.15, ol=0)]
+    if awn:
+        ax, ay, aw, ad = cx + awn[0], cy + awn[1], awn[2], awn[3]
+        q += [box([ax + sx_ * (aw / 2 - 0.06), ay + sy_ * (ad / 2 - 0.06), z], [0.1, 0.1, 1.55], "dark_wood", ol=0) for sx_ in (-1, 1) for sy_ in (-1, 1)]
+        q += [box([ax, ay, z + 1.55], [aw + 0.2, ad + 0.2, 0.08], "primary")]
+    return q
+
+
+def punic_house(st=2, annex=1, sh=2.15):
+    """A Punic house: cubes of limewashed brick, several storeys, flat roofs behind parapets used as terraces (an
+    awning in the owner's colour, jars, the stair hut), a painted band under the parapet, few and small windows."""
+    W = "lime"
+    H = sh * st
+    mx, msx, msy, cy = -0.85, 3.7, 3.9, 0.3
+    q = [box([mx, cy, 0], [msx, msy, H], W), box([mx, cy, 0], [msx + 0.1, msy + 0.1, 0.55], "wall_ochre", ol=0), box([mx, cy, H - 0.42], [msx + 0.04, msy + 0.04, 0.2], "primary", ol=0)]
+    q += terrace(mx, cy, H, msx, msy, awn=(-0.5, -0.7, 1.9, 1.6))
+    wall = cy - msy / 2
+    q += [panel("s", mx - 0.6, wall, 0, 1.24, 1.9, "stone_lt", d=0.06), panel("s", mx - 0.6, wall, 0, 0.9, 1.7, "dark_wood", d=0.12)]
+    for k in range(st):
+        z = sh * k + 1.05
+        q += [panel("s", mx + 1.0, wall, z, 0.42, 0.55, "shadow")] + ([panel("s", mx - 0.6, wall, z, 0.42, 0.55, "shadow")] if k > 0 else [])
+        q += [panel("w", cy + 0.4, mx - msx / 2, z, 0.42, 0.55, "shadow"), panel("n", mx, cy + msy / 2, z, 0.42, 0.55, "shadow")]
+    if annex > 0:
+        ax, asx, asy = 1.95, 1.9, 3.2
+        ah = sh * annex
+        acy = cy - 0.35
+        q += [box([ax, acy, 0], [asx, asy, ah], W), box([ax, acy, 0], [asx + 0.1, asy + 0.1, 0.55], "wall_ochre", ol=0), box([ax, acy, ah - 0.42], [asx + 0.04, asy + 0.04, 0.2], "primary", ol=0)]
+        q += terrace(ax, acy, ah, asx, asy, hut=False)
+        q += [panel("s", ax, acy - asy / 2, 0, 0.8, 1.6, "shadow"), panel("e", acy, ax + asx / 2, 1.05, 0.42, 0.55, "shadow")]
+        q += [panel("e", cy + 0.9, mx + msx / 2, ah + 1.0, 0.42, 0.55, "shadow")] if st > annex else []
+    return q
+
+
+def cavetto(cx, cy, z, hx, hy, h=0.55, m="lime"):
+    """An Egyptian cornice: the wall top flaring outward under a flat band."""
+    return [poly_up(RECT(hx, hy, cx, cy), z, z + h, m, sc0=1.0, sc1=1.0 + 0.5 / max(hx, hy)), box([cx, cy, z + h], [2 * hx + 1.0, 2 * hy + 1.0, 0.14], m, ol=0)]
+
+
+def naiskos(cx, cy, z, w=3.6, d=2.8, h=3.8, pil=4.4):
+    """A Punic chapel: a cube under an Egyptian cornice, a gilt sun over its door, the door hung in the owner's
+    colour, two free pillars in the owner's colour with gilt heads before it."""
+    q = [box([cx, cy, z], [w, d, h], "lime")] + cavetto(cx, cy, z + h, w / 2, d / 2)
+    wall = cy - d / 2
+    q += [panel("s", cx, wall, z, 1.5, h * 0.72, "stone_lt", d=0.06), panel("s", cx, wall - 0.02, z, 1.1, h * 0.66, "shadow", d=0.1),
+          panel("s", cx - 0.28, wall - 0.05, z + h * 0.2, 0.5, h * 0.46, "primary", d=0.06)]
+    q += [cyl([cx, wall + 0.02, z + h * 0.86], 0.3, 0.1, "gold", n=10, r=[90, 0, 0], ol=0), box([cx, wall - 0.05, z + h * 0.86 - 0.05], [1.5, 0.06, 0.1], "gold", ol=0)]
+    for s_ in (-1, 1):
+        px = cx + s_ * (w / 2 + 0.1)
+        q += [cyl([px, wall - 0.9, z], 0.3, pil, "primary", n=8, rad2=0.22), cyl([px, wall - 0.9, z + pil], 0.36, 0.3, "gold", n=8, rad2=0.2, ol=0),
+              box([px, wall - 0.9, z], [0.8, 0.8, 0.25], "stone_lt", ol=0)]
+    return q
+
+
+def punic_sanctuary():
+    """A Punic sanctuary: a walled court, the gate between two pylons, the chapel at the back on its steps, the
+    altar and its fire in the court, a row of votive stones, a portico along one wall."""
+    hx, hy, cy = 6.1, 4.1, 0.1
+    q = [box([0, cy, 0], [2 * hx, 2 * hy, 0.08], "sand", ol=0)]
+    ring = [(-1.3, cy - hy), (-hx, cy - hy), (-hx, cy + hy), (hx, cy + hy), (hx, cy - hy), (1.3, cy - hy)]
+    q += [wall_run(ring, 0.4, 0.34, 2.3, m="lime"), wall_run(ring, 0.5, 0.5, 0.5, m="wall_ochre", ol=0)]
+    for s_ in (-1, 1):
+        q += [box([s_ * 1.55, cy - hy, 0], [0.9, 0.8, 3.2], "lime")] + cavetto(s_ * 1.55, cy - hy, 3.2, 0.45, 0.4, h=0.4)
+    q += [box([0, cy + hy - 2.3, 0.08 + 0.25 * i], [5.6 - 0.6 * i, 3.9 - 0.4 * i, 0.25], "stone_lt") for i in range(2)]
+    q += naiskos(0, cy + hy - 2.0, 0.58)
+    q += [box([0, cy - 1.3, 0.08], [1.3, 1.0, 0.8], "stone"), box([0, cy - 1.3, 0.88], [1.5, 1.2, 0.12], "stone_lt", ol=0)] + brazier(0, cy - 1.3, 1.0, 1.1)
+    for i in range(5):
+        x = 2.6 + 0.62 * i
+        q += [box([x, cy - 2.6 + 0.25 * (i % 2), 0.08], [0.34, 0.2, 0.95 + 0.2 * (i % 3)], "stone_lt", ol=0)]
+    q += [box([-hx + 1.1, cy + 0.2, 2.2], [1.9, 5.0, 0.12], "clay_roof"), box([-hx + 1.1, cy + 0.2, 2.08], [1.8, 4.9, 0.12], "shadow", ol=0)]
+    q += [box([-hx + 1.95, cy + 0.2 + y, 0.08], [0.2, 0.2, 2.1], "lime", ol=0) for y in (-2.3, -0.75, 0.75, 2.3)]
+    return q
+
+
+def punic_shrine():
+    """A small Punic shrine: the chapel on a step with its two pillars, votive stones beside it."""
+    q = [box([0, 0.5, 0], [5.0, 4.2, 0.3], "stone_lt")] + naiskos(0, 1.0, 0.3, w=2.6, d=2.2, h=3.0, pil=3.4)
+    for i in range(4):
+        q += [box([-2.0 + 0.5 * (i % 2), -1.9 + 0.55 * i * 0.5, 0.3], [0.3, 0.18, 0.8 + 0.2 * (i % 2)], "stone_lt", ol=0)]
+    q += [box([1.9, -1.5, 0.3], [0.7, 0.6, 0.6], "stone", ol=0)] + brazier(1.9, -1.5, 0.9, 0.8)
+    return q
+
+
+def punic_hall():
+    """The hall on a Punic market: a long flat roofed block on square piers, the stalls between them under awnings
+    in the owner's colour, a terrace with its parapet above."""
+    L, D, H, cy = 11.6, 4.6, 4.0, 0.5
+    q = [box([0, cy + 0.6, 0], [L, D - 1.2, H], "lime"), box([0, cy + 0.6, 0], [L + 0.1, D - 1.1, 0.55], "wall_ochre", ol=0)]
+    yf = cy - D / 2 + 0.3
+    q += [box([-L / 2 + 0.35 + i * (L - 0.7) / 6, yf, 0], [0.6, 0.6, H], "lime") for i in range(7)]
+    q += [box([0, cy, H - 0.6], [L, D, 0.6], "lime"), box([0, cy, H - 0.42], [L + 0.04, D + 0.04, 0.2], "primary", ol=0), panel("s", 0, cy - D / 2 + 1.2, 0, L, H - 0.6, "lime_sh", d=0.05)]
+    q += [panel("s", -L / 2 + 1.3 + i * (L - 2.6) / 5, cy - D / 2 + 1.16, 0, 1.0, 2.2, "shadow", d=0.1) for i in range(6)]
+    q += [box([-L / 2 + 1.3 + i * (L - 2.6) / 5 * 2, yf - 0.75, 2.3], [1.5, 1.2, 0.08], "primary", ol=0) for i in range(3)]
+    q += terrace(0, cy, H, L, D, awn=(-3.0, 0.3, 2.6, 2.0))
+    return q
+
+
+def gable_cross(x, y, z, along="x", s=1.0):
+    """The crossed ends of a thatched roof's gable timbers."""
+    rr = [0, 35, 0] if along == "y" else [35, 0, 0]
+    r2 = [0, -35, 0] if along == "y" else [-35, 0, 0]
+    return [box([x, y, z], [0.12, 0.12, 1.1 * s], "dark_wood", r=rr, ol=0), box([x, y, z], [0.12, 0.12, 1.1 * s], "dark_wood", r=r2, ol=0)]
+
+
+def oppidum_house(long=False, granary=False):
+    """A house of the hill peoples: posts and daub on a stone footing under a steep thatch that comes low, the door
+    hung with the owner's cloth, a wattle fence and a woodpile; `granary` adds a store raised on posts."""
+    sx, sy, H = (4.9, 3.0, 1.9) if long else (4.2, 3.2, 1.9)
+    cx, cy = (0.0, 0.5) if not granary else (-0.6, 0.5)
+    if granary:
+        sx = 3.6
+    wall = cy - sy / 2
+    q = [box([cx, cy, 0], [sx, sy, H], "daub"), box([cx, cy, 0], [sx + 0.12, sy + 0.12, 0.45], "dry_stone", ol=0)]
+    q += thatch_hip(cx, cy, H, sx, sy, 3.0, ridge=0.78, over=0.5)
+    q += gable_cross(cx - sx * 0.39 - 0.3, cy, H + 3.0) + gable_cross(cx + sx * 0.39 + 0.3, cy, H + 3.0)
+    q += door_cloth(cx, wall, 0.95, 1.6)
+    q += [box([cx + x, wall - 0.03, 0.45], [0.13, 0.08, H - 0.45], "dark_wood", ol=0) for x in (-sx / 2 + 0.07, -sx / 4, sx / 4, sx / 2 - 0.07)]
+    q += [box([cx + sx / 2 - 0.5, wall - 0.5, 0], [0.8, 0.45, 0.4], "board", ol=0)]
+    q += [wall_run([(cx - sx / 2 - 0.4, wall - 0.1), (cx - sx / 2 - 0.4, wall - 1.3), (cx - 0.5, wall - 1.3)], 0.1, 0.1, 0.45, m="palisade")]
+    if granary:
+        gx, gy = 2.05, -0.4
+        q += [box([gx + a, gy + b, 0], [0.16, 0.16, 1.2], "dark_wood", ol=0) for a in (-0.6, 0.6) for b in (-0.6, 0.6)]
+        q += [box([gx, gy, 1.2], [1.6, 1.6, 1.3], "board")] + thatch_hip(gx, gy, 2.5, 1.6, 1.6, 1.5, ridge=0.2, over=0.3)
+    return q
+
+
+def round_house():
+    """A round house of the hill forts: a dry stone wall, a tall cone of thatch, the owner's cloth in the door, a
+    curved yard wall."""
+    r, wall, rise = 2.1, 1.55, 3.4
+    q = [cyl([0, 0.3, 0], r, wall, "dry_stone", n=10)]
+    q += door_cloth(0, 0.3 - r * 0.95, 0.85, 1.4)
+    q += [cyl([0, 0.3, wall - 0.14], r + 0.45, 0.16, "shadow", n=12, ol=0), cyl([0, 0.3, wall], r + 0.55, rise * 0.42, TH, n=12, rad2=(r + 0.55) * 0.6),
+          cone([0, 0.3, wall + rise * 0.36], (r + 0.55) * 0.72, rise * 0.7, TH, n=12), cyl([0, 0.3, wall + rise * 0.98], 0.2, 0.3, "thatch_dk", n=6, ol=0)]
+    arc = [(2.75 * math.cos(math.radians(a)), 0.3 + 2.4 * math.sin(math.radians(a))) for a in (200, 225, 250, 275, 300, 325)]
+    q += [wall_run(arc, 0.3, 0.26, 0.7, m="dry_stone")]
+    return q
+
+
+def chief_hall():
+    """The chief's hall: a great timber hall with its gable to the square. The steep thatch comes down over two low
+    aisles; the gable wall is of planks hung with shields (the owner's among them) under crossed gable timbers;
+    carved door posts, a standard with a gilt boar and the fire before the aisles."""
+    sx, sy, H, cy, over, rise = 6.4, 7.0, 2.4, 0.45, 0.55, 4.2
+    wall = cy - sy / 2
+    q = [box([0, cy, 0], [sx, sy, H], "board"), box([0, cy, 0], [sx + 0.14, sy + 0.14, 0.5], "dry_stone", ol=0)]
+    for s_ in (-1, 1):
+        ax = s_ * (sx / 2 + 1.1)
+        q += [box([ax, cy + 0.3, 0], [2.2, sy - 1.4, 1.5], "daub"), box([ax, cy + 0.3, 0], [2.3, sy - 1.3, 0.45], "dry_stone", ol=0),
+              box([ax + s_ * 0.2, cy + 0.3, 1.36], [2.9, sy - 0.7, 0.14], "shadow", ol=0),
+              part("wedge", [ax + s_ * 0.2, cy + 0.3, 1.5], TH, sz=[2.9, sy - 0.6, 1.0], r=0 if s_ > 0 else 180),
+              panel("s", ax, cy + 0.3 - (sy - 1.4) / 2, 0.7, 0.5, 0.5, "shadow")]
+    q += thatch_hip(0, cy, H, sx, sy, rise, ridge=1.0, over=over, along="y")
+    yg = wall - over - 0.08
+    gw, gh = (sx + 2 * over) * 0.86, rise * 0.86
+    q += [roof([0, yg, H + 0.04], [0.14, gw, gh], "plank", ridge=1.0, r=90)]
+    q += gable_cross(0, yg, H + rise, along="y", s=1.2)
+    q += [panel("s", 0, wall, 0, 1.9, 2.2, "dark_wood", d=0.1), panel("s", 0, wall - 0.03, 0, 1.3, 1.95, "shadow", d=0.1)]
+    q += [box([s_ * 1.05, wall - 0.14, 0], [0.26, 0.26, 2.4], "dark_wood", ol=0) for s_ in (-1, 1)]
+    for x, z, m in ((-1.85, 0.62, "primary"), (0.0, 0.62, "bone"), (1.85, 0.62, "primary"), (-0.95, 1.7, "secondary"), (0.95, 1.7, "primary")):
+        q += [cyl([x, yg - 0.03, H + z], 0.44, 0.1, m, n=8, r=[90, 0, 0], ol=0), cyl([x, yg - 0.12, H + z], 0.14, 0.08, "gold", n=6, r=[90, 0, 0], ol=0)]
+    q += [cyl([0, yg - 0.03, H + 2.65], 0.3, 0.1, "gold", n=8, r=[90, 0, 0], ol=0)]
+    q += [cyl([4.3, -3.3, 0], 0.08, 3.4, "dark_wood", n=4, ol=0), box([4.3, -3.3, 3.4], [0.9, 0.3, 0.45], "gold", ol=0), box([4.3, -3.33, 2.4], [0.7, 0.06, 0.9], "primary", ol=0)]
+    q += [cyl([-4.3, -3.3, 0], 0.55, 0.22, "dry_stone", n=8, ol=0)] + brazier(-4.3, -3.3, 0.2, 1.2)
+    return q
+
+
+def nemeton():
+    """A sacred enclosure: a ring of carved posts, two of them a gateway under a lintel, the standing stone in the
+    middle with the offerings and the fire before it; the owner's cloth tied to the gateway."""
+    q = [cyl([0, 0, 0], 3.1, 0.1, "mud", n=12, ol=0)]
+    for i in range(9):
+        a = math.radians(-90 + 40 * i + 20)
+        hh = 2.6 if i not in (0, 8) else 3.2
+        q += [cyl([2.7 * math.cos(a), 2.7 * math.sin(a), 0], 0.2, hh, "dark_wood", n=6, rad2=0.15), sph([2.7 * math.cos(a), 2.7 * math.sin(a), hh], [0.2, 0.2, 0.24], "bone", n=5, ol=0)]
+    a0, a1 = math.radians(-70), math.radians(-110)
+    q += [box([0, 2.7 * math.sin(a0), 3.2], [2.3, 0.26, 0.26], "dark_wood"), box([0.5, 2.7 * math.sin(a0) - 0.05, 2.3], [0.5, 0.06, 0.9], "primary", ol=0)]
+    q += [poly_up(SQ(0.55), 0.1, 3.3, "dry_stone", sc0=1.0, sc1=0.55), box([0, -0.9, 0.1], [0.9, 0.5, 0.35], "dry_stone", ol=0), sph([0.2, -0.9, 0.5], [0.16, 0.16, 0.12], "gold", n=5, ol=0)]
+    q += brazier(-1.2, -1.3, 0.1, 1.0)
+    return q
+
+
+def long_house():
+    """The assembly house and store of a stronghold: a long house of planks raised on posts under one thatch, a
+    ladder to its door, shields along the wall."""
+    L, D, H, cy, z0 = 11.0, 3.8, 2.0, 0.4, 0.9
+    q = [box([-L / 2 + 0.4 + i * (L - 0.8) / 7, cy + s_ * (D / 2 - 0.3), 0], [0.24, 0.24, z0], "dark_wood", ol=0) for i in range(8) for s_ in (-1, 1)]
+    q += [box([0, cy, z0], [L, D, 0.2], "dark_wood"), box([0, cy, z0 + 0.2], [L - 0.3, D - 0.3, H], "board")]
+    q += thatch_hip(0, cy, z0 + 0.2 + H, L - 0.3, D - 0.3, 3.2, ridge=0.86, over=0.55)
+    q += gable_cross(-(L - 0.3 + 1.1) * 0.4 * 0.86 * 1.08 - 0.2, cy, z0 + 0.2 + H + 3.2) + gable_cross((L - 0.3 + 1.1) * 0.4 * 0.86 * 1.08 + 0.2, cy, z0 + 0.2 + H + 3.2)
+    wall = cy - (D - 0.3) / 2
+    q += [panel("s", 0, wall, z0 + 0.2, 1.2, 1.7, "shadow"), box([0, wall - 0.5, 0], [0.9, 1.0, 0.12], "plank", r=[-42, 0, 0], ol=0)]
+    q += [cyl([x, wall + 0.02, z0 + 1.3], 0.38, 0.1, "primary" if i % 2 == 0 else "bone", n=8, r=[90, 0, 0], ol=0) for i, x in enumerate((-4.2, -2.8, 2.8, 4.2))]
+    return q
+
+
+repiece("greek_temple", [use("pc_gk_temple_l", [0, 0, 0], 0)], Y4)
+DEFS["pc_gk_temple_l"] = doric_temple(14.6, 8.4, colh=4.6, nl=10, ns=6, rise=1.6, cr=0.42)
+piece("gk_temple", doric_temple(), Y4)
+piece("gk_shrine", tholos(), 1)
+piece("gk_stoa", stoa(), Y4)
+piece("gk_house", greek_house())
+piece("gk_house_b", greek_house(shop=True))
+piece("gk_house_c", greek_house(two=True))
+piece("pu_temple", punic_sanctuary(), Y4)
+piece("pu_shrine", punic_shrine(), Y4)
+piece("pu_hall", punic_hall(), Y4)
+piece("pu_house", punic_house(2, 1))
+piece("pu_house_b", punic_house(2, 2))
+piece("pu_house_c", punic_house(3, 2))
+piece("ce_temple", chief_hall(), Y4)
+piece("ce_shrine", nemeton(), 1)
+piece("ce_hall", long_house(), Y4)
+piece("ce_house", oppidum_house())
+piece("ce_house_b", round_house())
+piece("ce_house_c", oppidum_house(granary=True))
+ZEXP.update({"gk_house": 1.8, "gk_house_b": 1.8, "gk_house_c": 1.8, "pu_house": 1.75, "pu_house_b": 1.7, "pu_house_c": 1.65,
+             "ce_house": 1.85, "ce_house_b": 1.85, "ce_house_c": 1.85})
+P5_NAMES = ["greek_temple", "gk_temple", "gk_shrine", "gk_stoa", "gk_house", "gk_house_b", "gk_house_c", "pu_temple", "pu_shrine", "pu_hall",
+            "pu_house", "pu_house_b", "pu_house_c", "ce_temple", "ce_shrine", "ce_hall", "ce_house", "ce_house_b", "ce_house_c"]
+# (end of the towns pass, piece 5)
+
 for _nm, _yaws in PIECES:
     for _k in (range(_yaws) if isinstance(_yaws, int) else _yaws):
         S["p_%s__y%d" % (_nm, _k)] = {"name": "p_%s y%d" % (_nm, _k), "zex": ZEXP.get(_nm, ZEX), "frame": "auto",

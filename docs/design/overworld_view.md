@@ -1036,3 +1036,60 @@ courtyard houses; a Punic one flat roofs and terraces; a Celtic or Iberian one t
 the next piece, a skin by founding culture at draw time); the landmarks other than the Capitol (the Acropolis, the Byrsa and
 the cothon, Euryalus, Massalia's temple) are the old models; the harbour (warehouses, pier, lighthouse, ship shed) is the
 West's; the palisade of walls 1 is shared with the West; the tiled planes of the big temples are flat colour (no tile rows).
+
+## The towns pass, piece 5: the founding peoples of the Rome pack (as built, 2026-11-26, view only)
+
+The fifth set of the main session's models (`tools/structures/gen_spec.py`, the block "The towns pass, piece 5"; nothing
+under `campaign/` or `sim/`, `CTown.PD` unchanged, the rules hash does not move). Piece 4 gave every town of the Rome pack the
+Italic set, so Athens, Carthage and Gergovia looked like Capua. Now a town is drawn in the manner of the people who founded
+its region (`CData.region_culture`), whoever holds it: a Carthage taken by Rome keeps its cubic houses and hangs red awnings.
+
+**How it is wired.** The plan does not change: `TownPlan` lays the town out with the Italic names, their footprints (`pd_of`)
+and their rules rows. `TownPlan.SKIN` maps, for each culture, six plan names to the names drawn instead (`roman_house`,
+`roman_house_b`, `roman_house_c`, `temple`, `shrine`, `basilica`); `TownPlan.skin_of(r)` is the manner of region r (0, the
+plan's own names, outside the Rome pack and for the four Latin regions) and `TownPlan.skin(name, cul)` the name drawn.
+`TownLayer` exchanges the name at its two sprite lookups only (`_build_cmds`, `_draw_town_body`; the cache key is the name
+drawn) and falls back to the plan's sprite if an exchanged one is missing. Every piece stands inside the footprint of the
+piece it is drawn for. The village's hut, the watchtower, the walls, the harbour and the landmarks are not exchanged.
+
+- **The Greek cities** (13 regions: Apulia, Bruttium, eastern Sicily, Corsica, Ilergetia, Massalia, Macedonia, Thessaly,
+  Epirus, Aetolia, Attica, Achaea, Laconia). The house (`gk_house`, `greek_house(two, shop)`): limewashed wings on a stone
+  footing round a court closed to the street, a porch on posts along the main wing, low tiled gables; `gk_house_b` opens a
+  workshop on the street under an awning in the owner's colour; `gk_house_c` raises the side wing to two storeys. The temple
+  (`gk_temple`, `doric_temple(L, W, colh, nl, ns, rise, cr)`): three steps all round, the colonnade all round the cella
+  (columns without bases, a strong taper, cushion capitals), the frieze banded in the owner's colour, low gables east and west
+  in the owner's colour with gilt figures; its long side faces the square. The shrine (`gk_shrine`) is round: steps, ten
+  columns round the cella, a cone of tiles. The hall on the square (`gk_stoa`): a row of nine columns along the front, shops
+  behind in the shade, a long low roof. The landmark `greek_temple` (Massalia) is the same temple at ten columns by six, in
+  place of the striped box.
+- **The Punic towns** (8 regions: western Sicily, Sardinia, Baetica, Contestania, Zeugitana, Byzacena, Numidia, Mauretania).
+  The house (`pu_house`, `punic_house(st, annex, sh)`): cubes of limewashed brick, flat roofs behind parapets used as
+  terraces (`terrace`: an awning in the owner's colour on four posts, the stair hut, jars), a painted band under the parapet,
+  few and small windows; `pu_house_b` is a broad block of two storeys, `pu_house_c` of three. The temple (`pu_temple`) is a
+  walled sanctuary: the gate between two pylons, the chapel at the back on steps under an Egyptian cornice (`cavetto`,
+  `naiskos`) with a gilt sun over its door and two free pillars in the owner's colour before it, the altar with its fire, a
+  row of votive stones, a portico along one wall. The shrine (`pu_shrine`) is the chapel alone with its pillars and stones.
+  The hall (`pu_hall`): a flat roofed block on square piers, stalls under awnings, a terrace above.
+- **The hill peoples** (11 regions: Lusitania, Gallaecia, Carpetania, Celtiberia, Edetania, the Volcae, the Arverni, the
+  Allobroges, Cisalpina, Samnium, Illyria). The house (`ce_house`, `oppidum_house(long, granary)`): posts and daub on a stone
+  footing under a steep thatch that comes low, crossed gable timbers, the owner's cloth in the door, a wattle fence;
+  `ce_house_b` is a round house of dry stone under a cone of thatch with a curved yard wall; `ce_house_c` adds a store raised
+  on posts. The temple's plot holds the chief's hall (`ce_temple`): a great timber hall with its gable to the square, the
+  thatch coming down over two low aisles, the gable wall of planks hung with shields (the owner's among them), carved door
+  posts, a standard with a gilt boar and a fire before the aisles. The shrine (`ce_shrine`) is a sacred enclosure: a ring of
+  carved posts, two of them a gateway under a lintel, a standing stone with offerings. The hall (`ce_hall`): a long house of
+  planks raised on posts under one thatch, shields along its wall.
+
+19 pieces, 106 sprites an atlas (the houses at eight facings, the temples and halls at four, the two round shrines at one);
+the atlases are 2048 x 1920 (big) and 2048 x 640 (small). `tests/town_skin_test.gd`: every exchanged name resolves in both
+atlases at every facing (a house at its own eight), no exchanged sprite is wider than 1.3 times the plan's piece plus half a
+metre, the manner follows the founding culture (Attica, eastern Sicily, Zeugitana, Sardinia, the Arverni, Samnium; Latium and
+Campania keep the plan's names) and nothing is exchanged in the West pack.
+
+**Open.** The walls are the Roman set for everyone (the Greek roofed towers, the Punic rounded merlons and the hill forts'
+timber gates are not built: a hill fort at walls 2 stands behind Roman stone). The old landmarks are still the old models (the
+Acropolis, the Byrsa and the cothon, Euryalus). The harbour is the West's. A village's hut is the Italic one in every
+culture. Samnium is drawn with the hill peoples' thatch because its culture row is the Celtic one; an Italic hill set of its
+own is a possible later piece. The manner follows the region's founders and never changes with the owner, which is a choice:
+say if a long occupation should rebuild a town.
+

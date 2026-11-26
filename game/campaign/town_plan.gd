@@ -3015,6 +3015,33 @@ static func _in_loop(loop: PackedVector2Array, q: Vector2, margin: float) -> boo
 
 
 ## Atlas sprite name of a piece at a yaw, falling back to the nearest yaw that was rendered.
+## The towns pass, piece 5: a town of the Rome pack is DRAWN in the manner of the people who founded its region
+## (CData.region_culture: 1 Greek, 2 Punic, 3 the hill peoples from Iberia to Illyria; 0, the Latin towns, keep the
+## plan's own names). The plan, the footprints (pd_of), the rules data (CTown.PD) and every test of where things stand
+## use the plan's names; only the sprite drawn for a piece is exchanged, by TownLayer at draw time. A piece without
+## an entry (the village hut, the watchtower, the walls, the landmarks) is the plan's own.
+const SKIN := {
+	1: {"roman_house": "gk_house", "roman_house_b": "gk_house_b", "roman_house_c": "gk_house_c", "temple": "gk_temple", "shrine": "gk_shrine", "basilica": "gk_stoa"},
+	2: {"roman_house": "pu_house", "roman_house_b": "pu_house_b", "roman_house_c": "pu_house_c", "temple": "pu_temple", "shrine": "pu_shrine", "basilica": "pu_hall"},
+	3: {"roman_house": "ce_house", "roman_house_b": "ce_house_b", "roman_house_c": "ce_house_c", "temple": "ce_temple", "shrine": "ce_shrine", "basilica": "ce_hall"},
+}
+
+
+## The manner region r's town is drawn in: 0 (the plan's own names) outside the Rome pack and for the Latin towns.
+static func skin_of(r: int) -> int:
+	if CData.pack != "rome" or r < 0 or r >= CData.REGIONS.size():
+		return 0
+	var c := CData.region_culture(r)
+	return c if SKIN.has(c) else 0
+
+
+## The sprite name drawn for the plan's piece `name` in manner `cul` (skin_of).
+static func skin(name: String, cul: int) -> String:
+	if cul == 0:
+		return name
+	return str((SKIN[cul] as Dictionary).get(name, name))
+
+
 static func sprite(table: Dictionary, name: String, yaw: int) -> String:
 	if name.begins_with("ship_"):
 		var sk := "%s__h%d" % [name, posmod(yaw, 8)]
