@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Flatten a generated crest to gold / ink / the faction colour (+ bone for enclosed light fields) on transparent.
+"""Flatten a generated crest to gold / ink / bone + the faction's identifying colours on transparent.
 Needs PIL + numpy + scipy (ComfyUI's venv has them).
-  python3 crest_flatten.py IN.png FACTION_HEX OUT_256.png OUT_64.png
+  python3 crest_flatten.py IN.png ACCENT_HEX[,ACCENT_HEX[,ACCENT_HEX]] OUT_256.png OUT_64.png
+The accents are the colours that make the crest read as its nation (a flag's blue, a turtle's green), one to three of
+them, not just the map colour: the first version took only the map colour, which a crest like the Dutch lion (the map
+colour is teal, the flag orange / white / blue) never contains, so the flag blue fell to ink. tools/menu_art/crest_regen.py
+holds the accents of every faction and the colour audit.
 Background = near-white connected to the border (flood fill, the light fringe eaten); every other pixel takes the
-nearest of the palette (gold b08a40, ink 1a1410, faction colour, bone e8dcb0) in a luma-weighted RGB distance; the
+nearest of the palette (gold b08a40, ink 1a1410, bone e8dcb0, the accents) in a luma-weighted RGB distance; the
 crest is cropped to its box, centred in a square with a margin, and shrunk with Lanczos (4x supersampled)."""
 import sys
 import numpy as np
@@ -11,8 +15,8 @@ from PIL import Image
 from scipy import ndimage as ndi
 
 GOLD, INK, BONE = (0xb0, 0x8a, 0x40), (0x1a, 0x14, 0x10), (0xe8, 0xdc, 0xb0)
-fac = tuple(int(sys.argv[2][i:i + 2], 16) for i in (0, 2, 4))
-pal = np.array([GOLD, INK, fac, BONE], float)
+accents = [tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) for h in sys.argv[2].split(",")]
+pal = np.array([GOLD, INK, BONE] + accents, float)
 im = Image.open(sys.argv[1]).convert("RGB").resize((1024, 1024), Image.LANCZOS)
 a = np.asarray(im).astype(int)
 luma = (a[..., 0] * 299 + a[..., 1] * 587 + a[..., 2] * 114) // 1000
