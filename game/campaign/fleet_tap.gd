@@ -8,9 +8,9 @@ const CGrid := preload("res://campaign/cgrid.gd")
 const CFleet := preload("res://campaign/cfleet.gd")
 const MapGeo := preload("res://game/campaign/map_geo.gd")
 
-const SNAP_WATER := 3.5   # cells: drawn water on a non-sea cell sails to the nearest open-sea cell this near
+const SNAP_WATER := 5.0   # cells: drawn water on a non-sea cell sails to the nearest open-sea cell this near (2026-11-25: was 3.5; water with none this near is a lagoon the rules do not sail)
 const SNAP_LAND := 1.5    # cells: drawn land tapped with an empty fleet means the open sea this near
-const SNAP_SHORE := 1.5   # cells: drawn land over a sea cell: the land cell this near is the one tapped
+const SNAP_SHORE := 4.0   # cells: drawn land over a sea or an unclaimed cell: the nearest land cell this near is the one tapped (2026-11-25: was 1.5, sea cells only)
 const WHY_WATER := "Ships cannot reach that water."
 
 
@@ -63,12 +63,14 @@ static func plan(p: Vector2, loaded: bool) -> Dictionary:
 	# drawn land
 	if loaded:
 		var lc := c
-		if sea:
+		if sea or not CGrid.passable(c):
 			lc = nearest(p, SNAP_SHORE, _land)
 			if lc < 0:
-				return {"cell": c, "kind": "sea", "snapped": false}
+				if sea:
+					return {"cell": c, "kind": "sea", "snapped": false}
+				return {"cell": -1, "kind": "none", "snapped": false, "why": ""}
 		if CGrid.passable(lc) and not CFleet.is_sea(lc):
-			return {"cell": lc, "kind": "land", "snapped": false}
+			return {"cell": lc, "kind": "land", "snapped": lc != c}
 		return {"cell": -1, "kind": "none", "snapped": false, "why": ""}
 	var s2 := nearest(p, SNAP_LAND, _sea)
 	if s2 >= 0:

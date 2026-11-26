@@ -11,6 +11,7 @@ const ZProf := preload("res://game/campaign/zprof.gd")
 const CData := preload("res://campaign/cdata.gd")
 const CState := preload("res://campaign/cstate.gd")
 const CFleet := preload("res://campaign/cfleet.gd")
+const CGrid := preload("res://campaign/cgrid.gd")
 const CSea := preload("res://campaign/csea.gd")
 const MapGen := preload("res://sim/mapgen.gd")
 const Quality := preload("res://game/quality.gd")
@@ -30,6 +31,7 @@ static var _label_lift := 0.0
 static var _headings := {}   # fleet id -> last heading 0..7
 
 const SITE_MIN_ZOOM := 0.55
+const SPOT_MAX_CELLS := 3.0   # cells: a docked fleet is drawn at the town plan's water spot only this near the port's dock cell
 const SHIP_MIN_ZOOM := 0.35
 const TILE_M := 58.0           # a base tile's width in metres (the sprites' scale)
 const SHIP_RANK := ["ship_of_the_line", "galleon", "quinquereme", "quinquereme_p", "frigate", "corbita", "trireme", "brigantine", "sloop",
@@ -143,8 +145,18 @@ static func weak(zoom: float, r: int) -> bool:
 ## else beside the model on the harbour side (side -1 / +1), a little below its anchor.
 static func fleet_spot(r: int, site: Vector2, side: float, zoom: float, to_screen: Callable) -> Vector2:
 	var i := _info(r)
+	# (2026-11-25) the rules' dock cell is where the fleet lies: a plan water spot farther than SPOT_MAX_CELLS from it (the plan
+	# looked for water along its own shore: up to 5 cells off), or none, is not where the port's water is: draw the dock cell
+	var dk := CFleet.dock(r)
+	var dock_pt := Vector2.ZERO
+	if dk >= 0:
+		var cpx := float(CGrid.cell_px())
+		dock_pt = Vector2((CGrid.cx(dk) + 0.5) * cpx, (CGrid.cy(dk) + 0.5) * cpx)
 	if not i.is_empty() and (i["water"] as Vector2) != Vector2.ZERO:
-		return to_screen.call(i["water"])
+		if dk < 0 or (i["water"] as Vector2).distance_to(dock_pt) <= SPOT_MAX_CELLS * float(CGrid.cell_px()):
+			return to_screen.call(i["water"])
+	if dk >= 0:
+		return to_screen.call(dock_pt)
 	return site + Vector2(side * (half_w(zoom, r) + 24.0), tile_px(zoom) * 0.3)
 
 

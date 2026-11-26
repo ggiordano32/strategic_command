@@ -11,6 +11,9 @@ const CGrid := preload("res://campaign/cgrid.gd")
 const CFleet := preload("res://campaign/cfleet.gd")
 const MapGeo := preload("res://game/campaign/map_geo.gd")
 const FleetTap := preload("res://game/campaign/fleet_tap.gd")
+const CLanes := preload("res://campaign/clanes.gd")
+const MapView := preload("res://game/campaign/map_view.gd")
+const CoastProbe := preload("res://tests/coast_tap_probe.gd")
 const FogView := preload("res://game/campaign/fog_view.gd")
 
 var cs: CampaignScreen
@@ -172,6 +175,25 @@ func _main() -> void:
 	o = _tap(w7, false) if w7.x >= 0 else {}
 	var c7 := _cell_of(o) if not o.is_empty() else -1
 	_check(c7 >= 0 and c7 == CGrid.at(int(w7.x / px), int(w7.y / px)), "(7) open sea: an fmove to the tapped cell, unchanged")
+	# (8) a tap in a port's harbour water is the harbour's, not the lane that ends there (2026-11-25: the owner's Santo Domingo: a tap
+	# in its harbour ordered a raid on Havana - Santo Domingo whose station lay ten cells off); the lane's middle stays a lane
+	var lane_sd := CLanes.lane_between(CData.region_index("havana"), CData.region_index("santo_domingo"))
+	var sd_h := CFleet.harbour(CData.region_index("santo_domingo"))
+	var poly := MapView.lane_poly(lane_sd)
+	_check(lane_sd >= 0 and poly.size() > 10 and sd_h >= 0, "the Havana - Santo Domingo lane is drawn")
+	var at_harbour: Vector2 = cs.overlay.to_screen(MapOverlayCell(CFleet.dock(CData.region_index("santo_domingo"))))
+	_check(cs.overlay.lane_at(at_harbour, [lane_sd]) == -1, "(8) a tap on Santo Domingo's dock water is not the lane that ends there")
+	_check(cs.overlay.lane_at(cs.overlay.to_screen(poly[poly.size() / 2]), [lane_sd]) == lane_sd, "(8) a tap on the middle of the lane is the lane")
+	var near_end := cs.overlay.to_screen(poly[poly.size() - 1]) + Vector2(0, 4)
+	_check(cs.overlay.lane_at(near_end, [lane_sd]) == -1, "(8) a tap on the lane's drawn end at the port is the port's")
+	# (9) every drawn coast of both maps: points 4 px either side of the coastline, water gives a sea target, land (loaded) a land target
+	for pk in ["west", "rome"]:
+		CData.use_pack(pk)
+		MapGeo.use_pack(pk)
+		var cr := CoastProbe.run(4.0, 10.0)
+		_check(int(cr["wmiss"]) == 0 and int(cr["lmiss"]) == 0, "(9) %s coasts: %d water and %d land probes, %d + %d misses" % [pk, int(cr["wn"]), int(cr["ln"]), int(cr["wmiss"]), int(cr["lmiss"])])
+	CData.use_pack("west")
+	MapGeo.use_pack("west")
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL")
 	quit(0 if failures == 0 else 1)
 

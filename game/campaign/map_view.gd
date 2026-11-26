@@ -1913,7 +1913,8 @@ static func _cell_pt(c: int) -> Vector2:
 ## True when map point p lies in open sea.
 static func _sea_at(p: Vector2) -> bool:
 	var px := float(CGrid.cell_px())
-	return CLanes.is_open(CGrid.at(int(floor(p.x / px)), int(floor(p.y / px))))
+	# (2026-11-25) open sea in the rules AND drawn water: a lane's smoothing no longer cuts a cape or an islet the grid's cell calls sea
+	return CLanes.is_open(CGrid.at(int(floor(p.x / px)), int(floor(p.y / px)))) and not Geo.on_land(p)
 
 
 ## The segment a-b runs through open sea with `clear` map px either side (the

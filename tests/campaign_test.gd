@@ -80,6 +80,7 @@ const CTown := preload("res://campaign/ctown.gd")
 const Panels := preload("res://game/campaign/campaign_panels.gd")
 const Geo := preload("res://game/campaign/map_geo.gd")
 const GridAudit := preload("res://tools/grid_audit.gd")
+const MapAgree := preload("res://tools/map_agree.gd")
 const SeaScreen := preload("res://game/campaign/sea_screen.gd")
 const UiIcons := preload("res://game/ui_icons.gd")
 const CDip := preload("res://campaign/cdip.gd")
@@ -9939,6 +9940,10 @@ func _grid_painting() -> void:
 		for row in pr["regions"]:
 			if int(row[1]) >= 0 and CData.is_port(CData.region_index(str(row[0]))):
 				_check(int(row[6]) > 0, "grid audit %s: %s's port cell has open sea beside it" % [pack, str(row[0])])
+		# (2026-11-25) the port rule: every port, harbour, dock and lane end lies within 3 cells of its painted town and on its own
+		# painted coast, a docked fleet is drawn within 3 cells of its dock, no drawn lane runs over painted land for more than 1.5 cells
+		MapAgree.report(pack)
+		_check(MapAgree.last_hard.is_empty(), "map agreement %s: ports, docks, harbours, lane ends and fleet spots agree with the painted towns (%s)" % [pack, str(MapAgree.last_hard)])
 		if pack == "west":
 			# Lake Maracaibo and its narrows as painted: the lake is sea but not open sea, the bay is open sea, the dry
 			# ground east of the narrows (where the owner saw a fleet) is land.

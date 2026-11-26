@@ -142,6 +142,7 @@ var port_marks: Array = []
 var raid_lanes: Array = []
 var _raider_ids := {}   # fleet ids raiding a lane now (the pennant's red "raider" tag)
 const LANE_HIT := 16.0   # px: a lane's tap radius
+const LANE_END_CELLS := 3.0   # cells: a tap this near a lane's port end is that port's harbour water (sail, dock, blockade), not the lane (2026-11-25: a tap in Santo Domingo's harbour water ordered a raid on the lane that ends there)
 const COL_RAID := Color(1.0, 0.3, 0.22)
 const COL_LANE_WAR := Color(0.5, 0.2, 0.14, 0.9)   # a lane between ports at war: no trade
 const FLEET_W := 30.0
@@ -625,8 +626,13 @@ func port_side(r: int) -> float:
 func lane_at(p: Vector2, ids: Array) -> int:
 	var best := -1
 	var bd := LANE_HIT
+	var clear := LANE_END_CELLS * float(CGrid.cell_px()) * zoom   # screen px round a port end
 	for id in ids:
 		var poly := MapView.lane_poly(int(id))
+		if poly.size() >= 2:
+			var ends: Array = CLanes.ends(int(id))
+			if p.distance_to(xform * poly[0]) < clear or (int(ends[1]) >= 0 and p.distance_to(xform * poly[poly.size() - 1]) < clear):
+				continue
 		for i in range(poly.size() - 1):
 			var q := Geometry2D.get_closest_point_to_segment(p, xform * poly[i], xform * poly[i + 1])
 			var d := q.distance_to(p)
