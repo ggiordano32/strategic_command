@@ -1225,7 +1225,6 @@ func _sea_fit() -> void:
 		var sb := SeaBattle.new()
 		sb.scenario = scn
 		sb.seed_value = 5
-		sb.view_3d = true
 		sb.speed_q = 0
 		root.add_child(sb)
 		await _frames(8)

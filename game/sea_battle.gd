@@ -30,16 +30,11 @@ extends Node2D
 ## the wind rose sits top left; on a touch screen a tap on the sea places a
 ## ghost and the Go bar.
 ##
-## The 3D view (stage D1, `--sea-view=3d`, docs/design/sea.md "The sea battle in 3D, stage D1"): game/sea_view3d.gd draws the sea, the
-## ships and the orders in a 3D room with a camera of its own in place of the layers below; the HUD, the input decisions and co-op are
-## this script's either way.
-##
-## Drawn (2D): the sea with waves running before the wind, land and shoals from
-## the sim's grid (smoothed), top-down hulls with gunports, sails that
-## brace round with the wind and tear with the rigging, flags (white when
-## struck), wakes, broadside smoke and muzzle flashes drifting downwind
-## (the land battle's gun-smoke look), shot splashes and splinters, fires
-## by their intensity, the magazine blast, sinking and wreckage, grapples.
+## The view (docs/design/sea.md "The sea battle in 3D"): game/sea_view3d.gd draws the sea, the ships and the orders in a 3D room with a
+## camera of its own (the only view since stage D5: the flat 2D one is gone); the HUD, the input decisions and co-op are this script's.
+## Sea, land and shoals from the sim's grid, hulls with gunports, sails that brace round with the wind and tear with the rigging, flags
+## (white when struck), wakes, broadside smoke and muzzle flashes drifting downwind, shot splashes and splinters, fires by their
+## intensity, the magazine blast, sinking and wreckage, grapples are the 3D view's.
 ##
 ## N3b deck melee: while ships are grappled an inset (top right; a tap
 ## centres the pair) shows the two decks side by side in the diorama look:
@@ -78,8 +73,6 @@ const BrassRule := preload("res://game/brass_rule.gd")
 
 const TICK_SEC := 0.1
 const MAX_STEPS := 4
-const ZOOM_MIN := 0.12
-const ZOOM_MAX := 3.0
 const DRAG_PX := 16.0
 const LONG_PRESS := 0.35
 const V3_TWIST_DEAD := 0.14       # radians (8 degrees) of two-finger twist before it turns the table (3D view)
@@ -87,11 +80,7 @@ const V3_KEY_TURN := 1.4          # radians a second (Q / E held)
 const V3_KEY_TILT := 30.0         # degrees a second (Home / End held)
 const DOUBLE_TAP := 0.35
 const GunSmoke := preload("res://game/gun_smoke.gd")
-const BattleLook := preload("res://game/battle_look.gd")
 const SeaLook := preload("res://game/sea_look.gd")
-const COL_SEA := Color(0.13, 0.36, 0.5)
-const COL_SEA_DEEP := Color(0.09, 0.27, 0.4)
-const COL_SAIL := Color(0.96, 0.94, 0.86)
 const COL_HULL := Color(0.42, 0.27, 0.16)
 const COL_DECK := Color(0.68, 0.55, 0.37)
 const SIDE_COLS := [Color(0.25, 0.55, 0.95), Color(0.9, 0.3, 0.25)]
@@ -113,12 +102,9 @@ var look_cell := Vector2i(-1, -1)   # the campaign cell of the battle (the look:
 var look_region := -1               # ... and its nearest region
 var _look: SeaLook
 var interactive := true
-## The 3D view (game/sea_view3d.gd; stage D1 of the sea battle in 3D): set before the screen is added, or the default (D4; `--sea-view=2d` / the web's
-## `?sea-view=2d` force the flat one); the 2D layers and Camera2D are then not built (`camera` is null) and `v3` is the world and its camera.
-var view_3d := false
-## Stage D4: the 3D view is the default everywhere; `force_2d` (or `--sea-view=2d`, the web's `?sea-view=2d`) keeps the flat screen as a developer aid.
-var force_2d := false
+## The 3D view (game/sea_view3d.gd): the sea screen's only view since stage D5; `v3` is the world and its camera.
 var v3: SeaView3D = null
+var camera = null   # always null: game/weather_layer.gd reads `battle.camera` on whatever host it has (the land battle's Camera2D); the sea screen has none
 var _marks: Control = null         # (3D) the health bars over the ships and the selection box, drawn on the HUD from projected points
 var _map_btn: Button = null
 var _follow_btn: Button = null
@@ -150,12 +136,6 @@ var _fx: Array = []                # [kind, pos, age, a, b]: "splash", "hit", "f
 var _msgs: Array = []              # [text, age, color]
 
 # nodes
-var camera: Camera2D
-var _water: Node2D
-var _land: Node2D
-var _props: Node2D
-var _ships: Node2D
-var _sky: Node2D
 var _hud: CanvasLayer
 var hud: SeaHud                    # the land HUD over the sea (game/sea_hud.gd)
 var menu = null                    # the land's Menu (game/battle_menu.gd)
@@ -260,35 +240,14 @@ func _ready() -> void:
 	_snap_prev()
 	_look = SeaLook.new()
 	_look.setup(sim, seed_value, scenario, look_cell, look_region)
-	if (view_3d or wants_3d()) and not force_2d:
-		view_3d = true
-		v3 = SeaView3D.new()
-		add_child(v3)
-		v3.setup(self)
-		RenderScale.apply(get_viewport())
-		if RenderScale.want_governor():
-			_rs_gov = RenderScale.Governor.new(RenderScale.session)
-	else:
-		_water = Node2D.new()
-		_water.draw.connect(_draw_water)
-		_water.material = _look.water_mat
-		add_child(_water)
-		_land = Node2D.new()
-		_land.draw.connect(_draw_land)
-		_land.material = _look.land_mat
-		add_child(_land)
-		_props = Node2D.new()
-		_props.draw.connect(_look.draw_props.bind(_props))
-		add_child(_props)
-		_ships = Node2D.new()
-		_ships.draw.connect(_draw_ships)
-		add_child(_ships)
-		_sky = Node2D.new()
-		_sky.draw.connect(_draw_sky)
-		add_child(_sky)
-		camera = Camera2D.new()
-		add_child(camera)
-		camera.make_current()
+	if _flat_asked():
+		print("The flat (2D) sea view was removed (stage D5): the 3D view is the only one.")
+	v3 = SeaView3D.new()
+	add_child(v3)
+	v3.setup(self)
+	RenderScale.apply(get_viewport())
+	if RenderScale.want_governor():
+		_rs_gov = RenderScale.Governor.new(RenderScale.session)
 	_frame_fleet()
 	_build_hud()
 	AudioFx.set_battle_kind("coast")
@@ -333,26 +292,23 @@ func _notification(what: int) -> void:
 
 
 func _exit_tree() -> void:
-	if v3 != null:
-		RenderScale.reset(get_viewport())
+	RenderScale.reset(get_viewport())
 	AudioFx.leave_battle()
 
 
-## True unless the flat screen is asked for (stage D4: 3D is the default; `--sea-view=2d` or the web's `?sea-view=2d` forces the 2D one, a
-## developer aid; `--sea-view=3d` / `?sea-view=3d` stay accepted).
-static func wants_3d() -> bool:
+## True when the removed flat screen is asked for (`--sea-view=2d`, the web's `?sea-view=2d`): ignored, one log line. `--sea-view=3d`
+## stays accepted and does nothing.
+static func _flat_asked() -> bool:
 	for a in OS.get_cmdline_user_args():
-		if str(a) == "--sea-view=3d":
-			return true
 		if str(a) == "--sea-view=2d":
-			return false
+			return true
 	if OS.has_feature("web"):
 		var q = JavaScriptBridge.eval("window.location.search", true)
 		if q is String:
 			for kv in (q as String).trim_prefix("?").split("&"):
 				if kv == "sea-view=2d":
-					return false
-	return true
+					return true
+	return false
 
 
 func is_decided() -> bool:
@@ -370,9 +326,8 @@ func _snap_prev() -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
-	if v3 != null:
-		_probe_3d()
-	if v3 != null and _q_state < 2:
+	_probe_3d()
+	if _q_state < 2:
 		_quality_measure(delta)
 	if _rs_gov != null and _rs_gov.enabled:
 		_rs_step(delta)
@@ -413,13 +368,9 @@ func _process(delta: float) -> void:
 	if _decided_at >= 0.0 and not _end_shown and _clock - _decided_at > 3.5:
 		_show_end()
 	_look.tick(_clock, sim)
-	if v3 != null:
-		_v3_process(delta)
-		v3.update(delta)
-		_marks.queue_redraw()
-	else:
-		_ships.queue_redraw()
-		_sky.queue_redraw()
+	_v3_process(delta)
+	v3.update(delta)
+	_marks.queue_redraw()
 	_hud_step(delta)
 
 
@@ -436,7 +387,7 @@ func _long_press_tick() -> void:
 		_count("marks_plate")
 		_show_plate(mk, 4.5)   # (a long press on a ship's marks: what they mean)
 		return
-	var s := v3.ship_at(_press_pos) if v3 != null else _ship_at(_world(_press_pos))
+	var s := v3.ship_at(_press_pos)
 	if s < 0 or sim.u_side[s] != player_side or sim.u_state[s] != SeaSim.S_SAIL:
 		return
 	if not _mine(s):
@@ -530,8 +481,7 @@ func _events() -> void:
 		var k := sim.ev_k[i]
 		var a := sim.ev_a[i]
 		var c := sim.ev_c[i]
-		if v3 != null:
-			v3.on_event(k, a, sim.ev_b[i], c, sim.ev_d[i], sim.ev_e[i])   # (the 3D effects, stage D3)
+		v3.on_event(k, a, sim.ev_b[i], c, sim.ev_d[i], sim.ev_e[i])   # (the 3D effects, stage D3)
 		match k:
 			SeaSim.EV_BROADSIDE:
 				_broadside_fx(a, sim.ev_b[i], c, sim.ev_d[i], sim.ev_e[i])
@@ -542,8 +492,7 @@ func _events() -> void:
 				_msg("%s blows up!" % _name(a), Color(1, 0.6, 0.3))
 				AudioFx.play("burst", 1.0, 0.0, "art")
 			SeaSim.EV_RAM:
-				if v3 != null:
-					v3.on_ram(a, c)
+				v3.on_ram(a, c)
 			SeaSim.EV_GRAPPLE:
 				if sim.ev_d[i] == 1:
 					_msg("%s joins the boarding of %s!" % [_name(a), _name(c)], Color(1, 0.9, 0.5))
@@ -623,7 +572,7 @@ func _broadside_fx(s: int, side: int, t: int, hits: int, shot: int) -> void:
 	for j in clampi(hits, 0, 10):
 		var r2 := Vector2(sin(j * 1.9), cos(j * 2.9)) * tl * 0.3
 		_fx.append(["hit", tp + r2, -d / 450.0 - j * 0.03, shot, 0])
-	var cam := _cam_center() if (camera != null or v3 != null) else p
+	var cam := _cam_center()
 	var vol := clampf(0.35 + guns / 40.0, 0.3, 1.0) * clampf(1.0 - p.distance_to(cam) / 1800.0, 0.25, 1.0)
 	AudioFx.play("cannon", vol, clampf((p.x - cam.x) / 900.0, -0.8, 0.8), "art")
 
@@ -637,7 +586,7 @@ func _age_fx(delta: float) -> void:
 	var dt := delta * maxf(speed_q / 4.0, 0.0) if speed_q > 0 else 0.0
 	_gs.tick(dt, _wind_to() * (2.0 + sim.w_str * 0.03))
 	var keep: Array = []
-	var cam := _cam_center() if (camera != null or v3 != null) else Vector2.ZERO
+	var cam := _cam_center()
 	for f in _fx:
 		var was_late := float(f[2]) < 0.0
 		f[2] = float(f[2]) + dt
@@ -708,284 +657,6 @@ func _ship_col(s: int) -> Color:
 
 # ----------------------------------------------------------------- drawing ---
 
-## The water: one rect over the field and a margin, the whole look in game/sea_water.gdshader
-## (drawn once; the shader's uniforms move with SeaLook.tick).
-func _draw_water() -> void:
-	_water.draw_rect(Rect2(-2000, -2000, float(sim.field_w) + 4000.0, float(sim.field_h) + 4000.0), Color.WHITE)
-
-
-## The land: one rect over the sim's grid and a margin (the coast goes on past the field), game/sea_land.gdshader.
-func _draw_land() -> void:
-	_land.draw_rect(Rect2(-900, -900, float(sim.g_w * SeaSim.CELL_M) + 1800.0, float(sim.g_h * SeaSim.CELL_M) + 1800.0), Color.WHITE)
-
-
-func _view_rect() -> Rect2:
-	if camera == null:
-		return Rect2(0, 0, sim.field_w, sim.field_h)
-	var vs := get_viewport_rect().size / camera.zoom
-	return Rect2(camera.get_screen_center_position() - vs * 0.5, vs)
-
-
-func _draw_ships() -> void:
-	var zoom := camera.zoom.x
-	var lw := 1.0 / maxf(zoom, 0.15)
-	if deploying():
-		_draw_zones_2d(zoom, lw)
-	# Wakes first.
-	for s in sim.n_units:
-		var wk: PackedVector2Array = _wake[s]
-		if wk.size() < 2:
-			continue
-		var p := _pos(s)
-		var pts := wk.duplicate()
-		if sim.u_state[s] != SeaSim.S_SUNK and sim.u_state[s] != SeaSim.S_FLED:
-			pts.append(p)
-		var bm := float(ST.stat(sim.s_type[s], "beam"))
-		_look.draw_wake(_ships, pts, bm, clampf(float(sim.s_spd[s]) / maxf(float(ST.stat(sim.s_type[s], "vmax")) * 10.24, 1.0), 0.0, 1.0), _head(s))
-	# Debris and splashes on the water.
-	for f in _fx:
-		var age := float(f[2])
-		if age < 0.0:
-			continue
-		match str(f[0]):
-			"splash":
-				var r := 3.0 + age * 9.0
-				_ships.draw_circle(f[1], r, Color(0.95, 0.98, 1.0, 0.55 * (1.0 - age / 1.4)))
-				if age < 0.35:
-					_ships.draw_circle(f[1], 2.5, Color(1, 1, 1, 0.9))
-			"boat":
-				# The fire ship's crew pulling away from their blazing ship.
-				var bh := float(int(f[4])) * TAU / 1024.0 + PI * 0.75
-				var bf := Vector2(cos(bh), sin(bh))
-				var bp: Vector2 = Vector2(f[1]) + bf * (10.0 + age * 3.2)
-				var bsd := Vector2(-bf.y, bf.x)
-				var ba := clampf(1.0 - age / 24.0, 0.0, 1.0)
-				var boat := PackedVector2Array([bp + bf * 4.5, bp + bsd * 1.6, bp - bf * 3.5 + bsd * 1.3, bp - bf * 3.5 - bsd * 1.3,
-					bp - bsd * 1.6])
-				_ships.draw_colored_polygon(boat, Color(0.4, 0.27, 0.16, ba))
-				var stroke := sin(_clock * 5.0) * 1.5
-				for sg in [-1.0, 1.0]:
-					_ships.draw_line(bp + bsd * 1.4 * sg, bp + bsd * 4.0 * sg + bf * stroke, Color(0.3, 0.2, 0.1, 0.8 * ba), 0.6)
-			"debris":
-				var s2 := int(f[3])
-				var j := int(f[4])
-				var ang := j * 2.4 + s2
-				var out := (18.0 if j < 20 else 8.0) + minf(age, 2.0) * (14.0 if j < 20 else 5.0)
-				var dp := Vector2(f[1]) + Vector2(cos(ang), sin(ang)) * out + _wind_to() * age * 1.2
-				var al := clampf(1.0 - age / 14.0, 0.0, 1.0) * 0.85
-				_ships.draw_line(dp, dp + Vector2(cos(ang * 3.0), sin(ang * 3.0)) * (4.0 + j % 4), Color(0.35, 0.24, 0.14, al), 1.8 * lw + 1.0)
-	for s in sim.n_units:
-		_draw_ship(s, lw)
-	# Grapples: lines across, the melee on the decks (sparks), a ring round both.
-	for s in sim.n_units:
-		var o := sim.s_grap[s]
-		if o > s or (o >= 0 and sim.s_grap[o] != s):  # (a dugout joining a boarding: her lines too)
-			var a := _draw_pos(s)
-			var b := _draw_pos(o)
-			for k in 4:
-				var off := Vector2(sin(k * 2.1), cos(k * 1.3)) * 7.0
-				_ships.draw_line(a + off, b - off, SeaKey.col("grapple", Color.WHITE, 0.95), 1.4 * lw + 0.6)
-			var mid := (a + b) * 0.5
-			var rad := a.distance_to(b) * 0.5 + float(ST.stat(sim.s_type[s], "len")) * VIS * 0.55
-			_ships.draw_arc(mid, rad + 2.0 * sin(_clock * 5.0), 0, TAU, 36, SeaKey.col("board", Color.WHITE, 0.85), 2.5 * lw, true)
-			for k2 in 10:
-				var ang2 := _clock * 7.0 + k2 * 2.4
-				var sp := mid + Vector2(cos(ang2), sin(ang2 * 1.3)) * (4.0 + (k2 % 3) * 5.0)
-				var fl := absf(sin(_clock * 13.0 + k2))
-				_ships.draw_circle(sp, (1.2 + 1.5 * fl) * lw + 0.6, Color(1, 0.95, 0.6, 0.5 + 0.5 * fl))
-	# Orders: courses, targets, the selection.
-	_draw_orders(lw)
-	if show_orders:
-		_draw_order_labels_2d(lw)
-	if _ghost_on:
-		_draw_ghost_2d(lw)
-	# Status marks over the ships.
-	var mt := Time.get_ticks_msec() / 1000.0
-	for s in sim.n_units:
-		var ms := marks.marks_of(sim, s)
-		if ms.is_empty():
-			continue
-		var md := MARK_D * lw
-		var ln2 := float(ST.stat(sim.s_type[s], "len")) * VIS
-		var mc := _draw_pos(s) + Vector2(0, -(ln2 * 0.5 + 6.0 * lw + md * 0.5))
-		var mx := mc.x - ((ms.size() * md + (ms.size() - 1) * md * 0.15) * 0.5) + md * 0.5
-		for m in ms:
-			StatusMarks.draw_mark(_ships, str(m), Vector2(mx, mc.y), md, mt)
-			mx += md * 1.15
-	if _boxing:
-		var r2 := Rect2(_box_a, _box_b - _box_a).abs()
-		_ships.draw_rect(r2, Color(1, 1, 1, 0.12))
-		_ships.draw_rect(r2, Color(1, 1, 1, 0.8), false, 1.5 * lw)
-
-
-func _draw_ship(s: int, lw: float) -> void:
-	var st := sim.u_state[s]
-	var age_end := (sim.tick - sim.s_end_t[s]) * TICK_SEC if sim.s_end_t[s] >= 0 else 0.0
-	if st == SeaSim.S_FLED:
-		return
-	var sink := 0.0
-	if st == SeaSim.S_SUNK:
-		if sim.s_blown[s] != 0 or age_end > 6.0:
-			return
-		sink = clampf(age_end / 6.0, 0.0, 1.0)
-	var ty := sim.s_type[s]
-	var ln := float(ST.stat(ty, "len")) * VIS
-	var bm := float(ST.stat(ty, "beam")) * VIS
-	var p := _draw_pos(s)
-	var h := _head(s) + sink * 0.5
-	var fwd := Vector2(cos(h), sin(h))
-	var sd := Vector2(-fwd.y, fwd.x)
-	var xf := Transform2D(fwd, sd, p)
-	var shrink := 1.0 - sink * 0.35
-	var hull := PackedVector2Array([Vector2(ln * 0.5, 0), Vector2(ln * 0.3, bm * 0.5), Vector2(-ln * 0.38, bm * 0.5),
-		Vector2(-ln * 0.5, bm * 0.36), Vector2(-ln * 0.5, -bm * 0.36), Vector2(-ln * 0.38, -bm * 0.5), Vector2(ln * 0.3, -bm * 0.5)])
-	var oars := ST.stat(ty, "oars") != 0
-	if oars:
-		hull = PackedVector2Array([Vector2(ln * 0.5, 0), Vector2(ln * 0.25, bm * 0.5), Vector2(-ln * 0.3, bm * 0.5),
-			Vector2(-ln * 0.5, 0), Vector2(-ln * 0.3, -bm * 0.5), Vector2(ln * 0.25, -bm * 0.5)])
-	var world := PackedVector2Array()
-	for v in hull:
-		world.append(xf * (v * shrink))
-	var fade := 1.0 - sink
-	# Shadow / waterline foam.
-	var sh := PackedVector2Array()
-	for v in hull:
-		sh.append(xf * (v * 1.12 * shrink))
-	_ships.draw_colored_polygon(sh, Color(0.9, 0.97, 1.0, 0.18 * fade))
-	var fire := ST.is_fire(ty)
-	var lit := fire and sim.s_lit[s] >= 0
-	_ships.draw_colored_polygon(world, Color(COL_HULL.darkened(0.55 if fire else 0.0), fade))
-	var deck := PackedVector2Array()
-	for v in hull:
-		deck.append(xf * (v * 0.78 * shrink))
-	var dc := COL_DECK.darkened(0.15 if st != SeaSim.S_SAIL else 0.0)
-	if fire:
-		dc = Color(0.22, 0.17, 0.12) if lit else Color(0.36, 0.3, 0.22)  # tarred, then charred
-	_ships.draw_colored_polygon(deck, Color(dc, fade))
-	if fire and not lit and sink == 0.0:
-		# Brushwood, tar barrels and brimstone stacked on deck.
-		for k in 6:
-			var bpos: Vector2 = xf * Vector2((float(k) / 5.0 - 0.5) * ln * 0.6, (0.18 if k % 2 == 0 else -0.18) * bm)
-			_ships.draw_circle(bpos, bm * 0.13, Color(0.55, 0.42, 0.2) if k % 3 != 0 else Color(0.25, 0.2, 0.15))
-	var col := _ship_col(s)
-	var rail := world.duplicate()
-	rail.append(world[0])
-	_ships.draw_polyline(rail, Color(col, 0.95 * fade), maxf(1.2, bm * 0.12), true)
-	if sink > 0.0:
-		_ships.draw_arc(p, ln * 0.6 * (0.5 + sink), 0, TAU, 24, Color(0.9, 0.97, 1.0, 0.5 * (1.0 - sink)), 2.0 * lw)
-		return
-	# Gunports.
-	var guns := clampi(ST.stat(ty, "guns"), 0, 18)
-	var gp := clampi(guns / 2 + 1, 1, 9) if guns > 0 else 0
-	for i in gp:
-		var f := (float(i) + 0.5) / gp - 0.5
-		for sg in [-1.0, 1.0]:
-			_ships.draw_circle(xf * Vector2(f * ln * 0.66, sg * bm * 0.44), maxf(bm * 0.07, 0.6), Color(0.08, 0.06, 0.05))
-	# A treasure galleon: the stern castle gilded.
-	var d: Dictionary = (scenario.get("units", []) as Array)[s]
-	if int(d.get("g", 0)) > 0 or ty == ST.index_of("galleon"):
-		var castle := PackedVector2Array([xf * Vector2(-ln * 0.47, -bm * 0.33), xf * Vector2(-ln * 0.3, -bm * 0.38),
-			xf * Vector2(-ln * 0.3, bm * 0.38), xf * Vector2(-ln * 0.47, bm * 0.33)])
-		_ships.draw_colored_polygon(castle, Color(0.85, 0.7, 0.3) if int(d.get("g", 0)) > 0 else COL_HULL.lightened(0.15))
-	if ST.is_galley(ty):
-		_draw_galley(s, xf, ln, bm, lw, st)
-	elif oars:
-		# Paddlers: strokes along both sides.
-		for i in 5:
-			var f2 := (float(i) + 0.5) / 5.0 - 0.5
-			var sw := sin(_clock * 6.0 + i) * 0.4 if st == SeaSim.S_SAIL and sim.s_spd[s] > 50 else 0.0
-			for sg2 in [-1.0, 1.0]:
-				var a0: Vector2 = xf * Vector2(f2 * ln * 0.7, sg2 * bm * 0.5)
-				var a1: Vector2 = xf * Vector2(f2 * ln * 0.7 + sw * bm, sg2 * bm * 1.4)
-				_ships.draw_line(a0, a1, Color(0.3, 0.2, 0.1), maxf(0.8, bm * 0.15))
-	else:
-		_draw_rig(s, xf, ln, bm, lw)
-	# Flag at the stern: her colour, white when struck, the captor's when taken.
-	var fc := col
-	if st == SeaSim.S_STRUCK:
-		fc = Color(0.97, 0.97, 0.97)
-	elif st == SeaSim.S_TAKEN and sim.s_by[s] >= 0:
-		fc = _side_col(sim.s_by[s])
-	var fp: Vector2 = xf * Vector2(-ln * 0.5, 0)
-	var wt := _wind_to()
-	var fl := maxf(ln * 0.22, 5.0)
-	var flap := Vector2(-wt.y, wt.x) * sin(_clock * 9.0 + s) * fl * 0.12
-	var flag := PackedVector2Array([fp, fp + wt * fl + flap, fp + wt * fl + flap + Vector2(-wt.y, wt.x) * fl * 0.55,
-		fp + Vector2(-wt.y, wt.x) * fl * 0.55])
-	_ships.draw_colored_polygon(flag, fc)
-	_ships.draw_polyline(flag, Color(0, 0, 0, 0.5), 0.6 * lw, true)
-	# Fire aboard, by its intensity (a lit fire ship from end to end).
-	if sim.s_burn[s] > 0:
-		var lv := clampf(float(sim.s_burn[s]) / SeaSim.FIRE_MAX, 0.05, 1.0)
-		var nfl := 3 + int(lv * 9.0)
-		var wt2 := _wind_to()
-		var wp := Vector2(-wt2.y, wt2.x)
-		for k in nfl:
-			var fpos: Vector2 = xf * Vector2((sin(k * 1.7 + s) * (0.15 + 0.3 * lv)) * ln, cos(k * 2.3) * bm * 0.3)
-			var fl2 := (2.0 + 2.5 * absf(sin(_clock * 11.0 + k))) * (0.7 + lv * 0.9)
-			# A tongue of flame leaning downwind, flickering; a hot core.
-			var lean := wt2 * fl2 * (1.6 + 0.6 * sin(_clock * 13.0 + k * 2.0)) + wp * fl2 * 0.35 * sin(_clock * 9.0 + k)
-			var tongue := PackedVector2Array([fpos - wp * fl2 * 0.8, fpos - wt2 * fl2 * 0.5, fpos + wp * fl2 * 0.8, fpos + lean])
-			_ships.draw_colored_polygon(tongue, Color(1.0, 0.35 + 0.25 * absf(sin(_clock * 7.0 + k)), 0.08, 0.85))
-			var core := PackedVector2Array([fpos - wp * fl2 * 0.4, fpos - wt2 * fl2 * 0.25, fpos + wp * fl2 * 0.4, fpos + lean * 0.55])
-			_ships.draw_colored_polygon(core, Color(1.0, 0.85, 0.4, 0.9))
-		if lv > 0.3:
-			# Embers blowing off downwind.
-			for k2 in int(lv * 8.0):
-				var ph := fposmod(_clock * 0.9 + k2 * 0.37 + s * 0.13, 1.0)
-				var ep: Vector2 = p + wt2 * (ph * ln * 1.4) + wp * sin(k2 * 2.1 + _clock) * bm * 0.8
-				_ships.draw_circle(ep, 0.6 + (1.0 - ph) * 0.8, Color(1.0, 0.7, 0.3, 0.9 * (1.0 - ph)))
-	# Selection ring and a small health bar for every ship.
-	if selection.has(s):
-		_ships.draw_arc(p, ln * 0.62 + 4.0, 0, TAU, 32, SeaKey.col("selected", _side_col(sim.u_side[s]), 0.95), 2.0 * lw, true)
-	if st == SeaSim.S_SAIL:
-		var bw := maxf(ln, 26.0 * lw)
-		var bp := p + Vector2(-bw * 0.5, -ln * 0.55 - 10.0 * lw)
-		var hp := float(sim.s_hull[s]) / sim.s_hull0[s]
-		var cp := float(sim.s_crew[s]) / maxi(sim.s_crew0[s], 1)
-		_ships.draw_rect(Rect2(bp, Vector2(bw, 3.5 * lw)), Color(0, 0, 0, 0.55))
-		_ships.draw_rect(Rect2(bp, Vector2(bw * hp, 3.5 * lw)), Color(0.45, 0.85, 0.4) if hp > 0.5 else Color(0.95, 0.7, 0.25) if hp > 0.25 else Color(0.95, 0.3, 0.25))
-		_ships.draw_rect(Rect2(bp + Vector2(0, 4.0 * lw), Vector2(bw, 2.5 * lw)), Color(0, 0, 0, 0.55))
-		_ships.draw_rect(Rect2(bp + Vector2(0, 4.0 * lw), Vector2(bw * cp, 2.5 * lw)), Color(0.6, 0.75, 1.0))
-		_ships.draw_rect(Rect2(bp + Vector2(-5.0 * lw, 0), Vector2(3.5 * lw, 6.5 * lw)), _side_col(sim.u_side[s]))
-
-
-## (R2, Rome's navy) A galley: banks of oars along both sides, a bronze ram at the
-## bow, one mast with the sail furled on its yard. The oars sweep with the stroke
-## (rest: shipped; cruise: slow; dash: quick); no animation beyond that.
-func _draw_galley(s: int, xf: Transform2D, ln: float, bm: float, lw: float, st: int) -> void:
-	var ty := sim.s_type[s]
-	var n := clampi(int(ln / (bm * 0.9)), 6, 16)
-	var rate := 0.0
-	if st == SeaSim.S_SAIL and sim.s_spd[s] > 50:
-		rate = 5.0 if sim.s_sail[s] == 2 else 2.8
-	var oar_col := Color(0.32, 0.22, 0.12)
-	var ow := maxf(0.8 * lw, bm * 0.13)
-	for i in n:
-		var f2 := (float(i) + 0.5) / n - 0.5
-		var sw := sin(_clock * rate + i * 0.55) * 0.32 if rate > 0.0 else 0.0
-		var x := f2 * ln * 0.72
-		for sg in [-1.0, 1.0]:
-			var a0: Vector2 = xf * Vector2(x, sg * bm * 0.5)
-			var a1: Vector2 = xf * Vector2(x + sw * bm * 1.1 - 0.35 * bm, sg * bm * (1.35 if rate > 0.0 else 0.95))
-			_ships.draw_line(a0, a1, oar_col, ow)
-	if ST.stat(ty, "ram") > 0:
-		var ram := PackedVector2Array([xf * Vector2(ln * 0.5, 0), xf * Vector2(ln * 0.43, bm * 0.14), xf * Vector2(ln * 0.43, -bm * 0.14)])
-		_ships.draw_colored_polygon(ram, Color(0.72, 0.5, 0.22))
-		_ships.draw_line(xf * Vector2(ln * 0.5, 0), xf * Vector2(ln * 0.56, 0), Color(0.72, 0.5, 0.22), maxf(1.0, bm * 0.12))
-	if ST.stat(ty, "corvus") != 0:
-		# The boarding bridge: a pale plank stowed upright at the bow, a bar across the mast's foot.
-		var base: Vector2 = xf * Vector2(ln * 0.30, 0)
-		_ships.draw_line(base, xf * Vector2(ln * 0.46, 0), Color(0.86, 0.80, 0.62), maxf(1.6, bm * 0.3))
-		_ships.draw_line(xf * Vector2(ln * 0.42, 0), xf * Vector2(ln * 0.46, 0), Color(0.15, 0.12, 0.1), maxf(2.0, bm * 0.34))   # the iron spike
-		_ships.draw_circle(base, bm * 0.16, Color(0.2, 0.14, 0.1))
-	# One mast, the sail furled along its yard.
-	var rig_a: Vector2 = xf * Vector2(ln * 0.06, -bm * 0.46)
-	var rig_b: Vector2 = xf * Vector2(ln * 0.06, bm * 0.46)
-	_ships.draw_line(rig_a, rig_b, Color(COL_SAIL.darkened(0.1), 0.95), maxf(1.2, bm * 0.14))
-	_ships.draw_circle(xf * Vector2(ln * 0.06, 0), bm * 0.12, Color(0.25, 0.17, 0.1))
-
-
 ## Masts and sails: square sails braced round with the wind (fore-and-aft
 ## on a sloop), bellied by the drive, torn and fewer as the rigging goes,
 ## furled when she heaves to or strikes.
@@ -1001,129 +672,6 @@ func _draw_pos(s: int) -> Vector2:
 		d = Vector2.RIGHT
 	var extra := (VIS - 1.0) * (ST.stat(sim.s_type[s], "beam") + ST.stat(sim.s_type[o], "beam")) * 0.5 + 1.0
 	return p + d.normalized() * extra
-
-
-func _draw_rig(s: int, xf: Transform2D, ln: float, bm: float, lw: float) -> void:
-	var ty := sim.s_type[s]
-	var one := ST.masts(ty) == 1   # (the sloop's fore-and-aft rig)
-	var masts: Array = [0.3, 0.02, -0.25]
-	if one:
-		masts = [0.12]
-	elif ST.masts(ty) == 2:
-		masts = [0.22, -0.12]
-	var rig := float(sim.s_rig[s]) / maxi(sim.s_rig0[s], 1)
-	var furled := sim.s_sail[s] == 0 or sim.u_state[s] != SeaSim.S_SAIL
-	var h := sim.heading(s)
-	var rel := FM.angle_diff(h, (sim.w_from + 512) & 1023)   # 0: running, +-512: head to wind
-	var drv := sim.drive(s, h) / 100.0
-	var wt := _wind_to()
-	var span := bm * 1.9
-	var brace := clampf(rel * 0.55, -150.0, 150.0) * TAU / 1024.0
-	for i in masts.size():
-		var mp: Vector2 = xf * Vector2(float(masts[i]) * ln, 0)
-		if rig < 0.3 and i > 0:
-			# Shot away: a stump and wreckage alongside.
-			_ships.draw_circle(mp, bm * 0.1, Color(0.2, 0.13, 0.08))
-			continue
-		if one:
-			# The boom swings to leeward.
-			var off := absi(FM.angle_diff(h, sim.w_from))
-			var swing := clampf((512 - off) * 0.45, 20.0, 230.0) * TAU / 1024.0
-			var lee := 1.0 if FM.angle_diff(h, sim.w_from) < 0 else -1.0
-			var aft: Vector2 = (xf.basis_xform(Vector2(-1, 0))).rotated(lee * swing)
-			var tip := mp + aft * ln * 0.55
-			if furled:
-				_ships.draw_line(mp, tip, Color(COL_SAIL, 0.9), 1.6 * lw)
-			else:
-				var belly := Vector2(-aft.y, aft.x) * lee * -1.0 * ln * 0.12 * drv
-				var tri := PackedVector2Array([mp, mp + (tip - mp) * 0.5 + belly, tip, mp + (tip - mp) * 0.5 + belly * 0.4])
-				_ships.draw_colored_polygon(tri, Color(COL_SAIL, 0.95))
-				_ships.draw_polyline(PackedVector2Array([mp, mp + (tip - mp) * 0.5 + belly, tip]), Color(0, 0, 0, 0.25), 0.6 * lw)
-			_ships.draw_circle(mp, bm * 0.12, Color(0.25, 0.17, 0.1))
-			continue
-		var yard: Vector2 = xf.basis_xform(Vector2(0, 1)).rotated(brace)
-		var a := mp - yard * span * 0.5
-		var b := mp + yard * span * 0.5
-		if furled:
-			_ships.draw_line(a, b, Color(COL_SAIL.darkened(0.1), 0.95), maxf(1.2, bm * 0.14))
-		else:
-			var fwd: Vector2 = xf.basis_xform(Vector2(1, 0))
-			var belly2 := (fwd * 0.75 + wt * 0.25).normalized() * bm * (0.25 + 0.55 * drv) * (0.6 + 0.4 * rig)
-			var sail := PackedVector2Array()
-			for k in 9:
-				var t := float(k) / 8.0
-				sail.append(a.lerp(b, t) + belly2 * sin(t * PI))
-			for k in 9:
-				var t2 := 1.0 - float(k) / 8.0
-				sail.append(a.lerp(b, t2) + belly2 * sin(t2 * PI) * 0.35)
-			_ships.draw_colored_polygon(sail, Color(COL_SAIL, 0.96))
-			_ships.draw_polyline(sail.slice(0, 9), Color(0, 0, 0, 0.22), 0.6 * lw)
-			# Holes as the rigging is shot through.
-			var holes := int((1.0 - rig) * 6.0)
-			for k2 in holes:
-				var hp := a.lerp(b, fposmod(k2 * 0.37 + s * 0.11, 1.0)) + belly2 * (0.4 + 0.3 * sin(k2 * 3.1))
-				_ships.draw_circle(hp, maxf(bm * 0.09, 0.7), Color(0.12, 0.3, 0.4, 0.85))
-		_ships.draw_circle(mp, bm * 0.11, Color(0.25, 0.17, 0.1))
-
-
-func _draw_orders(lw: float) -> void:
-	for s in sim.n_units:
-		if sim.u_side[s] != player_side or sim.u_state[s] != SeaSim.S_SAIL:
-			continue
-		var sel := selection.has(s)
-		var al := 0.9 if (sel or show_orders) else 0.35
-		var p := _pos(s)
-		match sim.s_mode[s]:
-			SeaSim.M_GOTO:
-				var g := Vector2(sim.s_tx[s], sim.s_ty[s]) / 1024.0
-				var pts := course_points(s)
-				var flag := _side_col(sim.u_side[s])
-				for i in range(1, pts.size()):
-					_dashed(pts[i - 1], pts[i], SeaKey.col("course", flag, al), 1.6 * lw, 10.0 * lw)
-				_ships.draw_arc(g, 9.0 * lw + 3.0, 0, TAU, 20, SeaKey.col("waypoint", flag, al), 1.6 * lw)
-			SeaSim.M_ENGAGE, SeaSim.M_BOARD:
-				var t := sim.s_tgt[s]
-				if t >= 0:
-					var tp := _pos(t)
-					var c := SeaKey.col("attack" if sim.s_mode[s] == SeaSim.M_ENGAGE else "board", Color.WHITE, al)
-					_dashed(p, tp, c, 1.6 * lw, 8.0 * lw)
-					var tl := float(ST.stat(sim.s_type[t], "len")) * VIS
-					_ships.draw_arc(tp, tl * 0.62 + 6.0, 0, TAU, 28, c, 2.0 * lw, true)
-			SeaSim.M_FIRE:
-				var tf := sim.s_tgt[s]
-				if tf >= 0:
-					var tpf := _pos(tf)
-					var cf := SeaKey.col("fire", Color.WHITE, al)
-					_dashed(p, tpf, cf, 2.0 * lw, 6.0 * lw)
-					_ships.draw_arc(tpf, float(ST.stat(sim.s_type[tf], "len")) * VIS * 0.62 + 8.0, 0, TAU, 28, cf, 2.4 * lw, true)
-					if sim.s_lit[s] < 0:
-						_ships.draw_arc(p, float(SeaSim.FS_LIGHT_M), 0, TAU, 48, SeaKey.col("fire", Color.WHITE, al * 0.25), 1.2 * lw)
-			SeaSim.M_FLEE:
-				var fpts := course_points(s)
-				for i in range(1, fpts.size()):
-					_dashed(fpts[i - 1], fpts[i], SeaKey.col("flee", Color.WHITE, al * 0.8), 1.4 * lw, 6.0 * lw)
-			SeaSim.M_HEAD:
-				if show_orders:
-					var hp := p + Vector2.from_angle(sim.s_tx[s] * TAU / 1024.0) * 160.0
-					_dashed(p, hp, SeaKey.col("course", _side_col(sim.u_side[s]), al), 1.6 * lw, 10.0 * lw)
-		if sel:
-			# The broadsides' arcs and reach, loaded (white) or reloading (dim).
-			var h := sim.heading(s)
-			for k in 2:
-				var ctr := ((h - 256) if k == 0 else (h + 256)) * TAU / 1024.0
-				var rng := float(sim.shot_range(s, sim.s_ld[s * 2 + k]))
-				var half := SeaSim.ARC * TAU / 1024.0
-				var loaded := sim.s_rl[s * 2 + k] == 0
-				var ac := SeaKey.col("arcs", Color.WHITE, 0.4 if loaded else 0.12)
-				_ships.draw_arc(p, rng, ctr - half, ctr + half, 16, ac, 1.4 * lw)
-				_ships.draw_line(p, p + Vector2(cos(ctr - half), sin(ctr - half)) * rng, ac, 1.0 * lw)
-				_ships.draw_line(p, p + Vector2(cos(ctr + half), sin(ctr + half)) * rng, ac, 1.0 * lw)
-				var dz := float(SeaView3D.dead_zone_shown(sim, s))
-				if dz > 0.0:
-					# (2026-11-16) The dead zone: a dashed inner arc.
-					for i in 8:
-						var a0 := ctr - half + 2.0 * half * float(i) / 8.0
-						_ships.draw_arc(p, dz, a0, a0 + half / 8.0, 4, ac, 1.2 * lw)
 
 
 ## (2026-11-26) The Orders overlay's labels, one per ship that has an order: [world point, text, ship]. The same list for the 2D and
@@ -1163,17 +711,6 @@ func order_labels() -> Array:
 
 const ORDER_FS := 12
 
-func _draw_order_labels_2d(lw: float) -> void:
-	var font := ThemeDB.fallback_font
-	for l in order_labels():
-		var at: Vector2 = l[0]
-		var txt: String = l[1]
-		_ships.draw_set_transform(at + Vector2(10.0, -8.0) * lw, 0.0, Vector2(lw, lw))
-		_ships.draw_string_outline(font, Vector2.ZERO, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, ORDER_FS, 4, Color(0, 0, 0, 0.85))
-		_ships.draw_string(font, Vector2.ZERO, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, ORDER_FS, Color(1, 0.96, 0.8))
-	_ships.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-
 ## (3D) The same labels on the HUD from projected points.
 func _draw_order_labels_3d() -> void:
 	var font := ThemeDB.fallback_font
@@ -1185,17 +722,6 @@ func _draw_order_labels_3d() -> void:
 		var txt: String = l[1]
 		_marks.draw_string_outline(font, a, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, ORDER_FS, 4, Color(0, 0, 0, 0.85))
 		_marks.draw_string(font, a, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, ORDER_FS, Color(1, 0.96, 0.8))
-
-
-func _dashed(a: Vector2, b: Vector2, c: Color, w: float, dash: float) -> void:
-	var d := a.distance_to(b)
-	if d < 1.0:
-		return
-	var n := int(d / (dash * 2.0)) + 1
-	for i in n:
-		var t0 := float(i) * dash * 2.0 / d
-		var t1 := minf(t0 + dash / d, 1.0)
-		_ships.draw_line(a.lerp(b, t0), a.lerp(b, t1), c, w)
 
 
 ## The course ship s will sail to its goal, as points in metres: straight
@@ -1213,14 +739,11 @@ func _draw_rose() -> void:
 	var r := minf(h * 0.5 - 3.0, 18.0)
 	_rose.draw_circle(c, r + 3, Color(0, 0, 0, 0.45))
 	_rose.draw_arc(c, r, 0, TAU, 32, Color(1, 1, 1, 0.6), 1.5, true)
-	var yaw := v3.yaw if v3 != null else 0.0   # (3D: the rose turns with the table, north where north is)
+	var yaw := v3.yaw   # (the rose turns with the table, north where north is)
 	for i in 4:
 		var a := i * PI / 2.0 - PI / 2.0 + yaw
 		_rose.draw_line(c + Vector2(cos(a), sin(a)) * (r - 4), c + Vector2(cos(a), sin(a)) * r, Color(1, 1, 1, 0.6), 1.5)
-	if v3 != null:
-		_rose.draw_string(ThemeDB.fallback_font, c + Vector2(0, -1).rotated(yaw) * (r - 6) + Vector2(-3.0, 3.5), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.8))
-	else:
-		_rose.draw_string(ThemeDB.fallback_font, c + Vector2(-3.5, -r + 10), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.8))
+	_rose.draw_string(ThemeDB.fallback_font, c + Vector2(0, -1).rotated(yaw) * (r - 6) + Vector2(-3.0, 3.5), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.8))
 	var wt := _wind_to().rotated(yaw)
 	var tail := c - wt * (r - 3)
 	var tip := c + wt * (r - 3)
@@ -1234,58 +757,6 @@ func _draw_rose() -> void:
 	var secs := sim.tick / 10
 	_rose.draw_string(ThemeDB.fallback_font, Vector2(48, h * 0.5 - 2), ("Wind %s" if get_viewport_rect().size.x < 520.0 else "Wind from %s") % nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
 	_rose.draw_string(ThemeDB.fallback_font, Vector2(48, h * 0.5 + 12), "%s  %d:%02d" % [force, secs / 60, secs % 60], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.8, 0.85, 0.9))
-
-
-func _draw_sky() -> void:
-	var zoom := camera.zoom.x
-	var lw := 1.0 / maxf(zoom, 0.15)
-	var wt := _wind_to()
-	var drift := wt * (2.0 + sim.w_str * 0.03)
-	# Smoke (the land battle's gun-smoke look, drifting with this wind).
-	_gs.draw(_sky, drift, _view_rect().grow(60.0), 120.0, BattleLook.is_diorama())
-	# Smoke columns over burning ships.
-	for s in sim.n_units:
-		if sim.s_burn[s] > 0 and sim.u_state[s] != SeaSim.S_SUNK:
-			var p2 := _pos(s)
-			var lv := clampf(float(sim.s_burn[s]) / SeaSim.FIRE_MAX, 0.1, 1.0)
-			var np := 4 + int(lv * 8.0)
-			for k in np:
-				var t := fposmod(_clock * 0.35 + float(k) / np, 1.0)
-				var c := p2 + drift * t * (10.0 + 18.0 * lv) + Vector2(sin(k * 1.3 + _clock), 0) * 3.0
-				_sky.draw_circle(c, (4.0 + t * 16.0) * (0.7 + lv * 0.9), Color(0.16, 0.14, 0.13, (0.35 + 0.3 * lv) * sin(PI * t)))
-	for f2 in _fx:
-		var age := float(f2[2])
-		if age < 0.0:
-			continue
-		match str(f2[0]):
-			"flash":
-				_sky.draw_circle(f2[1], 3.5 * (1.0 - age / 0.18) + 1.0, Color(1.0, 0.85, 0.4, 0.95))
-			"shot":
-				var t2 := int(f2[3])
-				var to := _pos(t2)
-				var fr := clampf(age / 0.45, 0.0, 1.0)
-				var a2: Vector2 = Vector2(f2[1]).lerp(to, fr)
-				var col := Color(0.15, 0.15, 0.15, 0.7) if int(f2[4]) == ST.SHOT_ROUND else Color(0.3, 0.25, 0.2, 0.7)
-				_sky.draw_line(a2, Vector2(f2[1]).lerp(to, maxf(fr - 0.15, 0.0)), col, 1.4 * lw)
-			"hit":
-				var r2 := 2.0 + age * 8.0
-				var hc := Color(0.35, 0.22, 0.12, 0.8 * (1.0 - age)) if int(f2[3]) != ST.SHOT_GRAPE else Color(0.7, 0.2, 0.15, 0.7 * (1.0 - age))
-				_sky.draw_circle(f2[1], r2, hc)
-			"blast":
-				var s3 := int(f2[3])
-				var fa := age / 3.0
-				var rr := 20.0 + 90.0 * sqrt(fa)
-				# The shock ring, the fireball, then a pall of smoke drifting off.
-				_sky.draw_arc(f2[1], rr * 1.4, 0, TAU, 40, Color(1, 1, 1, 0.55 * maxf(1.0 - fa * 2.0, 0.0)), 3.0 * lw)
-				if fa > 0.12:
-					for k2 in 7:
-						var ang := k2 * 0.9 + s3
-						var c2: Vector2 = Vector2(f2[1]) + drift * age * 5.0 + Vector2(cos(ang), sin(ang)) * (12.0 + 30.0 * fa)
-						_sky.draw_circle(c2, 14.0 + 26.0 * fa, Color(0.28, 0.26, 0.25, 0.55 * (1.0 - fa)))
-				var fb := maxf(1.0 - fa * 2.2, 0.0)
-				_sky.draw_circle(f2[1], rr * 0.9, Color(1.0, 0.5, 0.12, 0.75 * fb))
-				_sky.draw_circle(f2[1], rr * 0.6, Color(1.0, 0.78, 0.3, 0.85 * fb))
-				_sky.draw_circle(f2[1], rr * 0.3, Color(1.0, 1.0, 0.85, 0.95 * maxf(1.0 - fa * 4.0, 0.0)))
 
 
 # --------------------------------------------------------------------- HUD ---
@@ -1487,21 +958,20 @@ func _build_hud() -> void:
 	hud = SeaHud.new()
 	add_child(hud)
 	_hud = hud
-	hud.build_sea(sim, player_side, interactive, title_text, CData.pack, v3 != null, str(scenario.get("weather", "")), _wind_lines())
+	hud.build_sea(sim, player_side, interactive, title_text, CData.pack, str(scenario.get("weather", "")), _wind_lines())
 	var root: Control = hud._root
 	_rose = hud.rose
 	_rose.custom_minimum_size = Vector2(176, 42)
 	_rose.draw.connect(_draw_rose)
-	if v3 != null:
-		_marks = Control.new()
-		_marks.name = "sea_marks"
-		_marks.set_anchors_preset(Control.PRESET_FULL_RECT)
-		_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_marks.draw.connect(_draw_marks)
-		root.add_child(_marks)
-		root.move_child(_marks, 0)
-		_map_btn = hud.map_button
-		_follow_btn = hud.follow_button
+	_marks = Control.new()
+	_marks.name = "sea_marks"
+	_marks.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_marks.draw.connect(_draw_marks)
+	root.add_child(_marks)
+	root.move_child(_marks, 0)
+	_map_btn = hud.map_button
+	_follow_btn = hud.follow_button
 	marks.reset(sim)
 	hud.card_pressed.connect(_on_card)
 	hud.orders_toggled.connect(func(on: bool):
@@ -1682,7 +1152,7 @@ var _hud_full_n := 0       # (testing aid) how many full refreshes ran
 func _hud_key() -> int:
 	var vp := get_viewport_rect().size
 	return hash([selection, arm, vp, show_orders, deploying(), speed_q, sim.w_from, sim.w_str, sim.ended, _msgs.size(),
-		int(v3.yaw * 1000.0) if v3 != null else 0, _form_index(), _dep_form_index() if deploying() else 0])
+		int(v3.yaw * 1000.0), _form_index(), _dep_form_index() if deploying() else 0])
 
 
 func _hud_step(delta: float) -> void:
@@ -2293,20 +1763,6 @@ func _sail_to(w: Vector2, mine: Array[int]) -> void:
 	get_tree().create_timer(0.15).timeout.connect(_refresh_bar)
 
 
-## (2D) The ghost: a ring and a heading tick at each place, a dashed line from the ship.
-func _draw_ghost_2d(lw: float) -> void:
-	var slots := _ghost_slots()
-	for i in mini(slots.size(), _ghost_ships.size()):
-		var s := _ghost_ships[i]
-		var from := _pos(s)
-		var to := slots[i]
-		var r := float(ST.stat(sim.s_type[s], "len")) * VIS * 0.5
-		_dashed(from, to, Color(1, 0.92, 0.6, 0.6), 1.5 * lw, 10.0 * lw)
-		_ships.draw_arc(to, r, 0, TAU, 28, Color(1, 0.92, 0.6, 0.95), 2.0 * lw + 0.6, true)
-		var d := (to - from).normalized() if to.distance_to(from) > 1.0 else Vector2(1, 0)
-		_ships.draw_line(to, to + d * r * 1.35, Color(1, 0.92, 0.6, 0.95), 2.0 * lw + 0.6)
-
-
 ## (3D) The same on the HUD from projected points.
 func _draw_ghost_3d() -> void:
 	var slots := _ghost_slots()
@@ -2352,10 +1808,8 @@ const MARK_D := 13.0
 ## Where the middle of ship s's mark row is on the screen.
 func _mark_row_pos(s: int) -> Vector2:
 	var ln := float(ST.stat(sim.s_type[s], "len")) * VIS
-	if v3 != null:
-		var top := v3.project(_pos(s), ln * 0.46 + 4.0)
-		return top + Vector2(0.0, -25.0 - 3.0 - MARK_D * 0.5)
-	return world_to_screen(_pos(s) + Vector2(0, -(ln * 0.5 + 6.0))) + Vector2(0, -MARK_D * 0.5 - 2.0)
+	var top := v3.project(_pos(s), ln * 0.46 + 4.0)
+	return top + Vector2(0.0, -25.0 - 3.0 - MARK_D * 0.5)
 
 
 func _show_plate(s: int, secs: float) -> void:
@@ -2484,41 +1938,21 @@ func _mark_hover_update(pos: Vector2) -> void:
 # ------------------------------------------------------------------ input ---
 
 func _frame_fleet() -> void:
-	if v3 != null:
-		v3.open()
-		return
-	var vp := get_viewport_rect().size
-	var fit := minf(vp.x / sim.field_w, vp.y / sim.field_h)
-	camera.zoom = Vector2.ONE * clampf(fit * 1.6, ZOOM_MIN, ZOOM_MAX)
-	var c := Vector2.ZERO
-	var n := 0
-	for s in sim.n_units:
-		c += _pos(s)
-		n += 1
-	camera.position = c / maxi(n, 1)
-	_clamp_cam()
+	v3.open()
 
 
 func _clamp_cam() -> void:
-	if v3 != null:
-		v3.clamp_target()
-		v3.sync_camera()
-		return
-	var m := 300.0
-	camera.position = camera.position.clamp(Vector2(-m, -m), Vector2(sim.field_w + m, sim.field_h + m))
+	v3.clamp_target()
+	v3.sync_camera()
 
 
 func _world(screen: Vector2) -> Vector2:
-	if v3 != null:
-		return v3.world_at(screen)
-	return get_canvas_transform().affine_inverse() * screen
+	return v3.world_at(screen)
 
 
-## A sea point (metres) -> the screen point (either view; `h` a height in metres, 3D only).
+## A sea point (metres) -> the screen point (`h` a height in metres).
 func world_to_screen(p: Vector2, h := 0.0) -> Vector2:
-	if v3 != null:
-		return v3.project(p, h)
-	return get_canvas_transform() * p
+	return v3.project(p, h)
 
 
 ## What the HUD covers (pixels from the screen's left, top, right, bottom edges): the ship cards, the top bar, the orders bar.
@@ -2528,43 +1962,25 @@ func hud_insets() -> Vector4:
 
 
 func _cam_center() -> Vector2:
-	if v3 != null:
-		return v3.target
-	return camera.get_screen_center_position()
+	return v3.target
 
 
 func _zoom_at(screen: Vector2, f: float) -> void:
-	if v3 != null:
-		v3.zoom_at(screen, f)
-		return
-	var before := _world(screen)
-	camera.zoom = Vector2.ONE * clampf(camera.zoom.x * f, ZOOM_MIN, ZOOM_MAX)
-	camera.force_update_scroll()
-	var after := _world(screen)
-	camera.position += before - after
-	_clamp_cam()
+	v3.zoom_at(screen, f)
 
 
 ## Drag the view by a screen delta (the sea follows the finger).
 func _pan_px(d: Vector2) -> void:
-	if v3 != null:
-		v3.pan_px(d)
-		return
-	camera.position -= d / camera.zoom.x
-	_clamp_cam()
+	v3.pan_px(d)
 
 
-## Centre the view on a ship (a tap on the deck inset; 2D: also a double tap on her card). 3D: a double tap on her card follows her.
+## Centre the view on a ship (a tap on the deck inset). A double tap on her card follows her.
 func _center_on_ship(s: int, follow_her := false) -> void:
-	if v3 != null:
-		if follow_her:
-			v3.set_follow(s)
-		else:
-			v3.follow = -1
-			v3.center_on(_pos(s))
-		return
-	camera.position = _pos(s)
-	_clamp_cam()
+	if follow_her:
+		v3.set_follow(s)
+	else:
+		v3.follow = -1
+		v3.center_on(_pos(s))
 
 
 # --------------------------------------------------------- the 3D camera's gestures (as the land battle's: ui.md "The 3D camera") ---
@@ -2634,15 +2050,11 @@ func _v3_three() -> void:
 
 
 func _map_toggle() -> void:
-	if v3 == null:
-		return
 	v3.map_set(not v3.map_view)
 	_sync_chits()
 
 
 func _follow_toggle() -> void:
-	if v3 == null:
-		return
 	if v3.follow >= 0:
 		v3.follow = -1
 	elif not selection.is_empty():
@@ -2651,16 +2063,14 @@ func _follow_toggle() -> void:
 
 
 func _sync_chits() -> void:
-	if _map_btn != null and v3 != null:
+	if _map_btn != null:
 		_map_btn.set_pressed_no_signal(v3.map_view)
-	if _follow_btn != null and v3 != null:
+	if _follow_btn != null:
 		_follow_btn.set_pressed_no_signal(v3.follow >= 0)
 
 
 ## (3D) The health and crew bars over each ship and the selection box, on the HUD from projected points.
 func _draw_marks() -> void:
-	if v3 == null:
-		return
 	if deploying():
 		_draw_zones_3d()
 	if _ghost_on:
@@ -2758,17 +2168,16 @@ func _unhandled_input(e: InputEvent) -> void:
 				_rmb_moved = false
 			elif not _rmb_moved and interactive and _touch.is_empty():
 				_right_click(mb.position)
-			if v3 != null:
-				_rmb = mb.pressed
-				if not mb.pressed:
-					_turning = false
+			_rmb = mb.pressed
+			if not mb.pressed:
+				_turning = false
 		return
 	if e is InputEventMouseMotion:
 		var mm := e as InputEventMouseMotion
 		_mark_hover_update(mm.position)
 		if (mm.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0 and mm.position.distance_to(_rmb_pos) > DRAG_PX:
 			_rmb_moved = true
-		if v3 != null and _rmb:
+		if _rmb:
 			_v3_drag_turn(-mm.relative.x * deg_to_rad(0.3), mm.relative.y * 0.2, get_viewport_rect().size * 0.5)
 		return
 	if e is InputEventKey and (e as InputEventKey).pressed:
@@ -2817,7 +2226,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			_:
 				if not ke.echo and Controls.action_for_key(ke, "battle") == "orders_overlay":
 					hud.orders_button.button_pressed = not hud.orders_button.button_pressed
-				elif v3 != null and not ke.echo and Controls.action_for_key(ke, "battle") == "camera_map":
+				elif not ke.echo and Controls.action_for_key(ke, "battle") == "camera_map":
 					_map_toggle()
 		return
 	if e is InputEventScreenTouch:
@@ -2834,7 +2243,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				_dep_drag = -1
 				_dep_dragging = false
 				if deploying() and interactive:
-					var ds := v3.ship_at(t.position) if v3 != null else _ship_at(_world(t.position))
+					var ds := v3.ship_at(t.position)
 					if ds >= 0 and sim.u_side[ds] == player_side and _mine(ds):
 						_dep_drag = ds
 			elif _touch.size() == 2:
@@ -2870,7 +2279,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		var prev: Vector2 = _touch.get(d.index, d.position)
 		_touch[d.index] = d.position
 		if _touch.size() >= 2:
-			if v3 != null and _touch.size() >= 3 and selection.is_empty():
+			if _touch.size() >= 3 and selection.is_empty():
 				_v3_three()
 				_dragging = true
 				return
@@ -2892,36 +2301,20 @@ func _unhandled_input(e: InputEvent) -> void:
 		if not _dragging and not _boxing and d.position.distance_to(_press_pos) > DRAG_PX:
 			if _press_shift or _clock - _press_t >= LONG_PRESS:
 				_boxing = true
-				_box_a = _press_pos if v3 != null else _world(_press_pos)
+				_box_a = _press_pos
 			else:
 				_dragging = true
 		if _boxing:
-			_box_b = d.position if v3 != null else _world(d.position)
+			_box_b = d.position
 		elif _dragging:
 			_pan_px(d.position - prev)
-
-
-func _ship_at(w: Vector2) -> int:
-	var best := -1
-	var bd := 1e9
-	var pick := 22.0 / camera.zoom.x
-	for s in sim.n_units:
-		var st := sim.u_state[s]
-		if st == SeaSim.S_SUNK or st == SeaSim.S_FLED:
-			continue
-		var r := maxf(ST.stat(sim.s_type[s], "len") * 0.6 * VIS, pick)
-		var d := _pos(s).distance_to(w)
-		if d < r and d < bd:
-			bd = d
-			best = s
-	return best
 
 
 func _tap(screen: Vector2) -> void:
 	if not interactive:
 		return
 	var w := _world(screen)
-	var s := v3.ship_at(screen) if v3 != null else _ship_at(w)
+	var s := v3.ship_at(screen)
 	var double := _clock - _last_tap_t < DOUBLE_TAP and s == _last_tap_ship
 	_last_tap_t = _clock
 	_last_tap_ship = s
@@ -2987,7 +2380,7 @@ var _tap_now := false
 func _right_click(pos: Vector2) -> void:
 	if hud.is_over_ui(pos) or selected_live().is_empty():
 		return
-	var s := v3.ship_at(pos) if v3 != null else _ship_at(_world(pos))
+	var s := v3.ship_at(pos)
 	if s >= 0 and sim.u_side[s] == player_side:
 		return
 	_tap_now = true
@@ -3143,15 +2536,10 @@ func formation_plan(mine: Array[int], w: Vector2, kind: String) -> Array:
 func _box_select() -> void:
 	var r := Rect2(_box_a, _box_b - _box_a).abs()
 	var got: Array[int] = []
-	if v3 != null:
-		# (3D: the box is a screen rectangle over the ships' projected centres)
-		for s in v3.ships_in_rect(r, player_side):
-			if _mine(s):
-				got.append(s)
-	else:
-		for s in sim.n_units:
-			if sim.u_side[s] == player_side and sim.u_state[s] == SeaSim.S_SAIL and r.has_point(_pos(s)) and _mine(s):
-				got.append(s)
+	# (the box is a screen rectangle over the ships' projected centres)
+	for s in v3.ships_in_rect(r, player_side):
+		if _mine(s):
+			got.append(s)
 	if not got.is_empty():
 		if add_mode or _ctrl_held():
 			for s in got:
@@ -3250,26 +2638,6 @@ func _dep_drop() -> void:
 		selection = [s]
 		_refresh_bar()
 	AudioFx.play("order_ok", 0.6, 0.0, "ui")
-
-
-## (2D) Each side's deployment zone: ours tinted blue with the brass rule round it, the enemy's faint red; the dragged
-## ships' places as rings.
-func _draw_zones_2d(zoom: float, lw: float) -> void:
-	for side in 2:
-		var poly: PackedVector2Array = sim.deploy_poly(side)
-		if poly.size() < 3:
-			continue
-		var mine := side == player_side
-		var col := SeaKey.col("zone") if mine else Color(1.0, 0.4, 0.3)
-		_ships.draw_colored_polygon(poly, Color(col, 0.16 if mine else 0.06))
-		var ring := poly.duplicate()
-		ring.append(poly[0])
-		if mine:
-			BrassRule.band(_ships, ring, 1.0, zoom)
-		else:
-			_ships.draw_polyline(ring, Color(col, 0.5), lw)
-	for g in dep_ghosts():
-		_ships.draw_arc(g, 14.0 * lw + 4.0, 0, TAU, 24, Color(1, 0.92, 0.6, 0.9), 2.0 * lw)
 
 
 ## The places a drag in progress would give (metres; empty when none).
@@ -3393,8 +2761,7 @@ func _rebind(s) -> void:
 	hud.sea = s
 	marks.reset(s)
 	_snap_prev()
-	if v3 != null:
-		v3.rebind()
+	v3.rebind()
 	_ev_seen = sim.ev_n  # (a restored sim's past events are not replayed)
 	_decided_at = -1.0 if sim.decided_tick < 0 else _clock
 	_prune_selection()

@@ -994,7 +994,7 @@ Stage D of the owner's decision ("sea battle screen should move into the 3d view
 keeps its scene, sim binding, HUD, controls and co-op, and gains a 3D world). D1 is the playable skeleton behind a flag; the 2D screen
 stays the default and every 2D path is as it was. View only: nothing under `sim/`, `campaign/` or `game/net/` changed, no hash moves.
 
-**The flag.** `--sea-view=3d` on the command line (`=2d` forces the flat one) or the web page's `?sea-view=3d`; a test or a shot sets
+**The flag.** `--sea-view=3d` on the command line (`=2d` forced the flat one until stage D5 removed it) or the web page's `?sea-view=3d`; a test or a shot sets
 `SeaBattle.view_3d = true` before adding the screen. `SeaBattle._ready` then builds `game/sea_view3d.gd` (`v3`, a Node3D) instead of its
 five Node2D layers and the Camera2D (`camera` is null; `world_to_screen()`, `_world()`, `_pan_px()`, `_zoom_at()` and `_cam_center()`
 answer for either view). Everything else on the screen is the 2D screen's: the HUD, the cards, the bar, the book, the Key, the deck
@@ -1053,9 +1053,9 @@ that a sim run under the 3D view equals one run without any view, and that a reb
 
 **Tests and shots.** `tests/sea3d_test.gd` (headless): the projection, taps at yaws 0 / 120 / 240, picking, the box, the arcs against
 `shot_range`, the order mesh, the map camera, follow, the clamp, the opening fit, the rig (20 % rigging, hove to), a sinking hull, a
-struck ensign, the rebind, the hash, the 2D default, Graphics Low, shore_ok, the layout. `sea_screen_test` and `sea_galley_view_test` run
-in 2D and with `-- --sea-view=3d`. `tests/sea_shot.gd` (a window) takes the shots (`--sc=frigates|coast|line|havana|fireship|galleys`,
-`--view=3d|2d`, `--size=`, `--yaw= --tilt= --size-m= --map --follow --select=`) and the frame cost (`--bench=8`).
+struck ensign, the rebind, the hash, the 2D default (D5: the flat screen asked for is ignored), Graphics Low, shore_ok, the layout. `sea_screen_test` and
+`sea_galley_view_test` (3D only since D5). `tests/sea_shot.gd` (a window) takes the shots (`--sc=frigates|coast|line|havana|fireship|galleys`,
+`--size=`, `--yaw= --tilt= --size-m= --map --follow --select=`) and the frame cost (`--bench=8`).
 
 **Cost on this desktop** (RTX 3070, 1280 x 720, `tests/sea_shot.gd --bench=8`, the battle running at 1 x, mean frame ms / GPU ms / draw calls):
 
@@ -1701,7 +1701,7 @@ build the flat screen without the flag sets `SeaBattle.force_2d` (new, next to `
   console line `SEA3D_PROBE drawn=N ships=M of K quality=Q` that `SeaBattle._probe_3d` prints 40 frames in (frames the engine drew, ships shown),
   and checks no shader error; `?sea-view=2d` must build no 3D view. Result against a web export on a scratch server: High and Low each
   "drew 39 frames with 8 of 8 ships shown", `?sea-view=2d` builds none, PASS.
-- Tests that follow the default: `sea_select_test` and `sea_hud_test` take `-- --sea-view=2d` for the flat screen (3D without it);
+- Tests that follow the default (D5: the `--sea-view=2d` of these tests is gone, they run the 3D view only): `sea_select_test` and `sea_hud_test` took `-- --sea-view=2d` for the flat screen (3D without it);
   `sea_screen_test` checks the view is 2D exactly when `--sea-view=2d` is set; `sea3d_test`, `sea_shot.gd`, `ui_sea_shot.gd` set `force_2d`
   where they ask for 2D. `sea_help_test`, `sea_galley_view_test`, `custom_battle_test` and `battle_screen_test` run in both views.
 
@@ -2044,3 +2044,27 @@ Tests: `tests/sea_side_test.gd` (new: mirror-image galley battles stay mirror im
 galley cells, 12 seeds each, side 0 a fair share); `tests/sea_mirror_probe.gd`, `tests/sea_side_probe.gd`,
 `tests/sea_rally_probe.gd`, `tests/sea_corvus_probe.gd` (new probes). Every sea battle hash moved (printed, not pinned): see the dated row in
 docs/history/2026-11.md. No campaign pin moved (the campaign resolves sea fights by formula).
+
+
+## Stage D5: the flat sea view is gone (2026-11-26)
+
+View only: nothing under `sim/` or `campaign/` changed, the rules hash does not move. The owner of the old 2D sea drawing: "delete them".
+The sea screen has one view, the 3D one (`game/sea_view3d.gd`, `SeaBattle.v3`, always built).
+
+- **The switch.** `SeaBattle.view_3d`, `force_2d` and `wants_3d()` are gone. `--sea-view=2d` and the web's `?sea-view=2d` are ignored (one
+  log line: "The flat (2D) sea view was removed (stage D5): the 3D view is the only one."); `--sea-view=3d` is accepted and does nothing.
+- **Deleted from `game/sea_battle.gd`:** the five Node2D layers and the Camera2D (`camera`, `_water`, `_land`, `_props`, `_ships`, `_sky`),
+  their draw functions (`_draw_water`, `_draw_land`, `_draw_ships`, `_draw_ship`, `_draw_galley`, `_draw_rig`, `_draw_orders`,
+  `_draw_order_labels_2d`, `_dashed`, `_draw_sky`, `_draw_ghost_2d`, `_draw_zones_2d`, `_view_rect`, `_ship_at`) and every `camera` / `v3 == null`
+  branch (the camera helpers `_frame_fleet`, `_world`, `world_to_screen`, `_cam_center`, `_zoom_at`, `_pan_px`, `_center_on_ship` go straight to
+  `v3`). From `game/sea_look.gd`: `draw_props`, `draw_wake`, the foam and soft blob textures and the prop atlases they loaded.
+  `SeaHud.build_sea` lost its `v3` flag (the map and follow chits are always built).
+- **Kept though it looked flat-only.** `sea_look.gd`'s `water_mat` / `land_mat` canvas materials and `game/sea_water.gdshader`,
+  `game/sea_land.gdshader`, `sea_shore.gdshaderinc`: the 3D twins (`water3d_mat`, `land3d_mat`) copy every uniform from them (`_twin`), so
+  they are still loaded; folding them into the 3D materials is a later clean-up. `SeaBattle._wake` (the 3D wakes read it), `_draw_pos`,
+  `order_labels`, `course_points`, the deck-melee inset, `_gs` / `_fx` (the 3D effects read them).
+- **Tests.** `sea_select_test`, `sea_orders_test`, `sea_hud_test`, `sea3d_test`, `sea_screen_test`, `sea_galley_view_test`, `sea_fx_test`,
+  `sea_fx_shots`, `sea_shot`, `ui_sea_shot` lost their flat-view flags and branches (`sea_select_test` and `sea_orders_test` ran flat by default
+  and now run the 3D projection); `sea3d_test`'s "view-less run" is a bare `SeaSim` run. `server/cmd/webcheck -sea` now checks that `?sea-view=2d`
+  is ignored (the removal line is logged) and the 3D view is built.
+

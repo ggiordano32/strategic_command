@@ -2,7 +2,7 @@ extends SceneTree
 ## The sea battle HUD in matching states (docs/design/ui.md "The sea battle HUD in line with the land's"): idle, one, several,
 ## order (a touch screen: the ghost and the Go bar), undo (after Go: the Undo toast), options, explain, weather (the plate),
 ## marks (flames, water, a struck ship; the plate), menu, keys, book, deploy, result.
-##   godot --path . --resolution WxH -s tests/ui_sea_shot.gd -- --w=844 --h=390 --shots=DIR [--view=3d|2d] [--nontouch]
+##   godot --path . --resolution WxH -s tests/ui_sea_shot.gd -- --w=844 --h=390 --shots=DIR [--nontouch]
 const SeaBattle := preload("res://game/sea_battle.gd")
 const SeaSim := preload("res://sim/sea_sim.gd")
 const Checks := preload("res://tests/sea_checks.gd")
@@ -12,7 +12,6 @@ var b
 var w := 844
 var h := 390
 var shots := ""
-var view := "3d"
 var nontouch := false
 
 
@@ -37,8 +36,6 @@ func _new_battle(scn: Dictionary) -> void:
 	scn["ai_sides"] = [0, 1]
 	b.scenario = scn
 	b.seed_value = 7
-	b.view_3d = view == "3d"
-	b.force_2d = view != "3d"
 	b.speed_q = 0
 	root.add_child(b)
 	await _f(8)
@@ -49,7 +46,6 @@ func _run() -> void:
 		if a.begins_with("--w="): w = int(a.get_slice("=", 1))
 		if a.begins_with("--h="): h = int(a.get_slice("=", 1))
 		if a.begins_with("--shots="): shots = a.get_slice("=", 1)
-		if a.begins_with("--view="): view = a.get_slice("=", 1)
 		if a == "--nontouch": nontouch = true
 	UiScale._dpr_override = 1.0 if nontouch else 3.0
 	UiScale._touch_override = 0 if nontouch else 1
@@ -66,7 +62,7 @@ func _run() -> void:
 		b.v3.sync_camera()
 	b._frame_fleet()
 	DirAccess.make_dir_recursive_absolute(shots)
-	var tag := "sea%s_%dx%d" % [view, w, h]
+	var tag := "sea3d_%dx%d" % [w, h]
 	await _f(20)
 	b.selection.clear()
 	b._refresh_bar()

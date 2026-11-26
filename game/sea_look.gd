@@ -47,9 +47,6 @@ const TREE_CAP := 600
 const TREE_CAP_LOW := 200
 const LIGHT := Vector2(-0.62, -0.78)
 
-static var _atlas1: Texture2D          # trees: the pre-lit atlas (4 px / m, plenty at 10 m a tree)
-static var _atlas2: Texture2D          # forts: the albedo atlas (8 px / m), the pre-lit one on Graphics Low
-static var _atlas2_low := false
 static var _tiles := {}
 
 var gw := 0
@@ -84,8 +81,6 @@ var water_mat: ShaderMaterial
 var land_mat: ShaderMaterial
 var water3d_mat: ShaderMaterial        # the 3D view's spatial twins (materials3d), same uniforms
 var land3d_mat: ShaderMaterial
-var foam_tex: ImageTexture
-var soft_tex: ImageTexture
 var trees: Array = []                  # [x, y, piece index, scale, tint]
 var forts: Array = []                  # [x, y, piece index (Atlas2), yaw, scale]
 var build_ms := 0.0
@@ -477,8 +472,6 @@ func _textures() -> void:
 	land_mat.set_shader_parameter("fld", fld_tex)
 	land_mat.set_shader_parameter("fld2", fld2_tex)
 	land_mat.set_shader_parameter("cells", cell_tex)
-	foam_tex = _foam_blob()
-	soft_tex = _soft_blob()
 
 
 func _materials() -> void:
@@ -680,125 +673,4 @@ func _place_forts() -> void:
 		forts.append([hit.x, hit.y, Atlas2.NAMES.find(str(pcs[q])), yaw, FORT_SCALE])
 
 
-## Draws the props once (trees' shadows, the trees, the forts) on `c` in world metres.
-func draw_props(c: CanvasItem) -> void:
-	if _atlas1 == null:
-		_atlas1 = load("res://assets/battlekit/atlas_low.png")
-	if not forts.is_empty() and (_atlas2 == null or _atlas2_low != low):
-		_atlas2_low = low
-		_atlas2 = load("res://assets/battlekit/atlas2_low.png" if low else "res://assets/battlekit/atlas2_albedo.png")
-	var lowk: float = Atlas.LOW_PPM / Atlas.PPM
-	var lowk2: float = lowk if low else 1.0
-	for f in forts:
-		var an: Array = Atlas2.ANCHOR[int(f[2])]
-		var sw := float(an[2]) * float(f[4])
-		var sh := float(an[3]) * float(f[4])
-		c.draw_texture_rect(soft_tex, Rect2(f[0] - sw * 0.62 + 7.0, f[1] - sh * 0.5 + 10.0, sw * 1.25, sh * 1.2), false, Color(0, 0, 0, 0.32))
-	for t in trees:
-		var an: Array = Atlas.ANCHOR[int(t[2])]
-		var s := float(t[3])
-		var w := float(an[2]) * s
-		var h := float(an[3]) * s
-		c.draw_texture_rect(soft_tex, Rect2(t[0] - w * 0.4 + 2.0 * s, t[1] - h * 0.3 + 3.0 * s, w * 0.9, h * 0.7), false, Color(0, 0, 0, 0.30))
-	for t in trees:
-		var pc := int(t[2])
-		var an: Array = Atlas.ANCHOR[pc]
-		var r: Array = Atlas.RECT[pc]
-		var s := float(t[3])
-		var w := float(an[2]) * s
-		var h := float(an[3]) * s
-		var tint := float(t[4])
-		c.draw_texture_rect_region(_atlas1, Rect2(float(t[0]) + float(an[0]) * s - w * 0.5, float(t[1]) + float(an[1]) * s - h * 0.5, w, h),
-			Rect2(float(r[0]) * lowk, float(r[1]) * lowk, float(r[2]) * lowk, float(r[3]) * lowk), Color(tint, tint, tint, 1.0))
-	for f in forts:
-		var p2 := int(f[2])
-		var an2: Array = Atlas2.ANCHOR[p2]
-		var r2: Array = Atlas2.RECT[p2]
-		var yaw := float(f[3])
-		var sc := float(f[4])
-		var e := Vector2(cos(yaw), sin(yaw))
-		var dn := Vector2(-e.y, e.x)
-		var lk: float = lowk2
-		var w2 := float(an2[2]) * sc
-		var h2 := float(an2[3]) * sc
-		var o := Vector2(f[0], f[1]) + (e * float(an2[0]) + dn * float(an2[1])) * sc
-		c.draw_set_transform_matrix(Transform2D(e, dn, o))
-		c.draw_texture_rect_region(_atlas2, Rect2(-w2 * 0.5, -h2 * 0.5, w2, h2),
-			Rect2(float(r2[0]) * lk, float(r2[1]) * lk, float(r2[2]) * lk, float(r2[3]) * lk))
-		c.draw_set_transform_matrix(Transform2D.IDENTITY)
-
-
 # ----------------------------------------------------------------- wakes ---
-
-## A soft round foam blob with a broken, bubbly edge (the wake's and the bow wave's puff).
-static func _foam_blob() -> ImageTexture:
-	var n := 64
-	var tab := PackedFloat32Array()
-	for q in 256:
-		tab.append(_hf(q, q * 7, 3))
-	var bytes := PackedByteArray()
-	bytes.resize(n * n * 4)
-	for y in n:
-		for x in n:
-			var dx := (x + 0.5) / n * 2.0 - 1.0
-			var dy := (y + 0.5) / n * 2.0 - 1.0
-			var r := sqrt(dx * dx + dy * dy)
-			var nz := tab[((x >> 2) & 15) * 16 + ((y >> 2) & 15)] * 0.5 + tab[(((x >> 1) + 5) & 15) * 16 + (((y >> 1) + 9) & 15)] * 0.3 \
-				+ tab[((x * 7 + 3) & 15) * 16 + ((y * 5 + 1) & 15)] * 0.2
-			var a := smoothstep(0.22, 0.8, nz + (1.0 - r) * 0.95 - 0.5)
-			var o := (y * n + x) * 4
-			bytes[o] = 255
-			bytes[o + 1] = 255
-			bytes[o + 2] = 255
-			bytes[o + 3] = int(a * 255.0 + 0.5)
-	return ImageTexture.create_from_image(Image.create_from_data(n, n, false, Image.FORMAT_RGBA8, bytes))
-
-
-static func _soft_blob() -> ImageTexture:
-	var n := 32
-	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
-	for y in n:
-		for x in n:
-			var dx := (x + 0.5) / n * 2.0 - 1.0
-			var dy := (y + 0.5) / n * 2.0 - 1.0
-			var a := clampf(1.0 - sqrt(dx * dx + dy * dy), 0.0, 1.0)
-			img.set_pixel(x, y, Color(1, 1, 1, a * a * (3.0 - 2.0 * a)))
-	return ImageTexture.create_from_image(img)
-
-
-## The wakes as foam on the water (replaces the old lines): `pts` are the ship's recent positions
-## oldest first (the last one the ship's), `beam` her beam in metres, `speed` 0 .. 1 of her top
-## speed. Puffs grow and fade with age; a bow wave at the head. One texture, so it batches.
-func draw_wake(c: CanvasItem, pts: PackedVector2Array, beam: float, speed: float, heading: float) -> void:
-	var n := pts.size()
-	if n < 2:
-		return
-	for i in range(1, n):
-		var f := float(i) / float(n - 1)            # 0 old .. 1 new
-		var a := pts[i - 1]
-		var b := pts[i]
-		var seg := a.distance_to(b)
-		if seg < 0.3:
-			continue
-		var age := 1.0 - f
-		var r := beam * (0.55 + age * 1.5)
-		var al := 0.40 * pow(f, 0.8) * clampf(0.35 + speed, 0.0, 1.0)
-		var steps := clampi(int(ceil(seg / maxf(r * 0.38, 1.0))), 1, 10)
-		for k in steps:
-			var p := a.lerp(b, (k + 0.5) / float(steps))
-			var qx := int(floor(p.x / 3.0))
-			var qy := int(floor(p.y / 3.0))
-			var jit := Vector2(_hf(qx, qy, 1) - 0.5, _hf(qx, qy, 2) - 0.5) * beam * (0.5 + age * 1.6)
-			var rr := r * (0.7 + 0.5 * _hf(qx, qy, 3))
-			c.draw_texture_rect(foam_tex, Rect2(p + jit - Vector2(rr, rr), Vector2(rr, rr) * 2.0), false, Color(1, 1, 1, al * (0.7 + 0.5 * _hf(qx, qy, 4))))
-	# The bow wave: a short white moustache either side of the stem, strongest at speed.
-	var head := pts[n - 1]
-	var fw := Vector2(cos(heading), sin(heading))
-	var sd := Vector2(-fw.y, fw.x)
-	var bs := clampf(speed, 0.0, 1.0)
-	if bs > 0.08:
-		for sgn in [-1.0, 1.0]:
-			for q in 3:
-				var pos: Vector2 = head + fw * beam * (1.6 - 0.45 * q) + sd * float(sgn) * beam * (0.25 + 0.3 * q)
-				var rr: float = beam * (0.45 + 0.12 * q)
-				c.draw_texture_rect(foam_tex, Rect2(pos - Vector2(rr, rr), Vector2(rr, rr) * 2.0), false, Color(1, 1, 1, 0.4 * bs))

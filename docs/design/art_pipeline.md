@@ -2691,7 +2691,7 @@ grid; nothing in `game/` assumes 4 x 4.
 | corbita | 56 x 18 | 5.68 | 3444 |
 | all 15 | | | 55636 |
 
-**Cost** (`tests/sea_shot.gd --view=3d --bench=8 --no-hud`, 1280 x 720, mean frame ms / GPU ms; before = `git archive HEAD` with the old
+**Cost** (`tests/sea_shot.gd --bench=8 --no-hud`, 1280 x 720, mean frame ms / GPU ms; before = `git archive HEAD` with the old
 models; the line battle's hulls went from about 12.3k to 47.2k triangles, the duel's from 2.9k to 11.3k):
 
 | Scene | Quality | Before ms | After ms | Before GPU | After GPU | Draws |
@@ -2716,7 +2716,7 @@ godot --path . --script res://tests/ship_models_shot.gd -- --out=ships.png [--ke
 `tests/ship_models_shot.gd` is the contact-sheet viewer (the rig on or off, a cell size per ship, a single close ship with `--zoom`).
 
 **Tests.** `sea3d_test` ("the ship models load for every row": 15 models, 1000-9500 triangles each; the furled check counts cloth),
-`sea_galley_view_test`, `sea_select_test`, `sea_screen_test` (2D and `-- --sea-view=3d`), `v3d_test --quality=high`, `battle_screen_test`.
+`sea_galley_view_test`, `sea_select_test`, `sea_screen_test` (3D only since stage D5), `v3d_test --quality=high`, `battle_screen_test`.
 
 **Open.** The hand-painted resin finish pass (the kits' look: washes, edge highlights, a worn deck) is not done; no figures on deck;
 the defects list of the pass (`~/.cache/sc_ships/defects.md`: canoes' ensign staff floating behind the stern, the galleys' furled sail

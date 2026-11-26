@@ -1,6 +1,6 @@
 extends SceneTree
 ## The sea battle HUD in line with the land's (2026-11-13, docs/design/ui.md "The sea battle HUD in line with the land's"),
-## headless: godot --headless --path . --script res://tests/sea_hud_test.gd [-- --sea-view=2d]
+## headless: godot --headless --path . --script res://tests/sea_hud_test.gd
 ## The top bar (wood band, rule, Withdraw, Ships, Keys, Pause, speed, menu), pause and the speed slider, the cards (the land's
 ## CardFace with a ship face), the chips (sail, formation, shot, fire, board, hold, flee), the group buttons and Add, the
 ## menu, the Keys page with sea rows, the Go bar and the Undo toast on touch (a click on a desktop orders at once), the status
@@ -14,7 +14,6 @@ const Checks := preload("res://tests/sea_checks.gd")
 
 var sb: SeaBattle = null
 var h = null
-var v3d := false
 var _ok := true
 var _mine: Array[int] = []
 var _enemy: Array[int] = []
@@ -28,7 +27,6 @@ func _check(c: bool, what: String) -> void:
 
 
 func _initialize() -> void:
-	v3d = not ("--sea-view=2d" in OS.get_cmdline_user_args())
 	_run.call_deferred()
 
 
@@ -50,8 +48,6 @@ func _new(key: String, weather := "", deploy := 0) -> void:
 	sb = SeaBattle.new()
 	sb.scenario = scn
 	sb.seed_value = 5
-	sb.view_3d = v3d
-	sb.force_2d = not v3d
 	sb.speed_q = 4
 	sb.exit_requested.connect(func(): _exited += 1)
 	root.add_child(sb)
@@ -76,7 +72,7 @@ func _key(code: Key, ctrl := false, shift := false) -> void:
 
 
 func _scr(w: Vector2) -> Vector2:
-	return sb.v3.project(w, 0.0) if v3d else sb.world_to_screen(w)
+	return sb.v3.project(w, 0.0)
 
 
 func _open_water() -> Vector2:
@@ -103,7 +99,7 @@ func _run() -> void:
 	_check(h.book_button.visible and h.book_button.text == "Ships", "Units is Ships")
 	_check(h.controls_button.visible and h.controls_button.text == "Keys" and h.menu_button.visible and h.pause_button.visible and h.speed_button.visible, "Keys, the menu, Pause and the speed button are on the bar")
 	_check(h.orders_button.visible and not h.paths_button.visible, "Orders is on the bar at sea (2026-11-26), Paths is not")
-	_check(h.map_button.visible == v3d and (h.follow_button != null) == v3d, "the map and follow chits are the 3D view's")
+	_check(h.map_button.visible and h.follow_button != null, "the map and follow chits are the 3D view's")
 	_check(h.rose != null and h.rose.get_parent() == h._left and h.wx_chip.visible, "the wind rose and the weather chip sit top left")
 	h.withdraw_sea_button.pressed.emit()
 	_check(h.confirm_panel.visible, "Withdraw asks first")
@@ -354,23 +350,22 @@ func _run() -> void:
 	sb._refresh_hud()
 	await _f(2)
 	_check(not h._faces[m1].under_fire, "... and goes 3 s after the hit")
-	if v3d:
-		await _f(3)
-		var seen := {}
-		var phone_k := minf(844.0 / 800.0, 390.0 / 400.0)   # the stretch of a phone screen: logical px to screen px
-		var small := 0
-		for e in sb.bar_log:
-			seen["%d:%s" % [e[0], e[1]]] = true
-			var br: Rect2 = e[2]
-			var gl: Rect2 = e[3]
-			if gl.size.x * phone_k < 10.0 or br.size.y * phone_k < (5.0 if str(e[1]) == "hull" else 4.0):
-				small += 1
-		var all_hull := true
-		for s in sb.sim.n_units:
-			if sb.sim.u_state[s] == SeaSim.S_SAIL and not seen.has("%d:hull" % s):
-				all_hull = false
-		_check(not sb.bar_log.is_empty() and all_hull and seen.has("%d:crew" % m0) and small == 0,
-			"over the ships: a hull bar and glyph for every ship, a crew bar and glyph on the picked one, none under 5 / 4 / 10 px at 844 x 390 (%d bars, %d small)" % [sb.bar_log.size(), small])
+	await _f(3)
+	var seen := {}
+	var phone_k := minf(844.0 / 800.0, 390.0 / 400.0)   # the stretch of a phone screen: logical px to screen px
+	var small := 0
+	for e in sb.bar_log:
+		seen["%d:%s" % [e[0], e[1]]] = true
+		var br: Rect2 = e[2]
+		var gl: Rect2 = e[3]
+		if gl.size.x * phone_k < 10.0 or br.size.y * phone_k < (5.0 if str(e[1]) == "hull" else 4.0):
+			small += 1
+	var all_hull := true
+	for s in sb.sim.n_units:
+		if sb.sim.u_state[s] == SeaSim.S_SAIL and not seen.has("%d:hull" % s):
+			all_hull = false
+	_check(not sb.bar_log.is_empty() and all_hull and seen.has("%d:crew" % m0) and small == 0,
+		"over the ships: a hull bar and glyph for every ship, a crew bar and glyph on the picked one, none under 5 / 4 / 10 px at 844 x 390 (%d bars, %d small)" % [sb.bar_log.size(), small])
 	# the plate for a card's bar
 	var bar: Array = []
 	var rc: Rect2 = cf.get_global_rect()

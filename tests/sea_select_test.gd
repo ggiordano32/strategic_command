@@ -1,6 +1,6 @@
 extends SceneTree
 ## Multi-select in the sea battle (game/sea_battle.gd; docs/design/sea.md "Multi-select and formations in the sea battle"):
-##   godot --headless --script res://tests/sea_select_test.gd [-- --sea-view=2d] [--shots=DIR]
+##   godot --headless --script res://tests/sea_select_test.gd [-- --shots=DIR]
 ## Shift / Ctrl click adds and removes, the long press on a ship is add mode with its capsule (timed in real frames, the touches
 ## handed to the screen's own handler), Done and a tap on open water end it, the Shift box (a plain drag pans and selects nothing),
 ## the double tap on a ship and on a card, the card tap and its gold rim, the summary line, the three formations' slots for three
@@ -15,7 +15,6 @@ const AbilityChip := preload("res://game/ability_chip.gd")
 const Checks := preload("res://tests/sea_checks.gd")
 
 var sb: SeaBattle = null
-var v3d := false
 var shots_dir := ""
 var _ok := true
 var _frame := 0
@@ -34,8 +33,6 @@ func _check(c: bool, what: String) -> void:
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
-		if a == "--sea-view=2d":
-			v3d = false
 		if a.begins_with("--shots="):
 			shots_dir = a.substr(8)
 			DirAccess.make_dir_recursive_absolute(shots_dir)
@@ -44,8 +41,6 @@ func _initialize() -> void:
 	sb = SeaBattle.new()
 	sb.scenario = scn
 	sb.seed_value = 5
-	sb.view_3d = v3d
-	sb.force_2d = not v3d
 	sb.speed_q = 0
 	root.add_child(sb)
 
@@ -58,19 +53,19 @@ func _resize(sz: Vector2i) -> void:
 
 
 func _cam() -> Vector2:
-	return sb.v3.target if v3d else sb.camera.position
+	return sb.v3.target
 
 
 func _scr(s: int) -> Vector2:
-	return sb.v3.project(sb._pos(s), 3.0) if v3d else sb.world_to_screen(sb._pos(s))
+	return sb.v3.project(sb._pos(s), 3.0)
 
 
 func _w2s(w: Vector2) -> Vector2:
-	return sb.v3.project(w) if v3d else sb.world_to_screen(w)
+	return sb.v3.project(w)
 
 
 func _s2w(p: Vector2) -> Vector2:
-	return sb.v3.world_at(p) if v3d else sb._world(p)
+	return sb.v3.world_at(p)
 
 
 func _touch(p: Vector2, pressed: bool, idx := 0) -> void:
@@ -138,7 +133,7 @@ func _open_point() -> Vector2:
 	var vp := sb.get_viewport_rect().size
 	for k in 40:
 		var p := Vector2(vp.x * (0.45 + 0.02 * (k % 7)), vp.y * (0.3 + 0.03 * (k / 7)))
-		var clear := sb.v3.ship_at(p) == -1 if v3d else sb._ship_at(sb._world(p)) == -1
+		var clear := sb.v3.ship_at(p) == -1
 		if clear and p.x > 160.0:
 			return p
 	return Vector2(vp.x * 0.5, vp.y * 0.4)
@@ -201,7 +196,7 @@ func _setup() -> void:
 			_mine.append(s)
 		else:
 			_enemy = s
-	_check(_mine.size() == 3 and _enemy >= 0 and (sb.v3 != null) == v3d, "the scene: three ships of ours, an enemy (%s view)" % ("3D" if v3d else "2D"))
+	_check(_mine.size() == 3 and _enemy >= 0 and sb.v3 != null, "the scene: three ships of ours, an enemy")
 	_check(sb.selection == [_mine[0]], "one ship selected at the start")
 	_hold_hash = sb.sim.state_hash()
 
@@ -300,8 +295,8 @@ func _part_box() -> void:
 	_check(_sorted(sb.selection) == _sorted(_mine), "the box takes the ships inside it (%s)" % str(sb.selection))
 	# A box with Ctrl held adds to the set.
 	sb.selection = [_mine[0]]
-	sb._box_a = a if v3d else sb._world(a)
-	sb._box_b = b if v3d else sb._world(b)
+	sb._box_a = a
+	sb._box_b = b
 	sb.test_ctrl = true
 	sb._box_select()
 	sb.test_ctrl = false
@@ -485,4 +480,4 @@ func _layout_check(sz: Vector2i) -> void:
 	_check(h.add_button.size.y >= 36.0 and h.pause_button.size.y >= 36.0 and h.menu_button.size.y >= 36.0 and h.book_button.size.y >= 36.0, "%s: the top bar's buttons are touch sized" % tag)
 	if shots_dir != "" and DisplayServer.get_name() != "headless":
 		var img := root.get_texture().get_image()
-		img.save_png("%s/select_%s_%s.png" % [shots_dir, "3d" if v3d else "2d", tag])
+		img.save_png("%s/select_3d_%s.png" % [shots_dir, tag])

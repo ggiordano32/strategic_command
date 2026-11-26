@@ -145,9 +145,9 @@ class SeaFace extends CardFace:
 			bar_rects.append(["mor", 0, Rect2(bx, y2 - 5.0, aw, 10.0)])
 
 
-## Build the HUD over `sea_sim`: `title`, `pack` the battle's name for a desktop's bar; `v3` the 3D view (the map and follow chits);
+## Build the HUD over `sea_sim`: `title`, `pack` the battle's name for a desktop's bar;
 ## `weather` the scenario's weather string ("" = clear); `wind_lines` the plate's lines after the weather's (the wind).
-func build_sea(sea_sim, side: int, can_act: bool, title: String, pack: String, v3: bool, weather: String, wind_lines: PackedStringArray) -> void:
+func build_sea(sea_sim, side: int, can_act: bool, title: String, pack: String, weather: String, wind_lines: PackedStringArray) -> void:
 	sea = sea_sim
 	var sh := Shim.new()
 	sh.n_units = sea.n_units
@@ -164,7 +164,7 @@ func build_sea(sea_sim, side: int, can_act: bool, title: String, pack: String, v
 	paths_button.visible = false
 	book_button.text = "Ships"
 	Kit.tip(book_button, "Ship book", "Points of sail, sails, shot, boarding and every ship's numbers.")
-	map_button.visible = v3
+	map_button.visible = true
 	key_button = _button("", Vector2(46, BTN_H), "details")
 	key_button.name = "sea_key_button"
 	Kit.tip(key_button, "Key", "What each line, marker and ship bar means.")
@@ -183,15 +183,14 @@ func build_sea(sea_sim, side: int, can_act: bool, title: String, pack: String, v
 	place_wp.visible = false
 	_top.add_child(withdraw_sea_button)
 	_top.move_child(withdraw_sea_button, wi)
-	if v3:
-		follow_button = _button("", Vector2(46, BTN_H), "target")
-		follow_button.name = "follow"
-		follow_button.toggle_mode = true
-		BTheme.plate(follow_button, true)
-		Kit.tip(follow_button, "Follow", "The camera follows the selected ship. Dragging the view lets go. A double tap on her card follows her too when she is your only ship or the whole fleet is selected.")
-		follow_button.toggled.connect(func(on: bool): follow_toggled.emit(on))
-		_top.add_child(follow_button)
-		_top.move_child(follow_button, map_button.get_index() + 1)
+	follow_button = _button("", Vector2(46, BTN_H), "target")
+	follow_button.name = "follow"
+	follow_button.toggle_mode = true
+	BTheme.plate(follow_button, true)
+	Kit.tip(follow_button, "Follow", "The camera follows the selected ship. Dragging the view lets go. A double tap on her card follows her too when she is your only ship or the whole fleet is selected.")
+	follow_button.toggled.connect(func(on: bool): follow_toggled.emit(on))
+	_top.add_child(follow_button)
+	_top.move_child(follow_button, map_button.get_index() + 1)
 	stats_button.visible = false
 	rose = Control.new()
 	rose.name = "sea_rose"

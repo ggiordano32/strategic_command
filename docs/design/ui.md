@@ -2298,7 +2298,7 @@ that has `menu_key()`.
 13. **Control groups**: the land's chips and keys: the digit selects (again within 0.4 s centres the camera), Ctrl+digit sets,
     Shift+digit adds, the + chip makes the next group, a held chip sets, adds or clears.
 
-**Tests.** `tests/sea_hud_test.gd` (2D and `-- --sea-view=3d`), `hud_fit_test` (`_sea_fit`, also alone with `-- --sea-only`:
+**Tests.** `tests/sea_hud_test.gd` (3D only since stage D5), `hud_fit_test` (`_sea_fit`, also alone with `-- --sea-only`:
 the sea HUD at 844 x 390, 1180 x 820 and 1280 x 720), and the updated `sea_screen_test`, `sea_select_test`, `sea_help_test`,
 `sea_galley_view_test`, `battle_theme_test`. Shots: `tests/ui_sea_shot.gd`.
 
@@ -2309,7 +2309,7 @@ the sea HUD at 844 x 390, 1180 x 820 and 1280 x 720), and the updated `sea_scree
 
 View only (`game/sea_battle.gd`, `game/sea_view3d.gd`, `game/sea_hud.gd`, one row in `game/controls.gd`'s sea page); nothing under
 `sim/`, `campaign/` or `game/net/`, so the rules hash does not move. The owner: "bring it more in line with the battlefield UI".
-Test: `tests/sea_orders_test.gd` (2D and `-- --sea-view=3d`).
+Test: `tests/sea_orders_test.gd` (3D only since stage D5).
 
 - **Orders overlay.** The land's Orders button (top bar, "Orders" / "Orders: on", a toggle) and its key (O, the land's own binding
   `orders_overlay`) now work at sea: `SeaBattle.show_orders`. On, every ship of the player's is drawn as the selected ones were

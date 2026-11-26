@@ -3,7 +3,7 @@ extends SceneTree
 ##   godot --headless --script res://tests/sea3d_test.gd
 ## The camera's projection of the sea plane round-trips at 0 px for 4 yaws x 3 tilts; a tap orders the selected ship to the tapped
 ## point at yaws 0, 120 and 240; picking by projected distance and the box select; the broadside arcs against shot_range; the map
-## camera and the turn's pivot; the clamp; the 2D screen is still the default; Graphics Low builds; a sunk hull lowers and goes, a
+## camera and the turn's pivot; the clamp; the flat screen asked for is ignored; Graphics Low builds; a sunk hull lowers and goes, a
 ## dismasted rig has fewer parts, a furled one fewer still; the rebind (a co-op session replacing the sim) rebuilds the sails; a frame
 ## of the view leaves sim.state_hash() unchanged; the layout at 844 x 390 keeps the fleets clear of the cards and the bar.
 
@@ -17,7 +17,6 @@ var _ok := true
 var _frame := 0
 var _step := 0
 var sb: SeaBattle = null
-var sb2: SeaBattle = null
 
 
 func _check(c: bool, what: String) -> void:
@@ -26,21 +25,19 @@ func _check(c: bool, what: String) -> void:
 		_ok = false
 
 
-func _make(key: String, view3d: bool, seed_v := 5) -> SeaBattle:
+func _make(key: String, seed_v := 5) -> SeaBattle:
 	var b := SeaBattle.new()
 	var scn := Checks.scenario(key)
 	scn["ai_sides"] = [0, 1]
 	b.scenario = scn
 	b.seed_value = seed_v
-	b.view_3d = view3d
-	b.force_2d = not view3d
 	b.speed_q = 0
 	root.add_child(b)
 	return b
 
 
 func _initialize() -> void:
-	sb = _make("sloops_galleon", true)
+	sb = _make("sloops_galleon")
 
 
 func _live_side(b: SeaBattle, side: int) -> Array[int]:
@@ -104,7 +101,7 @@ func _process(_d: float) -> bool:
 
 func _part_camera() -> void:
 	var v = sb.v3
-	_check(v != null and sb.camera == null and v is Node3D, "the flag builds the 3D view and no Camera2D")
+	_check(v != null and v is Node3D, "the screen builds the 3D view (the only one)")
 	_check(v.cam != null and v.cam.projection == Camera3D.PROJECTION_ORTHOGONAL, "an orthographic Camera3D of its own")
 	_check(v.ships.size() == sb.sim.n_units, "one node set per ship (%d)" % v.ships.size())
 	# The sea plane's projection round-trips at 0 px for 4 yaws x 3 tilts.
@@ -433,15 +430,9 @@ func _part_ships() -> void:
 
 
 func _part_misc() -> void:
-	# The 2D screen is the default: no flag, no 3D.
-	sb2 = _make("frigates", false)
-	_check(sb2.v3 == null and sb2.camera != null, "without the flag the 2D screen is built (Camera2D, no 3D view)")
-	var w2: Vector2 = sb2.world_to_screen(Vector2(100, 100))
-	_check(sb2._world(w2).distance_to(Vector2(100, 100)) < 0.01, "the 2D world <-> screen helpers round-trip")
-	sb2.queue_free()
 	# Graphics Low builds, with the still water.
 	Quality.session_low = true
-	var lo := _make("coast", true)
+	var lo := _make("coast")
 	_check(lo.v3 != null and (lo._look.low or Quality.load_pref() == "high") and (Quality.load_pref() == "high" or float(lo._look.water3d_mat.get_shader_parameter("hi")) == 0.0), "Graphics Low builds the 3D view with the still water")
 	lo._process(0.016)
 	lo.v3.update(0.016)
@@ -449,7 +440,7 @@ func _part_misc() -> void:
 	lo.queue_free()
 	Quality.session_low = false
 	# The shore holds in the 3D view's baked fields too: water over sim land, never the reverse.
-	var co := _make("coast", true)
+	var co := _make("coast")
 	_check(co._look.shore_ok() and co._look.water3d_mat.get_shader_parameter("fld") != null and co._look.land3d_mat.get_shader_parameter("cells") != null,
 		"the 3D materials carry the baked fields and the shore holds (shore_ok)")
 	co.queue_free()
@@ -465,7 +456,6 @@ func _part_layout() -> void:
 	scn["ai_sides"] = [0, 1]
 	b.scenario = scn
 	b.seed_value = 9
-	b.view_3d = true
 	b.speed_q = 0
 	root.add_child(b)
 	b.v3.open()
@@ -491,7 +481,7 @@ func _part_layout() -> void:
 ## D2 part 1: the coast mesh and its props.
 func _part_coast() -> void:
 	Quality.session_low = false
-	var hi := _make("coast", true)
+	var hi := _make("coast")
 	var cs = hi.v3.coast
 	_check(cs != null and hi.v3.land_mi != null and hi.v3.land_mi.mesh == cs.mesh, "the island scenario stands a coast mesh (land_mi)")
 	_check(cs.verts > 500 and cs.verts <= cs.VERT_MAX, "the coast mesh keeps its vertex budget (%d of %d)" % [cs.verts, cs.VERT_MAX])
@@ -533,13 +523,13 @@ func _part_coast() -> void:
 		_check(cs.trees <= 200, "Low (this run's quality): at most 200 trees (%d)" % cs.trees)
 	if Quality.load_pref() != "high":
 		Quality.session_low = true
-		var lo := _make("coast", true)
+		var lo := _make("coast")
 		var cl = lo.v3.coast
 		_check(cl != null and (base_low or cl.verts < cs.verts) and cl.trees <= 200, "Low: a coarser coast (%d v) and at most 200 trees (%d)" % [cl.verts, cl.trees])
 		lo.queue_free()
 		Quality.session_low = false
 	# An open sea has no land mesh.
-	var op := _make("frigates", true)
+	var op := _make("frigates")
 	_check(op.v3.land_mi == null, "an open sea builds no land mesh")
 	op.queue_free()
 
@@ -562,7 +552,7 @@ func _part_bob() -> void:
 	_check(worst_h <= 1.5 and worst_t <= Swell.TILT_MAX + 1e-6 and moved, "the swell lifts gently (at most %.2f m, tilt %.3f rad) and moves" % [worst_h, worst_t])
 	_check(Swell.ride(Vector2(100, 100), 1.0, 5.0, Vector2(1, 0), 0.8, 300.0) == Swell.ride(Vector2(100, 100), 1.0, 5.0, Vector2(1, 0), 0.8, 300.0),
 		"the swell twin is a pure function of its inputs")
-	var b := _make("frigates", true)
+	var b := _make("frigates")
 	var v3 = b.v3
 	var h0: int = b.sim.state_hash()
 	var ring_ok: bool = v3.bob_on == (not b._look.low)
@@ -581,16 +571,15 @@ func _part_bob() -> void:
 			ymax = maxf(ymax, absf((v3.ships[s]["root"] as Node3D).position.y))
 	_check(b.sim.tick > 40 and (ymax > 0.0) == v3.bob_on and ymax <= 1.5 + 0.01 and (v3.wake_quads > 0) == v3.bob_on,
 		"under way the hulls bob within the limit (%.2f m) and the wakes draw (%d strips; Low: none)" % [ymax, v3.wake_quads])
-	# A run under the view equals a view-less run (the bob and the wakes never touch the sim).
-	var plain := _make("frigates", false)
-	plain.speed_q = 4
-	for k in 160:
-		plain._process(0.1)
-	_check(plain.sim.state_hash() == b.sim.state_hash() and h0 != b.sim.state_hash(), "the bob and the wakes leave the sim's hash as a view-less run's")
-	plain.queue_free()
+	# A run under the view equals a view-less run of the sim alone (the bob and the wakes never touch the sim).
+	var plain := SeaSim.new()
+	plain.setup(b.scenario, 5)
+	for k in b.sim.tick:
+		plain.step()
+	_check(plain.state_hash() == b.sim.state_hash() and h0 != b.sim.state_hash(), "the bob and the wakes leave the sim's hash as a view-less run's")
 	b.queue_free()
 	Quality.session_low = true
-	var lo := _make("frigates", true)
+	var lo := _make("frigates")
 	_check(Quality.load_pref() == "high" or (lo.v3.foam_mat == null and lo.v3.wakes_mi == null and not lo.v3.bob_on), "Low: no bob, no foam ring, no wakes")
 	lo.queue_free()
 	Quality.session_low = false
@@ -615,7 +604,7 @@ func _part_models_oars() -> void:
 	_check(not SeaShip.model_flat("frigate").is_empty() and (SeaShip.model_flat("frigate")["c"] as PackedColorArray).size() == SeaShip.model_tris("frigate"),
 		"the land battle's shore ships read the same model (one colour a triangle)")
 	Quality.session_low = false
-	var b := _make("galleys", true)
+	var b := _make("galleys")
 	var v3 = b.v3
 	var galley := -1
 	for s in v3.ships.size():

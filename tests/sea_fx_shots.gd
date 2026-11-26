@@ -88,7 +88,6 @@ func _run() -> void:
 		b.scenario["weather"] = weather
 	b.scenario["ai_sides"] = [0, 1]
 	b.seed_value = 7
-	b.view_3d = true
 	b.speed_q = 0
 	root.add_child(b)
 	await _f(6)

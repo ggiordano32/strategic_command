@@ -469,9 +469,9 @@ func checkSoldiers(ctx context.Context, c *console, phone chromedp.Action[chrome
 }
 
 // checkSea: a sea battle in the browser (?sea-battle=rome, a game/main.gd testing aid: the setting's default fleets) is
-// the 3D sea view (game/sea_view3d.gd; the default since stage D4) on High and on Low (?quality=): about 40 frames in the
-// battle prints "SEA3D_PROBE drawn=N ships=M of K quality=Q" (frames the engine drew, ships shown); ?sea-view=2d must
-// build no 3D view (no probe line) and the page must log no shader error.
+// the 3D sea view (game/sea_view3d.gd; the only sea view since stage D5) on High and on Low (?quality=): about 40 frames in the
+// battle prints "SEA3D_PROBE drawn=N ships=M of K quality=Q" (frames the engine drew, ships shown); ?sea-view=2d (the flat
+// screen, removed in stage D5) is ignored and logs one line; the page must log no shader error.
 func checkSea(ctx context.Context, c *console, phone chromedp.Action[chromedp.Void], url, shots string, check func(bool, string)) {
 	probe := regexp.MustCompile(`SEA3D_PROBE drawn=(\d+) ships=(\d+) of (\d+) quality=(\w+)`)
 	for _, q := range []string{"high", "low"} {
@@ -501,13 +501,19 @@ func checkSea(ctx context.Context, c *console, phone chromedp.Action[chromedp.Vo
 			}
 		}
 	}
-	// The developer aid: the flat screen builds no 3D view.
+	// The flat screen was removed (stage D5): ?sea-view=2d is ignored (one log line) and the 3D view is built.
 	c.reset()
 	if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?sea-battle=rome&speed=3&quality=low&sea-view=2d")); err != nil {
 		check(false, "sea-view=2d: navigate: "+err.Error())
 	} else {
-		time.Sleep(25 * time.Second)
-		check(c.wait(probe, 1*time.Second) == nil, "?sea-view=2d: no 3D sea view is built")
+		m := c.wait(probe, 240*time.Second)
+		removed := false
+		for _, l := range c.all {
+			if strings.Contains(l, "The flat (2D) sea view was removed") {
+				removed = true
+			}
+		}
+		check(m != nil && removed, "?sea-view=2d: ignored (the removal is logged) and the 3D sea view is built")
 	}
 }
 

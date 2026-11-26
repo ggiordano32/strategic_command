@@ -6,7 +6,7 @@ extends SceneTree
 ## flotsam, the flag hauled down and up, the grapnel lines, the crew boat, a mast by the board), fire and the plume follow the sim's
 ## state, Graphics Low keeps only the flashes, smoke, splashes and a flame, the pools are capped, two views fed the same events at the
 ## same clock draw the same, a frame of effects leaves state_hash() as it was; the weather: nothing for a clear day, the grade layer
-## under the HUD, the fog capped so no ship is hidden (the sea sim has no sight: the 2D screen draws every ship), rain a quarter on Low,
+## under the HUD, the fog capped so no ship is hidden (the sea sim has no sight: every ship is drawn), rain a quarter on Low,
 ## the gale's swell scale (reset for the next battle), the darker water.
 
 const SeaBattle := preload("res://game/sea_battle.gd")
@@ -37,7 +37,6 @@ func _make(scn: Dictionary, seed_v := 5) -> SeaBattle:
 	scn["ai_sides"] = [0, 1]
 	b.scenario = scn
 	b.seed_value = seed_v
-	b.view_3d = true
 	b.speed_q = 0
 	root.add_child(b)
 	return b
@@ -355,7 +354,7 @@ func _weather() -> void:
 		for s in b.sim.n_units:
 			if not (b.v3.ships[s]["root"] as Node3D).visible:
 				all_drawn = false
-		_check(all_drawn, "%s: no ship is hidden (the 2D screen draws every ship in every weather; the rules only shorten the guns)" % kind)
+		_check(all_drawn, "%s: no ship is hidden (every ship is drawn in every weather; the rules only shorten the guns)" % kind)
 		if kind == "tempest":
 			_check(Swell.wx_k >= 2.0, "tempest: the swell is doubled (%.1f)" % Swell.wx_k)
 			_check(b.v3.look.water3d_mat.get_shader_parameter("wx_dark") > 0.9, "tempest: the water is darker")

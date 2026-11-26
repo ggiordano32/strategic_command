@@ -1,7 +1,7 @@
 extends SceneTree
 ## The sea battle's Orders overlay, line abreast without crossing courses, and the status sentence's fit
 ## (game/sea_battle.gd, docs/design/ui.md "The sea battle HUD in line with the land's (as built, 2026-11-26)"):
-##   godot --headless --path . -s tests/sea_orders_test.gd [-- --sea-view=3d] [--shots=DIR]
+##   godot --headless --path . -s tests/sea_orders_test.gd [-- --shots=DIR]
 ## The Orders button (the land's) is in the top bar and with the O key lights show_orders; the overlay's labels cover each order
 ## kind (sail with its place in a line, engage, board, fire, flee, heading, grappled); six ships on scattered starts ordered abreast
 ## take places whose courses cross nowhere (the selection-ordered or across-ordered places crossed); the status sentence of a
@@ -12,7 +12,6 @@ const SeaSim := preload("res://sim/sea_sim.gd")
 const Checks := preload("res://tests/sea_checks.gd")
 
 var sb: SeaBattle = null
-var v3d := false
 var shots_dir := ""
 var _ok := true
 var _frame := 0
@@ -30,8 +29,6 @@ func _check(c: bool, what: String) -> void:
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
-		if a == "--sea-view=3d":
-			v3d = true
 		if a.begins_with("--shots="):
 			shots_dir = a.substr(8)
 			DirAccess.make_dir_recursive_absolute(shots_dir)
@@ -44,8 +41,6 @@ func _initialize() -> void:
 	sb = SeaBattle.new()
 	sb.scenario = scn
 	sb.seed_value = 5
-	sb.view_3d = v3d
-	sb.force_2d = not v3d
 	sb.speed_q = 0
 	root.add_child(sb)
 
@@ -59,7 +54,7 @@ func _resize(sz: Vector2i) -> void:
 
 func _shot(tag: String) -> void:
 	if shots_dir != "" and DisplayServer.get_name() != "headless":
-		root.get_texture().get_image().save_png("%s/%s_%s.png" % [shots_dir, tag, "3d" if v3d else "2d"])
+		root.get_texture().get_image().save_png("%s/%s_3d.png" % [shots_dir, tag])
 
 
 func _seg_cross(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> bool:
@@ -142,8 +137,7 @@ func _setup() -> void:
 	_resize(Vector2i(1280, 720))
 	print("field ", sb.sim.field_w, " x ", sb.sim.field_h)
 	_check(_scatter(), "found six scattered starts whose across-ordered places cross")
-	if v3d:
-		sb.v3.target = Vector2(sb.sim.field_w, sb.sim.field_h) * 0.5
+	sb.v3.target = Vector2(sb.sim.field_w, sb.sim.field_h) * 0.5
 
 
 func _part_abreast() -> void:

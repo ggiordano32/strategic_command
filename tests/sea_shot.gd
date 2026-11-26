@@ -1,6 +1,6 @@
 extends SceneTree
 ## The sea battle screen's shots and frame cost (docs/design/sea.md "The sea battle in 3D"; needs a window):
-##   godot --script res://tests/sea_shot.gd -- --out=PNG [--sc=frigates|coast|line|havana|fireship|galleys|deploy20] [--view=3d|2d]
+##   godot --script res://tests/sea_shot.gd -- --out=PNG [--sc=frigates|coast|line|havana|fireship|galleys|deploy20]
 ##     [--size=1280x720] [--ticks=N] [--yaw=DEG] [--tilt=DEG] [--map] [--follow] [--select=all|none] [--size-m=METRES]
 ##     [--quality=high|low] [--bench=SECONDS] ("SEA_BENCH {...}": the mean / p95 frame time and the draw calls over that many seconds
 ##     after a 3 s warm-up, the battle running at 1 x)
@@ -15,7 +15,6 @@ const PackView := preload("res://game/campaign/pack_view.gd")
 
 var out := ""
 var sc := "frigates"
-var view := "3d"
 var size := Vector2i(1280, 720)
 var ticks := 0
 var yaw := -999.0
@@ -40,7 +39,6 @@ func _initialize() -> void:
 		var v: String = a.get_slice("=", 1)
 		if a.begins_with("--out="): out = v
 		elif a.begins_with("--sc="): sc = v
-		elif a.begins_with("--view="): view = v
 		elif a.begins_with("--size="): size = Vector2i(int(v.get_slice("x", 0)), int(v.get_slice("x", 1)))
 		elif a.begins_with("--ticks="): ticks = int(v)
 		elif a.begins_with("--yaw="): yaw = float(v)
@@ -136,8 +134,6 @@ func _run() -> void:
 	b.seed_value = 7
 	b.look_cell = cell
 	b.look_region = region
-	b.view_3d = view == "3d"
-	b.force_2d = view != "3d"
 	b.speed_q = 0
 	root.add_child(b)
 	await _f(6)
@@ -221,7 +217,7 @@ func _run() -> void:
 		for f in frames:
 			mean += f
 		mean /= maxf(frames.size(), 1)
-		var res := {"sc": sc, "view": view, "size": "%dx%d" % [size.x, size.y], "frames": frames.size(), "mean_ms": snappedf(mean, 0.01),
+		var res := {"sc": sc, "view": "3d", "size": "%dx%d" % [size.x, size.y], "frames": frames.size(), "mean_ms": snappedf(mean, 0.01),
 			"p95_ms": snappedf(frames[int(frames.size() * 0.95)] if frames.size() > 0 else 0.0, 0.01),
 			"gpu_ms": snappedf(gpu / maxf(ng, 1), 0.01), "draws": draws, "ships": b.sim.n_units}
 		print("SEA_BENCH ", JSON.stringify(res))
