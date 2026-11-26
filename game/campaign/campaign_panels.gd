@@ -3431,7 +3431,7 @@ func show_brief() -> void:
 
 ## (2026-11-16) A human pirate won a port: the choice (csea.gd sack_choice) before the result is applied. The answer goes into
 ## the outcome ("sack" 1 or 2), which travels with it (online upload, apply_battle), so both clients apply the same result.
-func ask_sack(bid: int, outcome: Dictionary, due: Dictionary) -> void:
+func ask_sack(bid: int, outcome: Dictionary, due: Dictionary, pre: int = 0) -> void:
 	var r := int(due["r"])
 	var city := str(CData.REGIONS[r]["city"])
 	var o := int(due["owner"])
@@ -3451,7 +3451,17 @@ func ask_sack(bid: int, outcome: Dictionary, due: Dictionary) -> void:
 		oc["sack"] = v
 		s.close_dialog()
 		s._apply_battle(bid, oc)
+	if pre == 1 or pre == 2:
+		# (2026-11-25) chosen on the attack card: preselected here (its button lit and focused), one tap confirms or changes it
+		var pl := Kit.label("You chose to %s it before the battle." % ("sack" if pre == 1 else "hold"), Kit.FONT_SMALL, Kit.COL_GOLD, true)
+		pl.name = "sack_pre"
+		box.add_child(pl)
 	s.show_dialog("Sack or hold", box, [["Sack", func(): pick.call(1)], ["Hold", func(): pick.call(2)]], 560)
+	if pre == 1 or pre == 2:
+		for b in s.dialog_buttons.get_children():
+			if b is Button and (b as Button).text == ("Sack" if pre == 1 else "Hold"):
+				(b as Button).add_theme_color_override("font_color", Kit.COL_GOLD)
+				(b as Button).name = "sack_preselected"
 
 
 ## Fog of war: may the planner read of event e (CSight.event_seen)?

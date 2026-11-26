@@ -84,6 +84,7 @@ const FogView := preload("res://game/campaign/fog_view.gd")
 const FogLayer := preload("res://game/campaign/fog_layer.gd")
 const SeaRead := preload("res://game/campaign/sea_read.gd")
 const FleetTap := preload("res://game/campaign/fleet_tap.gd")
+const RoutePreview := preload("res://game/campaign/route_preview.gd")
 
 const ZOOM_MIN := 0.2
 const ZOOM_MAX := 2.5
@@ -216,6 +217,11 @@ var _dlg_gen := 0              # dialog builds (likewise)
 var _undo: Array = []          # earlier order lists (Undo)
 var _routes := {}              # army id -> plan_path result for its plan (per preview)
 var _drag_army := -1           # an army being dragged to a destination
+var sack_pick := {}            # battle id -> 1 sack / 2 hold, chosen on the attack card (view memory only: no state key)
+var _aim_due := 0              # msec: the next time a dragged aim may be planned (see _drag_aim)
+var _aim_pending: Array = []   # [fleet?, cell, tgt] held back until then
+var preview_us := 0            # what the last aimed-cell route preview cost (microseconds; read by tests)
+var _drag_fleet := -1          # a fleet of ours being dragged to a destination (2026-11-25: its voyage is previewed)
 var _drag_cell := -1
 var _drag_tgt := -1
 var merge_tap := -1            # own army tapped once with an army selected: the merge previewed
@@ -1883,6 +1889,8 @@ func deselect_all() -> void:
 		_toast.queue_free()  # the merge preview's toast
 		_toast = null
 	_drag_army = -1
+	_drag_fleet = -1
+	overlay.fleet_drag = {}
 	_drag_cell = -1
 	_drag_tgt = -1
 	overlay.set_drop(-1)
@@ -2725,13 +2733,7 @@ func _refresh_map6() -> void:
 			var fp := CFleet.plan(ps, f, int(fl["id"]), int(vy[0]), int(vy[1]))
 			if fp.has("why"):
 				continue
-			var ity := voyage_intent(int(fl["id"]))
-			var dg := SeaRead.path_danger(ps, f, fl, fp)   # (Reading the sea) zone, storm, contested landing, the way round
-			overlay.fleet_paths.append({"fleet": int(fl["id"]), "path": fp["path"], "t": fp["t"], "land": int(fp["land"]),
-				"attack": 1 if int(fp["tgt"]) >= 0 else 0, "join": 1 if int(fp.get("join", -1)) >= 0 else 0,
-				"intent": str(ity.get("kind", "")), "label": str(ity.get("label", "")),
-				"warn": int(dg["zone"]), "storm": int(dg["storm"]), "risk": int(dg["risk"]), "contest": int(dg["contest"]),
-				"direct": dg["direct"], "warn_text": SeaRead.danger_text(dg)})
+			overlay.fleet_paths.append(fleet_path_entry(fl, fp))
 		var sfl := CFleet.fleet(ps, sel_fleet) if sel_fleet >= 0 else {}
 		var sea_rt := _sea_reach_cached(sfl) if not sfl.is_empty() and int(sfl["f"]) == f else PackedInt32Array()
 		for oid in set_fleets().slice(1):
@@ -3806,6 +3808,7 @@ func _tick(delta: float) -> void:
 	_keys(delta)
 	_place_key()
 	_long_press_tick()
+	_flush_aim()
 
 
 func _on_auto_done(outcome: Dictionary) -> void:
@@ -3826,7 +3829,7 @@ func _on_auto_done(outcome: Dictionary) -> void:
 	_resolver.queue_free()
 	_resolver = null
 	_auto_card = null
-	_apply_battle(_battle_id, outcome)
+	_apply_battle(_battle_id, outcome, true)
 
 
 ## "Fight it myself" on the auto-resolve card: the auto-resolve is dropped (nothing of it was applied or uploaded; online
@@ -3841,15 +3844,23 @@ func _auto_to_fight(bid: int) -> void:
 	fight(bid)
 
 
-func _apply_battle(bid: int, outcome: Dictionary) -> void:
+## auto: the battle was auto-resolved (a human pirate's win of a port then uses the Sack / Hold the attack card showed,
+## `sack_pick`, instead of asking; a fought one asks with that choice preselected).
+func _apply_battle(bid: int, outcome: Dictionary, auto: bool = false) -> void:
 	if int(_battle_snap.get("bid", -1)) != bid:
 		_battle_snap = {}
 	if f >= 0 and not outcome.has("sack"):
 		# (2026-11-16) A human pirate that won a port is asked: sack or hold (the answer rides in the outcome).
 		var due := CSea.sack_choice(st, CState.battle(st, bid), outcome, f)
 		if not due.is_empty():
-			panels.ask_sack(bid, outcome, due)
-			return
+			var pk := int(sack_pick.get(bid, 0))   # (2026-11-25) the choice made on the attack card, if the card was shown
+			if auto and (pk == 1 or pk == 2):
+				outcome = outcome.duplicate()
+				outcome["sack"] = pk
+			else:
+				panels.ask_sack(bid, outcome, due, pk)
+				return
+	sack_pick.erase(bid)
 	if online != null:
 		onl.upload(bid, outcome)
 		_after_battle_refresh()
@@ -4365,6 +4376,7 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 			_dragging = false
 			_multi = false
 			_drag_army = -1
+			_drag_fleet = -1
 			_boxing = false
 			_lp_fired = false
 			_lp_box = false
@@ -4377,15 +4389,33 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 				var a := CState.army(ps, id) if id >= 0 else {}
 				if not a.is_empty() and int(a["f"]) == f and int(a["busy"]) == 0:
 					_drag_army = id
+				elif CFleet.on(ps) and id < 0:
+					# (2026-11-25) a drag that starts on one of our free fleets plans its voyage, as an army's
+					var fid := overlay.fleet_at(e.position)
+					var fl0 := CFleet.fleet(ps, fid) if fid >= 0 else {}
+					if not fl0.is_empty() and int(fl0["f"]) == f and not fl0.has("busy") and not fl0.has("flota"):
+						_drag_fleet = fid
 		else:
 			_multi = true
 			_lp_t0 = 0
 			_boxing = false
 			_box_panel.visible = false
 			_drag_army = -1
+			_drag_fleet = -1
 			overlay.set_drop(-1)
 			_drag_preview(-1, -1)
+			_fleet_drag_preview(-1, -1)
 			_start_pinch()
+		return
+	if _drag_fleet >= 0 and _dragging and not _multi and _touches.has(e.index):
+		_touches.erase(e.index)
+		var fid2 := _drag_fleet
+		_drag_fleet = -1
+		_dragging = false
+		_fleet_drag_preview(-1, -1)
+		if sel_fleet != fid2:
+			select_fleet(fid2)
+		_tap_fleets(e.position)   # (dropped: the order a tap there gives)
 		return
 	if _drag_army >= 0 and _dragging and not _multi and _touches.has(e.index):
 		_touches.erase(e.index)
@@ -4463,7 +4493,7 @@ func _on_drag(e: InputEventScreenDrag) -> void:
 	if not _dragging and e.position.distance_to(_press_pos) > DRAG_THRESHOLD:
 		_dragging = true
 		_lp_t0 = 0
-		if (_lp_box or _box_ok) and _drag_army < 0 and not _boxing:
+		if (_lp_box or _box_ok) and _drag_army < 0 and _drag_fleet < 0 and not _boxing:
 			# multi-select: a drag from empty ground (a real mouse's left button, or a touch after its long press) is the box
 			_boxing = true
 			_box_from = _press_pos
@@ -4480,7 +4510,14 @@ func _on_drag(e: InputEventScreenDrag) -> void:
 			return
 		var tg := _target_at(e.position)
 		if int(tg[0]) != _drag_cell or int(tg[1]) != _drag_tgt:
-			_drag_preview(int(tg[0]), int(tg[1]))
+			_drag_aim(false, int(tg[0]), int(tg[1]))
+		return
+	if _dragging and _drag_fleet >= 0:
+		var sf := CFleet.fleet(ps, _drag_fleet)
+		if not sf.is_empty():
+			var ft := _fleet_target_at(e.position, sf)
+			if int(ft[0]) != _drag_cell or int(ft[1]) != _drag_tgt:
+				_drag_aim(true, int(ft[0]), int(ft[1]))
 		return
 	if _dragging:
 		offset += e.relative
@@ -4927,19 +4964,110 @@ func _exchange_target(id: int, p: Vector2) -> int:
 	return -1
 
 
-## The path preview while dragging an army (cell -1: none).
+## The path preview while dragging an army (cell -1: none): RoutePreview.army, the rules' own planner, run once when the
+## aimed cell changes (not per frame); its caption says where it stops short and when it goes round.
 func _drag_preview(c: int, tgt: int) -> void:
 	_drag_cell = c
 	_drag_tgt = tgt
 	overlay.drag = {}
 	var a := CState.army(ps, _drag_army)
 	if c >= 0 and not a.is_empty():
-		var rt := CRules.plan_path(ps, a, c, tgt, CData.MODE_SIEGE)
-		if not rt.has("why"):
-			var pe := path_entry(a, rt)
+		var t0 := Time.get_ticks_usec()
+		var rp := RoutePreview.army(ps, a, c, tgt, -1, true)
+		if not rp.has("why"):
+			var pe := path_entry(a, rp["raw"])
 			pe["drag"] = 1
+			if str(pe.get("caption", "")) == "":
+				pe["caption"] = RoutePreview.words(rp)
 			overlay.drag = pe
+		preview_us = Time.get_ticks_usec() - t0
 	overlay.redraw_parts(true, false, false)   # (the drag preview is drawn with the paths)
+
+
+## A new aimed cell while dragging: the route is planned now unless the last plan was so dear that it is still being
+## paid for (a phone drags faster than the planner: the planner then gets the newest cell once, after three times its last
+## cost), so a drag across a long way never stutters. fleet: a fleet's voyage, else an army's march.
+func _drag_aim(fleet: bool, c: int, tgt: int) -> void:
+	if Time.get_ticks_msec() < _aim_due:
+		_aim_pending = [fleet, c, tgt]
+		return
+	_aim_pending = []
+	if fleet:
+		_fleet_drag_preview(c, tgt)
+	else:
+		_drag_preview(c, tgt)
+	_aim_due = Time.get_ticks_msec() + preview_us * 3 / 1000
+
+
+## The newest aimed cell held back by _drag_aim, once its time is due (from _process); dropped when no drag is on.
+func _flush_aim() -> void:
+	if _aim_pending.is_empty():
+		return
+	if _drag_army < 0 and _drag_fleet < 0:
+		_aim_pending = []
+		return
+	if Time.get_ticks_msec() >= _aim_due:
+		var p := _aim_pending
+		_drag_aim(bool(p[0]), int(p[1]), int(p[2]))
+
+
+## The cell and enemy fleet a fleet dragged to screen point p would sail for, as a tap there would order it (the same
+## FleetTap / settlement / shore reading as _tap_fleets, read only): [cell, tgt], [-1, -1] none.
+func _fleet_target_at(p: Vector2, sf: Dictionary) -> Array:
+	var fid := overlay.fleet_at(p)
+	if fid >= 0 and fid != int(sf["id"]):
+		var fl := CFleet.fleet(ps, fid)
+		if not fl.is_empty() and CState.at_war(ps, f, int(fl["f"])):
+			return [CFleet.cell(fl), fid]
+		return [-1, -1]
+	var empty := (sf["carry"] as Array).is_empty()
+	var tsr := overlay.settlement_at(p)
+	var c := -1
+	var kind := "sea"
+	if tsr >= 0:
+		c = CGrid.site(tsr)
+		kind = "sea" if CFleet.is_sea(c) else "land"
+	else:
+		var pl := FleetTap.plan(_map_point(p), not empty)
+		c = int(pl["cell"])
+		kind = str(pl["kind"])
+	if c < 0 or kind == "none":
+		return [-1, -1]
+	if kind == "land":
+		if empty or not CGrid.passable(c):
+			return [-1, -1]
+		c = shore_cell_for(c)
+	return [c, -1]
+
+
+## The voyage preview while dragging a fleet of ours (cell -1: none), RoutePreview.fleet = CFleet.plan, once per aimed cell.
+func _fleet_drag_preview(c: int, tgt: int) -> void:
+	_drag_cell = c
+	_drag_tgt = tgt
+	overlay.fleet_drag = {}
+	var fl := CFleet.fleet(ps, _drag_fleet)
+	if c >= 0 and not fl.is_empty():
+		var t0 := Time.get_ticks_usec()
+		var rp := RoutePreview.fleet(ps, f, _drag_fleet, c, tgt)
+		if not rp.has("why"):
+			var e := fleet_path_entry(fl, rp["raw"])
+			e["drag"] = 1
+			e["caption"] = RoutePreview.words(rp)
+			overlay.fleet_drag = e
+		preview_us = Time.get_ticks_usec() - t0
+	overlay.redraw_parts(false, true, false)
+
+
+## The overlay's entry for fleet fl's plan fp (CFleet.plan): the path, what it risks (SeaRead.path_danger) and its intent.
+func fleet_path_entry(fl: Dictionary, fp: Dictionary) -> Dictionary:
+	var id := int(fl["id"])
+	var ity := voyage_intent(id)
+	var dg := SeaRead.path_danger(ps, f, fl, fp)   # (Reading the sea) zone, storm, contested landing, the way round
+	return {"fleet": id, "path": fp["path"], "t": fp["t"], "land": int(fp["land"]),
+		"attack": 1 if int(fp["tgt"]) >= 0 else 0, "join": 1 if int(fp.get("join", -1)) >= 0 else 0,
+		"intent": str(ity.get("kind", "")), "label": str(ity.get("label", "")),
+		"warn": int(dg["zone"]), "storm": int(dg["storm"]), "risk": int(dg["risk"]), "contest": int(dg["contest"]),
+		"direct": dg["direct"], "warn_text": SeaRead.danger_text(dg)}
 
 
 # ---------------------------------------------------------------------------

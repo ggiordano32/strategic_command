@@ -25,6 +25,7 @@ const CState := preload("res://campaign/cstate.gd")
 const CRules := preload("res://campaign/crules.gd")
 const Howto := preload("res://game/campaign/howto.gd")
 const CBattle := preload("res://campaign/cbattle.gd")
+const CSea := preload("res://campaign/csea.gd")
 const UT := preload("res://sim/unit_types.gd")
 const BattleSim := preload("res://sim/battle_sim.gd")
 const Terrain := preload("res://sim/terrain.gd")
@@ -399,10 +400,13 @@ static func pre(s, st: Dictionary, b: Dictionary) -> Control:
 	var status := Kit.vbox(4)
 	status.name = "battle_status"
 	info.add_child(status)
+	var bid := int(b["id"])
+	var sack_row := sack_card(s, st, b)
+	if sack_row != null:
+		info.add_child(sack_row)
 	var h := Kit.hbox(8)
 	h.name = "battle_buttons"
 	h.alignment = BoxContainer.ALIGNMENT_END
-	var bid := int(b["id"])
 	var ab := Kit.icon_button("Auto-resolve", "end_turn", func(): s.auto_resolve(bid), 130)
 	ab.name = "auto_%d" % bid
 	if s.tutorial != null and s.tutorial.is_lesson_battle(b):
@@ -415,6 +419,50 @@ static func pre(s, st: Dictionary, b: Dictionary) -> Control:
 	info.add_child(h)
 	v.add_child(_sides(snap, {}, wide))
 	return p
+
+
+## (2026-11-25) Sack or hold, chosen when the attack is confirmed: for a human pirate attacking a port that the victory-
+## screen question would be asked of (CSea.sack_choice with a win assumed: the same test), two toggle buttons "Sack" and
+## "Hold" under one line saying what each does, preset to the default (CSea.sacks). The pick is the screen's own memory
+## (`s.sack_pick`, battle id -> 1 / 2): the victory screen opens with it preselected and an auto-resolve uses it; no
+## state key, no rules change. null when the choice would not be asked.
+static func sack_card(s, st: Dictionary, b: Dictionary) -> Control:
+	if int(s.f) < 0:
+		return null
+	var due := CSea.sack_choice(st, b, {"winner": 0, "draw": 0}, int(s.f))
+	if due.is_empty():
+		return null
+	var bid := int(b["id"])
+	if not s.sack_pick.has(bid):
+		s.sack_pick[bid] = 1 if CSea.sacks(st, int(due["r"]), int(s.f)) else 2
+	var city := str(CData.REGIONS[int(due["r"])]["city"])
+	var o := int(due["owner"])
+	var box := Kit.vbox(4)
+	box.name = "sack_card"
+	box.add_child(Kit.label("If %s falls:" % city, Kit.FONT_SMALL, Kit.COL_GOLD, true))
+	var row := Kit.hbox(8)
+	box.add_child(row)
+	var info := Kit.label("", Kit.FONT_SMALL, Color.WHITE, true)
+	info.name = "sack_info"
+	box.add_child(info)
+	var group := ButtonGroup.new()
+	var show := func(v: int):
+		info.text = ("Sack: %d gold now; its buildings fall a level and the town stays %s." % [int(due["gold"]),
+			("%s's" % CData.faction_name(o)) if o >= 0 else "independent"]) if v == 1 else \
+			("Hold: %s pays %d gold a turn; garrison %d%%, works and recruits lost." % [city, int(due["income"]), int(due["gar"])])
+	for v in [1, 2]:
+		var btn := Kit.button("Sack" if v == 1 else "Hold", Callable(), 110)
+		btn.toggled.connect(func(on: bool):
+			if on:
+				s.sack_pick[bid] = v
+				show.call(v))
+		btn.name = "sack_btn" if v == 1 else "hold_btn"
+		btn.toggle_mode = true
+		btn.button_group = group
+		btn.button_pressed = int(s.sack_pick[bid]) == v
+		row.add_child(btn)
+	show.call(int(s.sack_pick[bid]))
+	return box
 
 
 ## (2026-11-12, rout losses and shattered armies) The warnings before battle b (version 10), the viewer's side first:

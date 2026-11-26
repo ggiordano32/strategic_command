@@ -135,6 +135,7 @@ var _tips: Array = []  # intents to draw over the banners: [point, kind, colour,
 ## ([{fleet, path [cells], t [turn per cell], land, attack}]).
 var selected_fleet := -1
 var fleet_paths: Array = []
+var fleet_drag: Dictionary = {}   # the voyage preview of a fleet being dragged (a fleet_paths entry, + "caption"), {} none
 ## (Sail and blockade) Marks over the ports the selected fleet could blockade (an anchor) or dock in (a quay): [{r, kind,
 ## turns}]; bright when the station lies within this turn's sail (turns 1), else dim with the turn count.
 var port_marks: Array = []
@@ -1204,6 +1205,8 @@ func _fleets_body() -> void:
 			_raid_mark(rmk)
 		for fp in fleet_paths:
 			_fleet_path(fp, fpos)
+		if not fleet_drag.is_empty():
+			_fleet_path(fleet_drag, fpos)
 		if _raid_epoch != _epoch:
 			_raid_epoch = _epoch
 			_raider_ids = raider_fleet_ids()
@@ -2230,6 +2233,8 @@ func _fleet_path(fp: Dictionary, fpos: Dictionary) -> void:
 	elif int(fp["land"]) != 0:
 		_ci.draw_circle(prev, 7.0 * m, Color(0, 0, 0, 0.7))
 		_ci.draw_circle(prev, 5.0 * m, Color(0.95, 0.85, 0.4))
+	if str(fp.get("caption", "")) != "":
+		_caption(prev, str(fp["caption"]), col)   # (a drag preview: where it ends this turn / the way round)
 	var lab := str(fp.get("label", ""))
 	var wtxt := str(fp.get("warn_text", ""))
 	var lfs := int(round(12 * maxf(m, 0.8)))
@@ -2412,6 +2417,7 @@ func _caption(p: Vector2, text: String, col: Color) -> void:
 	var fs := 14
 	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var tp := p + Vector2(-tw * 0.5, -ARMY_H * mk() - 6.0)
+	tp.x = clampf(tp.x, 8.0, maxf(get_viewport_rect().size.x - tw - 14.0, 8.0))   # (a long caption stays on the screen)
 	_ci.draw_rect(Rect2(tp + Vector2(-5, -fs), Vector2(tw + 10, fs + 7)), Color(0, 0, 0, 0.7))
 	_ci.draw_string(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col.lightened(0.3))
 
