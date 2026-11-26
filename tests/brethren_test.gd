@@ -4,7 +4,8 @@ extends SceneTree
 ## Sack or hold is the player's choice (the outcome's "sack", the standing policy, the default: hold when it can), both
 ## clients reach one state hash, crews refill aboard a docked fleet (own port, patron's port) and not at sea or in a
 ## neutral / enemy port, France and Spain start at war so the marque pays +50 % against Spanish towns, and the sheet of
-## "how the Brethren play" (faction_brief.gd) and the trade hint: due once, numbers from the rules.
+## "how the Brethren play" (faction_brief.gd) and the trade hint: due once, numbers from the rules; the AI Brethren
+## propose trade agreements (docs/AI.md 92), never to a nation at war with them nor to their war rule's prey.
 ## Exits 0 on success, 1 on failure.
 
 const CData := preload("res://campaign/cdata.gd")
@@ -16,6 +17,8 @@ const CFleet := preload("res://campaign/cfleet.gd")
 const CBattle := preload("res://campaign/cbattle.gd")
 const Brief := preload("res://game/campaign/faction_brief.gd")
 const Tips := preload("res://game/campaign/tips.gd")
+const CAI := preload("res://campaign/cai.gd")
+const CP := preload("res://campaign/cai_profile.gd")
 
 var failures := 0
 
@@ -38,6 +41,7 @@ func _init() -> void:
 	_brief(st0, B, FR)
 	_sack_free(st0, B, FR)
 	_haven(st0, B, FR)
+	_ai_trade(B)
 	print("RESULT: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(0 if failures == 0 else 1)
 
@@ -339,3 +343,39 @@ func _haven(st0: Dictionary, B: int, FR: int) -> void:
 	var rb := CTurn.resolve_turn(CState.copy(s), [CTurn.submission(s, B, orders)])
 	_check(CState.state_hash(ra) == CState.state_hash(rb) and CState.building(ra, hv, CData.BARRACKS) + (ra["regions"][hv]["build"] as Array).size() > 0,
 		"two clients with the same submissions reach one state hash over a turn with a haven building and recruit")
+
+
+## (docs/AI.md 92, 2026-11-25) The AI Brethren propose trade agreements by the rules every AI does: only the pirates'
+## diplomacy runs (no other faction proposes), so every agreement is theirs; none with a nation at war with them; the
+## prey passed to _trade_asks is never asked.
+func _ai_trade(B: int) -> void:
+	print("the AI Brethren propose trade")
+	var st := CState.new_campaign("ai", 56954, [], {}, [], "west")
+	st["turn"] = 6
+	var foes: Array[int] = []
+	for g in CState.nf():
+		if g != B and CState.at_war(st, B, g):
+			foes.append(g)
+	var partners: Array[int] = []
+	for i in 30:
+		CAI.diplomacy(st, B)
+	for g in CState.nf():
+		if g != B and CState.dip(st, B, g) == CState.TRADE:
+			partners.append(g)
+	_check(partners.size() >= 2, "the AI Brethren sign trade agreements of their own at turn 6 (%s)" % str(partners.map(func(g): return CData.FACTIONS[g]["key"])))
+	var war_ok := true
+	for g in CState.nf():
+		if foes.has(g) and CState.dip(st, B, g) == CState.TRADE:
+			war_ok = false
+	_check(war_ok and not foes.is_empty(), "no agreement with a nation they started at war with (%d of them)" % foes.size())
+	var st2 := CState.new_campaign("ai", 56954, [], {}, [], "west")
+	st2["turn"] = 6
+	var EN := CData.faction_index("england")
+	for i in 30:
+		CAI._trade_asks(st2, B, CP.of(st2, B), EN)
+	var others := 0
+	for g in CState.nf():
+		if g != B and g != EN and CState.dip(st2, B, g) == CState.TRADE:
+			others += 1
+	_check(CState.dip(st2, B, EN) == CState.PEACE and others >= 1, "the prey (England here) is never asked, the others are (%d)" % others)
+

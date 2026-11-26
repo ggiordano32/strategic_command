@@ -5527,3 +5527,42 @@ start, then the waiting units file in through it. Balance and the stalemate coun
 time; no fire or guns on the gate on purpose; the defenders do not sally to clear the hackers (no way out past
 enemies at the gate: the gatekeeper keeps it shut); after a breach the attackers' shooters never go in, so an army
 whose melee foot is spent at the gate draws (the native pair).
+
+## 92. The AI pirates propose trade (as built, 2026-11-25)
+
+The owner, 2026-11-16: "opening points at trade treaties + AI pirate proposes them". The player's half (the trade
+hint) was built then; the AI half was parked. Until now `_pirate_diplomacy` made no proposal at all ("never sue for
+peace or trade"); the AI Brethren still held treaties, but only those the nations offered them (their lane treaties,
+docs/AI.md 77), so in half the seeds they had fewer than two partners at turn 6.
+
+As built (`campaign/cai.gd`; no knob, no state key, no `CState.VERSION` bump):
+
+- `_trade_asks(st, f, kn, skip)`: the trade part of `diplomacy` moved into one function, unchanged for every other
+  faction (the neighbours' trade at `TRADE_ASK_TURNS` / `TRADE_ASK_CHANCE`, the kin treaty, the lane treaties, in that
+  order, the same RNG draws); `skip` is a faction not asked (-1 none), passed on to `_kin_treaty` and
+  `_lane_treaties`.
+- `_pirate_diplomacy` = `_pirate_war` (the old war rule, unchanged, now returning its prey: the nation it chose this
+  turn, -1 when it has `PIRATE_WARS` wars or no nation fits) then `_trade_asks` with that prey skipped. Only nations at
+  mere peace are asked, so never one at war with them; the prey is never asked whether or not the war roll fired.
+  Peace is still never asked, alliances still refused (`why`), the answer is every AI's own `why("trade")`.
+- Not changed: the pirates' wars, raids, sacks, the marque; the war rule may still pick a trade partner as its prey
+  later (a treaty breaks with the war, as for any faction).
+
+Measured (the AI Brethren, West, format 10, 12 seeds 1000 + 77 n x 60 turns, `~/.cache/sc_trade/bre_probe.gd`;
+means over the seeds alive, before -> after):
+
+| turn | alive | treasury | income | upkeep | net | men | ships | regions | trade partners | wars |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 6 | 12 -> 12 | 547 -> 600 | 577 -> 637 | 399 -> 404 | 178 -> 234 | 743 -> 768 | 8.6 -> 8.3 | 2.3 -> 2.3 | 1.8 -> 2.3 | 3.0 -> 3.0 |
+| 10 | 12 -> 12 | 1119 -> 1243 | 776 -> 829 | 445 -> 463 | 331 -> 366 | 780 -> 810 | 9.9 -> 10.5 | 2.0 -> 1.9 | 3.0 -> 3.6 | 3.2 -> 3.0 |
+| 20 | 12 -> 12 | 759 -> 774 | 666 -> 609 | 472 -> 532 | 193 -> 77 | 773 -> 899 | 11.8 -> 10.9 | 1.5 -> 1.6 | 3.1 -> 3.1 | 3.4 -> 3.6 |
+| 40 | 11 -> 11 | 569 -> 542 | 366 -> 506 | 314 -> 432 | 52 -> 74 | 447 -> 788 | 8.0 -> 5.8 | 0.6 -> 0.9 | 2.1 -> 2.5 | 3.2 -> 3.1 |
+| 60 | 9 -> 11 | 1009 -> 669 | 267 -> 420 | 280 -> 337 | -13 -> 83 | 352 -> 541 | 9.1 -> 5.5 | 0.4 -> 0.6 | 1.8 -> 2.2 | 3.0 -> 2.8 |
+
+Two partners by turn 6 in 6 -> 9 of 12 seeds (all 12 by turn 10, before 10); net positive at turn 6 in 10 -> 12, at
+turn 10 in 11 -> 12; wars they declared 12 -> 13, sacks 1 -> 0. Not passive: they keep three wars on average (the
+Spanish crowns and the Dutch from the start). West pacing on 72 seeds x 60 (plan `campaign_f10_72`, West only): no
+pacing number beyond the intervals (largest at 15 / 30 / 60 9.62 / 12.18 / 13.61 -> 9.64 / 11.78 / 13.25,
+eliminations 0.54 -> 0.43, battles 42.4 -> 42.3, wars 6.25 -> 6.62); trade agreements standing at turn 40 10.0 ->
+10.8 and made a campaign 15.6 -> 16.5 (beyond, the change itself); eliminated by 60 of 72: Brethren 21 -> 16, Itza
+7 -> 10, Miskito 7 -> 4, France 3 -> 1, England 1 -> 0 (none beyond the combined intervals).

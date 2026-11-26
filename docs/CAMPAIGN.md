@@ -2116,7 +2116,9 @@ sails in step 5; a `marque` proposal to a player is posted). Numbers:
     enemy fleet their match is within 30 cells, home to a haven or a
     patron's port; pirate armies leave ports they sacked lately (not a
     target, not work on their landmass: the fleets fetch them);
-  - pirate diplomacy: never sue for peace or trade; at fewer than 2 wars,
+  - pirate diplomacy: never sue for peace (since 2026-11-25 they propose trade
+    as every AI does, never to a nation at war with them nor to their prey,
+    docs/AI.md 92); at fewer than 2 wars,
     war (25 % a turn) on the nation with the most sea trade and treasure
     afloat per fleet power, at peace 4+ turns and holding no letter; an AI
     pirate refuses peace unless it lost a region in the last 5 turns ("a

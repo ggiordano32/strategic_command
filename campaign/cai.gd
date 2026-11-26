@@ -2270,17 +2270,7 @@ static func diplomacy(st: Dictionary, f: int) -> void:
 			if g != f and CState.alive(st, g) and not CState.friendly(st, f, g) and accepts(st, g, f, "team") \
 					and CState.rand(st, 100) < kn[CP.TEAM_PROPOSE]:
 				_propose(st, f, g, "team")
-	# Trade with neighbours at peace.
-	for g in CState.nf():
-		if g == f or not CState.alive(st, g) or CState.dip(st, f, g) != CState.PEACE:
-			continue
-		if CState.dip_since(st, f, g) >= kn[CP.TRADE_ASK_TURNS] and _neighbours(st, f, g) \
-				and CState.rand(st, 100) < kn[CP.TRADE_ASK_CHANCE]:
-			_propose(st, f, g, "trade")
-	if kn[CP.AMB_TREATY] > 0 and CData.ambition_treaty(f) == "kin":
-		_kin_treaty(st, f)
-	if kn[CP.LANE_TREATY_MIN] > 0 and CLanes.by_agreement(st) and CState.grid_on(st) and not CData.SEA_LANES.is_empty():
-		_lane_treaties(st, f, kn)
+	_trade_asks(st, f, kn)
 	if CDip.on(st) and kn[CP.ALLY_PROPOSE] > 0:
 		_seek_ally(st, f, kn)
 	if st.has("fleets"):
@@ -2448,19 +2438,45 @@ static func _least_winning(st: Dictionary, f: int, my_wars: Array[int]) -> int:
 	return best
 
 
-## (N2) Pirates: never sue for peace or trade (a letter of marque is their
-## peace: CSea); at fewer than PIRATE_WARS wars, war (PIRATE_WAR_CHANCE % a
-## turn) on the richest, weakest nation at sea they hold no letter from, at
-## peace PIRATE_WAR_CALM turns or more: the most sea trade (and treasure
-## afloat) per fleet power.
+## Trade proposals of AI f (every AI faction, the pirates too: docs/AI.md 92): to neighbours at mere peace for
+## TRADE_ASK_TURNS (TRADE_ASK_CHANCE % a turn), the ambition's kin treaty, the lanes' treaties. `skip`: a faction
+## not asked this turn (the pirates' chosen prey), -1 none.
+static func _trade_asks(st: Dictionary, f: int, kn: PackedInt32Array, skip: int = -1) -> void:
+	for g in CState.nf():
+		if g == f or g == skip or not CState.alive(st, g) or CState.dip(st, f, g) != CState.PEACE:
+			continue
+		if CState.dip_since(st, f, g) >= kn[CP.TRADE_ASK_TURNS] and _neighbours(st, f, g) \
+				and CState.rand(st, 100) < kn[CP.TRADE_ASK_CHANCE]:
+			_propose(st, f, g, "trade")
+	if kn[CP.AMB_TREATY] > 0 and CData.ambition_treaty(f) == "kin":
+		_kin_treaty(st, f, skip)
+	if kn[CP.LANE_TREATY_MIN] > 0 and CLanes.by_agreement(st) and CState.grid_on(st) and not CData.SEA_LANES.is_empty():
+		_lane_treaties(st, f, kn, skip)
+
+
+## (N2) Pirates: never sue for peace (a letter of marque is their peace:
+## CSea); at fewer than PIRATE_WARS wars, war (PIRATE_WAR_CHANCE % a turn)
+## on the richest, weakest nation at sea they hold no letter from, at peace
+## PIRATE_WAR_CALM turns or more: the most sea trade (and treasure afloat)
+## per fleet power. (docs/AI.md 92, 2026-11-25) Then they propose trade by
+## the rules every AI does (_trade_asks), never to a nation they are at war
+## with (only mere peace is asked) nor to the prey their war rule chose this
+## turn.
 const PIRATE_WARS := 2
 const PIRATE_WAR_CALM := 4
 const PIRATE_WAR_CHANCE := 25
 
 
 static func _pirate_diplomacy(st: Dictionary, f: int) -> void:
+	var prey := _pirate_war(st, f)
+	_trade_asks(st, f, CP.of(st, f), prey)
+
+
+## (N2) The pirates' war rule: the prey (-1 none: PIRATE_WARS wars already, or no nation fits), war on it
+## PIRATE_WAR_CHANCE % a turn.
+static func _pirate_war(st: Dictionary, f: int) -> int:
 	if wars(st, f).size() >= PIRATE_WARS:
-		return
+		return -1
 	var best := -1
 	var bv := -1
 	for g in CState.nf():
@@ -2491,6 +2507,7 @@ static func _pirate_diplomacy(st: Dictionary, f: int) -> void:
 		CRules.declare_war(st, f, best)
 		if CState.is_human(st, best):
 			st["stats"]["last_war_on_players"] = int(st["turn"])
+	return best
 
 
 ## Skilled (4.8): g's field armies that can reach one of our settlements
@@ -2624,9 +2641,9 @@ static func _seek_ally(st: Dictionary, f: int, kn: PackedInt32Array) -> void:
 ## (CData.kin) at peace with it, never an alliance (an alliance takes the kin out of its other allies' side:
 ## measured, it opened England's Belize to the Itza); to another AI every turn (it answers by why(), the
 ## strength test waived and the trust floor lowered by its own AMB_TREATY), to a player on turns 1, 11, 21, ...
-static func _kin_treaty(st: Dictionary, f: int) -> void:
+static func _kin_treaty(st: Dictionary, f: int, skip: int = -1) -> void:
 	for g in CState.nf():
-		if not CData.kin(f, g) or not CState.alive(st, g) or CState.friendly(st, f, g) or CState.at_war(st, f, g):
+		if g == skip or not CData.kin(f, g) or not CState.alive(st, g) or CState.friendly(st, f, g) or CState.at_war(st, f, g):
 			continue
 		if CState.is_human(st, g) and int(st["turn"]) % 10 != 1:
 			continue
@@ -2639,9 +2656,9 @@ static func _kin_treaty(st: Dictionary, f: int) -> void:
 ## more (CLanes.treaty_value), neighbours or not: to another AI LANE_TREATY_ASK % a turn (it answers by why(), which
 ## takes a treaty its own lanes pay for below the trust floor and without the strength test), to a player
 ## TRADE_ASK_CHANCE % (the proposal waits for the answer: _propose never asks twice).
-static func _lane_treaties(st: Dictionary, f: int, kn: PackedInt32Array) -> void:
+static func _lane_treaties(st: Dictionary, f: int, kn: PackedInt32Array, skip: int = -1) -> void:
 	for g in CState.nf():
-		if g == f or not CState.alive(st, g) or CState.dip(st, f, g) != CState.PEACE or CState.friendly(st, f, g):
+		if g == f or g == skip or not CState.alive(st, g) or CState.dip(st, f, g) != CState.PEACE or CState.friendly(st, f, g):
 			continue
 		if CState.dip_since(st, f, g) < kn[CP.TRADE_ASK_TURNS]:
 			continue
