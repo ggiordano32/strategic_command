@@ -3022,9 +3022,12 @@ static func _in_loop(loop: PackedVector2Array, q: Vector2, margin: float) -> boo
 ## use the plan's names; only the sprite drawn for a piece is exchanged, by TownLayer at draw time. A piece without
 ## an entry (the village hut, the watchtower, the walls, the landmarks) is the plan's own.
 const SKIN := {
-	1: {"roman_house": "gk_house", "roman_house_b": "gk_house_b", "roman_house_c": "gk_house_c", "temple": "gk_temple", "shrine": "gk_shrine", "basilica": "gk_stoa"},
-	2: {"roman_house": "pu_house", "roman_house_b": "pu_house_b", "roman_house_c": "pu_house_c", "temple": "pu_temple", "shrine": "pu_shrine", "basilica": "pu_hall"},
-	3: {"roman_house": "ce_house", "roman_house_b": "ce_house_b", "roman_house_c": "ce_house_c", "temple": "ce_temple", "shrine": "ce_shrine", "basilica": "ce_hall"},
+	1: {"roman_house": "gk_house", "roman_house_b": "gk_house_b", "roman_house_c": "gk_house_c", "temple": "gk_temple", "shrine": "gk_shrine", "basilica": "gk_stoa",
+		"rome_tower": "gk_tower", "rome_gate": "gk_gate", "tower_rome": "gk_tower"},
+	2: {"roman_house": "pu_house", "roman_house_b": "pu_house_b", "roman_house_c": "pu_house_c", "temple": "pu_temple", "shrine": "pu_shrine", "basilica": "pu_hall",
+		"rome_tower": "pu_tower", "rome_gate": "pu_gate", "tower_rome": "pu_tower"},
+	3: {"roman_house": "ce_house", "roman_house_b": "ce_house_b", "roman_house_c": "ce_house_c", "temple": "ce_temple", "shrine": "ce_shrine", "basilica": "ce_hall",
+		"rome_tower": "ce_tower", "rome_gate": "ce_gate", "tower_rome": "ce_tower"},
 }
 
 

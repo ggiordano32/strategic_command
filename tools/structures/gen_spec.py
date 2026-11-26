@@ -3073,6 +3073,166 @@ piece("pharos", pharos(), 1)
 P7_NAMES = ["horreum", "neosoikos", "pharos"]
 # (end of the towns pass, piece 7)
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The towns pass, piece 8 (2026-11-26, the main session's models): the walls of the founding peoples. Every town of the
+# Rome pack stood behind the Roman tower and gate, whoever founded it. A tower and a gate for each of the other three
+# manners, on the Roman pieces' footprints (TownPlan.SKIN exchanges rome_tower and rome_gate): the Greek tower of
+# squared limestone with a shuttered chamber under a tiled roof and the gate under a gable between two such towers;
+# the Punic tower of limewashed brick on an ochre footing, battered, under an Egyptian cornice with rounded merlons,
+# and the gate with a gilt sun over a tall doorway; the hill peoples' tower, a timber stage under thatch on a base of
+# dry stone laced with beams, and the gate, plank doors between two rampart heads under a thatched fighting stage.
+MAT.update({"poros": [0.90, 0.83, 0.66], "poros_sh": [0.68, 0.61, 0.47]})
+
+
+def round_merlons(a, b, z, n, rad=0.5, t=0.36, m="lime", turn=0):
+    """Rounded merlons (the Punic manner) along a -> b: n half discs standing on the parapet at z. `turn` 90 for a
+    parapet that runs along y."""
+    ax, ay = a
+    bx, by = b
+    return [cyl([ax + (bx - ax) * (i + 0.5) / n, ay + (by - ay) * (i + 0.5) / n, z], rad, t, m, n=10, r=[90, 0, turn], ol=0) for i in range(n)]
+
+
+def batter(cx, cy, hx, hy, z0, z1, m, sc=0.92):
+    """A block whose walls lean inward as they rise."""
+    return part("poly", [cx, cy, 0], m, pts=RECT(hx, hy), z0=z0, z1=z1, sc0=1.0, sc1=sc)
+
+
+def beam_ends(x0, x1, wall, zs, n, side=-1):
+    """The timber lacing of a hill fort's rampart: rows of beam ends in a face of dry stone (side -1 the south face)."""
+    return [box([x0 + (x1 - x0) * (i + 0.5) / n, wall + side * 0.03, z], [0.26, 0.12, 0.26], "dark_wood", ol=0) for z in zs for i in range(n)]
+
+
+def gk_window(f, x, wall, z, w=0.7, h=0.95):
+    """A chamber window with its two shutters thrown open."""
+    return [panel(f, x, wall, z, w, h, "shadow")] + [panel(f, x + s2 * (w / 2 + 0.17), wall, z, 0.3, h, "plank", d=0.07) for s2 in (-1, 1)]
+
+
+def gk_wall_tower():
+    """A tower of a Greek town wall: squared limestone in drafted courses, a chamber above the curtain with shuttered
+    windows for the engines, a pyramid of tiles."""
+    a, H, ch = 2.1, 6.3, 2.1
+    q = [box([0, 0, 0], [2 * a, 2 * a, H], "poros"), box([0, 0, 0], [2 * a + 0.3, 2 * a + 0.3, 0.55], "poros_sh", ol=0)]
+    q += [box([0, 0, z], [2 * a + 0.05, 2 * a + 0.05, 0.07], "poros_sh", ol=0) for z in (1.5, 2.45, 3.4, 4.35, 5.3)]
+    q += [box([0, 0, H], [2 * a + 0.36, 2 * a + 0.36, 0.28], "poros_sh"), box([0, 0, H + 0.28], [2 * a + 0.1, 2 * a + 0.1, ch], "poros")]
+    w = a + 0.05
+    DEFS["gk_tower_face"] = gk_window("s", -0.95, -w, H + 0.85) + gk_window("s", 0.95, -w, H + 0.85) + [box([0, -a - 0.02, 2.6], [0.22, 0.1, 1.0], "shadow", ol=0)]
+    q += [use("gk_tower_face", [0, 0, 0], r) for r in (0, 90, 180, 270)]
+    top = H + 0.28 + ch
+    q += [box([0, 0, top], [2 * a + 0.8, 2 * a + 0.8, 0.14], "shadow", ol=0), cone([0, 0, top + 0.14], (a + 0.5) * 1.414, 1.55, RT, n=4),
+          cyl([0, 0, top + 1.55], 0.17, 0.4, "gold", n=6, ol=0)]
+    return q
+
+
+def gk_town_gate():
+    """A Greek town gate: a doorway under a stone lintel, the owner's shield over it, a tiled gable across the passage,
+    between two towers with shuttered chambers under hipped roofs; the same on both faces."""
+    q = [box([0, 0, 0], [3.8, 3.4, 5.9], "poros"), box([0, 0, 5.9], [3.9, 3.7, 0.3], "poros_sh")]
+    for side, wall in ((-1, -1.7), (1, 1.7)):
+        f = "s" if side < 0 else "n"
+        q += [panel(f, 0, wall, 0, 2.3, 3.1, "shadow", d=0.25)]
+        q += [box([sx * 1.4, wall + side * 0.06, 0], [0.42, 0.14, 3.1], "poros_sh", ol=0) for sx in (-1, 1)]
+        q += [box([0, wall + side * 0.06, 3.1], [3.5, 0.16, 0.42], "poros_sh", ol=0)]
+        q += clipeus(0, wall, 4.6, side, 0.62)
+    q += tile_roof(0, 0, 6.2, 3.8, 3.9, 0.85, ridge=1.0, along="y", over=0.1)
+    for s in (-1, 1):
+        cx, hw, hd, H, ch = s * 3.1, 1.3, 2.2, 6.7, 1.9
+        q += [box([cx, 0, 0], [2 * hw, 2 * hd, H], "poros"), box([cx, 0, 0], [2 * hw + 0.2, 2 * hd + 0.2, 0.55], "poros_sh", ol=0)]
+        q += [box([cx, 0, z], [2 * hw + 0.05, 2 * hd + 0.05, 0.07], "poros_sh", ol=0) for z in (1.5, 2.45, 3.4, 4.35, 5.3)]
+        q += [box([cx, 0, H], [2 * hw + 0.3, 2 * hd + 0.3, 0.28], "poros_sh"), box([cx, 0, H + 0.28], [2 * hw + 0.08, 2 * hd + 0.08, ch], "poros")]
+        for side, wall in ((-1, -hd - 0.04), (1, hd + 0.04)):
+            f = "s" if side < 0 else "n"
+            q += gk_window(f, cx, wall, H + 0.78, 0.7, 0.9) + [box([cx, wall, 2.4], [0.22, 0.1, 1.0], "shadow", ol=0)]
+        q += tile_roof(cx, 0, H + 0.28 + ch, 2 * hw + 0.1, 2 * hd + 0.1, 1.2, ridge=0.4, along="y", over=0.35)
+    return q
+
+
+def pu_wall_tower():
+    """A tower of a Punic town wall: limewashed brick on an ochre footing, the walls leaning inward, a band in the
+    owner's colour, an Egyptian cornice, rounded merlons."""
+    a, H = 2.1, 7.7
+    t = a * 0.9
+    q = [batter(0, 0, a, a, 0, H, "lime", 0.9), box([0, 0, 0], [2 * a + 0.3, 2 * a + 0.3, 1.5], "wall_ochre"),
+         box([0, 0, H - 1.25], [2 * t + 0.2, 2 * t + 0.2, 0.42], "primary", ol=0)]
+    q += cavetto(0, 0, H, t, t, 0.5)
+    e = t + 0.5
+    DEFS["pu_tower_face"] = round_merlons((-e, -e + 0.18), (e, -e + 0.18), H + 0.64, 3) + \
+        [box([0, -2.0, 3.0], [0.24, 0.12, 1.0], "shadow", ol=0), box([0, -1.95, 5.0], [0.24, 0.12, 0.8], "shadow", ol=0)]
+    q += [use("pu_tower_face", [0, 0, 0], r) for r in (0, 90, 180, 270)]
+    return q
+
+
+def pu_town_gate():
+    """A Punic town gate: a tall doorway in ochre jambs under a cornice, a gilt sun over it, a band in the owner's
+    colour, rounded merlons along the walk, between two leaning towers; the same on both faces."""
+    q = [box([0, 0, 0], [3.8, 3.6, 6.3], "lime"), box([0, 0, 0], [3.86, 3.7, 1.5], "wall_ochre", ol=0)]
+    q += cavetto(0, 0, 6.3, 1.9, 1.8, 0.5)
+    for side, wall in ((-1, -1.8), (1, 1.8)):
+        f = "s" if side < 0 else "n"
+        q += [panel(f, 0, wall, 0, 2.2, 3.5, "shadow", d=0.25)]
+        q += [box([sx * 1.32, wall + side * 0.07, 0], [0.4, 0.16, 3.5], "wall_ochre", ol=0) for sx in (-1, 1)]
+        q += [box([0, wall + side * 0.08, 3.5], [3.1, 0.2, 0.3], "wall_ochre", ol=0), box([0, wall + side * 0.12, 3.8], [3.5, 0.3, 0.16], "wall_ochre", ol=0)]
+        q += [cyl([0, wall + side * 0.06, 4.7], 0.42, 0.14, "gold", n=10, r=[90, 0, 0], ol=0), box([0, wall + side * 0.03, 5.4], [3.7, 0.1, 0.36], "primary", ol=0)]
+        q += round_merlons((-1.9, side * 2.12), (1.9, side * 2.12), 6.94, 3)
+    for s in (-1, 1):
+        cx, hw, hd, H = s * 3.1, 1.3, 2.2, 8.2
+        q += [batter(cx, 0, hw, hd, 0, H, "lime", 0.92), box([cx, 0, 0], [2 * hw + 0.2, 2 * hd + 0.2, 1.5], "wall_ochre"),
+              box([cx, 0, H - 1.2], [2 * hw * 0.93 + 0.14, 2 * hd * 0.93 + 0.14, 0.4], "primary", ol=0)]
+        tw, td = hw * 0.92, hd * 0.92
+        q += cavetto(cx, 0, H, tw, td, 0.5)
+        ew, ed = tw + 0.5, td + 0.5
+        for side in (-1, 1):
+            q += round_merlons((cx - ew, side * (ed - 0.18)), (cx + ew, side * (ed - 0.18)), H + 0.64, 2, rad=0.46)
+            q += round_merlons((cx + side * (ew - 0.18), -ed), (cx + side * (ew - 0.18), ed), H + 0.64, 3, rad=0.46, turn=90)
+            q += [box([cx, side * hd * 0.955, 3.2], [0.24, 0.12, 1.0], "shadow", ol=0)]
+    return q
+
+
+def ce_wall_tower():
+    """A tower of a hill fort: a base of dry stone laced with beams, a timber stage with a plank breastwork hung with
+    shields, a pyramid of thatch on four posts."""
+    a, Hb = 2.1, 5.5
+    g = a + 0.2
+    q = [box([0, 0, 0], [2 * a, 2 * a, Hb], "dry_stone"), box([0, 0, Hb], [2 * a + 0.6, 2 * a + 0.6, 0.2], "dark_wood")]
+    DEFS["ce_tower_face"] = beam_ends(-a, a, -a, (1.1, 2.5, 3.9), 4) + [box([0, -(a + 0.2), Hb + 0.2], [2 * a + 0.5, 0.12, 1.05], "plank", ol=0)] + \
+        [cyl([x, -(a + 0.3), Hb + 0.75], 0.42, 0.1, "primary", n=8, r=[90, 0, 0], ol=0) for x in (-1.05, 1.05)]
+    q += [use("ce_tower_face", [0, 0, 0], r) for r in (0, 90, 180, 270)]
+    q += [box([sx * g, sy * g, Hb + 0.2], [0.26, 0.26, 2.7], "dark_wood", ol=0) for sx in (-1, 1) for sy in (-1, 1)]
+    q += [box([0, 0, Hb + 2.9], [2 * g + 0.5, 2 * g + 0.5, 0.14], "dark_wood", ol=0), cone([0, 0, Hb + 3.04], (g + 0.6) * 1.414, 2.1, TH, n=4)]
+    return q
+
+
+def ce_town_gate():
+    """A hill fort's gate: plank doors between two heads of the rampart (dry stone laced with beams, a plank
+    breastwork on each), four great posts carrying a fighting stage hung with shields under a hipped thatch; the same
+    on both faces."""
+    q = []
+    for s in (-1, 1):
+        cx, hw, hd, H = s * 3.1, 1.3, 2.2, 5.0
+        q += [box([cx, 0, 0], [2 * hw, 2 * hd, H], "dry_stone")]
+        for side, wall in ((-1, -hd), (1, hd)):
+            q += beam_ends(cx - hw, cx + hw, wall, (1.1, 2.5, 3.9), 3, side) + [box([cx, wall - side * 0.1, H], [2 * hw, 0.14, 1.05], "plank", ol=0)]
+        q += [box([cx + s * (hw - 0.07), 0, H], [0.14, 2 * hd, 1.05], "plank", ol=0)]
+    q += [box([sx * 1.6, sy * 1.5, 0], [0.36, 0.36, 7.3], "dark_wood") for sx in (-1, 1) for sy in (-1, 1)]
+    q += [box([0, 0, 0], [2.9, 0.18, 3.3], "plank"), box([0, 0, 3.3], [3.5, 0.4, 0.32], "dark_wood")]
+    q += [box([0, sy * 0.1, z], [2.9, 0.06, 0.18], "dark_wood", ol=0) for sy in (-1, 1) for z in (0.8, 2.3)]
+    q += [box([0, sy * 0.1, 0], [0.1, 0.06, 3.3], "shadow", ol=0) for sy in (-1, 1)]
+    q += [box([0, 0, 4.6], [4.0, 3.7, 0.2], "dark_wood")]
+    for side, wall in ((-1, -1.78), (1, 1.78)):
+        q += [box([0, wall, 4.8], [3.7, 0.12, 1.05], "plank", ol=0)]
+        q += [cyl([x, wall + side * 0.1, 5.35], 0.42, 0.1, "primary", n=8, r=[90, 0, 0], ol=0) for x in (-1.05, 0.0, 1.05)]
+    q += thatch_hip(0, 0, 7.3, 4.3, 4.0, 1.9, ridge=0.55, over=0.45, along="x")
+    return q
+
+
+piece("gk_tower", gk_wall_tower(), [0, 1])
+piece("gk_gate", gk_town_gate(), 4)
+piece("pu_tower", pu_wall_tower(), [0, 1])
+piece("pu_gate", pu_town_gate(), 4)
+piece("ce_tower", ce_wall_tower(), [0, 1])
+piece("ce_gate", ce_town_gate(), 4)
+P8_NAMES = ["gk_tower", "gk_gate", "pu_tower", "pu_gate", "ce_tower", "ce_gate"]
+# (end of the towns pass, piece 8)
+
 for _nm, _yaws in PIECES:
     for _k in (range(_yaws) if isinstance(_yaws, int) else _yaws):
         S["p_%s__y%d" % (_nm, _k)] = {"name": "p_%s y%d" % (_nm, _k), "zex": ZEXP.get(_nm, ZEX), "frame": "auto",

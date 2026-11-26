@@ -6,12 +6,26 @@ extends SceneTree
 ##    facing: at most 1.3 times the plan's piece plus half a metre).
 ## 3. The manner is the founding people's: Athenae Greek, Carthago Punic, Gergovia of the hill peoples, Roma the
 ##    plan's own; nothing is exchanged in the West pack.
+## 5. Piece 8: a manner's curtain (TownRing.LOOK) keeps the ring's thickness and heights and draws inside the same
+##    box as the kind's own look, with and without detail; a palisade and a ring of no manner are untouched.
 ## 4. Piece 7: the Rome pack's harbour (TownPlan.SKIN_PACK: the storehouse, the ship sheds, the pharos) is exchanged in
 ##    every town of the pack, has a sprite at every facing the plan's piece has, and is not exchanged in the West pack.
 const CData := preload("res://campaign/cdata.gd")
 const PackView := preload("res://game/campaign/pack_view.gd")
 const TownPlan := preload("res://game/campaign/town_plan.gd")
 const MinisAtlas := preload("res://game/minis_atlas.gd")
+const TownRing := preload("res://game/campaign/town_ring.gd")
+
+
+## The screen box of a ring's drawing (every vertex of every soup).
+func _ring_box(cmds: Array) -> Rect2:
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for sp in cmds:
+		for q in (sp[2] as PackedVector2Array):
+			lo = lo.min(q)
+			hi = hi.max(q)
+	return Rect2(lo, hi - lo)
 
 
 func _initialize() -> void:
@@ -64,6 +78,30 @@ func _initialize() -> void:
 				if own != "" and own.ends_with("__y%d" % yaw) and not key.ends_with("__y%d" % yaw):
 					fails += 1
 					print("FAIL: %s has no sprite of its own at facing %d (%s atlas), the plan's %s has" % [sk, yaw, sname, nm])
+	# piece 8: a manner's curtain (TownRing.LOOK) changes what is drawn of a stone ring and nothing else
+	for kind in ["stone", "stone_hi"]:
+		var base: Dictionary = TownRing.SPEC[kind]
+		var ring := {"kind": kind, "seed": 3, "runs": [PackedVector2Array([Vector2(0, 0), Vector2(60, 0), Vector2(60, 40), Vector2(0, 40), Vector2(0, 0)])]}
+		for detail in [true, false]:
+			var ref := _ring_box(TownRing.cmds(ring, detail, 0))
+			for look in TownRing.LOOK:
+				var S := TownRing.spec_of(kind, int(look))
+				for k in ["t", "hb", "hc", "hm", "mt"]:
+					if float(S[k]) != float(base[k]):
+						fails += 1
+						print("FAIL: look %d changes %s of a %s ring (%s, the kind's is %s)" % [look, k, kind, S[k], base[k]])
+				var cm := TownRing.cmds(ring, detail, int(look))
+				var bx := _ring_box(cm)
+				if cm.is_empty() or (bx.position - ref.position).length() > 1.0 or (bx.size - ref.size).length() > 1.0:
+					fails += 1
+					print("FAIL: look %d draws a %s ring in another box (%s, the kind's own %s; detail %s)" % [look, kind, bx, ref, detail])
+				seen += 1
+	if TownRing.spec_of("pal", 3).hash() != (TownRing.SPEC["pal"] as Dictionary).hash() or TownRing.spec_of("stone", 0).hash() != (TownRing.SPEC["stone"] as Dictionary).hash():
+		fails += 1
+		print("FAIL: a look is laid over a palisade, or over a ring of no manner")
+	if TownRing.spec_of("stone", 2).hash() == (TownRing.SPEC["stone"] as Dictionary).hash():
+		fails += 1
+		print("FAIL: the Punic look does not change a stone ring's spec")
 	var want := {"attica": 1, "sicilia_or": 1, "zeugitana": 2, "sardinia": 2, "arverni": 3, "samnium": 3, "latium": 0, "campania": 0}
 	for k in want:
 		var got := TownPlan.skin_of(CData.region_index(str(k)))

@@ -34,6 +34,26 @@ const SPEC := {
 	"pal": {"t": 1.4, "hb": 8.2, "hc": 8.2, "hm": 10.6, "mt": 0.0, "ml": 0.95, "pitch": 0.95, "course": 0.0, "ink": Color(0.16, 0.06, 0.01),
 		"face": Color(0.52, 0.31, 0.08), "cap": Color(0.14, 0.04, 0.0), "top": Color(0.52, 0.31, 0.08), "mtop": Color(0.60, 0.36, 0.09)},
 }
+
+# The towns pass, piece 8: the curtain in the manner of the town's founding people (TownPlan.skin_of: 1 Greek, 2 Punic,
+# 3 the hill peoples). A look is laid over a "stone" or "stone_hi" ring's spec and changes only what is drawn: the
+# thickness and the heights stay the kind's, so the footprint, the cast shadow and the towers' places are the same in
+# every manner. Colours are sampled from the kit's own towers of each manner (gk_tower, pu_tower, ce_tower), like SPEC's.
+#   face / cap / top / mtop / ink / course   the kind's values replaced
+#   mface                                    the parapet's own face colour (the plank breastwork)
+#   pitch / ml                               the parapet's spacing and the length of one block, in metres
+#   foot / foot_h                            a footing of another colour up to foot_h (the ochre under the limewash)
+#   round                                    1: a merlon ends in a half round
+#   beams                                    1: rows of beam ends in the face (the timber lacing of a hill fort's rampart)
+const LOOK := {
+	1: {"face": Color(0.85, 0.77, 0.61), "cap": Color(0.64, 0.57, 0.43), "top": Color(0.66, 0.59, 0.46), "mtop": Color(0.80, 0.74, 0.59),
+		"ink": Color(0.33, 0.27, 0.18), "course": 1.6},
+	2: {"face": Color(0.89, 0.88, 0.86), "cap": Color(0.80, 0.78, 0.74), "top": Color(0.74, 0.72, 0.66), "mtop": Color(0.92, 0.90, 0.84),
+		"ink": Color(0.34, 0.30, 0.24), "course": 0.0, "foot": Color(0.81, 0.65, 0.34), "foot_h": 2.55, "round": 1, "ml": 1.3, "pitch": 2.3},
+	3: {"face": Color(0.61, 0.56, 0.51), "cap": Color(0.31, 0.17, 0.07), "top": Color(0.59, 0.45, 0.31), "mtop": Color(0.70, 0.52, 0.32),
+		"mface": Color(0.67, 0.47, 0.25), "ink": Color(0.20, 0.12, 0.06), "course": 1.2, "beams": 1, "ml": 0.86, "pitch": 1.0},
+}
+const ROUND_SEG := 6                # the triangles of a rounded merlon's half disc
 # the kit's light (build.py: the key from the north-west, a fill from the camera's side) as a brightness on a face
 # with the screen normal n (y down): the south and south-east faces catch the fill, the west ones the key, the
 # south-west ones neither much
@@ -214,9 +234,19 @@ static func _hash(a: int, b: int) -> float:
 
 
 ## The ring's stretches as triangle soups, sorted by the y of the stretch's foot: [[key_y, idx, pts, cols], ...].
-static func cmds(ring: Dictionary, detail: bool) -> Array:
-	var kind: String = ring["kind"]
+## The spec a ring of `kind` is drawn with: the kind's own, with the manner's look laid over it (stone curtains only).
+static func spec_of(kind: String, look: int) -> Dictionary:
 	var S: Dictionary = SPEC[kind]
+	if look == 0 or not LOOK.has(look) or not (kind == "stone" or kind == "stone_hi"):
+		return S
+	var out := S.duplicate()
+	out.merge(LOOK[look] as Dictionary, true)
+	return out
+
+
+static func cmds(ring: Dictionary, detail: bool, look: int = 0) -> Array:
+	var kind: String = ring["kind"]
+	var S: Dictionary = spec_of(kind, look)
 	var t := thickness(ring) * K
 	var out: Array = []
 	var rseed := int(ring.get("seed", 0))
@@ -295,16 +325,21 @@ static func _run(run: PackedVector2Array, kind: String, S: Dictionary, t: float,
 			var pitch := float(S["pitch"]) * K
 			var lat_f := to if vis_out else to - mt
 			var fn := nv if vis_out else -nv
-			var fc := _mul(face, _lit(fn) * 1.04)
+			var mface: Color = S.get("mface", face)
+			var fc := _mul(mface, _lit(fn) * 1.04)
 			if not (vis_out or vis_in):
-				fc = _mul(face, 0.85)
+				fc = _mul(mface, 0.85)
+			var rnd := int(S.get("round", 0)) == 1 and (vis_out or vis_in)
 			if detail:
 				var nm := maxi(1, int(round(elen / pitch)))
 				for k in nm:
 					var uc := (float(k) + 0.5) / float(nm) * elen
 					var u0 := maxf(0.0, uc - ml * 0.5)
 					var u1 := minf(elen, uc + ml * 0.5)
-					_merlon(so, p0, dn, nv, u0, u1, to, mt, lat_f, hc, hm, fc, mtop, vis_out or vis_in, S["ink"])
+					if rnd:
+						_merlon_round(so, p0, dn, nv, u0, u1, lat_f, (to - mt) if vis_out else to, hc, hm, fc, mtop, S["ink"])
+					else:
+						_merlon(so, p0, dn, nv, u0, u1, to, mt, lat_f, hc, hm, fc, mtop, vis_out or vis_in, S["ink"])
 			else:
 				_merlon(so, p0, dn, nv, 0.0, elen, to, mt, lat_f, hc, hm, _mul(fc, 0.96), _mul(mtop, 0.96), vis_out or vis_in, S["ink"])
 		# the ends of a run: the cut section where it is visible
@@ -337,6 +372,29 @@ static func _face(so: Soup, a: Vector2, b: Vector2, fn: Vector2, S: Dictionary, 
 			while h < hb - 0.5:
 				so.quad(_lift(a, h - 0.16), _lift(b, h - 0.16), _lift(b, h + 0.16), _lift(a, h + 0.16), line)
 				h += course
+		if int(S.get("beams", 0)) == 1:
+			# the timber lacing of a hill fort's rampart: rows of beam ends in the stone, each row set off from the one below
+			var el := a.distance_to(b)
+			var nb := int(el / (2.0 * K))
+			if nb > 0:
+				var d := (b - a) / el
+				var bw := 0.19 * K
+				var bc := _mul(Color(0.30, 0.17, 0.08), lt)
+				var row := 0
+				var bh := 1.9
+				while bh < hb - 0.5:
+					for k in nb:
+						var p := a + d * ((float(k) + (0.3 if row % 2 == 0 else 0.7)) / float(nb) * el)
+						so.quad(_lift(p - d * bw, bh - 0.3), _lift(p + d * bw, bh - 0.3), _lift(p + d * bw, bh + 0.3), _lift(p - d * bw, bh + 0.3), bc)
+					bh += 2.4
+					row += 1
+	if S.has("foot"):
+		# the manner's footing (the ochre under the Punic limewash): a band of its own colour, a line where the wash begins
+		var fh: float = S["foot_h"]
+		var oc := _mul(S["foot"], lt)
+		so.quad4(a, b, _lift(b, fh), _lift(a, fh), _mul(oc, 0.72), _mul(oc, 0.72), oc, oc)
+		so.quad(_lift(a, fh - 0.08), _lift(b, fh - 0.08), _lift(b, fh + 0.16), _lift(a, fh + 0.16), _mul(oc, 0.7))
+		so.quad(a, b, _lift(b, 0.42), _lift(a, 0.42), ink)
 	# the cap band (inked where it meets the body), a lit lip along its top
 	so.quad(_lift(a, hb), _lift(b, hb), _lift(b, hc), _lift(a, hc), ccol)
 	so.quad(_lift(a, hb - 0.12), _lift(b, hb - 0.12), _lift(b, hb + 0.22), _lift(a, hb + 0.22), ink)
@@ -359,6 +417,31 @@ static func _merlon(so: Soup, p0: Vector2, dn: Vector2, nv: Vector2, u0: float, 
 	var c := p0 + dn * u1 + nv * to
 	var d := p0 + dn * u0 + nv * to
 	so.quad(_lift(a, hm), _lift(b, hm), _lift(c, hm), _lift(d, hm), tc)
+
+
+## A merlon that ends in a half round (the Punic manner), from u0 to u1 along the edge: the block to under half its
+## height and a half disc on it, first at the far lateral lat_b in the top's colour (its thickness seen from above),
+## then the face at lat_f.
+static func _merlon_round(so: Soup, p0: Vector2, dn: Vector2, nv: Vector2, u0: float, u1: float, lat_f: float, lat_b: float, hc: float, hm: float, fc: Color, tc: Color, ink: Color) -> void:
+	var hs := hc + (hm - hc) * 0.45
+	var um := (u0 + u1) * 0.5
+	var ru := (u1 - u0) * 0.5
+	var rz := hm - hs
+	for ps in 2:
+		var lat := lat_b if ps == 0 else lat_f
+		var col := tc if ps == 0 else fc
+		var fa := p0 + dn * u0 + nv * lat
+		var fb := p0 + dn * u1 + nv * lat
+		var c := _lift(p0 + dn * um + nv * lat, hs)
+		so.quad(_lift(fa, hc), _lift(fb, hc), _lift(fb, hs), _lift(fa, hs), col)
+		var prev := _lift(fa, hs)
+		for k in range(1, ROUND_SEG + 1):
+			var ang := PI * float(k) / float(ROUND_SEG)
+			var q := _lift(p0 + dn * (um - ru * cos(ang)) + nv * lat, hs + rz * sin(ang))
+			so.tri(c, prev, q, col)
+			prev = q
+		if ps == 1:
+			so.quad(_lift(fa, hc), _lift(fb, hc), _lift(fb, hc + 0.3), _lift(fa, hc + 0.3), _mul(ink, 1.1))   # the merlon's foot edge
 
 
 ## The cut section at the end of a run (outward normal en along the run's axis) when it faces the camera.

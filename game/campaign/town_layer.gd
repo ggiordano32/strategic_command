@@ -264,8 +264,9 @@ func _ring_cmds(r: int, aname: String, table: Dictionary, shade: Texture2D) -> A
 	var wh: Array = table["white"]
 	var wuv := Vector2((float(wh[0]) + 4.0) / float(shade.get_width()), (float(wh[1]) + 4.0) / float(shade.get_height()))
 	var detail := aname == "big" and not Quality.is_low()
+	var look := TownPlan.skin_of(r)   # the curtain in the founding people's manner (the Rome pack; the towns pass, piece 8)
 	for ring in pl.get("wrings", []):
-		for sp in TownRing.cmds(ring as Dictionary, detail):
+		for sp in TownRing.cmds(ring as Dictionary, detail, look):
 			var pts: PackedVector2Array = sp[2]
 			var uvs := PackedVector2Array()
 			uvs.resize(pts.size())

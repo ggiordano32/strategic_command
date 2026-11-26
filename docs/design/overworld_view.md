@@ -1154,3 +1154,39 @@ a sprite at every facing the plan's piece has, none in the West pack).
 **Open.** The hull on the stocks (`hullframe`) is the West's frame of a round ship, not a galley's. The pier is timber
 everywhere; a stone mole with an arch is not built. The walls are the Roman set for every culture.
 
+## The towns pass, piece 8: the walls of the founding peoples (as built, 2026-11-26, view only)
+
+The eighth set of the main session's models (`tools/structures/gen_spec.py`, the block "The towns pass, piece 8";
+`game/campaign/town_ring.gd`; nothing under `campaign/` or `sim/`, the rules hash does not move). After piece 5 a Greek, a
+Punic or a hill town kept its own houses and temples and still stood behind Rome's grey curtain, square crenellated towers
+and arched gate. Each manner now has its own wall at levels 2 and 3 (level 1 is the shared palisade):
+
+- **Greek** (`gk_tower`, `gk_gate`): squared limestone in level courses, a chamber above the curtain with shuttered
+  windows for the engines under a pyramid of tiles; the gate is a doorway under a stone lintel with the owner's shield
+  over it and a tiled gable across the passage, between two such towers.
+- **Punic** (`pu_tower`, `pu_gate`): limewashed brick on an ochre footing, the walls leaning inward, a band in the owner's
+  colour, an Egyptian cornice and rounded merlons; the gate is a tall doorway in ochre jambs with a gilt sun over it.
+- **The hill peoples** (`ce_tower`, `ce_gate`): a base of dry stone laced with beams (the beam ends show in rows), a
+  timber stage with a plank breastwork hung with shields under a pyramid of thatch; the gate is a pair of plank doors
+  between two heads of the rampart under a thatched fighting stage on four great posts.
+
+**The curtain.** `TownRing.LOOK` holds, for each manner, what replaces a stone ring's drawing: the face, cap, walk and
+parapet colours (sampled from the manner's own tower, as `SPEC`'s are from Rome's), the course spacing, and three forms:
+`foot` / `foot_h` (the ochre footing under the Punic limewash), `round` (a merlon ends in a half round, drawn as a block
+and a half disc of `ROUND_SEG` triangles, its thickness behind it) and `beams` (rows of beam ends in the hill peoples'
+dry stone, each row set off from the one below) with `mface`, `ml` and `pitch` making the parapet a plank breastwork.
+`TownRing.spec_of(kind, look)` lays a look over the kind's spec for "stone" and "stone_hi" only, and
+`TownRing.cmds(ring, detail, look)` draws with it. A look never changes the thickness or the heights, so the footprint,
+the cast shadow on the town's ground and the towers' places are the same in every manner.
+
+**How it is wired.** `TownPlan.SKIN` gains three names for each manner: `rome_tower`, `rome_gate` and `tower_rome` (the
+watchtower and the citadel's keep, drawn as the manner's wall tower). The plan still lays the wall out with the Roman
+names and footprints; `TownLayer._ring_cmds` passes `TownPlan.skin_of(r)` as the look. 18 sprites an atlas (a tower
+straight and at 45 degrees, a gate at four facings); the atlases are 2048 x 2112 (big) and 2048 x 768 (small).
+`tests/town_skin_test.gd` covers the new names and checks every look on both stone kinds, with and
+without detail: the same thickness and heights, the same drawn box.
+
+**Open.** The palisade of walls 1 is one for every manner and both packs. A look does not carry the owner's colour (the
+ring's vertices are plain colour). The citadel's enclosure is the same square in every manner. Samnium draws the hill
+peoples' wall with their thatch.
+
