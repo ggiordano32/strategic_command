@@ -5,7 +5,7 @@ extends SceneTree
 ## shadow pass apart), then with one part hidden at a time (the difference is the part's load).
 ##   godot --path . --resolution 1182x450 -s tests/scene_prof.gd -- --quality=high --case=town|field [--size=1182x450]
 ##     [--zooms=0.2,0.6,1.0,1.7] [--parts] [--list] [--shots=DIR --tag=before --shot-zooms=0.3,1.0,3.0]
-##     [--level=1 --walls=1 --plan=N --woods=15 --units=13 --men=56]
+##     [--battle] [--cparts] [--running] [--every-frame] [--only=men,shadow:men,hud,overlay] [--level=1 --walls=1 --plan=N --woods=15 --units=13 --men=56]
 ## One line "SCENE_PROF {json}" per zoom (and per part with --parts).
 const Battle := preload("res://game/battle.gd")
 const BoardView := preload("res://game/board_view.gd")
@@ -95,14 +95,20 @@ func _run() -> void:
 	await _f(30)
 	b.sim.ai_sides[0] = 1
 	b.sim.ai_sides[1] = 1
+	if A.has("battle"):
+		b.sim.dep_need = 0   # (the deployment ends at the next step: the frames below are the battle's, not the deployment's)
+		b.sim.step()
+		b.sim.step()
 	for t in int(A.get("ticks", 0)):
 		b.sim.step()
-	b._set_paused(true)
+	b._set_paused(not A.has("running"))
 	b.soldiers.upload()
 	b._view_tick()
 	b._fit_camera()
 	vp = root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
+	if A.has("every-frame"):
+		b.overlay.dbg_skip["gate"] = true   # (the overlay redrawn every frame, as before 2026-11-26)
 	var v3 = b.view3d
 	var n_tr: int = (b.trees.data3d.size() / 16) if b.trees != null else 0
 	var centre := _centre()
@@ -110,6 +116,13 @@ func _run() -> void:
 		"field_m": [v3.field_m.x, v3.field_m.y], "centre_m": [centre.x, centre.y], "build_ms": v3.build_ms,
 		"board_verts": (v3.terrain_mi.mesh as ArrayMesh).surface_get_array_len(0) if v3.terrain_mi != null else 0,
 		"plants_tiered": v3.plants.tiered if v3.plants != null else false, "shadows": v3.shadows}))
+	if A.has("mkdbg"):
+		var ov = b.overlay
+		var Ic = ov.Icons
+		print("MKDBG done=", Array(ov._mk_done).count(1), " units=", b.sim.n_units, " tex=", Ic.marker_tex(ov._icon[0], Color(0.35, 0.6, 1.0), Color.WHITE))
+		var tx: Texture2D = Ic.marker_tex(ov._icon[0], Color(0.35, 0.6, 1.0), Color.WHITE)
+		tx.get_image().save_png("/home/ggiordano/.cache/sc_perf2b/mk.png")
+		print("MKDBG ", tx.get_size(), " ", ov.texture_filter, " ", ov.material)
 	if A.has("list"):
 		_list(v3)
 	if A.has("canvas"):
@@ -117,6 +130,8 @@ func _run() -> void:
 	var zooms: Array = []
 	for z in str(A.get("zooms", "0.2,0.6,1.0,1.7")).split(","):
 		zooms.append(float(z))
+	if A.has("hudshots"):
+		await _hud_shots()
 	if A.has("shots"):
 		var sz: Array = []
 		for z in str(A.get("shot-zooms", "0.3,1.0,3.0")).split(","):
@@ -140,11 +155,16 @@ func _run() -> void:
 		if v3.has_method("scene_counts"):
 			all.merge(v3.scene_counts())
 		var fg = b.soldiers.figs if b.soldiers != null else null
-		all["fig_tier"] = int(fg.tier) if fg != null else -1
+		all["fig_tier"] = int(fg.tier) + (1 if fg.tiny else 0) if fg != null else -1
 		all["fig_tris"] = int(fg.tris_drawn()) if fg != null else 0
+		all["man_px"] = snappedf(fg.man_px(), 0.1) if fg != null else 0.0
 		print("SCENE_PROF ", JSON.stringify(all))
+		if A.has("cparts"):
+			await _cparts(z, all)
 		if A.has("parts"):
 			for part in _parts(v3):
+				if A.has("only") and not (part[0] in str(A["only"]).split(",")):
+					continue
 				var nodes: Array = part[1]
 				# (a 3D part is hidden by its layers, not `visible`: the figures stop filling while hidden and the battle is paused)
 				var canvas: bool = part[0] == "hud" or part[0] == "overlay"
@@ -186,6 +206,83 @@ func _run() -> void:
 	quit(0)
 
 
+## The canvas's draw calls by part: the overlay's skips, then each child of the HUD hidden in turn (the calls it makes).
+func _cparts(z: float, all: Dictionary) -> void:
+	var ov = b.overlay
+	for k in ["standards", "markers", "selected"]:
+		ov.dbg_skip[k] = true
+		ov.queue_redraw()
+		var m := await _measure()
+		ov.dbg_skip.erase(k)
+		ov.queue_redraw()
+		print("CPART ", JSON.stringify({"z": z, "part": "overlay:" + k, "cv": int(all["cv_draws"]) - int(m["cv_draws"])}))
+	if A.has("hudtree"):
+		_dump(b.hud, 0, int(A["hudtree"]))
+	var m0 := await _measure()
+	for nd in _canvas_kids(b.hud, 0):
+		var was: bool = nd.visible
+		nd.visible = false
+		var m := await _measure()
+		nd.visible = was
+		var dc := int(m0["cv_draws"]) - int(m["cv_draws"])
+		if dc != 0:
+			print("CPART ", JSON.stringify({"z": z, "part": "hud:" + str(b.hud.get_path_to(nd)), "cls": nd.get_class(), "cv": dc}))
+
+
+## The HUD and the overlay's pictures (--hudshots=DIR --tag=T --shot-zooms=...): three own units selected, a line preview showing, a unit flashing
+## (a hit ring and a floating word), at each zoom, the HUD visible.
+func _hud_shots() -> void:
+	var mine: Array = []
+	for u in b.sim.n_units:
+		if b.sim.u_side[u] == b.player_side and mine.size() < 3:
+			mine.append(u)
+	b._select(mine[0])
+	b._toggle_in_selection(mine[1])
+	b._toggle_in_selection(mine[2])
+	var u0: int = mine[0]
+	var p0: Vector2 = b.overlay.to_px(b.sim.u_cx[u0], b.sim.u_cy[u0])
+	b.overlay.preview_on = true
+	b.overlay.preview_a = p0
+	b.overlay.preview_b = p0 + Vector2(500.0, -160.0)
+	b.overlay.preview_ok = true
+	b.sim.u_hit_t[mine[1]] = b.sim.tick
+	b.overlay.flash("Hit", b.overlay.to_px(b.sim.u_cx[mine[1]], b.sim.u_cy[mine[1]]))
+	for z in str(A.get("shot-zooms", "0.3,1.0,3.0")).split(","):
+		b.camera.zoom = Vector2(float(z), float(z))
+		b._cam_to(p0)
+		await _f(14)
+		b.overlay.flash("Hit", b.overlay.to_px(b.sim.u_cx[mine[1]], b.sim.u_cy[mine[1]]))
+		await _f(2)
+		var path := "%s/hud_%s_%s_z%s.png" % [str(A["hudshots"]), str(A.get("case", "town")), str(A.get("tag", "shot")), z]
+		root.get_texture().get_image().save_png(path)
+		print("saved ", path)
+	b.overlay.preview_on = false
+	await _f(2)
+
+
+func _dump(n: Node, depth: int, maxd: int) -> void:
+	for c in n.get_children():
+		if c is CanvasItem and (c as CanvasItem).visible:
+			var extra := ""
+			if c is Label:
+				extra = " text=" + str((c as Label).text).left(24)
+			elif c is Button:
+				extra = " btn=" + str((c as Button).text).left(24)
+			print("HUDNODE ", "  ".repeat(depth), c.get_class(), " ", c.name, " kids=", c.get_child_count(), " ", c.get_script().resource_path.get_file() if c.get_script() != null else "", extra)
+			if depth < maxd:
+				_dump(c, depth + 1, maxd)
+
+
+func _canvas_kids(n: Node, depth: int) -> Array:
+	var out: Array = []
+	for c in n.get_children():
+		if c is CanvasItem and (c as CanvasItem).visible and depth < 3:
+			out.append(c)
+			if depth < 2:
+				out.append_array(_canvas_kids(c, depth + 1))
+	return out
+
+
 func _centre() -> Vector2:
 	var city: Dictionary = (b.sim.map_info as Dictionary).get("city", {})
 	var bl: Array = city.get("buildings", [])
@@ -208,6 +305,8 @@ func _go(z: float, centre: Vector2) -> void:
 
 func _measure() -> Dictionary:
 	await _f(4)
+	var ov = b.overlay
+	var d0: Array = [ov.draw_us, ov.draw_n, ov.proc_us, ov.proc_n, b.hud.proc_us, b.hud.proc_n]
 	var r := {"prims": 0, "draws": 0, "vis_prims": 0, "vis_draws": 0, "sh_prims": 0, "sh_draws": 0, "cv_draws": 0, "gpu_ms": 0.0, "cpu_ms": 0.0}
 	var n := 8
 	for i in n:
@@ -225,6 +324,11 @@ func _measure() -> Dictionary:
 		r["cpu_ms"] += RenderingServer.viewport_get_measured_render_time_cpu(vp)
 	for k in ["prims", "draws", "vis_prims", "vis_draws", "sh_prims", "sh_draws", "cv_draws"]:
 		r[k] = int(r[k]) / n
+	r["ov_draw_ms"] = snappedf(float(ov.draw_us - d0[0]) / 1000.0 / n, 0.001)
+	r["ov_draws"] = int(ov.draw_n - d0[1])
+	r["ov_skipped"] = int(ov.redraws_skipped)
+	r["ov_proc_ms"] = snappedf(float(ov.proc_us - d0[2]) / 1000.0 / n, 0.001)
+	r["hud_proc_ms"] = snappedf(float(b.hud.proc_us - d0[4]) / 1000.0 / n, 0.001)
 	r["gpu_ms"] = snappedf(float(r["gpu_ms"]) / n, 0.01)
 	r["cpu_ms"] = snappedf(float(r["cpu_ms"]) / n, 0.01)
 	return r

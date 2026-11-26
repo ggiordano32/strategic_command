@@ -26,6 +26,7 @@ extends RefCounted
 const UT := preload("res://sim/unit_types.gd")
 const UIIcons := preload("res://game/ui_icons.gd")
 const CData := preload("res://campaign/cdata.gd")
+const GlyphBake := preload("res://game/glyph_bake.gd")
 
 const SIDE_COLORS := [Color(0.35, 0.6, 1.0), Color(1.0, 0.36, 0.28)]
 const ROUT_COLOR := Color(1.0, 0.9, 0.3)
@@ -50,6 +51,32 @@ static func draw_marker(ci: CanvasItem, icon: int, c: Vector2, r: float, fill: C
 	var tier := icon / 100 + 1
 	if tier > 1:
 		draw_tier(ci, tier, c, r)
+
+
+## The marker as a baked texture (2026-11-26: one draw call stands for the ten or so primitives of draw_marker, and every marker of one look
+## is one texture, so the overlay's markers and the cards' batch): MK_PX square, the disc of radius MK_R in its middle (room round it for the
+## rim and the tier's chevrons). Null while it bakes and in headless runs: the caller draws draw_marker.
+const MK_PX := 96
+const MK_R := 36.0
+static var _mk := {}
+
+
+static func marker_tex(icon: int, fill: Color, glyph: Color) -> Texture2D:
+	var k := Vector3i(icon, int(fill.to_rgba32()), int(glyph.to_rgba32()))
+	var t: Texture2D = _mk.get(k)
+	if t != null:
+		return t
+	t = GlyphBake.bake("mk:%d|%s|%s" % [icon, fill.to_html(true), glyph.to_html(true)], Vector2i(MK_PX, MK_PX), func(ci: Control) -> void:
+		draw_marker(ci, icon, Vector2(MK_PX, MK_PX) * 0.5, MK_R, fill, glyph))
+	if t != null:
+		_mk[k] = t
+	return t
+
+
+## Where the baked marker of radius r centred at c goes.
+static func marker_rect(c: Vector2, r: float) -> Rect2:
+	var h := r * float(MK_PX) * 0.5 / MK_R
+	return Rect2(c - Vector2(h, h), Vector2(h, h) * 2.0)
 
 
 ## Tier mark: gold chevrons below the disc's centre (one for tier 2, two for

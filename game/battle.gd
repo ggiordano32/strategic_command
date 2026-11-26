@@ -622,6 +622,7 @@ func _ld_overlay() -> void:
 	orders = OrderPreview.new()
 	orders.sim = sim
 	overlay = Overlay.new()
+	overlay.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS   # (the baked markers and standards are drawn at half their size)
 	overlay.sim = sim
 	soldiers.shot_src = overlay
 	overlay.orders = orders
@@ -1445,12 +1446,12 @@ func _process(delta: float) -> void:
 		else:
 			_paths_t += delta
 		_paths_apply()
-	# Redrawn every frame, paused or not, so order changes show at once.
+	# Redrawn when something it shows changed, paused or not, so order changes show at once (Overlay.frame_redraw).
 	overlay.zoom = camera.zoom.x
 	trays.zoom = camera.zoom.x
 	overlay.append_on = _wp_append() or (Input.is_key_pressed(KEY_SHIFT) and sim.phase == BattleSim.PHASE_BATTLE \
 		and not UiScale.is_touch())
-	overlay.queue_redraw()
+	overlay.frame_redraw()   # (a redraw only when its signature changed or something animates: Overlay.frame_redraw)
 
 	if bench_mode and not _bench_done:
 		_bench_frames.append(delta)
@@ -1752,7 +1753,7 @@ func _send_perf_sample() -> void:
 		"prims": int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
 		"zoom": camera.zoom.x, "input": _input_counts.duplicate(),
 		"orders": _orders_by_type.duplicate(),
-		"fig_tier": int(soldiers.figs.tier) if soldiers != null and soldiers.figs != null else -1,
+		"fig_tier": int(soldiers.figs.tier) + (1 if soldiers.figs.tiny else 0) if soldiers != null and soldiers.figs != null else -1,
 		"fig_tris": int(soldiers.figs.tris_drawn()) if soldiers != null and soldiers.figs != null else 0,
 		"fig_px": snappedf(soldiers.figs.man_px(), 0.1) if soldiers != null and soldiers.figs != null else 0.0,
 	}.merged(view3d.scene_counts() if view3d != null and view3d.has_method("scene_counts") else {}))   # (town_tris, tree_tris, town_lod, tree_lod, ground_lod, splits: game/view3d.gd)
@@ -3748,7 +3749,9 @@ func _badge_pieces() -> PackedInt32Array:
 func _sync_badges(force := false) -> void:
 	if overlay == null:
 		return
-	var sig := hash([selection, sim.phase, sim.n_eq, interactive])
+	var sig: int = sim.phase * 4096 + sim.n_eq * 2 + (1 if interactive else 0)
+	for u in selection:
+		sig = (sig * 1000003) ^ (u + 1)
 	if not force and sig == _badge_sig and Engine.get_process_frames() % 8 != 0:
 		return
 	_badge_sig = sig

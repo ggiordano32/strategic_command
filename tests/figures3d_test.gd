@@ -115,6 +115,15 @@ func _major_in(a: Dictionary, o: Dictionary) -> bool:
 
 
 ## The triangles a pass draws with every unit of the battle at detail `t`.
+## The triangles of every other key's far figure (the test battle holds other sets: their last tier too).
+func _tris_other(v, skip: String) -> int:
+	var t := 0
+	for key in v.figures.counts:
+		if key != skip:
+			t += int(v.figures.counts[key]) * (int(((v.figures.tinies[key] as MultiMeshInstance3D).multimesh.mesh as ArrayMesh).surface_get_array_index_len(0)) / 3 if v.figures.tinies.has(key) else int((Figures3D.info(key)["tris"] as Array)[2]))
+	return t
+
+
 func _tris_want(v, t: int) -> int:
 	var n := 0
 	for key in v.figures.counts:
@@ -596,10 +605,24 @@ func _run() -> void:
 	# 5. LOD
 	await _setup(true)
 	v = b.view3d
+	Figures3D.force_tiny = 0   # (the far figure first: the last tier is checked below)
 	v.figures.set_zoom(300.0, 720.0)   # (checked at once: the view's own sync_camera sets the real zoom every frame)
 	_check(v.figures.far and (v.figures.mmis["musketeers"][2] as MultiMeshInstance3D).visible and not (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).visible, "far zoom: the far figure")
 	_check(v.figures.tris_drawn() == _tris_want(v, 2), "far: %d triangles drawn" % v.figures.tris_drawn())
 	_check(float((v.figures.mats["musketeers"] as ShaderMaterial).get_shader_parameter("fig_blend")) == 0.0, "far: the frame blend is off (fig_blend 0)")
+	# the last tier (2026-11-26): a man under TINY_PX px: 12 triangles of crossed cards, the ghost on the same buffer, the far figure back over it
+	Figures3D.force_tiny = -1
+	v.figures.set_zoom(300.0, 720.0)   # (3.6 px)
+	var tm: MultiMeshInstance3D = v.figures.tinies["musketeers"]
+	_check(v.figures.tiny and v.figures.far and tm.visible and not (v.figures.mmis["musketeers"][2] as MultiMeshInstance3D).visible, "tiny zoom: the last tier shows, the far figure does not")
+	_check(v.figures.tris_drawn() == 12 * int(v.figures.counts["musketeers"]) + _tris_other(v, "musketeers"), "tiny: 12 triangles a man (%d drawn)" % v.figures.tris_drawn())
+	_check(v.figures.ghosts.is_empty() or (v.figures.ghosts["musketeers"] as MultiMeshInstance3D).multimesh == tm.multimesh, "tiny: the ghost draws the last tier's MultiMesh")
+	v.figures.set_zoom(150.0, 720.0)   # (7.2 px: inside the hysteresis band of TINY_PX 7.5: stays tiny; the far figure over 8.1 px)
+	_check(v.figures.tiny, "no flicker: still the last tier at 7.2 px")
+	v.figures.set_zoom(120.0, 720.0)   # (9 px)
+	_check(not v.figures.tiny and (v.figures.mmis["musketeers"][2] as MultiMeshInstance3D).visible and not tm.visible, "9 px: the far figure again")
+	if not v.figures.ghosts.is_empty():
+		_check((v.figures.ghosts["musketeers"] as MultiMeshInstance3D).multimesh == (v.figures.mmis["musketeers"][2] as MultiMeshInstance3D).multimesh, "9 px: the ghost back on the far figure's MultiMesh")
 	v.figures.set_zoom(36.0, 720.0)    # (a man 30 px tall: the game's normal zoom)
 	_check(float((v.figures.mats["musketeers"] as ShaderMaterial).get_shader_parameter("fig_blend")) == (0.0 if Quality.is_low() else 1.0), "mid: the frame blend is on (off only on Graphics Low)")
 	_check(v.figures.tier == 1 and (v.figures.mmis["musketeers"][1] as MultiMeshInstance3D).visible and v.figures.tris_drawn() == _tris_want(v, 1), "normal zoom: the mid figure (%d triangles)" % v.figures.tris_drawn())

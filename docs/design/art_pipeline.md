@@ -3556,3 +3556,27 @@ The owner (2026-11-26): "Can you take a look at the water in the battle. Can [we
 **How the place is chosen** (`WaterLook.choose(pack, ground, kind, region_key, area, snow)`). The sea battle knows its campaign region (key and area) when it comes from the campaign: it picks the Main, the silty coasts, the Atlantic and the rocky shores by region. The land battle's setup carries no region (campaign `city_dict` has the city, its culture and the ground palette only, and `campaign/` is not mine), so it chooses by pack, ground palette (dry / arid is the Main, green the islands; Rome's green is Gaul and Atlantic Iberia, rocky the mountain coasts), the water kind (a river from `sim.riv_on`, the lake from the oppidum plan on a West coast) and snow cover. What the data cannot tell apart: Cartagena from Portobelo by name in a land battle (both by ground), the Tiber (Roma's region is not in a land battle's setup, so Roman rivers are one green-brown), Gulf from Main coasts in a land battle, and a river's flow (the map has no direction, so the ripples travel with the breeze, not downstream; `wl_flow` is the uniform for it).
 
 **Files.** `game/water_look.gd` (table, chooser, uniform setters), `game/sea_water_body.gdshaderinc`, `game/sea_water3d.gdshader`, `game/sea_land_body.gdshaderinc` (the wet band), `game/sea_look.gd` (applies the palette, replaces the Mediterranean overrides), `game/terrain_body.gdshaderinc` (the water branch), `game/terrain3d.gdshader` (`wl_vw`, the eye vector, only in the 3D view; the flat views look straight down), `game/terrain_layer.gd` (distance in the seamap alpha, palette, sky). `game/impacts3d.gd` is untouched: it still reads `sea_col`, which `apply_land` sets to the mid tone lerped toward the clear one. Tests: `tests/water_look_test.gd` (headless: table, chooser, stops, sky), `tests/sea_shot.gd` gained `--pack`, `--region`, `--weather` and prints the palette chosen. Shots and frame times: the scratchpad `sc_water/shots/before`, `after`, `sheet.png`.
+## The figures' last tier and the overlay's redraws (as built, 2026-11-26, view only)
+
+Measured with `tests/scene_prof.gd` (phone frame 1182 x 450, High; new flags `--battle --ticks=N` (the battle phase, not the deployment), `--running`, `--every-frame`,
+`--cparts`, `--hudshots=DIR --tag=T`, `--only=`). Before: the figures were the far tier (town 260,792 triangles, field 159,264) drawn twice, the colour pass and the ghost
+(`vis` primitives 519 k / 318 k); their shadow pass is already only the cards' casters (1.8-5.9 k: figure shadows are off by default, `--figures-shadow=1`).
+
+**Last tier** (`figures3d.gd` `tiny_arrays`, built per key at load from its far mesh, no change to the kit): the far figure cut into legs / body / head at 30 % and 77 % of
+its height, each band a crossed pair of cards (12 triangles, 24 vertices a man) of the band's largest surface's look (class, colour, paint; the lower and upper half give
+the card's bottom and top vertex colours), carried by its commonest slot (so the animation still moves it), width 1.3 standard deviations of the band's vertices, colours 12 %
+darker (`TINY_DARK`), the variety's beards, plumes and thin pieces (weapons) left out. Own material with the faces not culled. The switch is under `TINY_PX` 7.5 px a man
+(zoom 0.46 on the phone frame), with the tiers' 8 % band; judged by pictures (`~/.cache/sc_perf2b/shots/cmp_*.png`): at 9 px the legs and spears were visibly missing, at 6.7-7.5
+px the unit still reads the same. The ghost draws the same MultiMesh and buffer (cards, no extra copy); the far figure's ghost MultiMesh again above the switch. Graphics Low: the
+same (no ghost, mid figure nearest); `?soldiers=cpu` / no vertex texture: the figures are not drawn at all (cards), unchanged. `--figures-tiny=0|1`, `force_tiny` in tests;
+telemetry `fig_tier` is 3 at the last tier. Primitives (whole frame, town): zoom 0.2 851 k -> 365 k, 0.4 807 k -> 321 k; field 746 k -> 449 k, 576 k -> 279 k; 0.6 (9 px) and up unchanged.
+
+**Overlay** (`overlay.gd`): `frame_redraw()` (called by `Battle._process` in place of `queue_redraw()`) redraws when the signature (sim tick, zoom, canvas transform, viewport, phase,
+selection, pending orders count, match / hover / plate state, bake generation) changed or while something animates (previews, placing, box, occupy, hover, deployment, fires,
+effects, free engines without 3D impacts, flashes and timers, a "lose!" glow, textures baking). The explicit `queue_redraw()` calls stay. Script time in `_draw`
+(mean ms a frame, loaded machine, battle phase, running): town 1.15 / 0.93 / 0.92 every frame (zoom 0.2 / 0.6 / 1.7) -> 0.23 / 0 / 1.38; field 0.53 / 0.65 / 0.47 -> 0 / 0 / 0; paused 0 (before,
+deployment phase paused: town 5.0 / 4.6 / 3.9, field 2.2 / 1.9 / 1.4 with the vector markers). `_process` 0.02-0.04 ms.
+Draw calls: the markers (disc, rim, glyph, tier: about 10 primitives each) are baked textures (`UnitIcons.marker_tex`, 96 px, mipmapped; the overlay and the cards filter with
+mipmaps) drawn grouped by texture: markers 304 -> 35 (town), 93 -> 8 (field); the cards use them and baked icons (`CardFace._icon`). Canvas calls at zoom 0.6: town 700 -> 449, field
+(battle phase) 711 -> 375. Pictures (`~/.cache/sc_perf2b/hs/`): markers a little softer, standards and cards filtered with mipmaps, men's poses move with the clock.
+**Left**: the unit cards (270-310 calls: strings, vector status marks, role badge, trim), the HUD bar's fixed ~190 calls (any hide of a HUD child removes them: not understood).

@@ -70,6 +70,7 @@ const Lockstep := preload("res://sim/lockstep.gd")
 const UT := preload("res://sim/unit_types.gd")
 const CData := preload("res://campaign/cdata.gd")
 const Icons := preload("res://game/unit_icons.gd")
+const GlyphBake := preload("res://game/glyph_bake.gd")
 const UnitBook := preload("res://game/unit_book.gd")
 const Controls := preload("res://game/controls.gd")
 const Kit := preload("res://game/campaign/ui_kit.gd")
@@ -779,6 +780,7 @@ func build(sim, player_side: int, interactive: bool) -> void:
 		var face := CardFace.new()
 		face.set_anchors_preset(Control.PRESET_FULL_RECT)
 		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		face.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS   # (the baked marker is drawn at under half its size)
 		face.icon = Icons.icon_of(sim.u_otype[u])
 		face.general = UT.stat(sim.u_type[u], "cmd_r") > 0
 		face.vet = sim.u_vet[u] if sim.vet_on != 0 else 0  # (veterancy: its stars by the marker)
@@ -1182,7 +1184,25 @@ func display_order() -> Array[int]:
 	return _order.duplicate()
 
 
+## Script time of `_process` (microseconds) and its calls, for tests/scene_prof.gd.
+var proc_us := 0
+var proc_n := 0
+var _bake_gen := 0
+
+
 func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_hud_proc(delta)
+	proc_us += Time.get_ticks_usec() - t0
+	proc_n += 1
+
+
+func _hud_proc(delta: float) -> void:
+	if GlyphBake.gen != _bake_gen:
+		# (a texture came back from its bake: the cards that drew the vector stand-in draw it now)
+		_bake_gen = GlyphBake.gen
+		for u in _faces:
+			(_faces[u] as Control).queue_redraw()
 	if _lp_chip != null and not _lp_fired and Time.get_ticks_msec() - _lp_ms >= int(CHIP_LONG_SEC * 1000.0):
 		_lp_fired = true
 		var lc := _lp_chip
@@ -3343,6 +3363,24 @@ class CardFace extends Control:
 				col, 1.6, true)
 		draw_line(Vector2(c.x - w * 0.36, c.y + h * 0.36), Vector2(c.x + w * 0.36, c.y + h * 0.36), col, 1.2, true)
 
+	## The unit's marker as its baked texture (one draw call, one texture for every card of that look), else the vector marker while it bakes.
+	func _marker(c: Vector2, r: float, disc: Color, glyph: Color) -> void:
+		var mt := Icons.marker_tex(icon, disc, glyph)
+		if mt != null:
+			draw_texture_rect(mt, Icons.marker_rect(c, r), false)
+		else:
+			Icons.draw_marker(self, icon, c, r, disc, glyph)
+
+	## A UI icon as its baked white texture tinted (one texture for every card; a batch), else the vector icon while it bakes.
+	func _icon(gname: String, rc: Rect2, col: Color) -> void:
+		var gt: Texture2D = null
+		if Kit.UiIcons.has(gname):
+			gt = GlyphBake.get_tex(Kit.UiIcons.resolve(gname))
+		if gt != null:
+			draw_texture_rect(gt, rc, false, col)
+		else:
+			Kit.UiIcons.draw_icon(self, gname, rc, col)
+
 	func _draw() -> void:
 		var sz := size
 		var bg := Color(0.13, 0.15, 0.13, 0.92)
@@ -3403,15 +3441,15 @@ class CardFace extends Control:
 			if gname == "pinned" or gname == "suppressed":
 				_supp_glyph(grect, gname == "pinned")
 				continue
-			Kit.UiIcons.draw_icon(self, gname, grect, gcol)
+			_icon(gname, grect, gcol)
 			if gcross:
 				draw_line(grect.position + Vector2(1, 10), grect.position + Vector2(10, 1), Color(0.95, 0.35, 0.3), 1.4)
 		# Line 1: name and number (narrow cards: the number beside the symbol).
 		if narrow:
-			Icons.draw_marker(self, icon, Vector2(r + 3, r + 3), r, disc, glyph)
+			_marker(Vector2(r + 3, r + 3), r, disc, glyph)
 			draw_string(font, Vector2(x0, 14), number_text, HORIZONTAL_ALIGNMENT_LEFT, sz.x - x0 - 2 - strip_w, 13, txt)
 		else:
-			Icons.draw_marker(self, icon, Vector2(r + 3, sz.y * 0.5), r, disc, glyph)
+			_marker(Vector2(r + 3, sz.y * 0.5), r, disc, glyph)
 			var ntxt := txt if (ak < 0 or state != ST_OK) else txt.lerp(Traits.ammo_color(ak), 0.45)   # (a special arrow: the name tinted)
 			draw_string(font, Vector2(x0, 14), name_text, HORIZONTAL_ALIGNMENT_LEFT, sz.x - x0 - 2 - strip_w, 13, ntxt)
 			if ak >= 0 and state != ST_GONE:
@@ -3455,7 +3493,7 @@ class CardFace extends Control:
 			var kc := Traits.ammo_color(ak)
 			var krc := Rect2(bx + bw - aw - kw, by + 0.5, 11, 11)
 			ak_rc = krc
-			Kit.UiIcons.draw_icon(self, Traits.ammo_icon(ak), krc,
+			_icon(Traits.ammo_icon(ak), krc,
 				Color(0.55, 0.55, 0.55, 0.8) if ak_use == 2 else (kc if ak_use == 1 else Color(kc, 0.8)))
 			if ak_use == 1:
 				draw_rect(Rect2(krc.position.x, krc.end.y + 0.5, 11, 1.5), kc)   # (lit: the kind it shoots now)
@@ -3495,11 +3533,11 @@ class CardFace extends Control:
 			Kit.draw_vet_badge(self, vet_rect().get_center(), vet, VET_SR)
 		if char_icon != "":
 			var cxg := sz.x - (26.0 if foreign else 15.0)
-			Kit.UiIcons.draw_icon(self, char_icon, Rect2(cxg, 2, 12, 12),
+			_icon(char_icon, Rect2(cxg, 2, 12, 12),
 				Color(0.5, 0.5, 0.5) if state == ST_GONE else Color(1.0, 0.82, 0.25))
 		if general:
 			var gx := sz.x - (26.0 if foreign else 15.0)
-			Kit.UiIcons.draw_icon(self, "general", Rect2(gx, 2, 12, 12),
+			_icon("general", Rect2(gx, 2, 12, 12),
 				Color(0.5, 0.5, 0.5) if state == ST_GONE else Color(1.0, 0.82, 0.25))
 		if group_text != "" and state != ST_GONE:
 			var gw := font.get_string_size(group_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 5.0

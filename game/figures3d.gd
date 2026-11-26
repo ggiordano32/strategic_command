@@ -27,6 +27,13 @@ const FAR_PX := 26.0
 ## ... and (a pack with three details: the kit's figures) over which the hero figure draws, the mid one between.
 const HERO_PX := 56.0
 const HYST := 0.08
+## ... and the height under which the last tier draws (2026-11-26): a man this small shows only his legs, body and head as three bands of crossed
+## cards (12 triangles), the far figure's height and colours; the same hysteresis band.
+const TINY_PX := 7.5
+## The cards' colours are this much darker than the far figure's mean (a far figure's hat, line and legs are dark, a card is one flat tone).
+const TINY_DARK := 0.12
+## The tiny figure's bands: the fractions of the figure's height where the legs end and the head begins.
+const TINY_CUTS := [0.30, 0.77]
 ## The miniature look's outline: this many pixels wide on a 720 px high screen (it scales with the screen).
 const OL_PX := 1.0
 ## A standing man is this tall (m of ground across the screen's height units: the figure is 1.97 m, seen at the 40 degree elevation).
@@ -39,8 +46,10 @@ const HIDE_MAX := 96
 static var force_off := false     # (a test's switch)
 static var force_on := false      # (a test's switch: as --soldiers=model)
 static var force_tier := -1       # (a test's switch: as --figures-tier=N)
+static var force_tiny := -1       # (a test's switch: as --figures-tiny=1 / 0: the last tier always, while the far figure shows / never)
 static var force_mini := -1       # (a test's switch: as --figures-look=mini (1) or none (0))
 static var _ol_shader: Shader
+static var _tiny_shader: Shader
 static var _ghost_shader: Shader
 static var _pack: ArrayMesh
 static var _meta := {}
@@ -57,6 +66,9 @@ var ghost_mats: Dictionary = {}   # unit key -> the ghost's ShaderMaterial
 var engine_keys: Dictionary = {}  # unit key -> true: its figures are an engine's (artillery: the instances come after the men)
 var sets: Dictionary = {}         # unit key -> [base set id, melee set id]
 var tier := 0                     # the detail showing (0 the nearest)
+var tinies: Dictionary = {}       # unit key -> the last tier's MultiMeshInstance3D (crossed cards, 12 triangles a man; shown only while `tiny`)
+var tiny_mats: Dictionary = {}    # unit key -> its ShaderMaterial (the key's, the cards drawn on both faces)
+var tiny := false                 # the last tier showing (a man under TINY_PX; `tier` stays the far one)
 var tiers := 2                    # details in the pack (2: near, far; 3: hero, mid, far)
 var far: bool:                    # the farthest tier showing
 	get:
@@ -124,13 +136,179 @@ static func outline_shader() -> Shader:
 	return _ol_shader
 
 
+## The last tier's shader: this file's code again with the faces not culled (a card is seen from either side).
+static func tiny_shader() -> Shader:
+	if _tiny_shader == null:
+		_tiny_shader = Shader.new()
+		_tiny_shader.code = SHADER.code.replace("cull_back, world_vertex_coords;", "cull_disabled, world_vertex_coords;")
+	return _tiny_shader
+
+
+## `--figures-tiny=0` / `1` (or `force_tiny`): the last tier never / always (while the far figure shows); -1 by the man's height.
+static func tiny_wanted() -> int:
+	if force_tiny >= 0:
+		return force_tiny
+	for a in SoldierLayer._launch_args():
+		var t := str(a)
+		if t == "--figures-tiny=0" or t == "--figures_tiny=0":
+			return 0
+		if t == "--figures-tiny=1" or t == "--figures_tiny=1":
+			return 1
+	return -1
+
+
+## The last tier's mesh out of a far figure's arrays (2026-11-26): the figure cut into three bands by height (legs, body, head), each a crossed pair of
+## cards (two quads in planes through the band's centre, 12 triangles in all) of the look most of the band's surface has (colour class, colour, paint),
+## carried by that look's most common slot (a bone), its width the spread of the band's vertices, the bands meeting so the height is the far figure's.
+## The variety's groups other than the plain one are left out (a beard or a plume is not seen at this size).
+static func tiny_arrays(src: Array) -> Array:
+	var v: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
+	var ix: PackedInt32Array = src[Mesh.ARRAY_INDEX]
+	var col: PackedColorArray = src[Mesh.ARRAY_COLOR]
+	var c0: PackedFloat32Array = src[Mesh.ARRAY_CUSTOM0]
+	var use := PackedByteArray()
+	use.resize(v.size())
+	var top := 0.0
+	for i in v.size():
+		var w := int(c0[i * 4 + 3] + 0.5)
+		var grp := (w >> 2) & 7
+		if w < 64 and (grp == 0 or grp == 4):
+			use[i] = 1
+			top = maxf(top, v[i].z)
+	var nb: int = TINY_CUTS.size() + 1
+	var bounds: Array = [0.0]
+	for c in TINY_CUTS:
+		bounds.append(float(c) * top)
+	bounds.append(top)
+	var st: Array = []    # per band: [area, sum x, sum y, sum xx, sum yy]
+	var looks: Array = []     # per band: look key -> [area, class, colour, paint word]
+	var slots: Array = []     # per band: look key * 128 + slot -> area
+	for b in nb:
+		st.append([0.0, 0.0, 0.0, 0.0, 0.0])
+	for b in nb * 2:
+		looks.append({})
+		slots.append({})
+	for t in range(0, ix.size() - 2, 3):
+		var a := ix[t]
+		var bb := ix[t + 1]
+		var cc := ix[t + 2]
+		if use[a] == 0 or use[bb] == 0 or use[cc] == 0:
+			continue
+		var ar := (v[bb] - v[a]).cross(v[cc] - v[a]).length() * 0.5
+		var cz := (v[a].z + v[bb].z + v[cc].z) / 3.0
+		var band := 0
+		while band < nb - 1 and cz >= float(bounds[band + 1]):
+			band += 1
+		var s: Array = st[band]
+		for k in [a, bb, cc]:
+			var q := ar / 3.0
+			s[0] += q
+			s[1] += q * v[k].x
+			s[2] += q * v[k].y
+			s[3] += q * v[k].x * v[k].x
+			s[4] += q * v[k].y * v[k].y
+		var cl := int(c0[a * 4 + 1] + 0.5)
+		var cr: Color = col[a]
+		var lk := cl * 4096 + int(cr.r * 15.0 + 0.5) * 256 + int(cr.g * 15.0 + 0.5) * 16 + int(cr.b * 15.0 + 0.5)
+		var hb := band * 2 + (1 if cz >= (float(bounds[band]) + float(bounds[band + 1])) * 0.5 else 0)
+		var bl: Dictionary = looks[hb]
+		if not bl.has(lk):
+			bl[lk] = [0.0, cl, cr, int(c0[a * 4 + 3] + 0.5) & 35]
+		(bl[lk] as Array)[0] += ar
+		var sk := lk * 128 + int(c0[a * 4] + 0.5)
+		var bs: Dictionary = slots[hb]
+		bs[sk] = float(bs.get(sk, 0.0)) + ar
+	var pv := PackedVector3Array()
+	var pn := PackedVector3Array()
+	var pc := PackedColorArray()
+	var pu := PackedFloat32Array()
+	var idx := PackedInt32Array()
+	for b in nb:
+		var s: Array = st[b]
+		if float(s[0]) <= 0.0:
+			continue
+		# the look of each half of the band (the bottom edge of a card, the top edge): the half's largest surface; the slot the band's most common
+		var halves: Array = []
+		for h in 2:
+			var best := -1
+			var best_a := -1.0
+			for lk in (looks[b * 2 + h] as Dictionary):
+				if float((looks[b * 2 + h][lk] as Array)[0]) > best_a:
+					best_a = float((looks[b * 2 + h][lk] as Array)[0])
+					best = lk
+			halves.append(best)
+		if halves[0] < 0:
+			halves[0] = halves[1]
+		if halves[1] < 0:
+			halves[1] = halves[0]
+		var lo_look: Array = looks[b * 2 if (looks[b * 2] as Dictionary).has(halves[0]) else b * 2 + 1][halves[0]]
+		var hi_look: Array = looks[b * 2 + 1 if (looks[b * 2 + 1] as Dictionary).has(halves[1]) else b * 2][halves[1]]
+		if int(lo_look[1]) != int(hi_look[1]):
+			# (two colour classes cannot blend: the larger surface's look over the whole card)
+			if float(lo_look[0]) >= float(hi_look[0]):
+				hi_look = lo_look
+			else:
+				lo_look = hi_look
+		var slot := 0
+		var slot_a := -1.0
+		var sums := {}
+		for h in 2:
+			for sk in (slots[b * 2 + h] as Dictionary):
+				sums[sk] = float(sums.get(sk, 0.0)) + float(slots[b * 2 + h][sk])
+		for sk in sums:
+			if float(sums[sk]) > slot_a:
+				slot_a = float(sums[sk])
+				slot = int(sk) % 128
+		var cx: float = s[1] / s[0]
+		var cy: float = s[2] / s[0]
+		var hx := clampf(1.3 * sqrt(maxf(float(s[3]) / float(s[0]) - cx * cx, 0.0)), 0.06, 0.45)
+		var hy := clampf(1.3 * sqrt(maxf(float(s[4]) / float(s[0]) - cy * cy, 0.0)), 0.06, 0.45)
+		var z0 := float(bounds[b])
+		var z1 := float(bounds[b + 1])
+		for card in 2:
+			var base := pv.size()
+			var side := Vector3(0.0, 1.0, 0.0) if card == 0 else Vector3(1.0, 0.0, 0.0)
+			var nrm := (side * 0.5 + Vector3(0.0, 0.0, 0.85)).normalized()
+			var corners: Array = []
+			if card == 0:
+				corners = [Vector3(cx - hx, cy, z0), Vector3(cx + hx, cy, z0), Vector3(cx + hx, cy, z1), Vector3(cx - hx, cy, z1)]
+			else:
+				corners = [Vector3(cx, cy - hy, z0), Vector3(cx, cy + hy, z0), Vector3(cx, cy + hy, z1), Vector3(cx, cy - hy, z1)]
+			for p in corners:
+				pv.append(p)
+				pn.append(nrm)
+				var up: bool = p.z > (z0 + z1) * 0.5
+				var lk2: Array = hi_look if up else lo_look
+				pc.append((lk2[2] as Color).darkened(TINY_DARK))
+				pu.append_array([float(slot), float(lk2[1]), 0.0, float(lk2[3])])
+			idx.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+	var c1 := PackedFloat32Array()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	for i in pv.size():
+		c1.append_array([pv[i].x, pv[i].y, pv[i].z, 0.0])
+		uv.append(Vector2(pn[i].x, pn[i].y))
+		uv2.append(Vector2(pn[i].z, 0.0))
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_INDEX] = idx
+	arr[Mesh.ARRAY_VERTEX] = pv
+	arr[Mesh.ARRAY_NORMAL] = pn
+	arr[Mesh.ARRAY_COLOR] = pc
+	arr[Mesh.ARRAY_CUSTOM0] = pu
+	arr[Mesh.ARRAY_CUSTOM1] = c1
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_TEX_UV2] = uv2
+	return arr
+
+
 ## The ghost's shader (2026-11-25; docs/design/art_pipeline.md "The figures' ghost"): this file's code again, unshaded and transparent, no depth test,
 ## drawing only where the figures' pass left the stencil unset (the cards' ghost's test), and writing the stencil itself so the pieces of one man and
 ## the men on one another do not blend twice.
 static func ghost_shader() -> Shader:
 	if _ghost_shader == null:
 		_ghost_shader = Shader.new()
-		_ghost_shader.code = SHADER.code.replace("render_mode diffuse_lambert, specular_disabled, cull_back, world_vertex_coords;", "render_mode unshaded, cull_back, world_vertex_coords, blend_mix, depth_test_disabled, depth_draw_never;\n#define FIG_GHOST").replace(STENCIL_LINE, "stencil_mode read, write, compare_not_equal, 1;")
+		_ghost_shader.code = SHADER.code.replace("render_mode diffuse_lambert, specular_disabled, cull_back, world_vertex_coords;", "render_mode unshaded, cull_disabled, world_vertex_coords, blend_mix, depth_test_disabled, depth_draw_never;\n#define FIG_GHOST").replace(STENCIL_LINE, "stencil_mode read, write, compare_not_equal, 1;")
 	return _ghost_shader
 
 
@@ -307,11 +485,41 @@ func _build_key(key: String, rr: PackedInt32Array, aabb: AABB) -> void:
 		add_child(mi)
 		pair.append(mi)
 	mmis[key] = pair
+	if tiny_wanted() != 0:
+		_build_tiny(key, mat, surf, total, aabb)
 	if ghost_wanted():
 		_build_ghost(key, mat, (pair[pair.size() - 1] as MultiMeshInstance3D).multimesh)
 	men += total
 	view.mesh_mats.append(mat)
 	view.tick_mats.append(mat)
+
+
+## The last tier of a key: the far figure's cards (tiny_arrays), a MultiMesh of the same men, the key's material with the faces not culled.
+func _build_tiny(key: String, mat: ShaderMaterial, surf: Array, total: int, aabb: AABB) -> void:
+	var arr := tiny_arrays(_pack.surface_get_arrays(int(surf[surf.size() - 1])))
+	if (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).is_empty():
+		return
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = am
+	mm.instance_count = total
+	mm.custom_aabb = aabb
+	var tm := mat.duplicate() as ShaderMaterial
+	tm.shader = tiny_shader()
+	tm.set_shader_parameter("fig_blend", 0.0)
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = tm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # (no figure shadow at this size)
+	mi.name = "fig3d_%s_tiny" % key
+	mi.visible = false
+	add_child(mi)
+	tinies[key] = mi
+	tiny_mats[key] = tm
+	view.mesh_mats.append(tm)
+	view.tick_mats.append(tm)
 
 
 ## The cards' ghost's gates (View3D: Graphics High, a viewer's side, no `--ghost=0`); the cards' compatible-path gate (the coarse lift grid)
@@ -348,6 +556,8 @@ func set_men_visible(on: bool) -> void:
 		else:
 			for mi in mmis[key]:
 				(mi as MultiMeshInstance3D).visible = false
+			if tinies.has(key):
+				(tinies[key] as MultiMeshInstance3D).visible = false
 
 
 ## The ghost's strength now (View3D.sync_camera, as the cards').
@@ -414,6 +624,8 @@ func engines_changed() -> void:
 		men += total
 		for mi in mmis[key]:
 			((mi as MultiMeshInstance3D).multimesh as MultiMesh).instance_count = total
+		if tinies.has(key):
+			((tinies[key] as MultiMeshInstance3D).multimesh as MultiMesh).instance_count = total
 	_apply_hide()
 	if made:
 		for key in mmis:
@@ -431,8 +643,11 @@ func _eff(key: String, t: int) -> int:
 func _show_tier(key: String) -> void:
 	var row: Array = mmis[key]
 	var q := _eff(key, tier)
+	var tn := tiny and tinies.has(key) and q == row.size() - 1
 	for i in row.size():
-		(row[i] as MultiMeshInstance3D).visible = i == q
+		(row[i] as MultiMeshInstance3D).visible = i == q and not tn
+	if tinies.has(key):
+		(tinies[key] as MultiMeshInstance3D).visible = tn
 	# no frame blend where a man is too small to show it: the far figure, and the mid one on Graphics Low (the blend doubles the bone fetches)
 	var blend := 0.0 if (tier >= tiers - 1 or (q >= 1 and (q == row.size() - 1 or Quality.is_low()))) else 1.0
 	(mats[key] as ShaderMaterial).set_shader_parameter("fig_blend", blend)
@@ -441,14 +656,26 @@ func _show_tier(key: String) -> void:
 	if ols.has(key):
 		(mats[key] as ShaderMaterial).next_pass = ols[key] if q >= 1 or row.size() == 1 else null   # (no line round the hero figure)
 	if _last.has(key):
-		(row[q] as MultiMeshInstance3D).multimesh.buffer = _last[key]
+		_drawn_mm(key, row, q).buffer = _last[key]
 		_fill_ghost(key, row, q)
 
 
 ## The ghost draws the far figure at every zoom: when another detail shows, the far MultiMesh gets the rows too (one more buffer copy).
 func _fill_ghost(key: String, row: Array, q: int) -> void:
-	if ghosts.has(key) and q != row.size() - 1:
-		(row[row.size() - 1] as MultiMeshInstance3D).multimesh.buffer = _last[key]
+	if not ghosts.has(key):
+		return
+	# (the last tier's cards are the ghost's too, one buffer; else the far figure's MultiMesh, filled when another detail shows)
+	var gm: MultiMesh = _drawn_mm(key, row, row.size() - 1)
+	(ghosts[key] as MultiMeshInstance3D).multimesh = gm
+	if gm != _drawn_mm(key, row, q):
+		gm.buffer = _last[key]
+
+
+## The MultiMesh a key draws at detail `q`: the last tier's while it shows (and `q` is the far detail).
+func _drawn_mm(key: String, row: Array, q: int) -> MultiMesh:
+	if tiny and tinies.has(key) and q == row.size() - 1:
+		return (tinies[key] as MultiMeshInstance3D).multimesh
+	return (row[q] as MultiMeshInstance3D).multimesh
 
 
 ## The rows of the models' units out of the soldier layer's buffer (12 floats a man), once a tick; each unit's MultiMesh of the tier showing.
@@ -465,7 +692,7 @@ func update(buf: PackedFloat32Array) -> void:
 		_last[key] = out
 		var row: Array = mmis[key]
 		var q := _eff(key, tier)
-		(row[q] as MultiMeshInstance3D).multimesh.buffer = out
+		_drawn_mm(key, row, q).buffer = out
 		_fill_ghost(key, row, q)
 	fill_us = Time.get_ticks_usec() - t0
 
@@ -485,8 +712,20 @@ func set_zoom(cam_size: float, vp_h: float) -> void:
 	want = maxi(want, cap)
 	while want > cap and mpx > float(th[want - 1]) * (1.0 + HYST):
 		want -= 1
-	if want != tier:
+	# the last tier: under TINY_PX while the far figure shows (the same band either side as the tiers)
+	var tn := tiny
+	var tw := tiny_wanted()
+	if want != tiers - 1 or tinies.is_empty():
+		tn = false
+	elif tw >= 0:
+		tn = tw == 1
+	elif tn:
+		tn = mpx <= TINY_PX * (1.0 + HYST)
+	else:
+		tn = mpx < TINY_PX * (1.0 - HYST)
+	if want != tier or tn != tiny:
 		tier = want
+		tiny = tn
 		for key in mmis:
 			_show_tier(key)
 
@@ -494,11 +733,19 @@ func set_zoom(cam_size: float, vp_h: float) -> void:
 ## The view's self-check draws the men in a small offscreen viewport (View3D._probe): the figures on that visibility layer meanwhile.
 func set_probe(on: bool) -> void:
 	for key in mmis:
-		for mi in mmis[key]:
+		for mi in _all_mmis(key):
 			if on:
 				(mi as MultiMeshInstance3D).layers |= 1 << 19
 			else:
 				(mi as MultiMeshInstance3D).layers &= ~(1 << 19)
+
+
+## Every MultiMeshInstance3D of a key: its details and the last tier.
+func _all_mmis(key: String) -> Array:
+	var out: Array = (mmis[key] as Array).duplicate()
+	if tinies.has(key):
+		out.append(tinies[key])
+	return out
 
 
 ## A man's height on screen now (px).
@@ -517,7 +764,10 @@ func set_shadows(on: bool) -> void:
 func tris_drawn() -> int:
 	var t := 0
 	for key in counts:
-		t += int(counts[key]) * int((_meta[key]["tris"] as Array)[_eff(key, tier)])
+		if tiny and tinies.has(key):
+			t += int(counts[key]) * ((tinies[key] as MultiMeshInstance3D).multimesh.mesh as ArrayMesh).surface_get_array_index_len(0) / 3
+		else:
+			t += int(counts[key]) * int((_meta[key]["tris"] as Array)[_eff(key, tier)])
 	return t
 
 
@@ -525,7 +775,7 @@ func tris_drawn() -> int:
 func verts_drawn() -> int:
 	var t := 0
 	for key in counts:
-		var mi := (mmis[key] as Array)[_eff(key, tier)] as MultiMeshInstance3D
+		var mi := (tinies[key] if (tiny and tinies.has(key)) else (mmis[key] as Array)[_eff(key, tier)]) as MultiMeshInstance3D
 		t += int(counts[key]) * (mi.multimesh.mesh as ArrayMesh).surface_get_array_len(0)
 	return t
 
@@ -538,6 +788,9 @@ func drop() -> void:
 	for key in mats:
 		view.mesh_mats.erase(mats[key])
 		view.tick_mats.erase(mats[key])
+	for key in tiny_mats:
+		view.mesh_mats.erase(tiny_mats[key])
+		view.tick_mats.erase(tiny_mats[key])
 	drop_ghost()
 	for key in ols:
 		view.mesh_mats.erase(ols[key])

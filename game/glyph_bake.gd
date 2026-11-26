@@ -8,6 +8,7 @@ const UIIcons := preload("res://game/ui_icons.gd")
 const PX := 48
 static var _tex := {}
 static var _pending := {}
+static var gen := 0     # counts textures that came back (a drawer that showed its stand-in redraws when it changes)
 
 
 class Ctl extends Control:
@@ -15,6 +16,11 @@ class Ctl extends Control:
 
 	func _draw() -> void:
 		drawer.call(self)
+
+
+## True while any texture is still baking (a drawer that showed its stand-in needs a redraw once it is back).
+static func busy() -> bool:
+	return not _pending.is_empty()
 
 
 ## The vector icon `icon` as a white PX x PX texture (null while it bakes).
@@ -58,5 +64,6 @@ static func _collect(vp: SubViewport, icon: String, n: int) -> void:
 	else:
 		img.generate_mipmaps()
 		_tex[icon] = ImageTexture.create_from_image(img)
+		gen += 1
 	_pending.erase(icon)
 	vp.queue_free()

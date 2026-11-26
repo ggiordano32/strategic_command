@@ -14,6 +14,7 @@ const SpriteAtlas := preload("res://game/sprite_atlas.gd")
 const Quality := preload("res://game/quality.gd")
 const LastSeen := preload("res://game/last_seen.gd")
 const Marks := preload("res://game/tabletop_marks.gd")
+const GlyphBake := preload("res://game/glyph_bake.gd")
 const CData := preload("res://campaign/cdata.gd")
 const BoardView := preload("res://game/board_view.gd")
 const SiegeGearOb := preload("res://game/siege_gear_ob.gd")
@@ -231,7 +232,86 @@ var _props_tex: Texture2D
 var _q_moved := {}                     # wagon -> [x, y, tick it last moved]
 
 
+## Script time (microseconds) and counts of the last window, for tests/scene_prof.gd and the perf telemetry: `_process`, `_draw`.
+var proc_us := 0
+var proc_n := 0
+var draw_us := 0
+var draw_n := 0
+## (a profiler's switch: the named parts of `_draw` skipped)
+var dbg_skip := {}
+## The frame's redraw (2026-11-26, the code audit's V2: Battle called queue_redraw() every frame, paused or not): marker, standard and
+## selection positions change only on a sim tick (10 a second), the camera moves the drawing through the canvas transform, so a frame whose
+## signature (tick, zoom and canvas transform, selection, pending orders, hover and plate state) equals the last redraw's and where nothing
+## animates by the clock draws nothing new. Everything that does animate (previews, effects, fires, siege gear, flashes, "lose!" glows, textures
+## still baking) keeps the per-frame redraw as before; the explicit queue_redraw() calls stay.
+var redraws_asked := 0
+var redraws_skipped := 0
+var _sig := 0
+var _pulse := false      # a "lose!" mark was drawn last time (its glow follows the clock)
+
+
+static func _mix(h: int, v: int) -> int:
+	return (h * 1000003) ^ v
+
+
+func _signature() -> int:
+	var ct := get_canvas_transform()
+	var h: int = sim.tick
+	h = _mix(h, int(zoom * 4096.0))
+	h = _mix(h, int(ct.origin.x * 8.0))
+	h = _mix(h, int(ct.origin.y * 8.0))
+	h = _mix(h, int(ct.x.x * 4096.0))
+	var vs := get_viewport_rect().size
+	h = _mix(h, int(vs.x) * 4096 + int(vs.y))
+	h = _mix(h, sim.phase * 8 + player_side + 1)
+	for u in selected_units:
+		h = _mix(h, u + 1)
+	h = _mix(h, (orders.pending_count() if orders != null else 0) + 7)
+	h = _mix(h, match_u + 2)
+	h = _mix(h, mark_hover_u + 2)
+	h = _mix(h, _mark_plate_u + 2)
+	h = _mix(h, equip_badges.size() * 1024 + group_tags.size() * 32 + last_seen.recs.size())
+	h = _mix(h, 1 if append_on else 0)
+	return _mix(h, GlyphBake.gen)
+
+
+## True while something in the next draw follows the clock or a mode being dragged (the per-frame redraw as before).
+func _animated() -> bool:
+	if preview_on or place_on or box_on or works_drag or occ_mode or occ_focus >= 0 or hover_w.x >= 0.0 or show_all_orders or _pulse:
+		return true
+	if not ghosts.is_empty() or not target_lit.is_empty() or not occ_lit.is_empty() or not _fx_kind.is_empty() or GlyphBake.busy():
+		return true
+	if sim.phase == BattleSim.PHASE_DEPLOY or sim.fire_on != 0 or sim.stat_unit_burn > 0 or (sim.n_eng > 0 and not impacts3d):
+		return true
+	if not fx3d and (not _gs.age.is_empty() or not _gs.hz_amt.is_empty()):
+		return true
+	var now := Time.get_ticks_msec()
+	if now < _stretch_until or now < _flash_until or now < _insp_until or now < _mark_plate_until:
+		return true
+	return (sim.ch_on != 0 or sim.vis_on != 0) and last_seen.animating(now)
+
+
+## Battle._process's per-frame call: queue the redraw only when the signature changed or something animates.
+func frame_redraw() -> void:
+	if sim == null:
+		return
+	var s := _signature()
+	if s != _sig or dbg_skip.has("gate") or _animated():
+		_sig = s
+		redraws_asked += 1
+		queue_redraw()
+	else:
+		redraws_skipped += 1
+
+
 func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_proc(delta)
+	proc_us += Time.get_ticks_usec() - t0
+	proc_n += 1
+
+
+func _proc(delta: float) -> void:
 	if sim == null:
 		return
 	_clock += delta
@@ -889,9 +969,17 @@ func _draw_deploy_zones(lw: float) -> void:
 
 
 func _draw() -> void:
+	var t0 := Time.get_ticks_usec()
+	_draw_all()
+	draw_us += Time.get_ticks_usec() - t0
+	draw_n += 1
+
+
+func _draw_all() -> void:
 	if sim == null:
 		return
 	_up_on = false
+	_pulse = false
 	var lw := maxf(1.5, 2.0 / zoom)
 	var r := maxf(MARKER_MIN_R, MARKER_SCREEN_R / zoom)
 	if _icon.size() != sim.n_units:
@@ -925,9 +1013,10 @@ func _draw() -> void:
 		_draw_free_engines(r, lw)
 	if sim.sg_on != 0:
 		_draw_free_towers(r, lw)
-	if trays != null:
+	if trays != null and not dbg_skip.has("standards"):
 		_draw_standards(r)
-	_draw_markers(r, lw)
+	if not dbg_skip.has("markers"):
+		_draw_markers(r, lw)
 	if not equip_badges.is_empty():
 		_draw_equip_badges(r)
 	if _mark_plate_u >= 0 or mark_hover_u >= 0:
@@ -940,7 +1029,7 @@ func _draw() -> void:
 			draw_arc(tp, r * 1.45, 0.0, TAU, 28, Color(0, 0, 0, 0.6), lw * 2.2)
 			draw_arc(tp, r * 1.45, 0.0, TAU, 28, Color(1.0, 0.82, 0.25, 0.95), lw * 1.2)
 	var primary := selected_units[0] if not selected_units.is_empty() else -1
-	for u in selected_units:
+	for u in ([] if dbg_skip.has("selected") else selected_units):
 		if u >= 0 and u < sim.n_units and sim.u_state[u] < BattleSim.U_DESTROYED:
 			_draw_selected(u, lw, r, u == primary)
 	if hover_w.x >= 0.0 and not preview_on:
@@ -1464,6 +1553,47 @@ static func draw_char_glyph(ci: CanvasItem, kind: int, c: Vector2, s: float, col
 
 ## Unit markers at the centroid: side colour, white ring when selected,
 ## yellow when routing, plus small state signs.
+## The unit markers' baked textures (Icons.marker_tex), drawn by texture before the per-unit extras so a texture's markers are one batch (2026-11-26;
+## the vector markers were about ten draw calls each). `_mk_done[u]` 1: unit u's marker is drawn. Items on one texture keep the unit order.
+var _mk_done := PackedByteArray()
+
+
+func _draw_marker_tex(r: float) -> void:
+	_mk_done.resize(sim.n_units)
+	_mk_done.fill(0)
+	var chs: bool = sim.ch_on != 0
+	var vis: bool = sim.vis_on != 0
+	var groups := {}
+	for u in sim.n_units:
+		if sim.u_state[u] >= BattleSim.U_DESTROYED:
+			continue
+		if (chs or vis) and sim.hidden_from(u, player_side):
+			continue
+		if chs and sim.u_char[u] != 0:
+			continue
+		var col: Color = COL_SIDE[sim.u_side[u]]
+		var glyph := Color.WHITE
+		if sim.u_state[u] == BattleSim.U_ROUTING:
+			col = Color(1.0, 0.9, 0.3)
+			glyph = Color(0.12, 0.1, 0.05)
+		var tex := Icons.marker_tex(_icon[u], col, glyph)
+		if tex == null:
+			continue
+		if not groups.has(tex):
+			groups[tex] = [[], []]
+		var anc := to_px(sim.u_cx[u], sim.u_cy[u])
+		(groups[tex][0] as Array).append(anc)
+		(groups[tex][1] as Array).append(anc + Vector2(0, -marker_dy(r) - TrayLayer.wall_lift(sim, u)))
+		_mk_done[u] = 1
+	for tex in groups:
+		var ancs: Array = groups[tex][0]
+		var cs: Array = groups[tex][1]
+		for i in ancs.size():
+			_up(ancs[i])
+			draw_texture_rect(tex, Icons.marker_rect(cs[i], r), false)
+	_flat()
+
+
 func _draw_markers(r: float, lw: float) -> void:
 	var tick: int = sim.tick
 	hit_src = _hit_source()
@@ -1473,6 +1603,7 @@ func _draw_markers(r: float, lw: float) -> void:
 	if marks_on:
 		marks.update(sim)
 	marks_drawn = 0
+	_draw_marker_tex(r)
 	for u in sim.n_units:
 		if sim.u_state[u] >= BattleSim.U_DESTROYED:
 			continue
@@ -1489,7 +1620,7 @@ func _draw_markers(r: float, lw: float) -> void:
 		var glyph := Color(0.12, 0.1, 0.05) if sim.u_state[u] == BattleSim.U_ROUTING else Color.WHITE
 		if chs and sim.u_char[u] != 0:
 			_draw_char_marker(u, c, r, col, lw)
-		else:
+		elif _mk_done[u] == 0:
 			Icons.draw_marker(self, _icon[u], c, r, col, glyph)
 		if u == match_u:
 			var mc := c + Vector2(r * 2.0, 0)
@@ -1610,7 +1741,11 @@ func marks_shown(u: int) -> Array:
 		return []   # (the fog rule: a unit we do not see shows nothing, as its marker)
 	var ms: Array = marks.marks_of(sim, u)
 	if zoom < marks_far_zoom():
-		ms = ms.filter(func(m): return str(m).begins_with("lose"))
+		var keep := []
+		for m in ms:
+			if str(m).begins_with("lose"):
+				keep.append(m)
+		return keep
 	return ms
 
 
@@ -1625,6 +1760,8 @@ func _draw_status_marks(u: int, c: Vector2, r: float) -> void:
 	var y := c.y - mark_row_dy(r)
 	var t := Time.get_ticks_msec() / 1000.0
 	for m in ms:
+		if m == "lose!":
+			_pulse = true
 		StatusMarks.draw_mark(self, str(m), Vector2(x, y), d, t)
 		x += d + gap
 		marks_drawn += 1
