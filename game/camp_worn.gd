@@ -146,7 +146,7 @@ func _height(i: int, j: int) -> float:
 	if _gh.has(key):
 		return _gh[key]
 	var p := Vector2(_x0 + float(i) * _cell, _y0 + float(j) * _cell)
-	var y := BoardView.ground_m(p * camp.view.ppm) if BoardView.oblique else 0.0
+	var y := BoardView.ground_m(p * camp.view.ppm)
 	_gh[key] = y + LIFT
 	return y + LIFT
 

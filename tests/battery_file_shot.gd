@@ -37,7 +37,6 @@ func _initialize() -> void:
 		elif a.begins_with("--yaw="): yaw = float(v)
 	if tkey == "":
 		tkey = "bolt" if mp == "polis" or mp == "castrum" else "light_gun"
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 
@@ -142,7 +141,6 @@ func _run() -> void:
 			await _shot("goal", rel)
 			break
 	print("SHOT moments ", done, " limit ", lim)
-	BoardView.force = ""
 	quit(0)
 
 

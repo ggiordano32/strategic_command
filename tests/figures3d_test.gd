@@ -46,7 +46,6 @@ func _initialize() -> void:
 		print("SKIP: needs a window")
 		quit(0)
 		return
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

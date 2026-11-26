@@ -28,7 +28,6 @@ func _initialize() -> void:
 			view = a.get_slice("=", 1)
 		elif a == "--cav":
 			cav = true
-	BoardView.force = "oblique" if view == "oblique" else "top"
 	SpriteOb.ensure()
 	var units: Array = [
 		Scenarios.unit(0, UT.index_of("principes"), 40, 90, 120, Scenarios.FACE_RIGHT, 10),
@@ -63,11 +62,9 @@ func _process(_d: float) -> bool:
 		root.get_texture().get_image().save_png(out + "battle_equites_side.png")
 	if cav and frame == 60:
 		root.get_texture().get_image().save_png(out + "battle_equites_behind.png")
-		BoardView.force = ""
 		quit(0)
 	if frame == 40 and not cav:
 		root.get_texture().get_image().save_png(out + "battle_principes_hoplites%s.png" % ("" if view == "oblique" else "_top"))
-		BoardView.force = ""
 		quit(0)
 	return false
 

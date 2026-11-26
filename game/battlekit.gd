@@ -17,7 +17,6 @@ extends Node2D
 ## (closed / open / broken) over the wall at each gate, widths from the sim.
 
 const Atlas := preload("res://game/battlekit_atlas.gd")
-const Shadow := preload("res://game/battlekit_shadow.gd")
 const Quality := preload("res://game/quality.gd")
 const BattleLook := preload("res://game/battle_look.gd")
 const MapGen := preload("res://sim/mapgen.gd")
@@ -31,7 +30,6 @@ const FortTraces := preload("res://sim/fort_traces.gd")
 const CityDraw := preload("res://game/city_draw.gd")
 ## The mitred wall strips (tools/battlekit/pack_strips.py): one texture per strip, repeated along the wall.
 const Strips := preload("res://game/battlekit_strips.gd")
-const SHADER_STRIP := preload("res://game/battlekit_strip.gdshader")
 const BoardView := preload("res://game/board_view.gd")
 const KitOb := preload("res://game/kit_ob.gd")
 const Fort3D := preload("res://game/fort3d.gd")
@@ -109,10 +107,8 @@ const FADE_FRAMES := 6
 ## Loaded when needed (the script checkers' scratch project has no assets/).
 var TEX_ALB: Texture2D
 var TEX_NRM: Texture2D
-var TEX_LOW: Texture2D
 var TEX_S_ALB: Texture2D
 var TEX_S_NRM: Texture2D
-var TEX_S_LOW: Texture2D
 
 const WALL_LEN := 16.0          # a wall piece's length (stone); a palisade piece is PAL_LEN
 const PAL_LEN := 12.0
@@ -150,8 +146,6 @@ static var _name_idx2 := {}
 var sim
 var lay: Dictionary = {}
 var k := 10.0                       # px per metre
-var low := false
-var shadows_on := true
 var culture := 0
 var cul_override := -1              # --kit-culture=N: every building in that culture (testing)
 var build_ms := 0.0
@@ -195,8 +189,6 @@ var _mmi: MultiMeshInstance2D
 var _mm_a: MultiMesh                # the instances before strip_at (_mm holds those from strip_at on)
 var _mmi_a: MultiMeshInstance2D
 var _strip_node: Node2D
-var _low_node: Node2D
-var _shadow: Node2D
 var _name_idx := {}
 var roofy := PackedByteArray()      # per atlas piece: 1 = a building (roof palette on Low)
 ## The wall strips (_wall_ring): triangles, three vertices each (metres), their UV (u tiles along the wall,
@@ -252,7 +244,6 @@ func setup(p_sim, p_lay: Dictionary, p_k: float) -> void:
 	else:
 		_build_houses()
 	_build_instances()
-	low = _want_low()
 	_make_nodes()
 	build_ms = (Time.get_ticks_usec() - t0) / 1000.0
 
@@ -445,7 +436,6 @@ func setup_land(p_sim, p_k: float) -> void:
 	var ld: Dictionary = sim.map_info.get("land", {})
 	for r in ld.get("rocks", []):
 		_rock(r)
-	low = _want_low()
 	_make_nodes()
 
 
@@ -857,13 +847,13 @@ func _tower(tw: Array, q: int, hs: float) -> void:
 ## The wall models (game/walls3d.gd): the 3D view of a Rome-pack or native ring (not a West fort's, which is Fort3D's), a stone ring, the
 ## pack's models and not Graphics Low or `--no-walls3d`.
 func _wm_on() -> bool:
-	return BoardView.v3d and not _timber and int(lay.get("west", 0)) == 0 and culture <= 3 and CData.pack == "rome" and Town3D.walls_on()
+	return not _timber and int(lay.get("west", 0)) == 0 and culture <= 3 and CData.pack == "rome" and Town3D.walls_on()
 
 
 ## (A West-pack town's stone ring, a walls-3 Castrum plan on a Spanish town, keeps the old rows: Rome's period, not the West's.)
 ## The gate fronts are drawn: the same, and a palisade of any culture or pack (its one front).
 func _wm_gates_on() -> bool:
-	return BoardView.v3d and int(lay.get("west", 0)) == 0 and (_timber or (culture <= 3 and CData.pack == "rome")) and Town3D.walls_on()
+	return int(lay.get("west", 0)) == 0 and (_timber or (culture <= 3 and CData.pack == "rome")) and Town3D.walls_on()
 
 
 ## A stone tower's model key by the town's culture (square: Punic or Roman; round: Celtic or Greek).
@@ -1009,29 +999,6 @@ func _strip_tri(v: Array, a: Vector2, d: Vector2, step: float) -> void:
 	s_step.append(step)
 
 
-## The strip as an ArrayMesh in px: `with_rot` puts the stretch's turn in the vertex colour (the shader's
-## normal), else plain (the Low path's draw_mesh).
-func _strip_mesh(with_rot: bool) -> ArrayMesh:
-	var vx := PackedVector2Array()
-	for q in s_vx.size():
-		vx.append(s_vx[q] * k)
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = vx
-	arr[Mesh.ARRAY_TEX_UV] = s_uv
-	if with_rot:
-		var cols := PackedColorArray()
-		for q in s_rot.size():
-			var c := Color(cos(s_rot[q]) * 0.5 + 0.5, sin(s_rot[q]) * 0.5 + 0.5, 0.0, 1.0)
-			cols.append(c)
-			cols.append(c)
-			cols.append(c)
-		arr[Mesh.ARRAY_COLOR] = cols
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	return mesh
-
-
 ## The quad's transform in px for instance i drawn as piece p.
 func _xform(i: int, p: int) -> Transform2D:
 	var an: Array = Atlas.ANCHOR[p]
@@ -1046,18 +1013,12 @@ func _xform(i: int, p: int) -> Transform2D:
 # ---------------------------------------------------------------- nodes ----
 
 func _make_nodes() -> void:
-	if low:
-		if TEX_LOW == null:
-			TEX_LOW = load("res://assets/battlekit/atlas_low.png")
-	elif TEX_ALB == null:
+	if TEX_ALB == null:
 		TEX_ALB = load("res://assets/battlekit/atlas_albedo.png")
 		TEX_NRM = load("res://assets/battlekit/atlas_nrm.png")
 	if strip_name != "":
 		var base := "res://assets/battlekit/strips/" + strip_name
-		if low:
-			if TEX_S_LOW == null:
-				TEX_S_LOW = load(base + "_low.png")
-		elif TEX_S_ALB == null:
+		if TEX_S_ALB == null:
 			TEX_S_ALB = load(base + "_albedo.png")
 			TEX_S_NRM = load(base + "_nrm.png")
 	for c in get_children():
@@ -1067,46 +1028,17 @@ func _make_nodes() -> void:
 	_mm_a = null
 	_strip_node = null
 	_rubble_node = null
-	_low_node = null
-	_shadow = null
 	shadow_ms = 0.0
-	if not (lay.get("pieces", []) as Array).is_empty() and not (BoardView.oblique and KitOb.ok() and not low):
+	if not (lay.get("pieces", []) as Array).is_empty() and not (KitOb.ok()):
 		# The town plan's landmark pieces (block 2): over the streets' ground, under the walls and houses. (The oblique
 		# view with the kit sheet stands them up in the sorted MultiMesh instead: _ob_landmarks.)
 		var pn := _PieceDraw.new()
 		pn.kit = self
 		add_child(pn)
 		BoardView.lift_node(pn)
-	if not BoardView.oblique and not fence_runs().is_empty():
-		# The garden fences round the native lesson's plots (the oblique view stands them up as wall rows).
-		var fn := _FenceDraw.new()
-		fn.kit = self
-		add_child(fn)
 	if i_piece.is_empty() and (lay.get("pieces", []) as Array).is_empty():
 		return
-	if BoardView.oblique:
-		_ob_sort()
-	if low:
-		_low_node = _LowDraw.new()
-		_low_node.kit = self
-		if strip_name != "":
-			_low_node.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-			_low_node.strip_mesh = _strip_mesh(false)
-		add_child(_low_node)
-		return
-	shadows_on = not ("--no-kit-shadow" in OS.get_cmdline_user_args()) and not BoardView.v3d   # (3D: the lamp casts them)
-	if shadows_on:
-		var t0 := Time.get_ticks_usec()
-		_shadow = Shadow.new()
-		_shadow.build(self)
-		add_child(_shadow)
-		shadow_ms = (Time.get_ticks_usec() - t0) / 1000.0
-		if BoardView.oblique and _shadow._spr != null:
-			var smul := ShaderMaterial.new()
-			smul.shader = load("res://game/board_ground_mul.gdshader")
-			BoardView.apply(smul)
-			_shadow._spr.material = smul
-			BoardView.cull_wide(_shadow._spr)
+	_ob_sort()
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER
 	mat.set_shader_parameter("albedo_tex", TEX_ALB)
@@ -1123,40 +1055,8 @@ func _make_nodes() -> void:
 	mat.set_shader_parameter("pal_g", PackedVector3Array(PAL_G))
 	mat.set_shader_parameter("pal_b", PackedVector3Array(PAL_B))
 	BattleLook.apply(mat)
-	if BoardView.oblique:
-		_make_ob_nodes(mat)
-		return
-	# Draw order: the instances before the walls (houses), the wall strip, then the rest (gates, towers).
-	if strip_at > 0:
-		_mm_a = _make_mm(0, strip_at)
-		_mmi_a = MultiMeshInstance2D.new()
-		_mmi_a.multimesh = _mm_a
-		_mmi_a.material = mat
-		add_child(_mmi_a)
-	if strip_name != "":
-		var smat := ShaderMaterial.new()
-		smat.shader = SHADER_STRIP
-		smat.set_shader_parameter("albedo_tex", TEX_S_ALB)
-		smat.set_shader_parameter("nrm_tex", TEX_S_NRM)
-		smat.set_shader_parameter("culture_i", float(culture))
-		smat.set_shader_parameter("stone_tint", PackedVector3Array(STONE_TINT))
-		smat.set_shader_parameter("pal_r", PackedVector3Array(PAL_R))
-		smat.set_shader_parameter("pal_g", PackedVector3Array(PAL_G))
-		smat.set_shader_parameter("pal_b", PackedVector3Array(PAL_B))
-		BattleLook.apply(smat)
-		var sn := MeshInstance2D.new()
-		sn.mesh = _strip_mesh(true)
-		sn.material = smat
-		_strip_node = sn
-		add_child(sn)
-	_rubble_node = _RubbleDraw.new()
-	_rubble_node.kit = self
-	add_child(_rubble_node)
-	_mm = _make_mm(strip_at, i_piece.size())
-	_mmi = MultiMeshInstance2D.new()
-	_mmi.multimesh = _mm
-	_mmi.material = mat
-	add_child(_mmi)
+	_make_ob_nodes(mat)
+	return
 
 
 # --------------------------------------------------------------- the oblique view ----
@@ -1164,7 +1064,7 @@ func _make_nodes() -> void:
 ## The draw order (nearness, farther first) of the pieces and the wall rows; the wall rows built here.
 func _ob_sort() -> void:
 	_ob_walls()
-	if KitOb.ok() and not low:
+	if KitOb.ok():
 		_ob_landmarks()
 	var items: Array = []
 	var tw := 0.0
@@ -1213,8 +1113,6 @@ func _ob_ground(i: int) -> Vector2:
 ## Instance i's sprite in the oblique kit sheet (-1: none, the stand-in): the render of its piece whose yaw is nearest
 ## the instance's (0 / 180, and 90 / 270 for a piece whose footprint is not square: KitOb.index_yaw).
 func _ob_sprite(i: int) -> int:
-	if low and KitOb.low == null:
-		return -1
 	var yaw := rad_to_deg(atan2(-i_e[i].y, i_e[i].x))   # (i_e: the image right on the screen, y down)
 	return KitOb.index_yaw(Atlas.NAMES[i_piece[i]], yaw)
 
@@ -1665,22 +1563,11 @@ func _ob_drum_fort(c: Vector2, r: float, hm: float) -> void:
 
 # ------------------------------------------------- gates and square towers as rows ----
 
-## Whether a turn (1/1024) is off the axes by more than AXIS_TOL.
-static func _off_axis(d: int) -> bool:
-	var m := d & 255
-	# (The 3D view builds every gate and square tower as rows: real geometry, which turns with the table; step two.)
-	return ALL_MESH or BoardView.v3d or (m > AXIS_TOL and m < 256 - AXIS_TOL)
-
-
 ## Whether instance i is drawn as rows in the oblique view: a gate or a square tower whose stretch is not axis-aligned.
 func _ob_is_mesh(i: int) -> bool:
 	if _rings.is_empty():
 		return false
-	if i_gate[i] >= 0:
-		return _off_axis(int(lay["gates"][i_gate[i]]["dir"]))
-	if _sq_inst.has(i):
-		return _off_axis(int(roundf(float((_sq_inst[i] as Array)[3]) * 1024.0 / TAU)))
-	return false
+	return i_gate[i] >= 0 or _sq_inst.has(i)
 
 
 ## A prism in a local frame (origin c, `e` along the wall, `n` outward): u in [u0, u1], v in [v0, v1], from z0 to z1,
@@ -1718,8 +1605,6 @@ func _ob_gate_rows(t: float, hm: float) -> void:
 	for g in gates.size():
 		var gd: Dictionary = gates[g]
 		_gate_rows[g] = []
-		if not _off_axis(int(gd["dir"])):
-			continue
 		var ang := float(int(gd["dir"])) * TAU / 1024.0
 		var n := Vector2(cos(ang), sin(ang))
 		var e := Vector2(-n.y, n.x)
@@ -1966,7 +1851,7 @@ func _ob_wseg_rows(a: Array, b: Array, t: float, hm: float, cs: bool, ce: bool, 
 ## Whether the walls take the West fort's look: the 3D view, a stone ring of a West town's fort (`lay.west`: the trace fort's walls are
 ## the only West ring), and not switched off (`--no-fort-look`, `?fortlook=0`: the medieval rows as before).
 func _fort_look() -> bool:
-	return BoardView.v3d and not _timber and int(lay.get("west", 0)) != 0 and Fort3D.look_on()
+	return not _timber and int(lay.get("west", 0)) != 0 and Fort3D.look_on()
 
 
 ## A height in whole decimetres (a row's foot is carried as dm in its code).
@@ -2488,22 +2373,6 @@ func _ob_put(i: int) -> void:
 	ob_mm.set_instance_custom_data(sl, Color(buf[8], buf[9], buf[10], buf[11]))
 
 
-## A MultiMesh of the instances [a, b).
-func _make_mm(a: int, b: int) -> MultiMesh:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_2D
-	mm.use_custom_data = true
-	mm.mesh = _make_quad()
-	mm.instance_count = b - a
-	var buf := PackedFloat32Array()
-	buf.resize((b - a) * 12)
-	for i in range(a, b):
-		_write(buf, i, (i - a) * 12)
-	mm.buffer = buf
-	mm.custom_aabb = AABB(Vector3(-50, -50, -1), Vector3(sim.field_w / 1024.0 * k + 100, sim.field_h / 1024.0 * k + 100, 2))
-	return mm
-
-
 func _write(buf: PackedFloat32Array, i: int, o := -1) -> void:
 	var p := i_piece[i]
 	var xf := _xform(i, p)
@@ -2540,22 +2409,11 @@ static func _make_quad() -> ArrayMesh:
 
 # --------------------------------------------------------------- per tick ----
 
-## The Low path (the pre-lit atlas drawn by _LowDraw, no rows): Graphics Low, but never in the 3D view, which places the
-## oblique rows in 3D on every graphics setting (game/view3d.gd; on Low its lamp casts no shadows).
-func _want_low() -> bool:
-	return Quality.is_low() and not BoardView.v3d
-
-
 ## Gates: the piece follows the state (closed / open / broken), a flash while struck; a gate
 ## breaking re-bakes its shadow. Also follows a Graphics quality switch.
 func refresh() -> void:
 	if i_piece.is_empty():
 		return
-	if _want_low() != low:
-		low = not low
-		_make_nodes()
-		return
-	var changed := false
 	var gates: Array = lay.get("gates", [])
 	for g in mini(gates.size(), sim.n_gates):
 		var st: int = sim.g_state[g]
@@ -2568,8 +2426,7 @@ func refresh() -> void:
 		_gate_hit[g] = hit
 		i_piece[i] = _name_idx[_gate_name(st)]
 		i_flash[i] = 1.0 if hit != 0 else 0.0
-		changed = true
-		if BoardView.oblique and (ob_mm != null or _low_node != null) and g < _gate_rows.size() and not (_gate_rows[g] as Array).is_empty():
+		if ob_mm != null and g < _gate_rows.size() and not (_gate_rows[g] as Array).is_empty():
 			# The gate is rows (_ob_gate_rows): a new state builds them again, a hit only turns their flash.
 			if broke:
 				ob_regate = true
@@ -2584,8 +2441,6 @@ func refresh() -> void:
 			var mi := i - strip_at   # (gates stand over the wall: in the second multimesh)
 			_mm.set_instance_transform_2d(mi, Transform2D(Vector2(buf[0], buf[4]), Vector2(buf[1], buf[5]), Vector2(buf[3], buf[7])))
 			_mm.set_instance_custom_data(mi, Color(buf[8], buf[9], buf[10], buf[11]))
-		if broke and _shadow != null:
-			_shadow.rebake_instance(i)
 	if ob_regate:
 		ob_regate = false
 		_ob_sort()
@@ -2593,9 +2448,6 @@ func refresh() -> void:
 			_ob_fill()
 	if sim.rub_n != _rub_seen:
 		_rubble_changed()
-		changed = true
-	if changed and _low_node != null:
-		_low_node.queue_redraw()
 
 
 ## A struck gate's rows flash (custom.w = the row's flag + the flash); Low redraws them from the buffer.
@@ -2637,7 +2489,7 @@ func _rubble_changed() -> void:
 	_rubble_cells = CityDraw.rubble_cells(sim)
 	if _rubble_node != null:
 		_rubble_node.queue_redraw()
-	if BoardView.oblique and not _rings.is_empty() and (ob_mm != null or _low_node != null):
+	if not _rings.is_empty() and ob_mm != null:
 		# The oblique walls are cut at the breach (end caps), the rubble lying in the gap: the rows again.
 		_ob_sort()
 		if ob_mm != null:
@@ -2661,8 +2513,6 @@ func _rubble_changed() -> void:
 		var r := Rect2(Vector2(c % sim.ob_w, c / sim.ob_w) * 2.0, Vector2(2, 2))
 		box = r if not have else box.merge(r)
 		have = true
-	if have and _shadow != null:
-		_shadow.rebake_rect(box)
 
 
 ## Rubble (destruction): the breached stretches and fallen buildings, over the wall strip and the
@@ -2673,7 +2523,7 @@ class _RubbleDraw extends Node2D:
 	func _draw() -> void:
 		kit.CityDraw.draw_sea_passage(self, kit.sim, float(kit.k), Vector2.ZERO)  # (amphibious units: the sea gate's channel)
 		if not kit._rubble_cells.is_empty():
-			var up: float = float(kit.k) * kit.BoardView.OBLIQUE_SIN / kit.BoardView.OBLIQUE_COS if kit.BoardView.oblique else 0.0
+			var up: float = float(kit.k) * kit.BoardView.OBLIQUE_SIN / kit.BoardView.OBLIQUE_COS
 			kit.CityDraw.draw_rubble(self, kit.sim, kit._rubble_cells, float(kit.k), Vector2.ZERO, false, up)
 
 
@@ -2703,275 +2553,3 @@ class _PieceDraw extends Node2D:
 
 	func _draw() -> void:
 		CityDraw.draw_pieces(self, kit.lay, float(kit.k), Vector2.ZERO)
-
-
-## The Low path: no shader, no shadow layer; pre-lit 4 px/m atlas, culture tint by modulate.
-class _LowDraw extends Node2D:
-	var kit
-	var strip_mesh: ArrayMesh
-
-	func _draw() -> void:
-		if kit.BoardView.oblique:
-			_draw_ob()
-			return
-		var lowk: float = float(kit.Atlas.LOW_PPM) / float(kit.Atlas.PPM)
-		var n: int = kit.i_piece.size()
-		for i in n + 1:
-			if i == kit.strip_at and strip_mesh != null:
-				draw_set_transform_matrix(Transform2D.IDENTITY)
-				var st: Vector3 = kit.STONE_TINT[kit.culture]
-				draw_mesh(strip_mesh, kit.TEX_S_LOW, Transform2D.IDENTITY, Color(st.x, st.y, st.z))
-			if i == kit.strip_at:
-				draw_set_transform_matrix(Transform2D.IDENTITY)
-				kit.CityDraw.draw_sea_passage(self, kit.sim, float(kit.k), Vector2.ZERO)  # (the sea gate's channel)
-			if i == kit.strip_at and not kit._rubble_cells.is_empty():
-				draw_set_transform_matrix(Transform2D.IDENTITY)
-				kit.CityDraw.draw_rubble(self, kit.sim, kit._rubble_cells, float(kit.k), Vector2.ZERO, true)
-			if i == n:
-				break
-			if kit.fallen(i):
-				continue
-			var p: int = kit.i_piece[i]
-			var an: Array = kit.Atlas.ANCHOR[p]
-			var r: Array = kit.Atlas.RECT[p]
-			var e: Vector2 = kit.i_e[i]
-			var dn := Vector2(-e.y, e.x)
-			var sx: float = kit.i_sx[i]
-			var sy: float = kit.i_sy[i]
-			var w: float = float(an[2]) * sx * float(kit.k)
-			var h: float = float(an[3]) * sy * float(kit.k)
-			var o: Vector2 = (kit.i_pos[i] + e * (float(an[0]) * sx) + dn * (float(an[1]) * sy)) * float(kit.k)
-			draw_set_transform_matrix(Transform2D(e, dn, o))
-			var cu: int = kit.i_cul[i] & 7
-			var tint: Vector3 = kit.STONE_TINT[cu]
-			var c := Color(tint.x, tint.y, tint.z)
-			if kit.i_cul[i] >= 8:
-				c *= Color(0.8, 0.82, 0.86)   # (palm thatch)
-			if kit.roofy[p] != 0:
-				var rr: Vector3 = kit.PAL_R[cu] / kit.PAL_R[0]
-				c = Color(1, 1, 1).lerp(Color(rr.x, rr.y, rr.z), 0.7)
-			var col := c
-			if kit.i_flash[i] > 0.0:
-				c = col.lerp(Color(1.0, 0.62, 0.25), 0.45)
-			draw_texture_rect_region(kit.TEX_LOW, Rect2(-w * 0.5, -h * 0.5, w, h),
-				Rect2(float(r[0]) * lowk, float(r[1]) * lowk, float(r[2]) * lowk, float(r[3]) * lowk), c)
-
-	## The oblique view on Low: the pieces stood up and the wall rows as flat-shaded quads, in the sorted order,
-	## drawn straight on the board (this node has no material).
-	func _draw_ob() -> void:
-		var lowk: float = float(kit.Atlas.LOW_PPM) / float(kit.Atlas.PPM)
-		var stone: Vector3 = kit.STONE_TINT[kit.culture]
-		var sc := Color(0.62 * stone.x, 0.58 * stone.y, 0.52 * stone.z) if not kit._timber else Color(0.45, 0.33, 0.22)
-		if not kit._rubble_cells.is_empty():
-			# (Third pass of cover, 2026-11-06: the rubble heaped to its cover height under everything standing.)
-			draw_set_transform_matrix(Transform2D.IDENTITY)
-			kit.CityDraw.draw_rubble_ob(self, kit.sim, kit._rubble_cells, float(kit.k))
-		for it in kit._ob_order:
-			if int(it[0]) == 1:
-				if int(it[1]) < kit._ob_nwall:
-					draw_set_transform_matrix(Transform2D.IDENTITY)
-					_wall_row(int(it[1]) * 12, sc)
-				continue
-			var i := int(it[1])
-			if kit.fallen(i):
-				continue
-			var p: int = kit.i_piece[i]
-			var q: int = kit._ob_sprite(i)
-			if q >= 0:
-				# The oblique kit sheet's pre-lit pass (4 px/m: the rect halved), its anchor at the footprint's centre.
-				var r2: Array = kit.KitOb.px(q)
-				var sc2: float = kit.i_sx[i] * float(kit.k) / kit.KitOb.ppm
-				var cu2: int = kit.i_cul[i] & 7
-				var t2: Vector3 = kit.STONE_TINT[cu2]
-				draw_set_transform_matrix(Transform2D(0.0, Vector2(sc2, sc2), 0.0, kit.BoardView.to_board(kit.i_pos[i] * float(kit.k))))
-				draw_texture_rect_region(kit.KitOb.low, Rect2(-float(r2[4]), -float(r2[5]), float(r2[2]), float(r2[3])),
-					Rect2(float(r2[0]) * 0.5, float(r2[1]) * 0.5, float(r2[2]) * 0.5, float(r2[3]) * 0.5), Color(t2.x, t2.y, t2.z))
-				continue
-			var an: Array = kit.Atlas.ANCHOR[p]
-			var r: Array = kit.Atlas.RECT[p]
-			var e: Vector2 = kit.i_e[i]
-			var dn := Vector2(-e.y, e.x)
-			var w: float = float(an[2]) * kit.i_sx[i] * float(kit.k)
-			var h: float = float(an[3]) * kit.i_sy[i] * float(kit.k)
-			var og: Vector2 = kit._ob_ground(i)
-			var hb := 0.5 * (absf(e.y) * w + absf(dn.y) * h)
-			draw_set_transform_matrix(Transform2D(e, dn, kit.BoardView.to_board(og) - Vector2(0, hb)))
-			var cu: int = kit.i_cul[i] & 7
-			var tint: Vector3 = kit.STONE_TINT[cu]
-			var c := Color(tint.x, tint.y, tint.z)
-			if kit.i_cul[i] >= 8:
-				c *= Color(0.8, 0.82, 0.86)   # (palm thatch)
-			if kit.roofy[p] != 0:
-				var rr: Vector3 = kit.PAL_R[cu] / kit.PAL_R[0]
-				c = Color(1, 1, 1).lerp(Color(rr.x, rr.y, rr.z), 0.7)
-			draw_texture_rect_region(kit.TEX_LOW, Rect2(-w * 0.5, -h * 0.5, w, h),
-				Rect2(float(r[0]) * lowk, float(r[1]) * lowk, float(r[2]) * lowk, float(r[3]) * lowk), c)
-		draw_set_transform_matrix(Transform2D.IDENTITY)
-
-	## A wall row flat-shaded (the same geometry as the High path's: game/battlekit.gdshader), the merlons a solid band.
-	func _wall_row(o: int, sc: Color) -> void:
-		var wb: PackedFloat32Array = kit._ob_wall
-		var c := int(wb[o + 8]) - int(kit.WALL_ROW)
-		var z := float(c / 8) * 0.1
-		var kind := c % 8
-		var gw: float = wb[o + 11]
-		var gate := gw > 2.5   # (a gate piece's or a square tower's row: GATE_ROW / DOOR_ROW + the struck flash)
-		if kit._timber and not gate:
-			_timber_row(o, z, kind)
-			return
-		if gw > 1.5 and not gate:
-			_stair_row(o, z, kind, sc)
-			return
-		var pa := Vector2(wb[o], wb[o + 4])
-		var pb := Vector2(wb[o + 1], wb[o + 5])
-		var bv = kit.BoardView
-		var col := sc
-		var poly: PackedVector2Array
-		if kind <= kit.WK_CAP:
-			var z1: float = wb[o + 7]
-			poly = PackedVector2Array([bv.to_board(pa, z1), bv.to_board(pb, z1), bv.to_board(pb, z), bv.to_board(pa, z)])
-			var dd := (pb - pa).normalized()
-			# (the face's normal (dd.y, -dd.x) against the key light from the north-west)
-			col = sc * (0.78 + 0.32 * (0.5 + 0.5 * (dd.y * -0.74 - dd.x * -0.67)))
-			if kind == kit.WK_IN or kind == kit.WK_STEP:
-				col = col.darkened(0.12)
-		else:
-			var pa2 := Vector2(wb[o + 3], wb[o + 7])
-			var pb2 := pb + Vector2(wb[o + 9], wb[o + 10])
-			poly = PackedVector2Array([bv.to_board(pa, z), bv.to_board(pb, z), bv.to_board(pb2, z), bv.to_board(pa2, z)])
-			col = sc * (0.72 if kind == kit.WK_WALK else (0.62 if kind == kit.WK_RAMP else 1.05))
-		col.a = 1.0
-		if gate:
-			if gw > 4.5:   # (a door's planks, or the passage floor)
-				var dc := Color(0.45, 0.33, 0.22) if kit._timber else Color(0.40, 0.27, 0.15)
-				col = (sc * 0.6 if kind == kit.WK_RAMP else dc * (0.85 if kind == kit.WK_WALK else col.v / maxf(sc.v, 0.01)))
-				col.a = 1.0
-			col = col.lerp(Color(1.0, 0.62, 0.25), (gw - (5.0 if gw > 4.5 else 3.0)) * 0.45)
-			col.a = 1.0
-		# (An edge-on face or a bevel's corner has no area: the triangulation would fail.)
-		var q := PackedVector2Array()
-		for v in poly:
-			if q.is_empty() or q[q.size() - 1].distance_squared_to(v) > 0.0001:
-				q.append(v)
-		if q.size() > 2 and q[0].distance_squared_to(q[q.size() - 1]) <= 0.0001:
-			q.remove_at(q.size() - 1)
-		if q.size() < 3:
-			return
-		var area := 0.0
-		for v in q.size():
-			var v2 := (v + 1) % q.size()
-			area += q[v].x * q[v2].y - q[v2].x * q[v].y
-		if absf(area) < 0.5:
-			return
-		draw_colored_polygon(q, col)
-
-	## A stone stair's row on Low (the High path's battlekit.gdshader ob_stair_col, flat-shaded): the treads a quad from
-	## the ground at A up to z at B with a line at each step, a side a polygon with the steps' profile on top.
-	func _stair_row(o: int, z: float, kind: int, sc: Color) -> void:
-		var wb: PackedFloat32Array = kit._ob_wall
-		var bv = kit.BoardView
-		var pa := Vector2(wb[o], wb[o + 4])
-		var pb := Vector2(wb[o + 1], wb[o + 5])
-		if kind == kit.WK_WALK:
-			var pa2 := Vector2(wb[o + 3], wb[o + 7])
-			var pb2 := pb + Vector2(wb[o + 9], wb[o + 10])
-			var n := maxi(roundi(z / kit.CityDraw.TREAD_RISE), 1)
-			_quad(PackedVector2Array([bv.to_board(pa, 0.0), bv.to_board(pb, z), bv.to_board(pb2, z), bv.to_board(pa2, 0.0)]),
-				sc * 0.98)
-			var lc := sc * 0.66
-			lc.a = 1.0
-			for i in range(1, n):
-				var f := float(i) / float(n)
-				draw_line(bv.to_board(pa.lerp(pb, f), z * f), bv.to_board(pa2.lerp(pb2, f), z * f), lc, 1.0)
-			return
-		var z1: float = wb[o + 7]
-		var n2 := maxi(roundi(z1 / kit.CityDraw.TREAD_RISE), 1)
-		var rise := z1 / float(n2)
-		var up_b: bool = wb[o + 9] > 0.0
-		var g0: Vector2 = pa if up_b else pb   # (the foot's end)
-		var g1: Vector2 = pb if up_b else pa
-		var poly := PackedVector2Array([bv.to_board(g0, 0.0)])
-		for i in n2:
-			poly.append(bv.to_board(g0.lerp(g1, float(i) / float(n2)), rise * float(i + 1)))
-			poly.append(bv.to_board(g0.lerp(g1, float(i + 1) / float(n2)), rise * float(i + 1)))
-		poly.append(bv.to_board(g1, 0.0))
-		var dd := (pb - pa).normalized()
-		_quad(poly, sc * 0.94 * (0.78 + 0.32 * (0.5 + 0.5 * (dd.y * -0.74 - dd.x * -0.67))))
-
-	## A stockade row on Low (the High path's battlekit.gdshader ob_timber_col, flat-shaded): the logs as one
-	## polygon with a saw-tooth top, posts, rails and fences as thin quads, the platform and stairs as quads.
-	func _timber_row(o: int, z: float, kind: int) -> void:
-		var wb: PackedFloat32Array = kit._ob_wall
-		var bv = kit.BoardView
-		var kk := float(kit.k)
-		var pa := Vector2(wb[o], wb[o + 4])
-		var pb := Vector2(wb[o + 1], wb[o + 5])
-		var wood := Color(0.45, 0.33, 0.22)
-		var wood_d := Color(0.31, 0.23, 0.16)
-		var plank := Color(0.56, 0.44, 0.30)
-		if kind == kit.WK_WALK or kind == kit.WK_MTOP:
-			var pa2 := Vector2(wb[o + 3], wb[o + 7])
-			var pb2 := pb + Vector2(wb[o + 9], wb[o + 10])
-			var za := 0.0 if kind == kit.WK_MTOP else z
-			_quad(PackedVector2Array([bv.to_board(pa, za), bv.to_board(pb, z), bv.to_board(pb2, z), bv.to_board(pa2, za)]),
-				plank * (0.85 if kind == kit.WK_WALK else 0.95))
-			return
-		var l := pa.distance_to(pb)
-		if l < 0.5:
-			return
-		var dd := (pb - pa) / l
-		var z1: float = wb[o + 7]
-		var col := wood * (0.78 + 0.32 * (0.5 + 0.5 * (dd.y * -0.74 - dd.x * -0.67)))
-		col.a = 1.0
-		if kind == kit.WK_OUT or kind == kit.WK_MERLON:
-			var poly := PackedVector2Array([bv.to_board(pa, 0.0)])
-			var n := maxi(int(l / kk / 0.46), 1)
-			for i in n + 1:
-				var f := float(i) / float(n)
-				poly.append(bv.to_board(pa.lerp(pb, f), z1 - (0.0 if i % 2 == 1 else 0.7)))
-			poly.append(bv.to_board(pb, 0.0))
-			_quad(poly, col)
-			return
-		if kind == kit.WK_CAP:
-			_quad(PackedVector2Array([bv.to_board(pa, z1), bv.to_board(pb, z1), bv.to_board(pb, z), bv.to_board(pa, z)]), wood_d)
-			return
-		# Posts (and the joist, the rails) along the face at the High path's places.
-		var step := 2.0 if kind == kit.WK_RAMP else float(kit.POST_STEP)
-		var pw := (0.16 if kind == kit.WK_RAMP else (0.3 if kind == kit.WK_STEP else 0.18)) * kk
-		var s0 := pa.dot(dd) / kk
-		var s1 := pb.dot(dd) / kk
-		var m := ceilf(s0 / step) * step
-		while m < s1:
-			var pc := pa + dd * (m - s0) * kk
-			_quad(PackedVector2Array([bv.to_board(pc - dd * pw * 0.5, z1), bv.to_board(pc + dd * pw * 0.5, z1),
-				bv.to_board(pc + dd * pw * 0.5, z), bv.to_board(pc - dd * pw * 0.5, z)]), wood_d)
-			m += step
-		var bands: Array = []
-		if kind == kit.WK_STEP:
-			bands = [[z1 - 0.3, z1]]
-		elif kind == kit.WK_IN:
-			bands = [[z1 - 0.13, z1], [z1 - 0.6, z1 - 0.5]]
-		else:
-			bands = [[0.4, 0.5], [z1 - 0.35, z1 - 0.25]]
-		for bd in bands:
-			_quad(PackedVector2Array([bv.to_board(pa, float(bd[1])), bv.to_board(pb, float(bd[1])), bv.to_board(pb, float(bd[0])),
-				bv.to_board(pa, float(bd[0]))]), col)
-
-	## A polygon with its degenerate points dropped (no "Invalid polygon").
-	func _quad(poly: PackedVector2Array, col: Color) -> void:
-		var q := PackedVector2Array()
-		for v in poly:
-			if q.is_empty() or q[q.size() - 1].distance_squared_to(v) > 0.0001:
-				q.append(v)
-		if q.size() > 2 and q[0].distance_squared_to(q[q.size() - 1]) <= 0.0001:
-			q.remove_at(q.size() - 1)
-		if q.size() < 3:
-			return
-		var area := 0.0
-		for v in q.size():
-			var v2 := (v + 1) % q.size()
-			area += q[v].x * q[v2].y - q[v2].x * q[v].y
-		if absf(area) < 0.5:
-			return
-		col.a = 1.0
-		draw_colored_polygon(q, col)

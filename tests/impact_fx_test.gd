@@ -1,6 +1,7 @@
 extends SceneTree
 ## The impact effects' shapes (docs/design/art_pipeline.md "Impact effects (as built, 2026-11-26)"; windowed or headless):
-##   godot --headless --path . -s tests/impact_fx_test.gd
+##   godot --headless --path . -s tests/impact_fx_test.gd -- --quality=high   (the shapes checked are High's: on Graphics Low, which may
+##       be a machine's saved setting, the layer draws puffs and rings only; tools/run_tests.sh passes the flag)
 ##   godot --path . --resolution 1280x720 -s tests/impact_fx_test.gd -- --bench=12 [--sc=guns4]
 ## Without --bench it plants records and calls the layer's functions and checks that each shape appears for the right surface, ends,
 ## and that no pool grows. With --bench it runs 4 field guns against pike blocks unpaused and prints one line "IMPACT_COST {...}"
@@ -45,7 +46,6 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bench="):
 			bench = float(a.get_slice("=", 1))
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

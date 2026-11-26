@@ -157,9 +157,7 @@ static func draw_static(ci: CanvasItem, lay: Dictionary, k: float, o: Vector2, f
 ## What stands above the kit pieces on the battle map: the stairs at the ends of the walkways and
 ## the banners.
 static func draw_over(ci: CanvasItem, lay: Dictionary, k: float, o: Vector2) -> void:
-	# (The oblique view's walls draw their own stairs, plank or stone: game/battlekit.gd _ob_stairs.)
-	if int(lay["walls"]) > 0 and not BattleKit.BoardView.oblique:
-		_draw_stairs(ci, lay, k, o)
+	# (The walls draw their own stairs, plank or stone: game/battlekit.gd _ob_stairs.)
 	if int(lay.get("wring", 0)) != 0:
 		_draw_cross(ci, lay, k, o)
 	_draw_banners(ci, lay, k, o, banner_color(lay))

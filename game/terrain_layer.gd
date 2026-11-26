@@ -70,11 +70,10 @@ func setup(p_sim, p_px_per_m: float) -> void:
 	material_ref.shader = SHADER
 	rect.material = material_ref
 	BoardView.apply(material_ref)
-	if BoardView.oblique:
-		# The oblique view: the rectangle covers the field's board area; the shader finds the ground under each pixel.
-		var bf := BoardView.board_field()
-		rect.position = bf.position
-		rect.size = bf.size
+	# The oblique view: the rectangle covers the field's board area; the shader finds the ground under each pixel.
+	var bf := BoardView.board_field()
+	rect.position = bf.position
+	rect.size = bf.size
 	add_child(rect)
 	z_index = -2  # the ground, then the cover (tree layer, -1), then everything else
 	var t0 := Time.get_ticks_usec()
@@ -126,8 +125,8 @@ func apply_quality() -> void:
 	material_ref.set_shader_parameter("low", quality_low)
 	# The terrain board (tabletop pass 2): flock on High and Low, tufts and the resin gloss on High only.
 	# (The oblique view: the shader's tufts lie flat on the board, so they are off there and game/tuft_layer.gd stands them up.)
-	material_ref.set_shader_parameter("tufts_on", board_on and not quality_low and not BoardView.oblique)
-	var up_tufts := BoardView.oblique and board_on and not quality_low
+	material_ref.set_shader_parameter("tufts_on", board_on and not quality_low and false)
+	var up_tufts := board_on and not quality_low
 	if up_tufts and _tufts == null:
 		_tufts = TuftLayer.new()
 		_tufts.setup(sim, px_per_m)

@@ -2,7 +2,7 @@ extends SceneTree
 ## The ground pass (game/ground2.gd, terrain_body.gdshaderinc, terrain3d.gdshader, city_streets.gd; docs/design/art_pipeline.md "The ground
 ## pass"): windowed.  godot --path . --script res://tests/ground2_test.gd   (RESULT: PASS / FAIL)
 ##  - on: the board's tile array holds 8 layers of 512 px, `ground2` and `g2_streets` are set, a town with a plaza sets `plaza_m`;
-##    off: the old 5 x 256 array and none of those; the flat views (top, oblique) never switch it on
+##    off: the old 5 x 256 array and none of those;
 ##  - the street texture holds soft values with the switch on (more than 16 distinct levels in R, G and A) and the old texture with it off
 ##  - a field map without a town sets neither the street uniforms nor the plaza
 ##  - `crown_discs` exists on the ground shader, defaults to 1.0, and can be set to 0.0
@@ -49,11 +49,10 @@ func _f(n: int) -> void:
 		await process_frame
 
 
-func _open(sc: String, view: String, g2: int, field := false) -> void:
+func _open(sc: String, _view: String, g2: int, field := false) -> void:
 	if battle != null:
 		battle.queue_free()
 		await _f(2)
-	BoardView.force = view
 	Ground2.force = g2
 	battle = Battle.new()
 	battle.scenario_id = sc
@@ -190,15 +189,6 @@ func _run() -> void:
 	_check(pz == null or (pz is Vector3 and pz.z == 0.0), "field: no plaza")
 	_check(battle.terrain.field_cells == 0 and m.get_shader_parameter("g2_fa") == true, "field: a map without fields sets no field cells (g2_fa on)")
 
-	# the flat views never switch it on (Ground2.enabled() follows the view)
-	Ground2.force = -1
-	BoardView.v3d = false
-	_check(not Ground2.enabled(), "the flat views: Ground2.enabled() is false")
-	for view in ["top", "oblique"]:
-		await _open("west_town", view, -1)
-		m = battle.terrain.material_ref
-		ta = m.get_shader_parameter("tile_array")
-		_check(ta is Texture2DArray and ta.get_layers() == 5 and m.get_shader_parameter("ground2") != true, "%s view: the old array, ground2 unset" % view)
 	Ground2.force = -1
 	print("RESULT: PASS" if ok else "RESULT: FAIL")
 	quit(0 if ok else 1)

@@ -3,10 +3,9 @@ extends SceneTree
 ## brace of cavalry, a bow line and a field gun fire at a standing target; after every tick the sim's shots (missiles started this
 ## tick by a gun man, from the sim's arrays) are compared with the flashes the view shows, and with the men the old unit-wide
 ## flag would have lit (alive men of a gun unit that fired in the last FLASH_TICKS ticks). Prints a table; exit 1 on a failure.
-##   godot --path . [--headless] -s tests/muzzle_flash_probe.gd -- [--cpu] [--oblique] [--shots=DIR] [--ticks=700]
+##   godot --path . [--headless] -s tests/muzzle_flash_probe.gd -- [--cpu] [--shots=DIR] [--ticks=700]
 const Battle := preload("res://game/battle.gd")
 const Scenarios := preload("res://sim/scenarios.gd")
-const BoardView := preload("res://game/board_view.gd")
 const UT := preload("res://sim/unit_types.gd")
 const SoldierLayer := preload("res://game/soldier_layer.gd")
 var cpu := false
@@ -18,7 +17,6 @@ var fails := 0
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	cpu = "--cpu" in args
-	BoardView.force = "oblique" if "--oblique" in args else ("top" if "--top" in args else "3d")   # (3D by default; the flat views are a developer aid)
 	for a in args:
 		if a.begins_with("--shots="): shots = a.get_slice("=", 1)
 		if a.begins_with("--ticks="): ticks = int(a.get_slice("=", 1))
@@ -96,7 +94,7 @@ func _case(name: String, units: Array, orders: Array) -> void:
 	for i in 10:
 		ov._process(0.1)
 	var left: int = ov.flashes_live
-	print("%-10s %s %s fire ticks %3d | shots in the sim on the biggest tick %3d | flashes shown %3d | before (unit flag) %4d | ticks with shown != shots %d | a second later %d | F_FIRED units %d" % [name, "cpu" if cpu else "gpu", BoardView.force, fire_ticks, max_fire, max_flash, max_before, bad, left, stale])
+	print("%-10s %s %s fire ticks %3d | shots in the sim on the biggest tick %3d | flashes shown %3d | before (unit flag) %4d | ticks with shown != shots %d | a second later %d | F_FIRED units %d" % [name, "cpu" if cpu else "gpu", "3d", fire_ticks, max_fire, max_flash, max_before, bad, left, stale])
 	if bad > 0 or left != 0 or stale > 0:
 		fails += 1
 	if name == "bows":
@@ -129,7 +127,7 @@ func _shoot(b, name: String, tag: String) -> void:
 	for i in 3:
 		b.overlay.queue_redraw()
 		await RenderingServer.frame_post_draw
-	root.get_viewport().get_texture().get_image().save_png("%s/%s_%s_%s_%s.png" % [shots, name, tag, "cpu" if cpu else "gpu", BoardView.force])
+	root.get_viewport().get_texture().get_image().save_png("%s/%s_%s_%s_%s.png" % [shots, name, tag, "cpu" if cpu else "gpu", "3d"])
 	b.overlay._mf_age.fill(2000.0)   # (spent: the next tick's aging drops them)
 
 

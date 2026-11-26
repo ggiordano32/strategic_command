@@ -39,7 +39,6 @@ func _initialize() -> void:
 		elif a.begins_with("--size="):
 			var v: String = a.get_slice("=", 1)
 			size = Vector2i(int(v.get_slice("x", 0)), int(v.get_slice("x", 1)))
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

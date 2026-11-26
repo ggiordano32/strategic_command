@@ -27,7 +27,6 @@ func _check(c: bool, what: String) -> void:
 func _initialize() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	UiScale.load_settings()
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

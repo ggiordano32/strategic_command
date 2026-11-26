@@ -41,7 +41,6 @@ func _initialize() -> void:
 		quit(0)
 		return
 	load("res://game/figures3d.gd").force_off = true   # (checks the painted cards: the figures are the default since 2026-11-22)
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

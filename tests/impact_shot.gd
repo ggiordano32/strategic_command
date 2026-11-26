@@ -45,7 +45,6 @@ func _initialize() -> void:
 		elif a.begins_with("--tilt="): tilt = float(v)
 		elif a.begins_with("--yaw="): yaw = float(v)
 		elif a.begins_with("--inject="): inject = v
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

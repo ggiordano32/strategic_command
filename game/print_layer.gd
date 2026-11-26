@@ -147,7 +147,7 @@ func _apply_win(m: ShaderMaterial) -> void:
 ## Called every frame by the TrackLayer: a slice of the men per sim tick, the batch landing once a sim second, the window
 ## following the camera.
 func process(battle) -> void:
-	if BoardView.v3d and BoardView.vtf_off:
+	if BoardView.vtf_off:
 		# The compatible 3D path (this device cannot read a texture in a vertex stage, which the stamp does): no prints, no cost.
 		if not off:
 			off = true

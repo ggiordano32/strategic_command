@@ -655,12 +655,9 @@ func _options_page() -> void:
 	for old in ["top", "oblique", "3d"]:
 		cfv.set_value("video", "battle_view", old)
 		cfv.save("user://settings.cfg")
-		_check(BV.pref() == "3d", "an old saved battle_view '%s' reads as 3d" % old)
+		_check(not BV._flat_asked(), "an old saved battle_view '%s' is ignored (the view is always 3D)" % old)
 	cfv.set_value("video", "battle_view", bv0)
 	cfv.save("user://settings.cfg")
-	BV.force = "top"
-	_check(BV.pref() == "top", "the developer aid (BoardView.force) still picks a flat view")
-	BV.force = ""
 	# Confirm orders shares the UI size row (one capsule beside the other, so the page keeps its height); the stored value is
 	# [ui] confirm_orders, "auto" with nothing stored; the Controls page lists the placement tool.
 	var cs_row = rows.seg.get("confirm_orders")

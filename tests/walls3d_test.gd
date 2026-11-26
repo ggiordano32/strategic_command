@@ -34,7 +34,6 @@ func _check(c: bool, what: String) -> void:
 func _initialize() -> void:
 	UiScale.load_settings()
 	ConfirmOrders.force = "off"
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

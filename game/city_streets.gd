@@ -122,7 +122,7 @@ func build(lay: Dictionary, k: float, style: int, sim = null) -> void:
 			var sy := int((org.y + (cy + 0.5) * CELL) * 0.5)
 			if sx >= 0 and sy >= 0 and sx < sim.ob_w and sy < sim.ob_h:
 				var k0: int = sim.obs[sy * sim.ob_w + sx]
-				if k0 == MapGen.C_BUILDING and (BoardView.oblique or wring):
+				if k0 == MapGen.C_BUILDING:
 					pass   # (the oblique view: the house stands up; its ground is the lane's, no dark footing; the native
 					# lesson's village neither: its turned houses' 2 m cells showed as stepped dark squares round the roofs)
 				elif k0 == MapGen.C_BUILDING:

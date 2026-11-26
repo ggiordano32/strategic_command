@@ -1,6 +1,6 @@
 extends SceneTree
 ## Stills of the pick-up badges (windowed, view only): a siege with a foot unit selected at a phone's landscape size.
-##   godot --path . --resolution 1182x545 -s tests/equip_pick_shot.gd -- --view=top|3d --phase=deploy|battle --out=FILE.png [--zoom=2.2]
+##   godot --path . --resolution 1182x545 -s tests/equip_pick_shot.gd -- --phase=deploy|battle --out=FILE.png [--zoom=2.2]
 const Battle := preload("res://game/battle.gd")
 const BattleSim := preload("res://sim/battle_sim.gd")
 const Scenarios := preload("res://sim/scenarios.gd")
@@ -10,7 +10,7 @@ const MapGen := preload("res://sim/mapgen.gd")
 const UiScale := preload("res://game/ui_scale.gd")
 const ConfirmOrders := preload("res://game/confirm_orders.gd")
 
-var view := "top"
+var view := "3d"
 var phase := "deploy"
 var out := "user://equip_pick.png"
 var zoom := 0.0
@@ -26,7 +26,6 @@ func _initialize() -> void:
 		elif a.begins_with("--phase="): phase = v
 		elif a.begins_with("--out="): out = v
 		elif a.begins_with("--zoom="): zoom = float(v)
-	BoardView.force = view
 	_run.call_deferred()
 
 

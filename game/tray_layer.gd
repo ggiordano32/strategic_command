@@ -78,7 +78,7 @@ func setup(p_sim, p_px_per_m: float) -> void:
 ## The oblique view: how far (board px) a unit standing on a wall walk is lifted by it (0 on the ground and in the top view):
 ## its tray, standard, tokens and marker go up with the men.
 static func wall_lift(p_sim, u: int) -> float:
-	if not BoardView.oblique or p_sim.u_wall[u] <= 0:
+	if p_sim.u_wall[u] <= 0:
 		return 0.0
 	return float(p_sim.wall_h) / 1024.0 * BoardView.px_per_m * BoardView.OBLIQUE_SIN
 

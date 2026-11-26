@@ -135,7 +135,7 @@ func _read_cells() -> bool:
 
 ## Ground height (the 3D y) at a map point in metres.
 func _gh(x: float, z: float) -> float:
-	return BoardView.ground_m(Vector2(x, z) * view.ppm) if BoardView.oblique else 0.0
+	return BoardView.ground_m(Vector2(x, z) * view.ppm)
 
 
 ## The plank tops' height at z along the deck.

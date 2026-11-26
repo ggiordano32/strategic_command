@@ -249,13 +249,11 @@ func _build() -> void:
 		return
 	var fw: float = sim.field_w / 1024.0 * px_per_m
 	var fh: float = sim.field_h / 1024.0 * px_per_m
-	if BoardView.oblique:
-		# The oblique view: the trees stand up, drawn farther first (the woods, then the orchards and willows).
-		data = _sorted_by_y(data, 0, _n_inner)
-		data = _sorted_by_y(data, _n_inner, data.size() / 16)
-	if BoardView.v3d:
-		data3d = data
-		cover3d = cover
+	# The oblique view: the trees stand up, drawn farther first (the woods, then the orchards and willows).
+	data = _sorted_by_y(data, 0, _n_inner)
+	data = _sorted_by_y(data, _n_inner, data.size() / 16)
+	data3d = data
+	cover3d = cover
 	var shades: Array = pal["trees"]
 	var base: Color = pal["base"]
 	_occ_bytes.resize(vw * vh)
@@ -274,9 +272,8 @@ func _build() -> void:
 		mm.instance_count = buf.size() / 16
 		mm.buffer = buf
 		mm.custom_aabb = AABB(Vector3(-20, -20, -1), Vector3(fw + 40, fh + 40, 2))
-		if BoardView.oblique:
-			var up := BoardView.lift_max + px_per_m * 30.0
-			mm.custom_aabb = AABB(Vector3(-20, -20 - up, -1), Vector3(fw + 40, fh + 40 + up, 2))
+		var up := BoardView.lift_max + px_per_m * 30.0
+		mm.custom_aabb = AABB(Vector3(-20, -20 - up, -1), Vector3(fw + 40, fh + 40 + up, 2))
 		var mat := ShaderMaterial.new()
 		mat.shader = SHADER
 		if layer == 0 and use_kit:
@@ -685,7 +682,7 @@ func _kit_material(mat: ShaderMaterial) -> void:
 		anch[p] = Vector4(an[0], an[1], an[2], an[3])
 	var palm_lo := float(idx["tree_palm_a"])
 	var palm_hi := float(idx["tree_palm_b"])
-	_ob_sheet = BoardView.oblique and KitOb.ok()
+	_ob_sheet = KitOb.ok()
 	if _ob_sheet:
 		# The oblique view with the kit sheet (assets/battlekit_ob): the trees' 40 degree sprites (yaw 0), in a compact
 		# table (the palms first, so the palm test stays a range): rects the sheet's uv, anch its size and anchor px.

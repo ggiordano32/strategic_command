@@ -26,7 +26,6 @@ func _initialize() -> void:
 		elif a == "--low-angle": low_angle = true
 		elif a.begins_with("--seed="): seed_v = int(v)
 		elif a.begins_with("--size="): size = Vector2i(int(v.get_slice("x", 0)), int(v.get_slice("x", 1)))
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

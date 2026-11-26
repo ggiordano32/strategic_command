@@ -2501,16 +2501,12 @@ func _step_bc_box_drag() -> void:
 		_mouse_move(a.lerp(b, k / 5.0), (b - a) / 5.0)
 
 
-## The box as it is drawn mid-drag: in the 3D view the screen's rectangle from the press to the pointer (2026-11-06), in the
-## other views the world rectangle between the two ground points.
+## The box as it is drawn mid-drag: the screen's rectangle from the press to the pointer (2026-11-06).
 func _step_bc_check_box_drawn() -> void:
 	var ov = battle.overlay
-	if BoardView.v3d:
-		_check(ov.box_on and ov.box_sa.distance_to(_root_from_window(_three[0])) < 1.0 \
-			and ov.box_sb.distance_to(_root_from_window(_three[1])) < 1.0,
-			"3D view: the drag box is drawn from the screen points pressed and dragged to (%s - %s)" % [str(ov.box_sa), str(ov.box_sb)])
-	else:
-		_check(ov.box_on, "the drag box is drawn while dragging")
+	_check(ov.box_on and ov.box_sa.distance_to(_root_from_window(_three[0])) < 1.0 \
+		and ov.box_sb.distance_to(_root_from_window(_three[1])) < 1.0,
+		"3D view: the drag box is drawn from the screen points pressed and dragged to (%s - %s)" % [str(ov.box_sa), str(ov.box_sb)])
 
 
 func _step_bc_box_up() -> void:
@@ -2941,7 +2937,7 @@ func _step_gd_tap_door_marker() -> void:
 	# The unit's centre under its marker (the marker floats marker_dy above it on the board, and a wall walk's height more:
 	# the oblique view).
 	var mkb := BoardView.to_board(_gd_point(_gd_gate, rx + 512, 0)) + Vector2(0, Overlay.marker_dy(mr) + TrayLayer.wall_lift(sim, _gd_wall))
-	var cw := BoardView.to_world(mkb, 6) / Battle.PX_PER_M * 1024.0
+	var cw := BoardView.to_world(mkb) / Battle.PX_PER_M * 1024.0
 	var cx := int(round(cw.x))
 	var cy := int(round(cw.y))
 	# Test set-up only (paused, view picking): the unit stands on the wall

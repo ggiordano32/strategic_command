@@ -21,7 +21,6 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--zoom="):
 			zoom = float(a.get_slice("=", 1))
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

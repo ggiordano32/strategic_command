@@ -48,12 +48,12 @@ var soldiers
 ## Battle._card_states: the card strip's state list of a unit, [glyph, word] each (the tokens show the same).
 var token_states := Callable()
 var standards_us := 0
-var honours_drawn := 0  # (veterancy) standards drawn with their honours last frame (tests)
+var honours_drawn := 0  # veterancy standards drawn with their honours last frame tests
 var _std_col: Array[Color] = []
 var _std_emb: Array[String] = []
 var _std_tex: Array = []
 var _tok_at := PackedInt32Array()
-var _tok_cache: Array = []   # microseconds the last standards-and-tokens pass cost (benchmarks)
+var _tok_cache: Array = []   # microseconds the last standards-and-tokens pass cost benchmarks
 var px_per_m: float = 10.0
 var selected_units: Array[int] = []   # first = primary
 var group_tags := {}                  # unit -> its control-group numbers ("2", "1 3", "1 2+"; view only): a tab on its marker
@@ -65,11 +65,11 @@ var orders  # OrderPreview: predicted order state including not-yet-applied orde
 # each refreshed once a sim second (they read the sim, change nothing).
 var _chip := {}        # unit -> [sim second, cover rating 0-2, threat bearing (sim angle), troop kind]
 var _hit := {}         # source unit * 4096 + enemy -> [sim second, 1 hittable / 0 blocked]
-var _range_cache := {}   # (unit, sector) -> [signature, ring points] (_draw_range); cleared when it passes RANGE_CACHE_MAX
+var _range_cache := {}   # (unit, sector) -> [signature, ring points] _draw_range; cleared when it passes RANGE_CACHE_MAX
 const RANGE_CACHE_MAX := 96
 var _ring := {}        # unit -> [sim second, cx, cy, PackedInt32Array radii per ring step (house cut)]
 var _fsv := {}         # unit * 4096 + target -> [sim second, Vector3i]: the order preview's fire spot when the sim keeps none
-var _dpr := 1.0        # window px per CSS px (UiScale), read once a second
+var _dpr := 1.0        # window px per CSS px UiScale, read once a second
 var _dpr_ms := -100000
 
 # Drag preview (world pixels), active when preview_on.
@@ -86,7 +86,7 @@ var hover_w := Vector2(-1, -1)
 ## Moves now add a waypoint (the Waypoints toggle, Shift with a mouse): the
 ## previews start from the end of each unit's chain.
 var append_on := false
-const COL_CHAIN := Color(0.6, 1.0, 0.6)          # a selected unit's waypoint chain (faint)
+const COL_CHAIN := Color(0.6, 1.0, 0.6)          # a selected unit's waypoint chain faint
 var _icon := PackedInt32Array()  # unit -> symbol id
 ## Matchup mark: the enemy unit under the pointer / finger while a unit is
 ## selected (-1 none) and the selected unit's matchup against it (1 / 0 / -1).
@@ -120,7 +120,7 @@ const COL_COVER := Color(0.55, 0.9, 0.45)  # own cover troops in cover (a leaf; 
 const REVEAL_FX := 15     # ticks a "seen after hiding" ring spreads from a marker
 const COL_BLOCK_CELL := Color(1.0, 0.35, 0.3, 0.7)
 const COL_OCC := Color(1.0, 0.82, 0.30)           # an occupiable building, its fans
-const COL_ROUTE := Color(1.0, 0.97, 0.78, 0.95)    # the street route a move will take (dotted)
+const COL_ROUTE := Color(1.0, 0.97, 0.78, 0.95)    # the street route a move will take dotted
 const COL_NOWAY := Color(1.0, 0.3, 0.25, 0.95)     # ... none found
 const FLASH_MS := 2500
 const STRETCH_FLASH_MS := 900
@@ -158,7 +158,7 @@ const FX_FIRE := 1     # a fire missile: sparks, then smoke
 const FX_BLAST := 2    # an explosive stone: flash, ring, lingering smoke
 const FX_DUST := 3     # an ordinary stone: a puff
 const FX_CHIP := 4     # a ball stopped by a wall, house or rock (phase C0): a pale flash, chips and a lingering dust cloud
-const FX_RUIN := 5     # a wall stretch breached or a building fallen (destruction): a dust haze over it fading for 10 s
+const FX_RUIN := 5     # a wall stretch breached or a building fallen destruction: a dust haze over it fading for 10 s
 const FX_LIFE := [0.0, 2.0, 3.0, 0.8, 1.6, 10.0]
 const COL_SMOKE := Color(0.22, 0.2, 0.19)
 const COL_SMOKE_C := Color(0.46, 0.43, 0.41)   # the cotton smoke's tint (the tuft's own shading darkens it: lit top, shaded underside)
@@ -192,8 +192,8 @@ var _mf_dir := PackedVector2Array()
 var _mf_age := PackedFloat32Array()
 var _mf_life := PackedFloat32Array()
 var _mf_sz := PackedFloat32Array()
-var flashes_made := 0                  # (tests)
-var flashes_live: int:                 # flashes still showing (tests)
+var flashes_made := 0                  # tests
+var flashes_live: int:                 # flashes still showing tests
 	get: return _mf_age.size()
 var _bk_seen := -1                     # blocked shots seen so far (sim.bk_n; -1: not looked yet)
 var _ev_seen := -1                     # destruction events seen so far (sim.ev_n; -1: not looked yet)
@@ -524,7 +524,7 @@ func _flash_add(p: int, ty: int) -> void:
 
 func _draw_flashes(ci: CanvasItem) -> void:
 	var vr := _view_rect().grow(px_per_m * 10.0)
-	var up := BoardView.oblique
+	var up := true
 	for k in _mf_age.size():
 		if vr.has_point(_mf_pos[k]):
 			GunSmoke.flash(ci, _mf_pos[k], _mf_dir[k], _mf_sz[k], 1.0 - _mf_age[k] / _mf_life[k], up, px_per_m * 1.1)
@@ -583,7 +583,7 @@ func _smoke_at(s: Vector2, d: Vector2, big: bool) -> void:
 
 
 func _draw_smoke() -> void:
-	_gs.draw(self, SMOKE_WIND * px_per_m, _view_rect().grow(px_per_m * 20.0), px_per_m * 12.0, preload("res://game/battle_look.gd").is_diorama(), BoardView.oblique, self)
+	_gs.draw(self, SMOKE_WIND * px_per_m, _view_rect().grow(px_per_m * 20.0), px_per_m * 12.0, preload("res://game/battle_look.gd").is_diorama(), true, self)
 
 
 ## The additive layer: made at first use, redrawn while a flash shows (and once more to clear it).
@@ -591,16 +591,11 @@ func _add_redraw() -> void:
 	if _addn == null:
 		_addn = Node2D.new()
 		_addn.draw.connect(_draw_add)
-		if BoardView.oblique:
-			var m := ShaderMaterial.new()
-			m.shader = load("res://game/fx_add_lift3d.gdshader" if BoardView.v3d else "res://game/fx_add_lift.gdshader")
-			BoardView.apply(m)
-			_addn.material = m
-			BoardView.cull_wide(_addn)
-		else:
-			var cm := CanvasItemMaterial.new()
-			cm.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-			_addn.material = cm
+		var m := ShaderMaterial.new()
+		m.shader = load("res://game/fx_add_lift3d.gdshader")
+		BoardView.apply(m)
+		_addn.material = m
+		BoardView.cull_wide(_addn)
 		add_child(_addn)
 	_addn.queue_redraw()
 
@@ -619,7 +614,7 @@ func _draw_add_body() -> void:
 		_draw_flashes(_addn)
 		_add_drawn = true
 	if _gs.has_engine_flash():
-		_gs.draw_engine_flashes(_addn, _view_rect().grow(px_per_m * 20.0), BoardView.oblique)
+		_gs.draw_engine_flashes(_addn, _view_rect().grow(px_per_m * 20.0), true)
 		_add_drawn = true
 
 
@@ -695,7 +690,7 @@ func _draw_fx(lw: float) -> void:
 					draw_circle(p, rr * 0.9, Color(1.0, 0.95, 0.7, 0.9 * (1.0 - a / 0.15)))
 				if a < 0.5:
 					var f := a / 0.5
-					GunSmoke.tuft(self, p + Vector2(0, -rr * 0.3 * f if BoardView.oblique else 0.0), rr * (0.3 + 0.8 * f) * 1.5, Color(0.55, 0.47, 0.38, 0.6 * (1.0 - f)), sd)
+					GunSmoke.tuft(self, p + Vector2(0, -rr * 0.3 * f), rr * (0.3 + 0.8 * f) * 1.5, Color(0.55, 0.47, 0.38, 0.6 * (1.0 - f)), sd)
 					_flat()
 					draw_arc(p, rr * (0.35 + 0.9 * f), 0.0, TAU, 28, Color(0.8, 0.7, 0.55, 0.85 * (1.0 - f)), lw * 2.0)
 					_up(p)
@@ -714,7 +709,7 @@ func _draw_fx(lw: float) -> void:
 					GunSmoke.tuft(self, c2, rr2 * (0.7 + 0.5 * f) * 1.5, Color(0.8, 0.73, 0.62, 0.5 * (1.0 - f) * minf(1.0, a * 3.0)), sd + k)
 			FX_DUST:
 				var f := a / 0.8
-				GunSmoke.tuft(self, p + Vector2(0, -pm * (0.35 + 0.9 * f) * 0.5 if BoardView.oblique else 0.0), pm * (0.35 + 0.9 * f) * 1.5, Color(0.7, 0.58, 0.42, 0.5 * (1.0 - f)), sd)
+				GunSmoke.tuft(self, p + Vector2(0, -pm * (0.35 + 0.9 * f) * 0.5), pm * (0.35 + 0.9 * f) * 1.5, Color(0.7, 0.58, 0.42, 0.5 * (1.0 - f)), sd)
 			FX_CHIP:
 				# (Seen at any zoom: at least a few pixels across.)
 				var f := a / 1.6
@@ -804,9 +799,8 @@ func _fv(u: int) -> int:
 ## ground marks lie on the board; the items after _up(anchor) stand upright at the anchor's board point until _flat().
 ## Nothing changes in the top view.
 func _up(anchor: Vector2) -> void:
-	if BoardView.oblique:
-		draw_set_transform_matrix(BoardView.up_xf(anchor))
-		_up_on = true
+	draw_set_transform_matrix(BoardView.up_xf(anchor))
+	_up_on = true
 
 
 ## Tabletop pass 3 leftovers (the oblique view): lines, dashes, polylines and arcs lying on the ground go to their board
@@ -817,7 +811,7 @@ const BrassRule := preload("res://game/brass_rule.gd")
 
 
 func _dl(a: Vector2, b: Vector2, col: Color, w := -1.0, aa := false) -> void:
-	if not BoardView.oblique or _up_on:
+	if _up_on:
 		draw_line(a, b, col, w, aa)
 		return
 	var n := ceili(a.distance_to(b) / (SEG_M * px_per_m))
@@ -831,7 +825,7 @@ func _dl(a: Vector2, b: Vector2, col: Color, w := -1.0, aa := false) -> void:
 
 
 func _dp(pts: PackedVector2Array, col: Color, w := -1.0, aa := false) -> void:
-	if not BoardView.oblique or _up_on:
+	if _up_on:
 		draw_polyline(pts, col, w, aa)
 		return
 	var seg := SEG_M * px_per_m
@@ -848,7 +842,7 @@ func _dp(pts: PackedVector2Array, col: Color, w := -1.0, aa := false) -> void:
 func _dd(a: Vector2, b: Vector2, col: Color, w := -1.0, dash := 2.0, aligned := true) -> void:
 	var dist := a.distance_to(b)
 	var seg := SEG_M * px_per_m
-	if not BoardView.oblique or _up_on or dist <= seg:
+	if _up_on or dist <= seg:
 		draw_dashed_line(a, b, col, w, dash, aligned)
 		return
 	# (Pieces of whole dash periods, so the pattern carries on across the joins.)
@@ -863,7 +857,7 @@ func _dd(a: Vector2, b: Vector2, col: Color, w := -1.0, dash := 2.0, aligned := 
 
 
 func _da(c: Vector2, r: float, a0: float, a1: float, pts: int, col: Color, w := -1.0, aa := false) -> void:
-	if BoardView.oblique and not _up_on:
+	if not _up_on:
 		pts = maxi(pts, ceili(r * absf(a1 - a0) / (SEG_M * px_per_m)))
 	draw_arc(c, r, a0, a1, pts, col, w, aa)
 
@@ -886,7 +880,7 @@ func _flat() -> void:
 
 ## A label: upright where it is in the oblique view (or in the current upright group), else as before.
 func _dstr(pos: Vector2, text: String, align: HorizontalAlignment, width: float, fs: int, col: Color) -> void:
-	if not BoardView.oblique or _up_on:
+	if _up_on:
 		draw_string(ThemeDB.fallback_font, pos, text, align, width, fs, col)
 		return
 	draw_set_transform_matrix(BoardView.up_xf(pos))
@@ -897,7 +891,7 @@ func _dstr(pos: Vector2, text: String, align: HorizontalAlignment, width: float,
 ## _dstr with a dark outline, for the preview's labels (they must read on snow as on grass).
 func _dstr_o(pos: Vector2, text: String, align: HorizontalAlignment, fs: int, col: Color) -> void:
 	var dark := Color(0, 0, 0, 0.8)
-	if BoardView.oblique and not _up_on:
+	if not _up_on:
 		draw_set_transform_matrix(BoardView.up_xf(pos))
 	draw_string_outline(ThemeDB.fallback_font, pos, text, align, -1, fs, 4, dark)
 	draw_string(ThemeDB.fallback_font, pos, text, align, -1, fs, col)
@@ -906,7 +900,7 @@ func _dstr_o(pos: Vector2, text: String, align: HorizontalAlignment, fs: int, co
 
 ## How far above a unit's centre its marker floats (world px; r the marker radius): over the figures in the oblique view.
 static func marker_dy(r: float) -> float:
-	return r * 2.2 + (FIG_LIFT_M * BoardView.px_per_m if BoardView.oblique else 0.0)
+	return r * 2.2 + (FIG_LIFT_M * BoardView.px_per_m)
 
 
 func to_px(x: int, y: int) -> Vector2:
@@ -1054,14 +1048,13 @@ func _draw_all() -> void:
 		_dstr(at + Vector2(0, -fs * 1.2), ghost_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.7, 1, 1))
 	if box_on:
 		var rect := Rect2(box_a, box_b - box_a).abs()
-		if BoardView.v3d:
-			# Square to the screen: the corners' board points drawn upright about an anchor (the lift shader puts a vertex v
-			# drawn under up_xf(a) at board(a) + v - a), so nothing of the board's tilt or turn reaches the rectangle.
-			var it := get_canvas_transform().affine_inverse()
-			var sa: Vector2 = it * box_sa
-			var off := box_a - BoardView.to_board(box_a)
-			rect = Rect2(sa + off, it * box_sb - sa).abs()
-			_up(box_a)
+		# Square to the screen: the corners' board points drawn upright about an anchor (the lift shader puts a vertex v
+		# drawn under up_xf(a) at board(a) + v - a), so nothing of the board's tilt or turn reaches the rectangle.
+		var it := get_canvas_transform().affine_inverse()
+		var sa: Vector2 = it * box_sa
+		var off := box_a - BoardView.to_board(box_a)
+		rect = Rect2(sa + off, it * box_sb - sa).abs()
+		_up(box_a)
 		draw_rect(rect, Color(1, 1, 1, 0.12))
 		draw_rect(rect, Color(1, 1, 1, 0.8), false, lw)
 		_flat()
@@ -1135,7 +1128,7 @@ const INSPECT_MS := 4500
 var _insp_k := WK_NONE
 var _insp_i := -1
 var _insp_until := 0
-var counters_drawn := 0   # (tests) counters drawn last frame
+var counters_drawn := 0   # tests counters drawn last frame
 
 
 ## The work a battery's gtarget names: (WK_*, index); (WK_NONE, -1) none or down.
@@ -1232,7 +1225,7 @@ func inspect_work(wk: Vector2i) -> void:
 ## views on the piece itself (its middle; _work_lift raises it to the piece's top).
 func _work_spot(wk: Vector2i, lay: Dictionary) -> Vector2:
 	var k := px_per_m
-	if BoardView.oblique and (wk.x == WK_TOWER or wk.x == WK_WALL):
+	if (wk.x == WK_TOWER or wk.x == WK_WALL):
 		if wk.x == WK_TOWER:
 			return to_px(sim.tw_x[wk.y], sim.tw_y[wk.y])
 		var mw: Vector2i = BattleSim.seg_pt(sim, wk.y, BattleSim.seg_len(sim, wk.y) / 2)
@@ -1256,7 +1249,7 @@ func _work_spot(wk: Vector2i, lay: Dictionary) -> Vector2:
 ## How far up (px, upright) work wk's counter stands in the oblique and 3D views: on its top (a stretch's parapet,
 ## a tower's crown); 0 in the top view.
 func _work_lift(wk: Vector2i) -> float:
-	if not BoardView.oblique or (wk.x != WK_TOWER and wk.x != WK_WALL):
+	if (wk.x != WK_TOWER and wk.x != WK_WALL):
 		return 0.0
 	var hm := float(sim.wall_h) / M + (5.0 if wk.x == WK_TOWER else 2.0)
 	return hm * px_per_m * BoardView.OBLIQUE_SIN
@@ -1715,7 +1708,7 @@ var fit_zoom := 0.0        # the zoom the battle's opening fit last computed (se
 const StatusMarks := preload("res://game/status_marks.gd")
 var marks := StatusMarks.new()
 var marks_on := true       # (tests: a run with the marks off must hash like one with them on)
-var marks_drawn := 0       # (tests) marks drawn last frame
+var marks_drawn := 0       # tests marks drawn last frame
 var _mark_plate_u := -1
 var _mark_plate_until := 0
 var mark_hover_u := -1    # the unit whose plate the desktop pointer's rest shows (-1 none): follows the unit, no timeout
@@ -2047,12 +2040,12 @@ func _plate_str(pos: Vector2, text: String, fs: int, col: Color) -> void:
 	var font := ThemeDB.fallback_font
 	var sz := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 	var pad := fs * 0.3
-	if BoardView.oblique and not _up_on:
+	if not _up_on:
 		draw_set_transform_matrix(BoardView.up_xf(pos))
 	draw_rect(Rect2(pos + Vector2(-pad, -fs - pad * 0.5), sz + Vector2(pad * 2.0, pad * 1.6)), Color(0.07, 0.06, 0.04, 0.82))
 	draw_rect(Rect2(pos + Vector2(-pad, -fs - pad * 0.5), sz + Vector2(pad * 2.0, pad * 1.6)), Color(col, 0.6), false, maxf(fs * 0.06, 0.5))
 	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
-	if BoardView.oblique and not _up_on:
+	if not _up_on:
 		draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
@@ -2185,7 +2178,7 @@ func _bearing(u: int, o: int) -> int:
 	return int(round(atan2(float(sim.u_cy[o] - sim.u_cy[u]), float(sim.u_cx[o] - sim.u_cx[u])) * 1024.0 / TAU)) & 1023
 
 
-var _lp := 1.0      # this frame: world units per CSS px (logical_px)
+var _lp := 1.0      # this frame: world units per CSS px logical_px
 var hit_src := -1   # this frame: the selected own missile unit whose targets get hittable / blocked marks (-1 none)
 
 ## The primary selection when it is this player's ready missile unit with shot left (its targets are marked), else -1.
@@ -2521,10 +2514,10 @@ func _draw_impacts(lw: float) -> void:
 func _impact_ring(p: Vector2, f: float, land_dm: int, lw: float) -> void:
 	var a := 0.85 * (1.0 - f)
 	var up_h := 0.0
-	if BoardView.oblique and land_dm > 0:
+	if land_dm > 0:
 		up_h = float(land_dm) * 0.1 * px_per_m * BoardView.ob_s
 	_up(p)
-	draw_circle(p + Vector2(0, -up_h - px_per_m * (0.6 + 1.8 * f) * 0.5 if BoardView.oblique else 0.0), px_per_m * (0.6 + 1.8 * f), Color(0.55, 0.45, 0.32, a * 0.55))
+	draw_circle(p + Vector2(0, -up_h - px_per_m * (0.6 + 1.8 * f) * 0.5), px_per_m * (0.6 + 1.8 * f), Color(0.55, 0.45, 0.32, a * 0.55))
 	if up_h > 0.0:
 		draw_arc(p + Vector2(0, -up_h), px_per_m * (1.0 + 2.5 * f), 0, TAU, 16, Color(0.85, 0.75, 0.55, a), lw)
 		_flat()
@@ -2535,15 +2528,15 @@ func _impact_ring(p: Vector2, f: float, land_dm: int, lw: float) -> void:
 
 ## World px a height of h metres is drawn up the screen (upright items; 0 in the top view).
 func _h_px(h_m: float) -> float:
-	return h_m * px_per_m * BoardView.ob_s if BoardView.oblique else 0.0
+	return h_m * px_per_m * BoardView.ob_s
 
 
 ## A round stone (or iron ball) of radius r sitting at ground point g, h metres up: rim, body, highlight. Upright in the
 ## oblique views; in the top view a stone in the air is drawn a little larger, as the missiles are.
 func _ball(g: Vector2, r: float, h_m: float, col: Color, a: float) -> void:
 	_up(g)
-	var rr := r * (1.0 + (0.08 * h_m if not BoardView.oblique else 0.0))
-	var c := g + Vector2(0, -_h_px(h_m) - (rr if BoardView.oblique else 0.0))
+	var rr := r * (1.0 + 0.0)
+	var c := g + Vector2(0, -_h_px(h_m) - rr)
 	draw_circle(c, rr, Color(col.darkened(0.6), a))
 	draw_circle(c, rr * 0.78, Color(col, a))
 	draw_circle(c + Vector2(-rr * 0.28, -rr * 0.28), rr * 0.3, Color(col.lightened(0.35), a * 0.9))
@@ -2588,7 +2581,7 @@ func _stone_run(p: Vector2, dir: Vector2, run_m: float, age: float, sd: int, _lw
 		# (the second touch: a small puff)
 		var pf := (age - hop_t) / 6.0
 		_up(f0)
-		draw_circle(f0 + Vector2(0, -px_per_m * 0.4 * pf if BoardView.oblique else 0.0), px_per_m * (0.4 + 1.0 * pf), Color(0.6, 0.5, 0.36, 0.45 * (1.0 - pf)))
+		draw_circle(f0 + Vector2(0, -px_per_m * 0.4 * pf), px_per_m * (0.4 + 1.0 * pf), Color(0.6, 0.5, 0.36, 0.45 * (1.0 - pf)))
 		_flat()
 	if rest_t <= 0.0:
 		_ball(g, r, h_m, COL_IRON if ball else COL_STONE, 0.95)
@@ -2608,7 +2601,7 @@ func _stone_run(p: Vector2, dir: Vector2, run_m: float, age: float, sd: int, _lw
 			_fragment(g + out, r * (0.8 - 0.15 * j), fh, rest_t * (0.5 + 0.25 * j) + j, COL_STONE, a)
 		if rest_t < 3.0:
 			_up(g)
-			draw_circle(g + Vector2(0, -r if BoardView.oblique else 0.0), r * (1.0 + rest_t), Color(0.7, 0.6, 0.46, 0.4 * (1.0 - rest_t / 3.0)))
+			draw_circle(g + Vector2(0, -r), r * (1.0 + rest_t), Color(0.7, 0.6, 0.46, 0.4 * (1.0 - rest_t / 3.0)))
 			_flat()
 		return
 	if rest_t > FX_SINK_T:
@@ -2630,7 +2623,7 @@ func _puff(c: Vector2, r: float, col: Color) -> void:
 ## A stone fragment: a small tumbling chip (a rotated quad) at ground point g, h metres up.
 func _fragment(g: Vector2, r: float, h_m: float, spin: float, col: Color, a: float) -> void:
 	_up(g)
-	var c := g + Vector2(0, -_h_px(maxf(h_m, 0.0)) - (r if BoardView.oblique else 0.0))
+	var c := g + Vector2(0, -_h_px(maxf(h_m, 0.0)) - r)
 	var pts := PackedVector2Array()
 	var rim := PackedVector2Array()
 	for q in 5:
@@ -3550,49 +3543,6 @@ func _draw_free_engines(r: float, lw: float) -> void:
 		_flat()
 
 
-## A siege tower (view only): a tall box seen from above (the storeys as
-## inset squares), its ramp toward the way it faces (carried: its carriers'
-## front; planted: over the wall's walkway, the ramp down); wrecked, a dark
-## frame with a cross.
-func _draw_siege_tower(q: int, c: Vector2, fwd: Vector2, side: Vector2, st: int, lw: float) -> void:
-	var dark := Color(0.2, 0.12, 0.05, 0.95)
-	var h := float(BattleSim.EQ_DEPTH2[sim.q_kind[q]]) / 1024.0  # half its side, m
-	if st == BattleSim.Q_PLANTED:
-		var dir: float = sim.ws_dir[sim.q_seg[q]] * TAU / 1024.0
-		var qc: Vector2i = sim.eq_centre(q)
-		c = to_px(qc.x, qc.y)
-		fwd = -Vector2(cos(dir), sin(dir)) * px_per_m  # toward the wall
-		side = Vector2(-fwd.y, fwd.x)
-	elif st == BattleSim.Q_CARRIED:
-		c += fwd * 1.0  # (pushed ahead of its men)
-	var wrecked := st == BattleSim.Q_WRECKED
-	var body := Color(0.5, 0.34, 0.18, 0.95) if not wrecked else Color(0.25, 0.2, 0.15, 0.7)
-	var pts := PackedVector2Array([c + fwd * h + side * h, c + fwd * h - side * h,
-		c - fwd * h - side * h, c - fwd * h + side * h])
-	draw_colored_polygon(pts, body)
-	pts.append(pts[0])
-	draw_polyline(pts, dark, lw * 1.5)
-	if wrecked:
-		draw_line(pts[0], pts[2], dark, lw * 1.5)
-		draw_line(pts[1], pts[3], dark, lw * 1.5)
-		return
-	for k in [0.65, 0.3]:
-		var ins := PackedVector2Array([c + (fwd + side) * h * k, c + (fwd - side) * h * k,
-			c - (fwd + side) * h * k, c - (fwd - side) * h * k])
-		ins.append(ins[0])
-		draw_polyline(ins, Color(0.32, 0.2, 0.1, 0.9), lw)
-	# The ramp (the drawbridge): down onto the walkway when planted, raised
-	# (a short flap) while it moves.
-	var rl := 3.5 if st == BattleSim.Q_PLANTED else 1.0
-	var r0 := c + fwd * h
-	var ramp := PackedVector2Array([r0 + side * h * 0.7, r0 - side * h * 0.7,
-		r0 + fwd * rl - side * h * 0.7, r0 + fwd * rl + side * h * 0.7])
-	draw_colored_polygon(ramp, Color(0.62, 0.45, 0.25, 0.95))
-	for k in 4:
-		var rq := r0 + fwd * rl * (0.2 + 0.2 * k)
-		draw_line(rq - side * h * 0.7, rq + side * h * 0.7, dark, lw * 0.6)
-
-
 ## A mantlet (view only), seen from above: a thick short bar of planks
 ## its panel line's length (q_len) across the way it faces, a lighter plank face on its
 ## front, two posts behind; carried, at its carriers' front along their
@@ -3682,43 +3632,6 @@ func _draw_free_towers(r: float, lw: float) -> void:
 		draw_arc(mc, r * 0.85, 0.0, TAU, 24, Color.WHITE, lw)
 		UIIcons.draw_icon(self, "siege_tower", Rect2(mc - Vector2(r, r) * 0.7, Vector2(r, r) * 1.4), Color.WHITE)
 		_flat()
-
-
-## Siege gear (view only): the attackers' ladder sets and rams, on the
-## ground, carried (at the carriers' front, along their facing) or planted
-## against a wall (five ladders, rails and rungs); a wrecked ram as wreckage.
-## An ammunition wagon: a covered box on two wheels with its team in front
-## (horses alive: dots; shot down: crosses), wrecked as a dark cross; the
-## stock left as a bar under it (standard kinds, all together).
-func _draw_wagon(q: int, c: Vector2, fwd: Vector2, side: Vector2, st: int, lw: float) -> void:
-	var dark := Color(0.2, 0.12, 0.05, 0.95)
-	var wrecked := st == BattleSim.Q_WRECKED
-	if _props_tex != null:
-		if not wrecked:
-			_draw_wagon_stock(q, c, lw)
-		return  # (the sprite: _draw_props)
-	var body := Color(0.62, 0.5, 0.32, 0.95) if not wrecked else Color(0.25, 0.2, 0.15, 0.7)
-	var pts := PackedVector2Array([c + fwd * 2.2 + side * 1.1, c + fwd * 2.2 - side * 1.1,
-		c - fwd * 2.2 - side * 1.1, c - fwd * 2.2 + side * 1.1])
-	draw_colored_polygon(pts, body)
-	pts.append(pts[0])
-	draw_polyline(pts, dark, lw)
-	for sg in [-1.0, 1.0]:
-		draw_line(c + side * 1.3 * sg - fwd * 0.9, c + side * 1.3 * sg + fwd * 0.9, dark, lw * 2.0)
-	if wrecked:
-		draw_line(pts[0], pts[2], dark, lw * 1.5)
-		draw_line(pts[1], pts[3], dark, lw * 1.5)
-		return
-	var tier: int = sim.q_tier[q]
-	var horses := UT.wagon_stat(tier, "horses")
-	for h in horses:
-		var hp := c + fwd * 3.8 + side * (0.0 if horses == 1 else (h - 0.5) * 1.6)
-		if h < int(sim.q_hn[q]):
-			draw_circle(hp, maxf(px_per_m * 0.6, lw * 2.0), Color(0.42, 0.3, 0.2, 0.95))
-		else:
-			draw_line(hp - side * 0.5 - fwd * 0.5, hp + side * 0.5 + fwd * 0.5, dark, lw)
-			draw_line(hp + side * 0.5 - fwd * 0.5, hp - side * 0.5 + fwd * 0.5, dark, lw)
-	_draw_wagon_stock(q, c, lw)
 
 
 ## The wagon's stock left, a bar under it.
@@ -3833,7 +3746,7 @@ func _gear_angle(q: int) -> float:
 ## (walk frames while it moves, the wreck = the death's last frame) and the
 ## wagon's horses ahead of it (dead ones lying, the death's last frame).
 func _draw_props() -> void:
-	if sim == null or _props_tex == null or BoardView.oblique:
+	if true:
 		return  # (the oblique view stands the wagons up: siege_gear_ob.gd)
 	var vr := _view_rect().grow(px_per_m * 8.0)
 	for q in sim.n_eq:
@@ -3885,85 +3798,12 @@ func _draw_prop(prop: String, act: int, fr: int, c: Vector2, ang: float) -> void
 
 
 func _draw_siege_gear(lw: float) -> void:
-	if BoardView.oblique:
-		if not BoardView.v3d:   # (the 3D view builds them as solids: game/view3d.gd, SiegeGearOb.build_mesh)
-			_siege_ob.draw_all(self, sim, px_per_m, lw, _gear_angle)
-		for q in sim.n_eq:
-			if sim.q_kind[q] == BattleSim.EQ_WAGON and sim.q_state[q] != BattleSim.Q_WRECKED and not is_nan(_gear_angle(q)):
-				_draw_wagon_stock(q, to_px(sim.q_x[q], sim.q_y[q]), lw)
-		return
-	var wood := Color(0.55, 0.38, 0.2, 1.0)
-	var dark := Color(0.2, 0.12, 0.05, 0.95)
+	if false:   # (the 3D view builds them as solids: game/view3d.gd, SiegeGearOb.build_mesh)
+		_siege_ob.draw_all(self, sim, px_per_m, lw, _gear_angle)
 	for q in sim.n_eq:
-		if BattleSim.EQ_FW[sim.q_kind[q]] != 0:
-			continue  # (field works: the works layer)
-		var st: int = sim.q_state[q]
-		var c := to_px(sim.q_x[q], sim.q_y[q])
-		var ang := _gear_angle(q)
-		if is_nan(ang):
-			continue  # (a reinforcement's wagon: not on the field yet)
-		var fwd := Vector2(cos(ang), sin(ang)) * px_per_m
-		var side := Vector2(-fwd.y, fwd.x)
-		if sim.q_kind[q] == BattleSim.EQ_WAGON:
-			_draw_wagon(q, c, fwd, side, st, lw)
-			continue
-		if BattleSim.EQ_EXPOSED[sim.q_kind[q]] != 0:
-			_draw_siege_tower(q, c, fwd, side, st, lw)
-			continue
-		if BattleSim.EQ_SCREEN[sim.q_kind[q]] != 0:
-			_draw_mantlet(q, c, fwd, st, lw)
-			continue
-		if sim.q_kind[q] == BattleSim.EQ_RAM:
-			if st == BattleSim.Q_CARRIED:
-				c -= fwd * 2.0  # (its head at the carriers' front)
-			var pts := PackedVector2Array([c + fwd * 3.5 + side * 1.4, c + fwd * 3.5 - side * 1.4,
-				c - fwd * 3.0 - side * 1.4, c - fwd * 3.0 + side * 1.4])
-			var col := Color(0.45, 0.3, 0.16, 0.9) if st != BattleSim.Q_WRECKED else Color(0.25, 0.2, 0.15, 0.7)
-			draw_colored_polygon(pts, col)
-			pts.append(pts[0])
-			draw_polyline(pts, dark, lw)
-			if st == BattleSim.Q_WRECKED:
-				draw_line(pts[0], pts[2], dark, lw * 1.5)
-				draw_line(pts[1], pts[3], dark, lw * 1.5)
-			else:
-				draw_line(c - fwd * 3.0, c + fwd * 4.6, Color(0.3, 0.2, 0.1, 1.0), lw * 2.0)  # the beam's head
-			continue
-		if st == BattleSim.Q_PLANTED:
-			var dir: float = sim.ws_dir[sim.q_seg[q]] * TAU / 1024.0
-			var inw := -Vector2(cos(dir), sin(dir)) * px_per_m * 3.5
-			var side2 := Vector2(-sin(dir), cos(dir)) * px_per_m * 0.45
-			var poles: bool = sim.q_kind[q] == BattleSim.EQ_POLES
-			for k in BattleSim.EQ_LANES[sim.q_kind[q]]:
-				var f: Vector2i = sim.set_ladder_foot(q, k)
-				var fp := to_px(f.x, f.y)
-				if poles:
-					# A notched scaling pole: one trunk, the notches as short ticks.
-					draw_line(fp, fp + inw, wood, lw * 1.4)
-					for r in 5:
-						var nq := fp + inw * (0.15 + 0.18 * r)
-						draw_line(nq, nq + side2 * 0.9, wood, lw * 0.7)
-					continue
-				for rail in [-1.0, 1.0]:
-					draw_line(fp + side2 * rail, fp + side2 * rail + inw, wood, lw)
-				for r in 5:
-					var rq := fp + inw * (0.15 + 0.18 * r)
-					draw_line(rq - side2, rq + side2, wood, lw * 0.8)
-			continue
-		# A bundle of five ladders (on the ground or on the carriers' shoulders).
-		if st == BattleSim.Q_CARRIED:
-			c -= fwd * 1.5
-		if sim.q_kind[q] == BattleSim.EQ_POLES:
-			# Two scaling poles, longer than the ladders, a few notches.
-			for k in 2:
-				var o := side * (float(k) - 0.5) * 0.6
-				draw_line(c - fwd * 3.6 + o, c + fwd * 3.6 + o, wood, lw * 1.4)
-			continue
-		for k in 3:
-			var o := side * (float(k) - 1.0) * 0.7
-			draw_line(c - fwd * 3.0 + o, c + fwd * 3.0 + o, wood, lw * 1.3)
-		for r in 6:
-			var rq := c + fwd * (-2.6 + r * 1.04)
-			draw_line(rq - side * 0.9, rq + side * 0.9, wood, lw * 0.7)
+		if sim.q_kind[q] == BattleSim.EQ_WAGON and sim.q_state[q] != BattleSim.Q_WRECKED and not is_nan(_gear_angle(q)):
+			_draw_wagon_stock(q, to_px(sim.q_x[q], sim.q_y[q]), lw)
+	return
 
 
 ## Deployment: field works placements not applied yet, and a stakes line
@@ -4057,16 +3897,14 @@ func _draw_place(lw: float) -> void:
 		elif id == PH_FRONT:
 			var ang := place_face_angle()
 			var fd := Vector2(cos(ang), sin(ang))
-			if BoardView.oblique:
-				fd = BoardView.dir_board(fd).normalized()
+			fd = BoardView.dir_board(fd).normalized()
 			var side := Vector2(-fd.y, fd.x)
 			draw_colored_polygon(PackedVector2Array([pos + fd * k * 1.15, pos - fd * k * 0.6 + side * k * 0.8,
 				pos - fd * k * 0.6 - side * k * 0.8]), g)
 		else:
 			var ang2 := place_face_angle() + PI * 0.5
 			var ed := Vector2(cos(ang2), sin(ang2))
-			if BoardView.oblique:
-				ed = BoardView.dir_board(ed).normalized()
+			ed = BoardView.dir_board(ed).normalized()
 			if id == PH_END_A:
 				ed = -ed
 			var sd := Vector2(-ed.y, ed.x)
@@ -4079,7 +3917,7 @@ func _draw_place(lw: float) -> void:
 		_flat()
 
 
-var place_face := 0   # the ghost's facing (0..1023), set by the battle
+var place_face := 0   # the ghost's facing 0..1023, set by the battle
 
 
 func place_face_angle() -> float:
@@ -4162,8 +4000,7 @@ func equip_hull(q: int) -> PackedVector2Array:
 	var h := equip_h_m(q)
 	for p in foot:
 		pts.append(BoardView.to_board(p))
-		if BoardView.oblique:
-			pts.append(BoardView.to_board(p, h))
+		pts.append(BoardView.to_board(p, h))
 	return Geometry2D.convex_hull(pts)
 
 
@@ -4172,8 +4009,8 @@ func equip_hull(q: int) -> PackedVector2Array:
 func equip_badge_board(q: int, r: float) -> Vector2:
 	var w := Vector2(sim.q_x[q], sim.q_y[q]) * (px_per_m / M)
 	var g := BoardView.to_board(w)
-	var lift := g.y - BoardView.to_board(w, equip_h_m(q)).y if BoardView.oblique else 0.0
-	var b := g - Vector2(0, lift + r * (1.6 if BoardView.oblique else 2.2))
+	var lift := g.y - BoardView.to_board(w, equip_h_m(q)).y
+	var b := g - Vector2(0, lift + r * 1.6)
 	for _i in 4:
 		var hit := false
 		for u in sim.n_units:

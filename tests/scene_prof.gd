@@ -26,7 +26,6 @@ func _initialize() -> void:
 		if s.begins_with("--"):
 			var kv := s.substr(2).split("=", true, 1)
 			A[kv[0]] = kv[1] if kv.size() > 1 else "1"
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

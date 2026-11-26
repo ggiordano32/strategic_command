@@ -59,7 +59,6 @@ func _initialize() -> void:
 		elif a.begins_with("--men="): men_k = float(v)
 		elif a.begins_with("--burn="): burn = int(v)
 		elif a == "--shore": shore = true   # (a port town with a fleet off its shore: Scenarios.shore_battle)
-	BoardView.force = view
 	_run.call_deferred()
 
 

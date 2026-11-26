@@ -111,7 +111,7 @@ void fragment() {
 
 var battle: Node
 var spec: Dictionary = {}
-var v3d := false
+var v3d := false                        # set by the land battle before `setup` (the 3D view); the sea screen leaves it false
 var _grade: ColorRect
 var _veil: ColorRect
 var _precip: ColorRect
@@ -151,7 +151,6 @@ var heavy := false
 func setup(p_battle: Node, p_spec: Dictionary, seed_v: int) -> void:
 	battle = p_battle
 	spec = p_spec
-	v3d = BoardView.v3d
 	low = Quality.is_low()
 	heavy = float(spec["storm_k"]) > 1.0
 	layer = 1
@@ -208,18 +207,9 @@ func _update_veil() -> void:
 	var bot := base
 	var fog_m: float = spec["fog_m"]
 	if fog_m > 0.0 and battle != null and battle.camera != null and not v3d:
-		var vp := get_viewport().get_visible_rect().size
-		var z := maxf(get_viewport().canvas_transform.x.length(), 0.001)
-		var ppm: float = float(battle.PX_PER_M)
-		var cam_h := vp.y / (z * ppm)
-		var e := deg_to_rad(BoardView.elev_deg) if BoardView.oblique else deg_to_rad(90.0)
-		var span := 0.5 * cam_h / maxf(tan(e), 0.2) if BoardView.oblique else 0.0
-		var d0 := 60.0
-		top = 1.0 - (1.0 - base) * exp(-maxf(span + d0, 0.0) / fog_m)
-		bot = 1.0 - (1.0 - base) * exp(-maxf(-span + d0, 0.0) / fog_m)
-		if not BoardView.oblique:
-			top = 1.0 - (1.0 - base) * exp(-d0 * 0.5 / fog_m)
-			bot = top
+		# (the sea screen: a flat distance fade; the 3D land view leaves the distance to the environment's fog)
+		top = 1.0 - (1.0 - base) * exp(-60.0 * 0.5 / fog_m)
+		bot = top
 	_veil_mat.set_shader_parameter("a_top", top)
 	_veil_mat.set_shader_parameter("a_bot", bot)
 	_veil_mat.set_shader_parameter("vig", 0.12 if spec["kind"] != "clear" else 0.0)

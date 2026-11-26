@@ -19,7 +19,6 @@ var frame := 0
 var hold := -1
 
 func _initialize() -> void:
-	BoardView.force = "oblique"
 	for a in OS.get_cmdline_user_args():
 		var v: String = a.get_slice("=", 1)
 		if a.begins_with("--who="): who = v

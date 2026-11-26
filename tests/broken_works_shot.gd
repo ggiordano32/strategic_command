@@ -29,7 +29,6 @@ func _initialize() -> void:
 		elif a.begins_with("--zoom="): zoom = float(v)
 		elif a.begins_with("--n="): nbrk = int(v)
 		elif a == "--gate": gate = true
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 
@@ -87,7 +86,6 @@ func _run() -> void:
 	b._view_tick()   # (what the battle does after a tick: the kit sees the sim's rubble)
 	print("SHOT broke ", broke, " rub_n ", s.rub_n)
 	await _shot("broken", c)
-	BoardView.force = ""
 	quit(0)
 
 
@@ -123,5 +121,4 @@ func _gate_run() -> void:
 	b._view_tick()
 	print("SHOT gate state ", s.g_state[g])
 	await _shot("gate_broken", c)
-	BoardView.force = ""
 	quit(0)

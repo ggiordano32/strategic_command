@@ -29,7 +29,6 @@ func _initialize() -> void:
 		elif a.begins_with("--tag="): tag = v
 	if unit == "":
 		unit = key
-	BoardView.force = "3d"
 	Figures3D.force_on = true
 	_run.call_deferred()
 

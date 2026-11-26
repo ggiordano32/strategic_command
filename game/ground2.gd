@@ -22,7 +22,7 @@ static var force := -1   # tests: 0 off, 1 on (whatever the view and the quality
 static func enabled() -> bool:
 	if force >= 0:
 		return force == 1
-	if not BoardView.v3d or Quality.is_low():
+	if Quality.is_low():
 		return false
 	if "--no-ground2" in OS.get_cmdline_user_args():
 		return false

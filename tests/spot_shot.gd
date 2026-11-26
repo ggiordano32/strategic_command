@@ -35,7 +35,6 @@ func _initialize() -> void:
 		elif a.begins_with("--yaw="): yaw = float(v)
 		elif a.begins_with("--elev="): elev = float(v)
 		elif a == "--rot": rot = true
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 
@@ -105,7 +104,6 @@ func _run() -> void:
 			await _shot(c, th, g)
 		b.queue_free()
 		await _frames(4)
-	BoardView.force = ""
 	quit(0)
 
 

@@ -27,7 +27,6 @@ func _frames(n: int) -> void:
 
 
 func _initialize() -> void:
-	BoardView.force = "oblique"
 	for a in OS.get_cmdline_user_args():
 		var v: String = a.get_slice("=", 1)
 		if a.begins_with("--out="): out = v.trim_suffix("/") + "/"
@@ -38,7 +37,6 @@ func _initialize() -> void:
 			goals = []
 			for g in v.split(","):
 				goals.append(int(g))
-	BoardView.force = "oblique" if view == "oblique" else "top"
 	_run.call_deferred()
 
 
@@ -110,7 +108,6 @@ func _run() -> void:
 				var f := "%s%s_t%d_s%d_%s.png" % [out, tag, goal, side, k]
 				root.get_texture().get_image().save_png(f)
 				print("saved ", f, " at ", s.u_cx[best] / 1024, ",", s.u_cy[best] / 1024)
-	BoardView.force = ""
 	quit(0)
 
 

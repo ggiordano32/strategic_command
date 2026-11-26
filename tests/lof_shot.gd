@@ -27,7 +27,6 @@ var focus := Vector2.ZERO
 
 
 func _initialize() -> void:
-	BoardView.force = "oblique"
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	for a in OS.get_cmdline_user_args():
 		var v: String = a.get_slice("=", 1)
@@ -35,7 +34,6 @@ func _initialize() -> void:
 		elif a.begins_with("--weapon="): weapon = v
 		elif a.begins_with("--dist="): dist = int(v)
 		elif a.begins_with("--ticks="): ticks = int(v)
-		elif a.begins_with("--view="): BoardView.force = v
 		elif a.begins_with("--zoom="): zoom = float(v)
 		elif a.begins_with("--mode="): mode = v
 		elif a == "--fly": fly = true
@@ -109,6 +107,5 @@ func _process(_d: float) -> bool:
 		DirAccess.make_dir_recursive_absolute(out.get_base_dir())
 		root.get_texture().get_image().save_png(out)
 		print("saved ", out)
-		BoardView.force = ""
 		quit(0)
 	return false

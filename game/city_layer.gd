@@ -50,12 +50,11 @@ func setup(p_sim, p_px_per_m: float) -> void:
 			if str(a).begins_with("--kit-culture="):
 				sty = clampi(int(str(a).get_slice("=", 1)), 0, 7)
 		st.build(lay, px_per_m, sty, sim)
-		if BoardView.oblique:
-			var smat := ShaderMaterial.new()
-			smat.shader = load("res://game/board_ground.gdshader")
-			BoardView.apply(smat)
-			st.material = smat
-			BoardView.cull_wide(st)
+		var smat := ShaderMaterial.new()
+		smat.shader = load("res://game/board_ground.gdshader")
+		BoardView.apply(smat)
+		st.material = smat
+		BoardView.cull_wide(st)
 		kit = BattleKit.new()
 		add_child(kit)
 		kit.setup(sim, lay, px_per_m)

@@ -2,6 +2,4 @@
 # fail the run; one that passes prints XPASS (remove its line). Written 2026-11-25 from a run of every test on commit 4a74b9b; the faults
 # are in docs/history/2026-11.md (row 2026-11-26 "Test suite cleaned") with their evidence. Delete a line when the fault is fixed.
 menu_test|(c) game: Options (a Figures row added in adf4051) needs 675 px at fit level 3, 646 are there at 1024x576 M: it scrolls
-oblique_sheets_test|(c) assets: kit_ob has no p_ferry_stage__y0 / __y4 (the ferry stage spec of cc38dc8 never rendered into the oblique kit)
 campaign_input_test|(b, unfinished) stale: the flow after End turn changed (resolution is deferred, fixed here) and a later step finds no pending Apulia battle; also mini_map script errors
-city_read_test|(b, unfinished) stale: the test drives the 2D camera (b.camera, canvas transform); the 3D view is the only view since Stage B, so taps miss the buildings

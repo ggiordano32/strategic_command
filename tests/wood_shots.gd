@@ -26,7 +26,6 @@ func _initialize() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	UiScale.load_settings()
 	ConfirmOrders.force = "off"
-	BoardView.force = "3d"
 	for a in OS.get_cmdline_user_args():
 		var v: String = a.get_slice("=", 1)
 		if a.begins_with("--out="): out = v

@@ -40,7 +40,6 @@ func _initialize() -> void:
 		elif a.begins_with("--zoom="):
 			zoom = float(a.get_slice("=", 1))
 	UiScale.load_settings()
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

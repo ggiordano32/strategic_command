@@ -7,7 +7,7 @@ Last updated: 2026-10-22 (docs split: this file is now the short current state; 
 A co-op grand strategy game inspired by Rome 2: Total War, in Godot 4
 (GDScript), played in a browser on phones and desktops: the campaign map is 2D
 and the battles are 3D (a free-turning tabletop camera over painted miniatures;
-the Top and Oblique views are being dropped, see Decisions). Two friends
+the Top and Oblique views were deleted 2026-11-26, see Decisions). Two friends
 play an asynchronous turn-based campaign against AI factions and fight
 real-time battles solo or together. Built for two players first; accounts,
 anti-cheat and original art only if it proves fun.
@@ -562,7 +562,7 @@ python3 tools/playtest_report.py                 # summarise playtest_logs/
 - Game rules run on the clients; the server stores saves and relays traffic.
 - No generals, family, politics, agents or naval combat in the first version.
 - Web first (Godot export with threads off). Notifications through Discord.
-- The 3D battle view is the only view (the owner, 2026-11-07: "I don't think I want to maintain the other views, I want to focus on the 3D and drop the other 2 views"; his answers of 2026-11-09: the 3D art in the main download, no 2D fallback, a ghost for men behind buildings, a map camera as a key and a chit, the sea screen to 3D later). Stage A (the 3D-only gaps) landed 2026-11-09; stage B (3D the only view players get, the Top and Oblique code kept as a hidden developer aid: `--battle-view=top|oblique`, `BoardView.force`) landed 2026-11-09; stage C deletes the flat views after the owner's play days and his Tab S7 check; stage D moves the sea battle screen to 3D.
+- The 3D battle view is the only view (the owner, 2026-11-07: "I don't think I want to maintain the other views, I want to focus on the 3D and drop the other 2 views"; his answers of 2026-11-09: the 3D art in the main download, no 2D fallback, a ghost for men behind buildings, a map camera as a key and a chit, the sea screen to 3D later). Stage A (the 3D-only gaps) landed 2026-11-09; stage B (3D the only view players get, the Top and Oblique code kept as a hidden developer aid until stage C) landed 2026-11-09; stage C (2026-11-26) deleted the flat views (`BoardView.oblique`, `v3d`, `force`, `web_top`, `--battle-view=top|oblique` are gone; a request for a flat view only logs one line; art_pipeline.md "Stage C: the flat views are gone"); stage D moves the sea battle screen to 3D.
 
 Last of all (moved 2026-10-09): **shared empire** (both humans running one
 faction); two empires working together plays well enough that this waits

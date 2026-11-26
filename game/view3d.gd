@@ -279,7 +279,7 @@ func _build_board() -> void:
 		for j in gy:
 			for i in gx:
 				var w := Vector2(minf(i * cell, field_m.x), minf(j * cell, field_m.y)) * ppm
-				hs[j * gx + i] = BoardView.ground_m(w) if BoardView.oblique else 0.0
+				hs[j * gx + i] = BoardView.ground_m(w)
 	ground_lo = 1e9
 	ground_hi = -1e9
 	for h in hs:

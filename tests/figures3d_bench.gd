@@ -22,7 +22,6 @@ func _initialize() -> void:
 		if a.begins_with("--men="): men = int(v)
 		elif a.begins_with("--z="): zoom = float(v)
 		elif a.begins_with("--size="): size = Vector2i(int(v.get_slice("x", 0)), int(v.get_slice("x", 1)))
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

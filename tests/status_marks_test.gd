@@ -39,7 +39,6 @@ func _initialize() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	UiScale.load_settings()
 	ConfirmOrders.force = "off"
-	BoardView.force = "3d"
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
 			_shots = a.substr(8)
@@ -117,7 +116,7 @@ func _run() -> void:
 	await _open(_scenario())
 	var sim: BattleSim = b.sim
 	var mk: StatusMarks = b.overlay.marks
-	_check(b.view3d != null and BoardView.v3d, "the 3D view is up")
+	_check(b.view3d != null, "the 3D view is up")
 	# --- the melee tide, second by second; contact is the first second a unit fights
 	var contact := -1
 	var win_at := -1

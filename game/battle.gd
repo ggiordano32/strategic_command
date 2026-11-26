@@ -28,9 +28,7 @@ const WeatherLayer := preload("res://game/weather_layer.gd")
 const BattleLook := preload("res://game/battle_look.gd")
 const BoardView := preload("res://game/board_view.gd")
 const TableMotion := preload("res://game/table_motion.gd")
-const KitOccluder := preload("res://game/kit_occluder.gd")
 const BoardLayer := preload("res://game/board_layer.gd")
-const BattleDof := preload("res://game/battle_dof.gd")
 const TreeLayer := preload("res://game/tree_layer.gd")
 const CityLayer := preload("res://game/city_layer.gd")
 const WorksLayer := preload("res://game/works_layer.gd")
@@ -344,7 +342,6 @@ func _ready() -> void:
 		loading = BattleLoading.new()
 		add_child(loading)
 		loading.setup(_loading_title(), _loading_pack())
-	BoardView.web_top = false   # the sheets are in the main download (no second pack, no Top fallback on the web)
 	await _load_run()
 
 
@@ -383,8 +380,6 @@ signal load_done
 
 
 func _load_weight(st: Array) -> float:
-	if st[1] == &"_ld_v3d" and BoardView.pref() != "3d":
-		return 0.0
 	if st[1] == &"_ld_city" and not (_ld_scn.get("terrain", {}) as Dictionary).has("city") and not _ld_scn.is_empty():
 		return 0.0
 	return float(st[2])
@@ -605,15 +600,6 @@ func _ld_trees() -> void:
 	trees.setup(sim, PX_PER_M)
 	if "--no-trees" in OS.get_cmdline_user_args():
 		trees.visible = false  # testing aid: frame cost without the trees
-	if BoardView.oblique and not BoardView.v3d and not ("--no-occluder" in OS.get_cmdline_user_args()):
-		# The oblique view: the men behind a house, a wall or a rock are hidden by it (the kit's nearness).
-		var occ := KitOccluder.new()
-		add_child(occ)
-		var land = terrain._land
-		if occ.setup([city.kit, land.kit if land != null else null], sim.field_h / M * PX_PER_M):
-			soldiers.set_occluder(occ.texture(), occ.near_r)
-		else:
-			occ.queue_free()
 	print("map view: terrain %.1f ms, city %.1f ms, %d trees %.1f ms" % [terrain.build_ms, city.build_ms,
 		trees.count, trees.build_ms])
 
@@ -639,16 +625,13 @@ func _ld_overlay() -> void:
 
 
 func _ld_v3d() -> void:
-	if BoardView.v3d:
-		_v3d_build(_ld_board)
+	_v3d_build(_ld_board)
 
 
 func _ld_hud() -> void:
-	if _ld_dio and not Quality.is_low() and DisplayServer.get_name() != "headless" and not BoardView.v3d \
-			and not ("--no-dof" in OS.get_cmdline_user_args()):
-		add_child(BattleDof.new())
 	if not Weather.is_clear(wx_spec):
 		wx_layer = WeatherLayer.new()
+		wx_layer.v3d = true
 		add_child(wx_layer)   # (before the HUD: under it)
 		wx_layer.setup(self, wx_spec, seed_value)
 	hud = Hud.new()
@@ -1313,16 +1296,15 @@ func _fit_camera(with_zones := false) -> void:
 			hi = hi.max(Vector2(dz[k * 6 + 4], dz[k * 6 + 5]))
 	lo = lo / M * PX_PER_M
 	hi = hi / M * PX_PER_M
-	if BoardView.oblique:
-		# The armies' box on the board (the corners lifted by the ground under them).
-		var bl := Vector2(1e9, 1e9)
-		var bh := Vector2(-1e9, -1e9)
-		for c in [lo, hi, Vector2(lo.x, hi.y), Vector2(hi.x, lo.y)]:
-			var b := BoardView.to_board(c)
-			bl = bl.min(b)
-			bh = bh.max(b)
-		lo = bl
-		hi = bh
+	# The armies' box on the board (the corners lifted by the ground under them).
+	var bl := Vector2(1e9, 1e9)
+	var bh := Vector2(-1e9, -1e9)
+	for c in [lo, hi, Vector2(lo.x, hi.y), Vector2(hi.x, lo.y)]:
+		var b := BoardView.to_board(c)
+		bl = bl.min(b)
+		bh = bh.max(b)
+	lo = bl
+	hi = bh
 	var size := (hi - lo).max(Vector2(PX_PER_M * 40.0, PX_PER_M * 40.0))
 	var top := hud.top_height()
 	var bottom := hud.bottom_height()
@@ -1432,10 +1414,6 @@ func _process(delta: float) -> void:
 		AudioFx.fire_level(0.0)
 	if coop == null:
 		soldiers.set_alpha(clampf(_acc / TICK_SEC, 0.0, 1.0))
-	if BoardView.oblique and not BoardView.v3d and city != null and city.kit != null:
-		# The oblique view: a wall stretch hiding men close behind it fades while the camera is close (view only).
-		var vr := get_viewport_rect().size / camera.zoom
-		city.kit.ob_fade_update(camera.zoom.x, Rect2(camera.position - vr * 0.5, vr), player_side)
 	_keys_held(delta)
 	if view3d != null:
 		_v3d_process(delta)
@@ -1506,7 +1484,7 @@ func _frame_stats(delta: float) -> void:
 	if _fs_t >= _fs_until:
 		print("frame stats: %d frames, mean %.2f ms (%.0f fps), worst %.1f ms; canopy update %d us/tick; trees %d; tick %d%s" % [
 			_fs_n, _fs_sum / _fs_n * 1000.0, _fs_n / _fs_sum, _fs_max * 1000.0, trees.update_us, trees.count, sim.tick,
-			("; %s view, men ordered in %d us/tick" % ["oblique", soldiers.order_us]) if BoardView.oblique else ""])
+			("; %s view, men ordered in %d us/tick" % ["oblique", soldiers.order_us])])
 		get_tree().quit()
 
 
@@ -1714,11 +1692,11 @@ func _send_look() -> void:
 	var v3d_path := ""
 	if view3d != null and view3d.has_method("path_name"):
 		v3d_path = view3d.path_name()
-	_t("battle_view", {"scenario": scenario_id, "view": "3d" if BoardView.v3d else ("oblique" if BoardView.oblique else "top"),
+	_t("battle_view", {"scenario": scenario_id, "view": "3d",
 		"v3d_path": v3d_path, "quality": "low" if Quality.is_low() else "high", "quality_pref": Quality.load_pref(),
 		"render_scale": RenderScale.percent() / 100.0, "scale_pref": RenderScale.load_pref(),
 		"fps_first10": _look_n / maxf(_look_t, 0.001), "frames": _look_n, "seconds": _look_t,
-		"prints_off": BoardView.v3d and BoardView.vtf_off, "soldiers": sim.n,
+		"prints_off": BoardView.vtf_off, "soldiers": sim.n,
 		"figures": soldiers != null and soldiers.figs != null, "fig_men": int(soldiers.figs.men) if soldiers != null and soldiers.figs != null else 0})
 
 
@@ -4509,35 +4487,20 @@ func _tight_marker_r() -> int:
 ## The unit whose marker centre is nearest world point w (px) within marker
 ## radius r (sim units), or -1. Any side; hidden and destroyed units skip.
 func _marker_unit(w: Vector2, r: int) -> int:
-	var x := int(w.x / PX_PER_M * M)
-	var y := int(w.y / PX_PER_M * M)
 	var mr := maxf(Overlay.MARKER_MIN_R, Overlay.MARKER_SCREEN_R / camera.zoom.x)
-	var lift := int(2.2 * mr / PX_PER_M * M)
 	var best := -1
-	var best_d := 0
-	if BoardView.oblique:
-		# The oblique view: the markers stand upright over the units; measure on the board.
-		var bw := BoardView.to_board(w)
-		var rb := float(r) / M * PX_PER_M
-		var best_f := 0.0
-		for u in sim.n_units:
-			if sim.u_state[u] >= BattleSim.U_DESTROYED or sim.hidden_from(u, player_side):
-				continue
-			var bc := marker_board(u, mr)
-			var dd := bw.distance_squared_to(bc)
-			if dd <= rb * rb and (best < 0 or dd < best_f):
-				best = u
-				best_f = dd
-		return best
+	# The markers stand upright over the units; measure on the board.
+	var bw := BoardView.to_board(w)
+	var rb := float(r) / M * PX_PER_M
+	var best_f := 0.0
 	for u in sim.n_units:
 		if sim.u_state[u] >= BattleSim.U_DESTROYED or sim.hidden_from(u, player_side):
 			continue
-		var mdx: int = x - sim.u_cx[u]
-		var mdy: int = y - (sim.u_cy[u] - lift)
-		var md := mdx * mdx + mdy * mdy
-		if md <= r * r and (best < 0 or md < best_d):
+		var bc := marker_board(u, mr)
+		var dd := bw.distance_squared_to(bc)
+		if dd <= rb * rb and (best < 0 or dd < best_f):
 			best = u
-			best_d = md
+			best_f = dd
 	return best
 
 
@@ -5348,23 +5311,17 @@ func _box_end(apply: bool) -> void:
 	overlay.box_on = false
 	if not apply:
 		return
-	var rect := Rect2(overlay.box_a, overlay.box_b - overlay.box_a).abs()
-	if BoardView.oblique:
-		# (The box as dragged on the screen: on the board.)
-		var ba := BoardView.to_board(overlay.box_a)
-		rect = Rect2(ba, BoardView.to_board(overlay.box_b) - ba).abs()
 	var man_in := {}
-	if BoardView.v3d:
-		# The 3D view (2026-11-06): the box is the screen's rectangle as dragged (the board's space is the screen's up to the
-		# camera's scale and offset), and a unit is in it when its marker, its centre or any of its men projects inside.
-		var sa := _screen_to_board(overlay.box_sa)
-		rect = Rect2(sa, _screen_to_board(overlay.box_sb) - sa).abs()
-		for i in sim.n:
-			var st: int = sim.state[i]
-			if st == BattleSim.S_DEAD or st == BattleSim.S_OFF or man_in.has(sim.unit_of[i]):
-				continue
-			if rect.has_point(BoardView.to_board(Vector2(sim.pos_x[i], sim.pos_y[i]) / M * PX_PER_M)):
-				man_in[sim.unit_of[i]] = true
+	# The box is the screen's rectangle as dragged (the board's space is the screen's up to the
+	# camera's scale and offset), and a unit is in it when its marker, its centre or any of its men projects inside.
+	var sa := _screen_to_board(overlay.box_sa)
+	var rect := Rect2(sa, _screen_to_board(overlay.box_sb) - sa).abs()
+	for i in sim.n:
+		var st: int = sim.state[i]
+		if st == BattleSim.S_DEAD or st == BattleSim.S_OFF or man_in.has(sim.unit_of[i]):
+			continue
+		if rect.has_point(BoardView.to_board(Vector2(sim.pos_x[i], sim.pos_y[i]) / M * PX_PER_M)):
+			man_in[sim.unit_of[i]] = true
 	if not _mouse_add:
 		_select(-1)
 	var any := false
@@ -5372,10 +5329,8 @@ func _box_end(apply: bool) -> void:
 		if sim.u_side[u] != player_side or sim.u_state[u] != BattleSim.U_READY or not _mine(u):
 			continue
 		var c := Vector2(sim.u_cx[u], sim.u_cy[u]) / M * PX_PER_M
-		var mk := c - Vector2(0, 2.2 * maxf(Overlay.MARKER_MIN_R, Overlay.MARKER_SCREEN_R / camera.zoom.x))
-		if BoardView.oblique:
-			mk = marker_board(u, maxf(Overlay.MARKER_MIN_R, Overlay.MARKER_SCREEN_R / camera.zoom.x))
-			c = BoardView.to_board(c)
+		var mk := marker_board(u, maxf(Overlay.MARKER_MIN_R, Overlay.MARKER_SCREEN_R / camera.zoom.x))
+		c = BoardView.to_board(c)
 		if (rect.has_point(c) or rect.has_point(mk) or man_in.has(u)) and not selection.has(u):
 			if not any and selection.is_empty():
 				_select(u)

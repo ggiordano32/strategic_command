@@ -35,7 +35,6 @@ var _m := Vector2.ZERO
 
 
 func _initialize() -> void:
-	BoardView.force = "3d"
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	for a in OS.get_cmdline_user_args():
 		var v := str(a).get_slice("=", 1)
@@ -248,7 +247,6 @@ func _process(_d: float) -> bool:
 				var mm: MultiMesh = battle.view3d.siege.mmis[id].multimesh
 				if mm.instance_count > 0:
 					print(id, " ", mm.get_instance_transform(0).origin)
-		BoardView.force = ""
 		quit(0)
 	return false
 

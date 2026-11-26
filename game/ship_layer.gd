@@ -103,70 +103,7 @@ func _draw() -> void:
 	order.sort_custom(func(a, b): return int(a[0]) < int(b[0]) or (int(a[0]) == int(b[0]) and int(a[1]) < int(b[1])))
 	for it in order:
 		var s: int = it[1]
-		if BoardView.oblique:
-			_draw_oblique(s, lw)
-		else:
-			_draw_top(s, lw)
-
-
-func _draw_top(s: int, lw: float) -> void:
-	var st := _state(s)
-	var key: String = sim.sh_key[s]
-	var ln := float(sim.sh_len[s])
-	var bm := float(sim.sh_beam[s])
-	var canoe := masts_of(key, int(ln)).is_empty() or key == "piragua"
-	var hd := float(sim.sh_head[s]) * TAU / 1024.0
-	var fwd := Vector2(cos(hd), sin(hd))
-	var sd := Vector2(-fwd.y, fwd.x)
-	var at := Vector2(sim.sh_x[s], sim.sh_y[s]) * (px_per_m / 1024.0)
-	var xf := Transform2D(fwd * px_per_m, sd * px_per_m, at)
-	var fade := 0.55 if st == 2 else 1.0
-	var shape := hull_shape(ln, bm, canoe)
-	var foam := PackedVector2Array()
-	var hull := PackedVector2Array()
-	var deck := PackedVector2Array()
-	for v in shape:
-		foam.append(xf * (v * 1.14))
-		hull.append(xf * v)
-		deck.append(xf * (v * 0.78))
-	draw_colored_polygon(foam, Color(COL_FOAM, COL_FOAM.a * fade))
-	draw_colored_polygon(hull, Color(COL_HULL.darkened(0.45 if st > 0 else 0.0), fade))
-	draw_colored_polygon(deck, Color(COL_DECK.darkened(0.3 if st > 0 else 0.0), fade))
-	var rail := hull.duplicate()
-	rail.append(hull[0])
-	draw_polyline(rail, Color(colors[s], 0.95 * fade), maxf(1.2, px_per_m * 0.35), true)
-	var u: int = sim.sh_unit[s]
-	var ports: int = clampi(sim.u_neng[u] * 2, 0, 9) if u >= 0 else 0
-	for i in ports:
-		var f := (float(i) + 0.5) / ports - 0.5
-		for sg in [-1.0, 1.0]:
-			draw_circle(xf * Vector2(f * ln * 0.66, sg * bm * 0.44), maxf(px_per_m * 0.3, 0.6), Color(0.08, 0.06, 0.05, fade))
-	if canoe and key != "piragua":
-		# Paddles shipped along both sides.
-		for i in 5:
-			var f2 := (float(i) + 0.5) / 5.0 - 0.5
-			for sg2 in [-1.0, 1.0]:
-				draw_line(xf * Vector2(f2 * ln * 0.7, sg2 * bm * 0.5), xf * Vector2(f2 * ln * 0.7 - bm * 0.3, sg2 * bm * 1.1),
-					Color(0.3, 0.2, 0.1, fade), maxf(0.8, px_per_m * 0.3))
-		return
-	for m in masts_of(key, int(ln)):
-		var mp: Vector2 = xf * Vector2(float(m) * ln, 0)
-		if st == 1 and float(m) < 0.25:
-			draw_circle(mp, px_per_m * 0.6, COL_MAST)  # (shot away: a stump)
-			continue
-		# The sail furled on its yard across the hull.
-		var ya: Vector2 = xf * Vector2(float(m) * ln, -bm * 0.8)
-		var yb: Vector2 = xf * Vector2(float(m) * ln, bm * 0.8)
-		draw_line(ya, yb, COL_MAST, maxf(1.0, px_per_m * 0.25))
-		draw_line(xf * Vector2(float(m) * ln - 0.35, -bm * 0.72), xf * Vector2(float(m) * ln - 0.35, bm * 0.72),
-			Color(COL_SAIL, 0.95 * fade), maxf(1.2, px_per_m * 0.55))
-		draw_circle(mp, px_per_m * 0.55, COL_MAST)
-	# The ensign at the stern.
-	var fp: Vector2 = xf * Vector2(-ln * 0.5, 0)
-	var fl := maxf(ln * px_per_m * 0.16, 5.0)
-	var flag := PackedVector2Array([fp, fp - fwd * fl, fp - fwd * fl + sd * fl * 0.55, fp + sd * fl * 0.55])
-	draw_colored_polygon(flag, Color(colors[s], fade))
-	draw_polyline(flag, Color(0, 0, 0, 0.5), 0.6 * lw, true)
+		_draw_oblique(s, lw)
 
 
 func _draw_oblique(s: int, lw: float) -> void:

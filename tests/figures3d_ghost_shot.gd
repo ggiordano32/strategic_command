@@ -25,7 +25,6 @@ func _initialize() -> void:
 		elif a.begins_with("--mode="): mode = v
 		elif a.begins_with("--z="): zoom = float(v)
 		elif a.begins_with("--out="): out = v
-	BoardView.force = "3d"
 	Figures3D.force_on = mode == "figs"
 	Figures3D.force_off = mode != "figs"
 	_run.call_deferred()

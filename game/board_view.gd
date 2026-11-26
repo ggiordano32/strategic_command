@@ -1,35 +1,21 @@
 extends RefCounted
-## The battle view's board transform (tabletop pass 3, docs/design/art_pipeline.md "Pass 3, the oblique view").
-## The view is 3D for every player (stage B, 2026-11-09); "--battle-view=top|oblique" is a hidden developer aid until stage C
-## removes the flat views (an old [video] battle_view setting is ignored). On the web a battle whose oblique sheets
-## are missing (a broken build; they ship in the main pack) would be drawn in the top view (`web_top`, never set now). View only: it reads the sim's heights once per battle and never writes the sim.
-##
-## Top: the board is the world (world pixels, the map seen from straight above), as before.
-## Oblique: the table seen from the south, the camera 40 degrees above the horizon (50 degrees from the vertical, the
-## tilt), orthographic. A ground point (x, y) at height h (world pixels, metres) goes to the board point
-##     (x, y * OBLIQUE_COS - lift(x, y))       lift = (h - base) * px_per_m * OBLIQUE_SIN
-## with OBLIQUE_COS = cos(tilt) = sin(elevation) and OBLIQUE_SIN = sin(tilt) = cos(elevation); the camera's zoom and pan
-## apply after this (the Camera2D works in board pixels). Heights come from one coarse lift grid (at most GRID_MAX x
-## GRID_MAX nodes over the field, each the mean of the sim's heights round it, the map's commonest height as 0) that
-## every layer shares: the ground shader inverts it per pixel, the figures, trays, overlay and kit are placed by it, so
-## all of them meet the ground exactly. Taps go back through `to_world`: the board point to the ground plane at h = 0,
-## then refined by the lift under it (Newton steps; the lift is bilinear, so a step inside one cell is exact).
-##
-## Pass 6 (the hills, docs/design/art_pipeline.md): every lift is scaled by HEIGHT_EXAG (the oblique view only), and on the
-## texture path the coarse grid gives way to a fine lift field (2 m nodes, a half-float texture read in the vertex stage:
-## `fine`), quantised into the terrain's foam bands with a short ramp so each riser is a vertical face; the coarse grid stays
-## for the CPU-fed soldier path, Graphics Low and `--lift-grid`. The inverse then marches along the view ray.
-##
-## The 3D view (2026-11-06, docs/design/art_pipeline.md "The 3D battle view, step one"; `[video] battle_view = 3d`): the battle is a
-## Node3D scene (game/view3d.gd) under an orthographic Camera3D that turns freely in yaw and tilts (`set_view`); `oblique` is true
-## as well, and the board transform above is the same one generalised: a ground point w goes to
+## The battle view's board transform (docs/design/art_pipeline.md "The 3D battle view, step one"; the flat top and oblique views
+## were deleted in stage C, 2026-11-26, so there is one view: the 3D one). The battle is a Node3D scene (game/view3d.gd) under an
+## orthographic Camera3D that turns freely in yaw and tilts (`set_view`); the 2D overlay and HUD are drawn over it through this
+## board transform: a ground point w at height h goes to the board point
 ##     (dot(w, r), dot(w, f) * C - lift(w) * lift_k)
 ## with r / f the camera's right / toward-the-viewer directions on the ground, C = sin(elevation) and lift_k = cos(elevation) /
-## OBLIQUE_SIN (the lifts are kept at the oblique view's 40 degrees). With yaw 0 at 40 degrees it is the oblique view's exactly. The
-## overlay and the taps keep using this transform; the 3D camera is placed from the Camera2D so the two agree pixel for pixel.
+## OBLIQUE_SIN (the stored lifts are kept at the original 40 degree elevation). The 3D camera is placed from the Camera2D so the two
+## agree pixel for pixel. View only: it reads the sim's heights once per battle and never writes the sim.
 ##
-## Shaders read the same grid (game/board_view.gdshaderinc, `apply` sets the uniforms). The figures' nearness (what
-## draws over what) is NEAR(y, h) = y * OBLIQUE_SIN + h * OBLIQUE_COS (world pixels along the view).
+## Heights come from one coarse lift grid (at most GRID_MAX x GRID_MAX nodes over the field, each the mean of the sim's heights
+## round it, the map's commonest height as 0), and, on the texture path, a fine lift field (2 m nodes, a half-float texture,
+## `fine`) quantised into the terrain's foam bands with a short ramp so each riser is a vertical face; every lift is scaled by
+## HEIGHT_EXAG. The coarse grid stays for the CPU-fed soldier path, Graphics Low and `--lift-grid`. Taps go back through
+## `to_world`: along the view ray, the nearest root of the board equation, marched and bisected.
+##
+## Shaders read the same grid (game/board_view.gdshaderinc, `apply` sets the uniforms). The figures' nearness (what draws over
+## what) is `near_px`. A request for a flat view (`--battle-view=top|oblique`, the web's `?battle-view=`) is ignored with one log line.
 
 const SETTINGS := "user://settings.cfg"
 const ELEVATION_DEG := 40.0
@@ -38,7 +24,7 @@ const OBLIQUE_SIN := 0.7660444431   # sin(50 deg): heights on the board (cos of 
 const GRID_MAX := 29                # lift nodes a side at most (29 x 29 = 841 floats: 211 vec4 uniforms)
 const GRID_VEC4 := 211
 const MIN_CELL_M := 20.0
-## The upright mark (game/board_lift.gdshader): a draw transform scale(1, UP_K) with origin anchor * (1 - UP_K) tells
+## The upright mark (game/board_lift3d.gdshader): a draw transform scale(1, UP_K) with origin anchor * (1 - UP_K) tells
 ## the lift shader to draw the following items upright (screen-aligned, unsquashed) at the anchor's board point.
 const UP_K := 0.999
 ## Vertical exaggeration of every lift in the oblique view (pass 6; the top view is unchanged). `--height-exag=` overrides it.
@@ -49,11 +35,7 @@ const BAND_M := 2.0                 # the terrain's contour / foam band (terrain
 const RAMP := 0.18                  # the riser's share of a band (height), a smoothstep ramp: the vertical face
 const TerrainNodes := preload("res://game/terrain_nodes.gd")
 
-## The view of the battle being set up (set by `begin`; tests set `force` first).
-static var oblique := false
-static var force := ""               # tests: "top" / "oblique" / "3d" (overrides the setting and the command line)
 ## The 3D view (see above): its camera's yaw (radians, 0 looking north) and elevation, set by game/view3d.gd through `set_view`.
-static var v3d := false
 static var yaw := 0.0
 static var elev_deg := ELEVATION_DEG
 static var ob_c := OBLIQUE_COS       # sin(elevation): ground depth on the board
@@ -61,7 +43,6 @@ static var ob_s := OBLIQUE_SIN       # cos(elevation): heights on the board
 static var lift_k := 1.0             # ob_s / OBLIQUE_SIN: the stored lifts (at 40 degrees) to this elevation
 static var dir_r := Vector2(1.0, 0.0)   # the camera's right on the ground (world, unit)
 static var dir_f := Vector2(0.0, 1.0)   # toward the viewer on the ground (screen down; world, unit)
-static var web_top := false          # set by the battle: the web without the oblique sheets draws this battle from the top
 static var px_per_m := 10.0
 static var field_px := Vector2(1000.0, 1000.0)
 static var cell_px := 200.0
@@ -91,27 +72,18 @@ static var grid_min := 0.0
 static var _mats: Array = []         # weak refs of every material `apply` was called on (use_grid re-applies them)
 
 
-## The battle view every player gets is "3d" (stage B, 2026-11-09): a saved [video] battle_view of top or oblique (an old
-## settings file) reads as 3d and nothing in the Options sets another. Hidden developer aid until stage C deletes the flat views:
-## `--battle-view=top|oblique` on the command line and the tests' `force`. On the web `?battle-view=oblique|top` works the same way (developer aid, removed with stage C).
-static func pref() -> String:
-	if force == "top" or force == "oblique" or force == "3d":
-		return force
+## The battle view is 3D for every player (stage C, 2026-11-26: the flat top and oblique views were deleted). A request for a
+## flat view (`--battle-view=top|oblique` on the command line, the web's `?battle-view=`) is ignored with one log line.
+static func _flat_asked() -> bool:
 	for a in OS.get_cmdline_user_args():
-		if str(a).begins_with("--battle-view="):
-			var v := str(a).get_slice("=", 1).to_lower()
-			if v == "top" or v == "oblique" or v == "3d":
-				return v
+		var v := str(a).to_lower()
+		if v == "--battle-view=top" or v == "--battle-view=oblique":
+			return true
 	if OS.has_feature("web"):
-		# Developer aid only (re-enabled 2026-11-09 for the tablet black-screen diagnosis; removed again with stage C): the
-		# page's ?battle-view=oblique|top draws the flat views. Nothing in the Options sets it.
 		var q = JavaScriptBridge.eval("window.location.search", true)
-		if q is String:
-			if (q as String).contains("battle-view=oblique"):
-				return "oblique"
-			if (q as String).contains("battle-view=top"):
-				return "top"
-	return "3d"
+		if q is String and ((q as String).contains("battle-view=oblique") or (q as String).contains("battle-view=top")):
+			return true
+	return false
 
 
 ## Testing aids: "--height-exag=1.4", "--lift-grid" (the coarse grid everywhere), "--no-steps" (the fine field smooth),
@@ -131,15 +103,13 @@ static func crest_ghost_pref() -> bool:
 
 ## Set up the view for a new battle on `sim` (before the layers are built).
 static func begin(sim, p_px_per_m: float) -> void:
-	var pv := pref()
-	oblique = (pv == "oblique" or pv == "3d") and not web_top
-	v3d = pv == "3d" and not web_top
+	if _flat_asked():
+		print("battle view: the flat views (top, true) were removed (stage C); the 3D view is used")
 	set_view(0.0, ELEVATION_DEG)
 	vtf_off = false
-	if v3d:
-		var sl = load("res://game/soldier_layer.gd")
-		var fp: String = sl.forced_path()
-		vtf_off = fp == "cpu" or (fp == "" and sl.load_pref() == "cpu")
+	var sl = load("res://game/soldier_layer.gd")
+	var fp: String = sl.forced_path()
+	vtf_off = fp == "cpu" or (fp == "" and sl.load_pref() == "cpu")
 	px_per_m = p_px_per_m
 	exag = HEIGHT_EXAG
 	var ex := _arg("--height-exag=")
@@ -166,9 +136,9 @@ static func begin(sim, p_px_per_m: float) -> void:
 	fine_max = 0.0
 	fine_min = 0.0
 	fine_tex = null
-	crest_ghost = oblique and crest_ghost_pref()
+	crest_ghost = crest_ghost_pref()
 	var k_lift := px_per_m * OBLIQUE_SIN * exag
-	if oblique and sim.ter_on != 0:
+	if sim.ter_on != 0:
 		# Each node: the mean of 5 x 5 samples over its cell (a smooth lift), then the commonest height (1 m bins) as 0.
 		var hm := PackedFloat32Array()
 		hm.resize(nx * ny)
@@ -296,7 +266,7 @@ static func use_grid() -> void:
 static func apply(mat: ShaderMaterial, register := true) -> void:
 	if register:
 		_mats.append(weakref(mat))
-	mat.set_shader_parameter("ob_on", 1.0 if oblique else 0.0)
+	mat.set_shader_parameter("ob_on", 1.0)
 	mat.set_shader_parameter("ob_geo", Vector4(cell_px, float(nx), float(ny), 0.0))
 	mat.set_shader_parameter("ob_field", field_px)
 	mat.set_shader_parameter("ob_lift", _uni)
@@ -309,8 +279,7 @@ static func apply(mat: ShaderMaterial, register := true) -> void:
 	else:
 		mat.set_shader_parameter("ob_lrange", Vector2(grid_max, grid_min))
 		mat.set_shader_parameter("ob_fine", 0.0)
-	if v3d:
-		_apply_view(mat)
+	_apply_view(mat)
 
 
 ## The 3D view's camera terms (game/board_view.gdshaderinc under V3D).
@@ -326,15 +295,6 @@ static func _apply_view(mat: ShaderMaterial) -> void:
 static func set_view(p_yaw: float, p_elev_deg: float) -> void:
 	yaw = p_yaw
 	elev_deg = p_elev_deg
-	if not v3d:
-		yaw = 0.0
-		elev_deg = ELEVATION_DEG
-		ob_c = OBLIQUE_COS
-		ob_s = OBLIQUE_SIN
-		lift_k = 1.0
-		dir_r = Vector2(1.0, 0.0)
-		dir_f = Vector2(0.0, 1.0)
-		return
 	var e := deg_to_rad(elev_deg)
 	ob_c = sin(e)
 	ob_s = cos(e)
@@ -349,11 +309,7 @@ static func set_view(p_yaw: float, p_elev_deg: float) -> void:
 
 ## A ground direction (world px) -> its direction on the board (the transform's linear part, no lift).
 static func dir_board(d: Vector2) -> Vector2:
-	if not oblique:
-		return d
-	if v3d:
-		return Vector2(d.dot(dir_r), d.dot(dir_f) * ob_c)
-	return Vector2(d.x, d.y * OBLIQUE_COS)
+	return Vector2(d.dot(dir_r), d.dot(dir_f) * ob_c)
 
 
 ## The coarse grid's lift (board px) at world point w, and its derivative along y (per world px).
@@ -382,8 +338,6 @@ static func _fine_smooth(w: Vector2) -> float:
 
 
 static func lift_px(w: Vector2) -> float:
-	if not oblique:
-		return 0.0
 	if fine:
 		return _quant(_fine_smooth(w)) * lift_k
 	return lift_dy(w).x * lift_k
@@ -391,71 +345,23 @@ static func lift_px(w: Vector2) -> float:
 
 ## A board direction (px) -> the ground direction (world px) under it (the inverse of dir_board).
 static func dir_world(d: Vector2) -> Vector2:
-	if not oblique:
-		return d
-	if v3d:
-		return dir_r * d.x + dir_f * (d.y / ob_c)
-	return Vector2(d.x, d.y / OBLIQUE_COS)
+	return dir_r * d.x + dir_f * (d.y / ob_c)
 
 
 ## The ground's height in metres above the base at world point w (the 3D view's y, the exaggeration included).
 static func ground_m(w: Vector2) -> float:
-	if not oblique:
-		return 0.0
 	var l := _quant(_fine_smooth(w)) if fine else lift_dy(w).x
 	return l / (px_per_m * OBLIQUE_SIN)
 
 
 ## World point (px) at ground level (plus h_m metres above it) -> board point (px).
 static func to_board(w: Vector2, h_m := 0.0) -> Vector2:
-	if not oblique:
-		return w
-	if v3d:
-		return Vector2(w.dot(dir_r), w.dot(dir_f) * ob_c - lift_px(w) - h_m * px_per_m * ob_s)
-	return Vector2(w.x, w.y * OBLIQUE_COS - lift_px(w) - h_m * px_per_m * OBLIQUE_SIN)
+	return Vector2(w.dot(dir_r), w.dot(dir_f) * ob_c - lift_px(w) - h_m * px_per_m * ob_s)
 
 
-## Board point (px) -> the ground point under it (world px). The coarse grid: the ground plane at h = 0 refined by Newton
-## steps (the lift is linear along y inside a cell). The fine field: the nearest root of y x COS - lift(x, y) = b along the
-## view ray, marched from the near end in 1/32 of the lift's range and bisected (the steps' risers are ramps, so the
-## function is continuous).
-static func to_world(b: Vector2, iters := 3) -> Vector2:
-	if not oblique:
-		return b
-	if v3d:
-		return _to_world_3d(b)
-	if fine:
-		var y_hi := (b.y + lift_max) / OBLIQUE_COS
-		var y_lo := (b.y + lift_min) / OBLIQUE_COS
-		var n := 48
-		var step := (y_hi - y_lo) / float(n)
-		var ya := y_hi
-		var yb := y_lo
-		for i in range(1, n + 1):
-			var yy := y_hi - step * i
-			if yy * OBLIQUE_COS - lift_px(Vector2(b.x, yy)) - b.y <= 0.0:
-				yb = yy
-				break
-			ya = yy
-		for it in 24:
-			var ym := 0.5 * (ya + yb)
-			if ym * OBLIQUE_COS - lift_px(Vector2(b.x, ym)) - b.y > 0.0:
-				ya = ym
-			else:
-				yb = ym
-		return Vector2(b.x, 0.5 * (ya + yb))
-	var y := b.y / OBLIQUE_COS
-	for it in iters:
-		var l := lift_dy(Vector2(b.x, y))
-		var f := y * OBLIQUE_COS - l.x - b.y
-		var d := maxf(OBLIQUE_COS - l.y, 0.2 * OBLIQUE_COS)
-		y -= f / d
-	return Vector2(b.x, y)
-
-
-## The 3D view's inverse: along the view ray through board point b (u = b.x fixed, v the ground depth toward the viewer), the
+## Board point (px) -> the ground point under it (world px): along the view ray through board point b (u = b.x fixed, v the ground depth toward the viewer), the
 ## nearest root of v x C - lift(r u + f v) = b.y, marched from the near end in 1/48 of the lift's range and bisected.
-static func _to_world_3d(b: Vector2) -> Vector2:
+static func to_world(b: Vector2) -> Vector2:
 	var lmax := maxf(lift_max, 0.0) * lift_k
 	var lmin := minf(lift_min, 0.0) * lift_k
 	var v_hi := (b.y + lmax) / ob_c
@@ -484,57 +390,42 @@ static func _to_world_3d(b: Vector2) -> Vector2:
 
 ## The board rect the field covers (with its lift).
 static func board_field() -> Rect2:
-	if not oblique:
-		return Rect2(Vector2.ZERO, field_px)
-	if v3d:
-		var r := Rect2(to_board(Vector2.ZERO), Vector2.ZERO)
-		for c in [Vector2(field_px.x, 0.0), Vector2(0.0, field_px.y), field_px]:
-			r = r.expand(Vector2((c as Vector2).dot(dir_r), (c as Vector2).dot(dir_f) * ob_c))
-		r = r.expand(Vector2.ZERO)
-		r.position.y -= maxf(lift_max, 0.0) * lift_k
-		r.size.y += (maxf(lift_max, 0.0) - minf(lift_min, 0.0)) * lift_k
-		return r
-	return Rect2(0.0, -lift_max, field_px.x, field_px.y * OBLIQUE_COS + lift_max - lift_min)
+	var r := Rect2(to_board(Vector2.ZERO), Vector2.ZERO)
+	for c in [Vector2(field_px.x, 0.0), Vector2(0.0, field_px.y), field_px]:
+		r = r.expand(Vector2((c as Vector2).dot(dir_r), (c as Vector2).dot(dir_f) * ob_c))
+	r = r.expand(Vector2.ZERO)
+	r.position.y -= maxf(lift_max, 0.0) * lift_k
+	r.size.y += (maxf(lift_max, 0.0) - minf(lift_min, 0.0)) * lift_k
+	return r
 
 
 ## The world rect seen through a board rect (for culling): every ground point whose board point may fall in it.
 static func world_rect(br: Rect2) -> Rect2:
-	if not oblique:
-		return br
-	if v3d:
-		var r := Rect2(to_world(br.position), Vector2.ZERO)
-		for c in [Vector2(br.end.x, br.position.y), Vector2(br.position.x, br.end.y), br.end]:
-			r = r.expand(to_world(c))
-		return r.grow(maxf(lift_max - lift_min, 0.0) * lift_k / ob_c)
-	var y0 := (br.position.y + lift_min) / OBLIQUE_COS
-	var y1 := (br.end.y + lift_max) / OBLIQUE_COS
-	return Rect2(br.position.x, y0, br.size.x, y1 - y0)
+	var r := Rect2(to_world(br.position), Vector2.ZERO)
+	for c in [Vector2(br.end.x, br.position.y), Vector2(br.position.x, br.end.y), br.end]:
+		r = r.expand(to_world(c))
+	return r.grow(maxf(lift_max - lift_min, 0.0) * lift_k / ob_c)
 
 
 ## Nearness along the view of ground point w (world px) h_m metres up: what is nearer draws over what is farther.
 static func near_px(w: Vector2, h_m := 0.0) -> float:
-	if v3d:
-		return w.dot(dir_f) * ob_s + (lift_px(w) / ob_s + h_m * px_per_m) * ob_c
-	var lm := lift_px(w) / OBLIQUE_SIN + h_m * px_per_m   # height above the base, world px
-	return w.y * OBLIQUE_SIN + lm * OBLIQUE_COS
+	return w.dot(dir_f) * ob_s + (lift_px(w) / ob_s + h_m * px_per_m) * ob_c
 
 
 ## The draw transform that makes the lift shader draw the next items upright at `anchor` (world px; see UP_K).
 static func up_xf(anchor: Vector2) -> Transform2D:
-	if not oblique:
-		return Transform2D.IDENTITY
 	return Transform2D(Vector2(1.0, 0.0), Vector2(0.0, UP_K), anchor * (1.0 - UP_K))
 
 
-## A plain lift material (game/board_lift.gdshader) for a draw-based layer: its ground drawing is squashed and lifted,
+## A plain lift material (game/board_lift3d.gdshader) for a draw-based layer: its ground drawing is squashed and lifted,
 ## items under up_xf are drawn upright. Also widens the node's cull rect (its drawing moves on screen).
 ## `draped`: the node's long straight pieces (a cliff's brow, a track, a field's edge) follow the smooth lift, not the foam steps
 ## (their vertices are far apart, so a step between two of them would tear the drawing); short marks stay on the steps.
 static func lift_node(ci: CanvasItem, draped := false) -> void:
-	if not oblique or ci == null:
+	if ci == null:
 		return
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://game/board_lift3d.gdshader" if v3d else "res://game/board_lift.gdshader")
+	mat.shader = load("res://game/board_lift3d.gdshader")
 	apply(mat)
 	if draped and fine and steps:
 		mat.set_shader_parameter("ob_fq", Vector4(0.0, 1.0 / q_band, q_off, RAMP))
@@ -544,7 +435,7 @@ static func lift_node(ci: CanvasItem, draped := false) -> void:
 
 ## The node's own drawing is placed by its shader: never cull it by its world rect.
 static func cull_wide(ci: CanvasItem) -> void:
-	if not oblique or ci == null:
+	if ci == null:
 		return
 	var pad := 4000.0
 	RenderingServer.canvas_item_set_custom_rect(ci.get_canvas_item(), true,

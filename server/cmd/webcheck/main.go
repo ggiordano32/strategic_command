@@ -22,9 +22,6 @@
 //	go run ./cmd/webcheck -url http://127.0.0.1:8092 -ghost [-shots DIR]
 //	    only the ghost check: the 3D ghost pass (stencil test) on the GPU path with the web context's stencil attributes
 //	    logged; our men in the open must not be ghosted over (see checkGhost)
-//	go run ./cmd/webcheck -url http://127.0.0.1:8092 -oblique [-shots DIR]
-//	    only the one-download check: the oblique sheets are in index.pck, so a battle fetches no second pack
-//	    (see checkOblique; works against tools/serve_web.py too)
 //	go run ./cmd/webcheck -url http://127.0.0.1:8092 -audio [-audio-autoplay] [-audio-query '&audio-exp=master']
 //	    only the sound check (see audio.go; works against tools/serve_web.py too)
 //	go run ./cmd/webcheck -url http://127.0.0.1:8092 -audio-loop
@@ -144,7 +141,6 @@ func main() {
 	live := flag.Bool("live", false, "check a live co-op battle instead of the turn flow")
 	figuresOnly := flag.Bool("figures", false, "only check that ?soldiers=model draws the 3D figures (game/figures3d.gd)")
 	soldiersOnly := flag.Bool("soldiers", false, "only check that a 3D battle draws its soldiers (both paths, the automatic switch)")
-	obliqueOnly := flag.Bool("oblique", false, "only check that the oblique sheets ride in the main download (no second pack)")
 	v3dOnly := flag.Bool("v3d", false, "the same as -soldiers (the 3D view is the default flow's battle view; kept so older scripts work)")
 	seaOnly := flag.Bool("sea", false, "only check that the 3D sea battle (the default sea view since stage D4) draws ships in WebGL, on High and Low (see checkSea)")
 	diagOnly := flag.Bool("diag", false, "only check the client_log capture: ?diag=1 on a battle, window.__scDiag has the GL parameters and the page's errors, and a client_log event is sent (read it from the server's playtest_logs; see checkDiag)")
@@ -276,15 +272,6 @@ func main() {
 	}
 	if *ghostOnly {
 		checkGhost(ctxA, ca, phone, *url, *shots, check)
-		if fails == 0 {
-			fmt.Println("RESULT: PASS")
-			return
-		}
-		fmt.Printf("RESULT: FAIL (%d)\n", fails)
-		os.Exit(1)
-	}
-	if *obliqueOnly {
-		checkOblique(ctxA, ca, phone, *url, *shots, check)
 		if fails == 0 {
 			fmt.Println("RESULT: PASS")
 			return
@@ -592,35 +579,6 @@ func idx(m []string, i int) string {
 		return "?"
 	}
 	return m[i]
-}
-
-// checkOblique: one download (game/oblique_pack.gd, docs/design/distribution.md "One download"). The oblique sheets and
-// the 3D kit meshes are in index.pck, so a battle (opened here in the Oblique view, which draws the same sheets) must
-// fetch no second pack: no "oblique pack:" console line, no request for oblique.pck, the soldiers drawn, neither loader's
-// fallback notice (game/sprite_ob.gd, game/kit_ob.gd).
-func checkOblique(ctx context.Context, c *console, phone chromedp.Action[chromedp.Void], url, shots string, check func(bool, string)) {
-	c.reset()
-	t0 := time.Now()
-	if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?scenario=skirmish&speed=3&battle-view=oblique")); err != nil {
-		check(false, "oblique: navigate: "+err.Error())
-		return
-	}
-	m := c.wait(regexp.MustCompile(`SOLDIER_PROBE drawn=(\d+) men=(\d+) path=(\w+)`), 120*time.Second)
-	check(m != nil && atoi(m[1]) >= 50, fmt.Sprintf("the oblique battle draws its soldiers from the main pack: %v pixels, %v men, %v path (%.1f s)",
-		idx(m, 1), idx(m, 2), idx(m, 3), time.Since(t0).Seconds()))
-	time.Sleep(2 * time.Second)
-	for _, l := range c.all {
-		if strings.Contains(l, "oblique view: no assets/") || strings.Contains(l, "oblique pack") || strings.Contains(l, "oblique.pck") {
-			check(false, "a second pack or a loader fallback: "+strings.TrimSpace(l))
-		}
-	}
-	if shots != "" && m != nil {
-		if png, err := chromedp.Run(ctx, chromedp.CaptureScreenshot()); err == nil {
-			p := filepath.Join(shots, "web_oblique.png")
-			os.WriteFile(p, png, 0o644)
-			fmt.Println("  screenshot", p)
-		}
-	}
 }
 
 // checkGhost: the 3D ghost pass (game/soldiers3d_ghost.gdshader) draws our hidden men only where the stencil is not 1, which the

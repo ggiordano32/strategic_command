@@ -74,7 +74,6 @@ func _initialize() -> void:
 	UiScale.load_settings()
 	UiScale.size_idx = 1
 	ConfirmOrders.force = "off"
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 
@@ -110,7 +109,7 @@ func _run() -> void:
 		return
 	# --- 1-3 on a hill map (battle_2000's ridge)
 	await _open("battle_2000")
-	_check(battle.view3d != null and BoardView.v3d and BoardView.oblique, "battle_2000 opens in the 3D view")
+	_check(battle.view3d != null, "battle_2000 opens in the 3D view")
 	_check(battle.soldiers.cpu_fed and battle.soldiers.v3d_mm != null, "the men are fed from the CPU-fed buffer into the 3D MultiMesh")
 	var mm: MultiMesh = battle.soldiers.v3d_mm
 	_check(mm.instance_count == battle.soldiers._n_inst and mm.buffer.size() == mm.instance_count * 12,
@@ -374,7 +373,6 @@ func _run() -> void:
 	battle._tele = null
 	_check_woods()
 	await _check_flash_reach()
-	BoardView.force = ""
 	ConfirmOrders.force = ""
 	print("RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)
@@ -1154,11 +1152,8 @@ func _check_woods() -> void:
 		var run_m := run * WoodMask.STEP
 		var cell_run_m := cell_run * 4.0
 		# rows of trees
-		var was3d: bool = BoardView.v3d
-		BoardView.v3d = true   # (the layer keeps its instances for the 3D view)
 		var tl := TreeLayer.new()
 		tl.setup(sim, 1.0)
-		BoardView.v3d = was3d
 		var tr_d: PackedFloat32Array = tl.data3d
 		var nt := tl._n_inner
 		var pts := PackedVector2Array()

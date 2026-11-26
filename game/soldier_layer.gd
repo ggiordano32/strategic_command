@@ -200,7 +200,7 @@ var _unit_elook := PackedInt32Array()   # engine set + 64 x palette row per unit
 var _pal_rows := PackedInt32Array()
 var _e_state := PackedInt32Array()
 var _pr_flags := PackedInt32Array()
-var _blocks := BLOCKS                     # texture blocks (+1 in the oblique view: the order)
+var _blocks := BLOCKS                     # texture blocks (+1 in the true view: the order)
 var _pr_was_active := true
 var _probe_frames := 0
 var _probe_fail := false
@@ -248,7 +248,6 @@ var _pr_hpack := PackedInt32Array()       # hs + 1024 x he (the texture path's b
 var _pr_h_t0 := PackedInt32Array()
 var _pr_hi := 0                           # one past the highest slot used so far
 # The oblique view.
-var oblique := false
 var _unit_ext := PackedInt32Array()       # per unit: its wall walk's height (dm), 0 on the ground
 var _flights: Array = []                  # the stone walls' stair runs (CityDraw.stair_flights), per segment end
 var _man_ext := PackedInt32Array()        # per man: his height on a stair's flight (dm; texture block 10), else 0
@@ -287,17 +286,15 @@ var _yaw_users := 0                 # men overridden at the last update
 func setup(p_sim, p_px_per_m: float) -> void:
 	sim = p_sim
 	px_per_m = p_px_per_m
-	oblique = BoardView.oblique
-	if oblique:
-		SpriteOb.ensure()
-		_blocks = BLOCKS + 2
+	SpriteOb.ensure()
+	_blocks = BLOCKS + 2
 	_n_inst = sim.n + sim.n_eng
 	_unit_ext.resize(sim.n_units)
 	_unit_ext.fill(0)
 	_man_ext.resize(_n_inst)
 	_man_ext.fill(0)
 	var lay: Dictionary = sim.map_info.get("city", {}) if sim.map_info is Dictionary else {}
-	if oblique and int(lay.get("palisade", 0)) == 0 and not "--kit-palisade" in OS.get_cmdline_user_args():
+	if int(lay.get("palisade", 0)) == 0 and not "--kit-palisade" in OS.get_cmdline_user_args():
 		# (A stockade's men keep the walk's height on its stairs: its plank stairs run along the wall, not on the run.)
 		_flights = CityDraw.stair_flights(lay)
 	_pr_cap = sim.pr_t1.size()
@@ -332,10 +329,9 @@ func setup(p_sim, p_px_per_m: float) -> void:
 	# The shaders place everything, so give the MultiMeshes bounds covering
 	# the whole field to avoid culling.
 	_aabb = AABB(Vector3(-pad, -pad, -1.0), Vector3(fw + 2.0 * pad, fh + 2.0 * pad, 2.0))
-	if oblique:
-		# (On the board: lifted by the hills and the walls, the figures standing up from their feet.)
-		var up := BoardView.lift_max + px_per_m * 40.0
-		_aabb = AABB(Vector3(-pad, -pad - up, -1.0), Vector3(fw + 2.0 * pad, fh + 2.0 * pad + up, 2.0))
+	# (On the board: lifted by the hills and the walls, the figures standing up from their feet.)
+	var up := BoardView.lift_max + px_per_m * 40.0
+	_aabb = AABB(Vector3(-pad, -pad - up, -1.0), Vector3(fw + 2.0 * pad, fh + 2.0 * pad + up, 2.0))
 	_atlas = _make_atlas()
 	_base_layer = MultiMeshInstance2D.new()   # the figure bases, under the corpses and the living
 	add_child(_base_layer)
@@ -348,24 +344,20 @@ func setup(p_sim, p_px_per_m: float) -> void:
 	_pr_layer = MultiMeshInstance2D.new()
 	add_child(_pr_layer)
 
-	var forced := forced_path()
-	auto_fallback = forced == "" and not BoardView.v3d
-	if BoardView.v3d:
-		_probe_frames = -1   # (the 3D view draws the men itself from the CPU-fed buffer; the 2D probe would see nothing)
+	auto_fallback = false
+	_probe_frames = -1   # (the 3D view draws the men itself from the CPU-fed buffer; the 2D probe would see nothing)
 	# Testing aid: the texture path's probe reports nothing drawn, as on the
 	# devices it fails on (exercises the automatic switch).
 	_probe_fail = "--soldier-probe-fail" in _launch_args() or "--soldier-probe-fail=1" in _launch_args()
 	# Testing aid: hold the atlas men's animation (frame-time comparisons).
 	if "--soldier-anim=0" in _launch_args():
 		animate = false
-	set_cpu_fed(BoardView.v3d or forced == "cpu" or (forced == "" and load_pref() == "cpu"))
+	set_cpu_fed(true)
 
 
 ## Use the CPU-fed path (true) or the texture path (false) from now on.
 func set_cpu_fed(on: bool) -> void:
 	cpu_fed = on
-	if on and BoardView.oblique and not BoardView.v3d:
-		BoardView.use_grid()   # the CPU-fed shaders cannot read the fine lift field: every layer uses the coarse grid
 	if on:
 		_build_cpu()
 	else:
@@ -401,8 +393,6 @@ func _soldier_material(shader: Shader, pass_id: int) -> ShaderMaterial:
 
 ## The oblique view's uniforms (the board, the sheets, the kit's nearness) on a soldier, base or missile material.
 func _ob_params(mat: ShaderMaterial, figures: bool) -> void:
-	if not oblique:
-		return
 	BoardView.apply(mat)
 	if figures and SpriteOb.source != "":
 		SpriteOb.apply_sheets(mat)
@@ -418,16 +408,6 @@ func _ob_params(mat: ShaderMaterial, figures: bool) -> void:
 	if _occ_tex != null:
 		mat.set_shader_parameter("ob_occ", _occ_tex)
 		mat.set_shader_parameter("ob_near_r", _occ_near)
-
-
-## The kit's nearness on the screen (game/kit_occluder.gd: a texture, its encoding's origin and span), or null:
-## the figures and bases behind a nearer kit piece are not drawn.
-func set_occluder(tex: Texture2D, near_r: Vector2) -> void:
-	_occ_tex = tex
-	_occ_near = near_r
-	for m in _gpu_mats + _cpu_mats:
-		if m.shader != PR_SHADER_OB and m.shader != PR_SHADER_OB_CPU:
-			_ob_params(m, m.shader == SHADER_OB or m.shader == SHADER_OB_CPU)
 
 
 ## The faction colour of unit u (its palette's primary: the men's main colour, the standard's pennant).
@@ -567,14 +547,14 @@ func _build_gpu() -> void:
 	for r in SPR_RECT:
 		rects.append(r)
 	for pass_id in 2:
-		var mat := _soldier_material(SHADER_OB if oblique else SHADER, pass_id)
+		var mat := _soldier_material(SHADER_OB, pass_id)
 		mat.set_shader_parameter("data_tex", _tex)
 		mat.set_shader_parameter("rows_per_block", _rows)
 		mat.set_shader_parameter("tex_width", TEX_W)
 		mat.set_shader_parameter("spr_rect", rects)
 		mat.set_shader_parameter("frame_tab", SpriteAtlas.TABLE)
 		_gpu_mats.append(mat)
-	_gpu_mats.append(_base_material(BASE_SHADER_OB if oblique else BASE_SHADER))
+	_gpu_mats.append(_base_material(BASE_SHADER_OB))
 	_gpu_mats[2].set_shader_parameter("data_tex", _tex)
 	_gpu_mats[2].set_shader_parameter("rows_per_block", _rows)
 	_gpu_mats[2].set_shader_parameter("tex_width", TEX_W)
@@ -585,7 +565,7 @@ func _build_gpu() -> void:
 	_pr_image = Image.create_from_data(TEX_W, PR_BLOCKS * _pr_rows, false, Image.FORMAT_RGBA8, pbytes)
 	_pr_tex = ImageTexture.create_from_image(_pr_image)
 	_pr_mm = _index_multimesh(_pr_cap)
-	_pr_gpu_mat = _missile_material(PR_SHADER_OB if oblique else PR_SHADER)
+	_pr_gpu_mat = _missile_material(PR_SHADER_OB)
 	_pr_gpu_mat.set_shader_parameter("data_tex", _pr_tex)
 	_pr_gpu_mat.set_shader_parameter("rows_per_block", _pr_rows)
 	_pr_gpu_mat.set_shader_parameter("tex_width", TEX_W)
@@ -612,8 +592,7 @@ func _build_cpu() -> void:
 	_cpu_built = true
 	_mm_cpu = _cpu_multimesh(_n_inst)
 	_cbuf = Image.create(STRIDE, maxi(_n_inst, 1), false, Image.FORMAT_RF)
-	if oblique:
-		_cbuf2 = Image.create(STRIDE, maxi(_n_inst, 1), false, Image.FORMAT_RF)
+	_cbuf2 = Image.create(STRIDE, maxi(_n_inst, 1), false, Image.FORMAT_RF)
 	_ccol = Image.create(1, maxi(_n_inst, 1), false, Image.FORMAT_RF)
 	var idx := PackedFloat32Array()
 	idx.resize(_n_inst)
@@ -624,13 +603,13 @@ func _build_cpu() -> void:
 		_cbuf.blit_rect(_ccol, Rect2i(0, 0, 1, _n_inst), Vector2i(C_IDX, 0))
 	_build_runs()
 	for pass_id in 2:
-		_cpu_mats.append(_soldier_material(SHADER_OB_CPU if oblique else SHADER_CPU, pass_id))
-	_cpu_mats.append(_base_material(BASE_SHADER_OB_CPU if oblique else BASE_SHADER_CPU))
+		_cpu_mats.append(_soldier_material(SHADER_OB_CPU, pass_id))
+	_cpu_mats.append(_base_material(BASE_SHADER_OB_CPU))
 	_pr_mm_cpu = _cpu_multimesh(0)
 	_pr_n = 0
 	_pr_free_tail.resize(_pr_cap)
 	_pr_free_tail.fill(-1)
-	_pr_cpu_mat = _missile_material(PR_SHADER_OB_CPU if oblique else PR_SHADER_CPU)
+	_pr_cpu_mat = _missile_material(PR_SHADER_OB_CPU)
 
 
 ## Runs of consecutive instances of one unit (soldiers, then engines): the
@@ -791,13 +770,13 @@ var _cr_t0 := -1                   # the tick of the first look (suppression alr
 
 
 func _run_flag(u: int) -> int:
-	if BoardView.v3d and SpriteOb.anim and (sim.u_run[u] != 0 or sim.u_charge[u] != 0):
+	if SpriteOb.anim and (sim.u_run[u] != 0 or sim.u_charge[u] != 0):
 		return F_RUN
 	return 0
 
 
 func _crouch_age(u: int, supp: int, tick: int) -> int:
-	if not (BoardView.v3d and SpriteOb.anim):
+	if not SpriteOb.anim:
 		return 0
 	if _cr_t.size() != sim.n_units or tick < _cr_tick:
 		_cr_t.resize(sim.n_units)
@@ -815,7 +794,7 @@ func _crouch_age(u: int, supp: int, tick: int) -> int:
 const DuelView := preload("res://game/duel_view.gd")
 var _duel := DuelView.new()   # men fight on the sim's beat (3D view, the animation set on, SpriteOb.duel)
 const SideView := preload("res://game/side_view.gd")
-var _side := SideView.new()   # melee sets (game/side_view.gd: the oblique view, SpriteOb.side): a man in hand to hand is drawn with his unit's
+var _side := SideView.new()   # melee sets (game/side_view.gd: the true view, SpriteOb.side): a man in hand to hand is drawn with his unit's
 var _side_tab := PackedInt32Array()   # melee set by base set id (SideView.table()), the sets the sheets have only
 var _side_ext := PackedInt32Array()   # the texture path: per man 4096 x his melee set (block 10, added to his stair height)
 var _side_seen := 0                   # men on a melee set at the last upload (statistics)
@@ -823,7 +802,7 @@ var _side_seen := 0                   # men on a melee set at the last upload (s
 
 ## The melee sets are drawn: the oblique view with the sheets loaded (the sets are in assets/sprites_ob only) and `--side` not 0.
 func _side_on() -> bool:
-	return oblique and SpriteOb.side and SpriteOb.source == "sprites_ob"
+	return SpriteOb.side and SpriteOb.source == "sprites_ob"
 
 
 func _side_avail(mset: int) -> bool:
@@ -862,7 +841,7 @@ func _side_reapply() -> void:
 
 
 func _duel_on() -> bool:
-	return BoardView.v3d and SpriteOb.anim and SpriteOb.duel
+	return SpriteOb.anim and SpriteOb.duel
 
 
 ## Copy the sim arrays to the GPU (the path in use). Call once after each tick.
@@ -884,17 +863,15 @@ func upload() -> void:
 				shoot |= F_SHOOT
 		var supp: int = sim.supp_state(u)
 		_flags[u] = (sim.u_side[u] & 1) | (2 if selected_units.has(u) else 0) | under_fire | shoot | (F_CROUCH * supp) | _crouch_age(u, supp, tick) | _run_flag(u)
-		if oblique:
-			# (A unit on a wall: its walk's height; in a held building: the building's firing level, ob_z; a unit
-			# climbing a ladder or a siege tower: 0, its men's own heights are _stair_lift's.)
-			_unit_ext[u] = 0 if sim.u_stair[u] == sim.ST_LADDER else _stand_dm(u, sim.wall_h * 10 / 1024)
-			if BoardView.v3d and sim.shp_on != 0 and sim.u_ship[u] >= 0 and sim.sh_unit[sim.u_ship[u]] == u:
-				# (the 3D view: a ship's crew stands on her deck, the freeboard game/ship_layer.gd builds her to; the 2D views
-				# draw them at the water's level under the deck's drawing, as before)
-				var sb: int = sim.u_ship[u]
-				_unit_ext[u] = roundi(SeaShip3D.shore_deck(sim.sh_key[sb], float(sim.sh_len[sb]), float(sim.sh_beam[sb])) * 10.0)
-	if oblique:
-		_stair_lift()
+		# (A unit on a wall: its walk's height; in a held building: the building's firing level, ob_z; a unit
+		# climbing a ladder or a siege tower: 0, its men's own heights are _stair_lift's.)
+		_unit_ext[u] = 0 if sim.u_stair[u] == sim.ST_LADDER else _stand_dm(u, sim.wall_h * 10 / 1024)
+		if sim.shp_on != 0 and sim.u_ship[u] >= 0 and sim.sh_unit[sim.u_ship[u]] == u:
+			# (the 3D view: a ship's crew stands on her deck, the freeboard game/ship_layer.gd builds her to; the 2D views
+			# draw them at the water's level under the deck's drawing, as before)
+			var sb: int = sim.u_ship[u]
+			_unit_ext[u] = roundi(SeaShip3D.shore_deck(sim.sh_key[sb], float(sim.sh_len[sb]), float(sim.sh_beam[sb])) * 10.0)
+	_stair_lift()
 	# Engines follow the soldiers in every array.
 	var xs: PackedInt32Array = sim.pos_x
 	var ys: PackedInt32Array = sim.pos_y
@@ -1106,7 +1083,7 @@ func _casualties(sts: PackedInt32Array) -> PackedInt32Array:
 		_cas_gh = 0
 	# The animation pilot: the men dead for under CAS_ANIM ticks (the queue's tail) carry the tick of their fall in the state word.
 	var fresh := _cas_q.size()
-	if BoardView.v3d and SpriteOb.anim:
+	if SpriteOb.anim:
 		while fresh > _cas_gh and tick - _cas_at[_cas_q[fresh - 1]] < CAS_ANIM:
 			fresh -= 1
 	if _cas_gh >= _cas_h and _cas_gone.is_empty() and fresh >= _cas_q.size():
@@ -1292,9 +1269,8 @@ func _upload_gpu(xs: PackedInt32Array, ys: PackedInt32Array, pxs: PackedInt32Arr
 		gelook[u] = (_unit_elook[u] & 63) + 64 * _unit_ext[u] + CROUCH_B8 * ((_flags[u] / F_CROUCH) & 3)
 	var block := _rows * TEX_W * 4
 	var arrays: Array = [xs, ys, pxs, pys, fs, sts, sim.unit_of + sim.e_unit if sim.n_eng > 0 else sim.unit_of, gflags, gelook]
-	if oblique:
-		arrays.append(_order_gpu(ys))
-		arrays.append(_man_ext + _side_ext if _side_ext.size() == _man_ext.size() else _man_ext)
+	arrays.append(_order_gpu(ys))
+	arrays.append(_man_ext + _side_ext if _side_ext.size() == _man_ext.size() else _man_ext)
 	_image.set_data(TEX_W, _blocks * _rows, false, Image.FORMAT_RGBA8, _pack(arrays, block))
 	_tex.update(_image)
 	if missiles:
@@ -1316,18 +1292,12 @@ func _upload_cpu(xs: PackedInt32Array, ys: PackedInt32Array, pxs: PackedInt32Arr
 		_column(_cbuf, _ccol, C_B, sts, _n_inst)
 		for r in range(0, _runs.size(), 3):
 			_cbuf.fill_rect(Rect2i(C_FLAGS, _runs[r], 1, _runs[r + 1]), Color(float(_flags[_runs[r + 2]]), 0.0, 0.0))
-		if BoardView.v3d:
-			_ext_cpu()
-			if v3d_mm != null:
-				var vbuf := _cbuf.get_data().to_float32_array()
-				v3d_mm.buffer = vbuf
-				if figs != null:
-					figs.update(vbuf)   # (the 3D figures, game/figures3d.gd: their units' rows of the same buffer)
-		elif oblique:
-			_order_cpu()
-			_mm_cpu.buffer = _cbuf2.get_data().to_float32_array()
-		else:
-			_mm_cpu.buffer = _cbuf.get_data().to_float32_array()
+		_ext_cpu()
+		if v3d_mm != null:
+			var vbuf := _cbuf.get_data().to_float32_array()
+			v3d_mm.buffer = vbuf
+			if figs != null:
+				figs.update(vbuf)   # (the 3D figures, game/figures3d.gd: their units' rows of the same buffer)
 	# Missiles: a slot's data is fixed from firing to landing (the shader
 	# interpolates), so upload only when a missile was fired or landed.
 	if missiles and _pr_cap > 0 and (sim.pr_t0 != _pr_t0_seen or sim.pr_t1 != _pr_t1_seen):

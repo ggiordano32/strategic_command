@@ -132,7 +132,7 @@ func info_text(d: Dictionary) -> String:
 	var v3 = battle.view3d if battle != null else null
 	if v3 != null and v3.has_method("path_name"):
 		path = v3.path_name()
-	var view := "3d" if BoardView.v3d else ("oblique" if BoardView.oblique else "top")
+	var view := "3d"
 	var probe: Dictionary = battle.probe_last if battle != null else {}
 	var s := "view %s  3D path %s  quality %s (pref %s)  fps %d\n" % [view, path if path != "" else "-", "low" if Quality.is_low() else "high", Quality.load_pref(), Engine.get_frames_per_second()]
 	s += "probe: " + (("drawn %d of %d men, path %s, tick %d" % [int(probe.get("drawn", 0)), int(probe.get("men", 0)), str(probe.get("path", "")), int(probe.get("tick", 0))]) if not probe.is_empty() else "none yet") + "\n"

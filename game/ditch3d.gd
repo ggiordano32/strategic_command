@@ -165,7 +165,7 @@ func _ground(i: int, j: int) -> float:
 	if _g.has(key):
 		return _g[key]
 	var p := Vector2(float(i), float(j)) * _cell
-	var y := BoardView.ground_m(p * view.ppm) if BoardView.oblique else 0.0
+	var y := BoardView.ground_m(p * view.ppm)
 	_g[key] = y
 	return y
 

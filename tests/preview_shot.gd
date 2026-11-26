@@ -31,7 +31,6 @@ var bench_styles: Array = [-2, 0, 1, 2]   # (-2: no preview at all)
 
 
 func _initialize() -> void:
-	BoardView.force = "oblique"
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	for a in OS.get_cmdline_user_args():
 		var v: String = a.get_slice("=", 1)
@@ -116,7 +115,6 @@ func _process(_d: float) -> bool:
 		return false
 	if frame > 30:
 		if job >= jobs.size():
-			BoardView.force = ""
 			quit(0)
 			return false
 		var j: Array = jobs[job]

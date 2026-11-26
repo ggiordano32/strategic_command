@@ -10,7 +10,6 @@ const UiScale := preload("res://game/ui_scale.gd")
 var battle
 func _initialize() -> void:
 	UiScale.load_settings()
-	BoardView.force = "3d"
 	_run.call_deferred()
 func _f(n: int) -> void:
 	for i in n:

@@ -43,7 +43,6 @@ func _initialize() -> void:
 		return
 	UiScale.load_settings()
 	ConfirmOrders.force = "off"
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

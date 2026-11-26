@@ -50,7 +50,6 @@ func _initialize() -> void:
 		return
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	UiScale.load_settings()
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 
@@ -302,6 +301,5 @@ func _run() -> void:
 	_check(nodes == 0, "fallback: no model MultiMesh in the view")
 	_check(v3.gear_mi.mesh != null and v3.gear_mi.mesh.get_surface_count() > 0, "fallback: the boxes are drawn")
 	Siege3D.force_off = false
-	BoardView.force = ""
 	print("RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

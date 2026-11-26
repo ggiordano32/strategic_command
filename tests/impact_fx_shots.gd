@@ -20,7 +20,6 @@ func _initialize() -> void:
 			out = a.get_slice("=", 1)
 		elif a == "--old":
 			old = true
-	BoardView.force = "3d"
 	_run.call_deferred()
 
 

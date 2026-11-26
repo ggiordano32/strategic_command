@@ -24,17 +24,22 @@ WINDOW_ONLY="
 anim_pilot_test|--soldiers=gpu --quality=high
 banner_test|--pack=west
 campaign_input_test|
-city_read_test|
 figures3d_test|--soldiers=gpu --quality=high
+ghost_fringe_test|--soldiers=gpu --quality=high
 ground2_test|
 input_test|
 plants3d_test|--quality=high
 sea_tap_test|
 siege3d_test|
-soldier_facing_test|
 table_motion_test|
 town3d_test|--quality=high
 town_tap_test|
+"
+
+# Headless tests whose checks hold at one graphics quality only: name|arguments after "--". (A machine's saved setting may be
+# Graphics Low, where the impact layer draws puffs and rings only; the test checks High's clods, fans and scars.)
+HEAD_ARGS="
+impact_fx_test|--quality=high
 "
 
 timeout_of() {
@@ -53,6 +58,8 @@ if [ "${1:-}" = "--one" ]; then
 	extra=$(echo "$WINDOW_ONLY" | grep "^$name|" | cut -d'|' -f2)
 	args=()
 	[ -n "$extra" ] && [ "$mode" = window ] && args=(-- $extra)
+	hextra=$(echo "$HEAD_ARGS" | grep "^$name|" | cut -d'|' -f2)
+	[ -n "$hextra" ] && [ "$mode" = head ] && args=(-- $hextra)
 	t0=$(date +%s)
 	cd "$ROOT" || exit 2
 	if [ "$mode" = head ]; then

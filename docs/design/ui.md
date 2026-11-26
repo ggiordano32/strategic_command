@@ -1809,8 +1809,8 @@ docs/design/art_pipeline.md "The 3D battle view, step one" has the view itself; 
 - **The setting.** *Superseded 2026-11-09 (stage B):* there is no setting. The 3D view is the only battle view players get:
   `BoardView.pref()` always answers "3d" (a saved `[video] battle_view` of top or oblique from an old settings file reads as 3d and
   is never written again), the Options has no Battle view capsule, and the web query parameter is honoured for 3d only.
-  `--battle-view=top|oblique` on the command line and the tests' `BoardView.force` stay as a hidden developer aid until stage C
-  deletes the flat views. (Before: Options > Looks > Battle view had a third capsule, 3D, beside Top and Oblique, default Oblique.)
+  `--battle-view=top|oblique` on the command line stayed a hidden developer aid until stage C (2026-11-26) deleted the flat
+  views: `BoardView.pref` and `force` are gone, a request for a flat view only logs one line. (Before: Options > Looks > Battle view had a third capsule, 3D, beside Top and Oblique, default Oblique.)
   Graphics High turns the lamp's shadows on, Low off.
 - **The camera** is the oblique view's (the same zoom levels, the fit, the clamp, the dive, the pinch and pans) plus a free turn in
   yaw and a tilt from 25 to 60 degrees (40 the start). The battle opens facing the player's side. A turn has no inertia

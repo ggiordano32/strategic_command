@@ -33,13 +33,11 @@ var wait := 0
 
 
 func _initialize() -> void:
-	BoardView.force = "3d"   # (--view=oblique|top: the flat views, a developer aid)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	for a in OS.get_cmdline_user_args():
 		var v: String = a.get_slice("=", 1)
 		if a.begins_with("--out="): out = v
 		elif a.begins_with("--want="): want = v
-		elif a.begins_with("--view="): BoardView.force = v
 		elif a.begins_with("--zoom="): zoom = float(v)
 		elif a.begins_with("--seed="): seed_v = int(v)
 		elif a.begins_with("--dy="): dy = float(v)
@@ -318,6 +316,5 @@ func _process(_d: float) -> bool:
 		DirAccess.make_dir_recursive_absolute(out.get_base_dir())
 		root.get_texture().get_image().save_png(out)
 		print("saved ", out)
-		BoardView.force = ""
 		quit(0)
 	return false

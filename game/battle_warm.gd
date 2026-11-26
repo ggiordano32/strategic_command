@@ -44,14 +44,11 @@ static func _web_has(key: String) -> bool:
 
 ## Every step at once (tests/load_timing.gd --warm).
 static func _run_all() -> void:
-	var view := BoardView.pref()
 	SoldierLayer._make_atlas()
 	TreeLayer._atlas()
-	if view != "top":
-		SpriteOb.ensure()
-		KitOb.ok()
-	if view == "3d":
-		Kit3D.ok()
+	SpriteOb.ensure()
+	KitOb.ok()
+	Kit3D.ok()
 
 
 static func _later(host: Node, busy: Callable, step: int, tries: int, sec: float) -> void:
@@ -67,8 +64,6 @@ static func _later(host: Node, busy: Callable, step: int, tries: int, sec: float
 static func _run(host: Node, busy: Callable, step: int, _tries: int) -> void:
 	if busy.call():
 		return
-	var view := BoardView.pref()
-	var sheets := view != "top"
 	match step:
 		0:
 			SoldierLayer._make_atlas()
@@ -77,17 +72,14 @@ static func _run(host: Node, busy: Callable, step: int, _tries: int) -> void:
 			TreeLayer._atlas()
 			done.append("tree_atlas")
 		2:
-			if sheets:
-				SpriteOb.ensure()
-				done.append("sprite_ob")
+			SpriteOb.ensure()
+			done.append("sprite_ob")
 		3:
-			if sheets:
-				KitOb.ok()
-				done.append("kit_ob")
+			KitOb.ok()
+			done.append("kit_ob")
 		4:
-			if view == "3d":
-				Kit3D.ok()
-				done.append("kit3d")
+			Kit3D.ok()
+			done.append("kit3d")
 		_:
 			return
 	_later(host, busy, step + 1, 0, _gap)

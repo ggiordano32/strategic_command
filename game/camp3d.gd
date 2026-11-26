@@ -172,7 +172,7 @@ static func bounds(k: String) -> Array:
 
 ## Ground height (the 3D y) at a map point in metres.
 func _gh(p: Vector2) -> float:
-	return BoardView.ground_m(p * view.ppm) if BoardView.oblique else 0.0
+	return BoardView.ground_m(p * view.ppm)
 
 
 func _v3(p: Vector2, h := 0.0) -> Vector3:

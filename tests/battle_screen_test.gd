@@ -24,11 +24,8 @@ extends SceneTree
 ## A fleet at the shore (2026-11-05): a port town battle with the player's ships off the quay opens with the ship
 ## layer under the men (drawn by the board's lift in the oblique view), a hull for each of the three ships in her
 ## faction's colours, each ship's crew on her deck.
-## By default the run is the 3D view alone (stage B); with --all-views the whole run goes top, oblique, then 3D.
-## The oblique pass: the whole run again in the oblique battle view (tabletop pass 3, BoardView.force = "oblique"; the checks
-## marked "[oblique]"): the same assertions, plus the battles open in that view with the upright figures' shaders; and once
-## more in the 3D view (BoardView.force = "3d", "[3d]"; docs/design/art_pipeline.md "The 3D battle view, step one"): the same
-## assertions plus `_v3d_cases`.
+## The run is in the 3D view (the only view since stage C, 2026-11-26: the flat top and oblique passes were deleted): the
+## assertions plus `_v3d_cases` (docs/design/art_pipeline.md "The 3D battle view, step one").
 
 const CampaignScreen := preload("res://game/campaign/campaign_screen.gd")
 const BattleScreen := preload("res://game/campaign/battle_screen.gd")
@@ -56,8 +53,6 @@ var _wait := 0
 var _bid := -1
 var _snap: Dictionary = {}
 var _hero: Dictionary = {}
-var _oblique := false   # the second run: the oblique battle view
-var _v3d := false       # the third run: the 3D battle view (game/view3d.gd; oblique true as well: the same board transform)
 var _rub: _RubNode = null  # (the top view's rubble mark, drawn on a frame after _cover_cases)
 var _roll_b = null           # (the stone rolls and breaks: a battle whose overlay draws its impact ring on the next frames)
 var _roll_phase := 0         # 0 not begun in this view, 1 drawing, 2 checked
@@ -82,20 +77,12 @@ class _RubNode extends Node2D:
 
 
 func _check(c: bool, what: String) -> void:
-	print(("PASS " if c else "FAIL ") + ("[3d] " if _v3d else ("[oblique] " if _oblique else "")) + what)
+	print(("PASS " if c else "FAIL ") + "[3d] " + what)
 	if not c:
 		_ok = false
 
 
 func _initialize() -> void:
-	# Stage B (2026-11-09): the 3D view is the only view players get, so the default run is the [3d] pass alone; the
-	# flat views' [top] and [oblique] passes (a hidden developer aid until stage C deletes them) run behind --all-views.
-	if "--all-views" in OS.get_cmdline_user_args():
-		BoardView.force = "top"
-	else:
-		BoardView.force = "3d"
-		_oblique = true
-		_v3d = true
 	_begin()
 
 
@@ -418,12 +405,8 @@ func _process(_d: float) -> bool:
 		7:
 			_check(cs.battle != null and cs.battle.campaign_mode, "Fight opens the battle")
 			if cs.battle != null:
-				_check(BoardView.oblique == _oblique and cs.battle.soldiers.oblique == _oblique,
-					"the battle opens in the %s view" % ("oblique" if _oblique else "top"))
-				_check((cs.battle.view3d != null) == _v3d and BoardView.v3d == _v3d,
-					"the 3D scene is built only in the 3D view (%s)" % str(cs.battle.view3d != null))
-				if _v3d:
-					_v3d_cases(cs.battle)
+				_check(cs.battle.view3d != null, "the 3D scene is built (%s)" % str(cs.battle.view3d != null))
+				_v3d_cases(cs.battle)
 				_marks_cases(cs.battle)
 				cs.battle.hud.menu_pressed.emit()
 				_check(cs.battle.leave_dialog == null, "a Leave tap while the battle opens does nothing")
@@ -539,19 +522,6 @@ func _process(_d: float) -> bool:
 				return false
 			_roll_phase = 0
 			_wk_phase = 0
-			if not _oblique or not _v3d:
-				# Again, in the oblique battle view, then in the 3D view.
-				_v3d = _oblique
-				_oblique = true
-				BoardView.force = "3d" if _v3d else "oblique"
-				if is_instance_valid(cs):
-					cs.queue_free()
-				_begin()
-				_step = 0
-				_frame = 0
-				_wait = 3
-				return false
-			BoardView.force = ""
 			print("RESULT: ", "PASS" if _ok else "FAIL")
 			quit(0 if _ok else 1)
 	return false
@@ -572,8 +542,7 @@ func _end_open() -> void:
 	_eb_exit = false
 	_eb.exit_requested.connect(func(): _eb_exit = true)
 	root.add_child(_eb)
-	_check(_eb.soldiers.oblique == _oblique and (not _oblique or _eb.soldiers._blocks == SoldierLayer.BLOCKS + 2),
-		"the end-of-battle screen's view: %s" % ("oblique (the per-tick order block, the stair heights block)" if _oblique else "top"))
+	_check(_eb.soldiers._blocks == SoldierLayer.BLOCKS + 2, "the end-of-battle screen's view: the per-tick order block, the stair heights block")
 
 
 ## The 3D view (game/view3d.gd) in a campaign battle: the men come from the CPU-fed buffer into the 3D MultiMesh (every man, no
@@ -1431,11 +1400,10 @@ func _roll_frame() -> void:
 	_check(st[0] > 0 and st[1] > 0 and st[2] > 0 and st[3] > 0,
 		"the stone rolls and breaks: the overlay drew stones running %d, breaking %d, sinking %d, shattering at a wall %d (frames %d)" % [
 			st[0], st[1], st[2], st[3], _roll_frames])
-	if _v3d:
-		var im = _roll_b.view3d.fx.imp if _roll_b.view3d != null and _roll_b.view3d.fx != null else null
-		_check(im != null and _roll_b.overlay.impacts3d and im.n_sph > 0 and im.n_disc > 0 and im.n_puff > 0,
-			"the stones are 3D nodes, not overlay draws: the impacts layer drew %d spheres, %d ground discs, %d dust billboards and the overlay draws none (impacts3d)" % [
-				im.n_sph if im != null else -1, im.n_disc if im != null else -1, im.n_puff if im != null else -1])
+	var im = _roll_b.view3d.fx.imp if _roll_b.view3d != null and _roll_b.view3d.fx != null else null
+	_check(im != null and _roll_b.overlay.impacts3d and im.n_sph > 0 and im.n_disc > 0 and im.n_puff > 0,
+		"the stones are 3D nodes, not overlay draws: the impacts layer drew %d spheres, %d ground discs, %d dust billboards and the overlay draws none (impacts3d)" % [
+			im.n_sph if im != null else -1, im.n_disc if im != null else -1, im.n_puff if im != null else -1])
 	_roll_b.queue_free()
 	_roll_b = null
 	_roll_phase = 2
@@ -1447,8 +1415,6 @@ func _roll_frame() -> void:
 ## towers' platforms) are at that height, none above him (before: gates 1-4 m over, square towers 2-3 m over); the round and timber
 ## towers' meshes are fitted to the walk's height (View3D._deck_fit), their decks at it, and each carrying kind was met.
 func _deck_cases() -> void:
-	if not _v3d:
-		return
 	const MapGen := preload("res://sim/mapgen.gd")
 	const Terrain := preload("res://sim/terrain.gd")
 	const KitAtlas := preload("res://game/battlekit_atlas.gd")
@@ -1600,16 +1566,6 @@ func _cover_cases() -> void:
 		hov.queue_redraw()
 		hb.queue_free()
 	CData.use_pack(was)
-	if not _oblique:
-		# (Fourth pass: the top view's rubble reads as a heap; checked on the next frame, _process.)
-		var bsc: Dictionary = Probe.breach_scenario("inside")
-		var rs := BattleSim.new()
-		rs.setup(bsc, 1)
-		rs._breach(int(bsc["_breach"]), -1)
-		_rub = _RubNode.new()
-		_rub.sim = rs
-		_rub.cells = preload("res://game/city_draw.gd").rubble_cells(rs)
-		root.add_child(_rub)
 
 
 func _ship_cases() -> void:
@@ -1626,14 +1582,13 @@ func _ship_cases() -> void:
 	root.add_child(sb)
 	var tag := ""  # (_check marks the oblique run itself)
 	var lay = sb.ships
-	_check(lay != null and (lay.visible or _v3d) and sb.sim.shp_on == 1 and lay.colors.size() == 3 and lay.colors[0] == CData.faction_color(tf),
+	_check(lay != null and sb.sim.shp_on == 1 and lay.colors.size() == 3 and lay.colors[0] == CData.faction_color(tf),
 		tag + "ships: the ship layer holds the three hulls in their faction's colours")
-	if _v3d:
-		# (the 3D view hides the 2D layer and builds the hulls as solids: game/ship_layer.gd build_mesh3d)
-		_check(not lay.visible and sb.view3d != null and sb.view3d.ship_mi.mesh != null and sb.view3d.ship_mi.mesh.get_surface_count() > 0,
-			tag + "ships: the 3D view builds the hulls as solids")
+	# (the 3D view hides the 2D layer and builds the hulls as solids: game/ship_layer.gd build_mesh3d)
+	_check(not lay.visible and sb.view3d != null and sb.view3d.ship_mi.mesh != null and sb.view3d.ship_mi.mesh.get_surface_count() > 0,
+		tag + "ships: the 3D view builds the hulls as solids")
 	_check(lay != null and lay.get_index() < sb.soldiers.get_index(), tag + "ships: the hulls are drawn under the men")
-	_check(lay != null and (lay.material != null) == _oblique, tag + "ships: placed by the board's lift in the oblique view only")
+	_check(lay != null and lay.material != null, tag + "ships: placed by the board lift")
 	var on_deck := true
 	for s2 in sb.sim.sh_side.size():
 		var u: int = sb.sim.sh_unit[s2]

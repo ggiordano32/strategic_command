@@ -328,7 +328,7 @@ func draw(ci: CanvasItem, wind: Vector2, vr: Rect2, haze_px: float, diorama: boo
 	# The oblique view (tabletop pass 3 leftovers): the haze lies on the board (squashed with the ground); every puff stands up
 	# as a billboard at its ground point (draw_set_transform_matrix(BoardView.up_xf): the offsets from the anchor stay
 	# screen-aligned), lifted by its height.
-	var up := upright and BoardView.oblique   # (the land battle's overlay passes it; the sea view's smoke lies as before)
+	var up := upright   # (the land battle's overlay passes it; the sea view's smoke lies as before)
 	if haze_on:
 		for h in hz_pos.size():
 			if vr.grow(haze_px).has_point(hz_pos[h]):

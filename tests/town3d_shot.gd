@@ -19,7 +19,6 @@ func _initialize() -> void:
 		if s.begins_with("--"):
 			var kv := s.substr(2).split("=", true, 1)
 			A[kv[0]] = kv[1] if kv.size() > 1 else "1"
-	BoardView.force = str(A.get("view", "3d"))   # (--view=top|oblique: the 2D views, to prove a 3D-only change leaves them alone)
 	if A.has("notown"):
 		preload("res://game/town3d.gd").force_off = true
 	_run.call_deferred()

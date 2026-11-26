@@ -18,11 +18,9 @@ var frame := 0
 
 
 func _initialize() -> void:
-	BoardView.force = "top"
 	for a in OS.get_cmdline_user_args():
 		var v: String = a.get_slice("=", 1)
 		if a.begins_with("--out="): out = v
-		elif a.begins_with("--view="): BoardView.force = v
 		elif a.begins_with("--zoom="): zoom = float(v)
 		elif a.begins_with("--dx="): dx = float(v)
 		elif a.begins_with("--dy="): dy = float(v)
