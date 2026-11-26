@@ -420,8 +420,7 @@ func _process(delta: float) -> void:
 	else:
 		_ships.queue_redraw()
 		_sky.queue_redraw()
-	_rose.queue_redraw()
-	_refresh_hud()
+	_hud_step(delta)
 
 
 ## A finger held on one of our ships for LONG_ADD seconds without moving: add mode, and she joins the set.
@@ -1670,8 +1669,38 @@ func _layout_toasts() -> void:
 		y -= h + 2.0
 
 
-func _refresh_hud() -> void:
-	marks.update(sim)
+## The HUD's refresh on change, with the land battle's cadence (battle.gd `_card_timer`: four times a second) as the ceiling
+## for values that tick: the cards, the sentence, the messages and the wind rose are rebuilt when this key of their inputs
+## moves (a tap's selection or armed order, the Orders overlay, the window size, the wind, the table's turn: the same
+## frame) or when the timer runs out; the rest of `_refresh_hud` (layout, toasts, the ghost) runs every frame.
+const HUD_SEC := 0.25
+var _hud_timer := 0.0
+var _hud_sig := -1
+var _hud_full_n := 0       # (testing aid) how many full refreshes ran
+
+
+func _hud_key() -> int:
+	var vp := get_viewport_rect().size
+	return hash([selection, arm, vp, show_orders, deploying(), speed_q, sim.w_from, sim.w_str, sim.ended, _msgs.size(),
+		int(v3.yaw * 1000.0) if v3 != null else 0, _form_index(), _dep_form_index() if deploying() else 0])
+
+
+func _hud_step(delta: float) -> void:
+	_hud_timer -= delta
+	var k := _hud_key()
+	var full := _hud_timer <= 0.0 or k != _hud_sig
+	if full:
+		_hud_timer = HUD_SEC
+		_hud_sig = k
+		_rose.queue_redraw()
+	_refresh_hud(full)
+
+
+func _refresh_hud(full := true) -> void:
+	if full:
+		_hud_full_n += 1
+		marks.update(sim)
+		_hud_timer = HUD_SEC
 	hud.fit_top(get_viewport_rect().size.x)
 	hud.sea = sim
 	_refresh_deploy()
@@ -1688,26 +1717,27 @@ func _refresh_hud() -> void:
 	var pt := "Play" if paused else "Pause"
 	if hud.pause_button.text != pt:
 		hud.pause_button.text = pt
-	var lines: Array[String] = []
-	for m in _msgs:
-		lines.append(str(m[0]))
-	_msg_lbl.text = "\n".join(lines)
-	if not _msgs.is_empty():
-		_msg_lbl.add_theme_color_override("font_color", _msgs[_msgs.size() - 1][2])
-	var mk := {}
-	for s in sim.n_units:
-		if sim.u_side[s] == player_side:
-			mk[s] = marks.marks_of(sim, s)
-	hud.update_ship_cards(_card_names(), mk, Callable(self, "_mine"))
-	if coop != null and coop.ls != null:
-		var band: bool = not coop.teammates_in(coop.me).is_empty()
+	if full:
+		var lines: Array[String] = []
+		for m in _msgs:
+			lines.append(str(m[0]))
+		_msg_lbl.text = "\n".join(lines)
+		if not _msgs.is_empty():
+			_msg_lbl.add_theme_color_override("font_color", _msgs[_msgs.size() - 1][2])
+		var mk := {}
 		for s in sim.n_units:
-			if sim.u_side[s] != player_side:
-				continue
-			var cmd: int = coop.ls.commander(s)
-			hud.set_card_owner(s, not _mine(s), coop.player_color(cmd) if cmd >= 0 else Color(0.5, 0.5, 0.5), band)
-	_info.text = _info_text()
-	_info.visible = _info.text != ""
+			if sim.u_side[s] == player_side:
+				mk[s] = marks.marks_of(sim, s)
+		hud.update_ship_cards(_card_names(), mk, Callable(self, "_mine"))
+		if coop != null and coop.ls != null:
+			var band: bool = not coop.teammates_in(coop.me).is_empty()
+			for s in sim.n_units:
+				if sim.u_side[s] != player_side:
+					continue
+				var cmd: int = coop.ls.commander(s)
+				hud.set_card_owner(s, not _mine(s), coop.player_color(cmd) if cmd >= 0 else Color(0.5, 0.5, 0.5), band)
+		_info.text = _info_text()
+		_info.visible = _info.text != ""
 	_update_selection_marks()
 	var fk := _bar_fire_key()
 	if fk != _bar_fire:
