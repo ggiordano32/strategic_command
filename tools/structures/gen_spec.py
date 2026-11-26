@@ -1801,6 +1801,349 @@ P2_NAMES = ["hut", "hut_big", "palapa", "maya_house", "longhouse", "stilt_house"
             "tavern", "well"]
 # (end of the towns pass, piece 2)
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The towns pass, piece 3 (2026-11-26, the main session's models): the fortifications, in the Spanish colonial manner
+# instead of round towers under onion caps in the owner's colour. A work of the 1500s and 1600s in the Indies is low
+# and thick: a battered scarp of coquina or limestone, a cordon where the terreplein begins, a parapet cut by
+# embrasures, angle bastions with a garita (a domed sentry box) corbelled out at the salient, a gate that is a
+# portal with pilasters, a pediment and a bell gable. The owner shows on flags, banners, the garitas' tiled domes
+# and the arms over a gate, not on a hat. Footprints stay inside campaign/ctown.gd PD; the heights where a piece
+# meets the drawn curtain (game/campaign/town_ring.gd SPEC) are the curtain's.
+MAT.update({"coq_lt": [0.95, 0.90, 0.76], "coq_dk": [0.70, 0.62, 0.46]})
+CQ, CL, CD = "coquina", "coq_lt", "coq_dk"
+
+
+def wall_run(pts, t, t2, h, z0=0.0, m=CQ, closed=False, **k):
+    """A wall along a polyline, t thick at its foot and t2 at its top (a batter on both faces)."""
+    return part("wall", None, m, pts=[[round(p[0], 3), round(p[1], 3)] for p in pts], closed=closed, t=t, t2=t2, h=h, z0=z0, **k)
+
+
+def flag(x, y, z, h=4.6, w=2.3, fh=1.4, m="primary"):
+    """A flag on its pole (the foot at z); the cloth flies east, a pale band across it."""
+    return [cyl([x, y, z], 0.13, h, "dark_wood", n=4, ol=0), box([x + w / 2 + 0.08, y, z + h - fh - 0.1], [w, 0.12, fh], m, ol=0),
+            box([x + w / 2 + 0.08, y, z + h - fh * 0.66 - 0.1], [w + 0.02, 0.14, fh * 0.3], "secondary" if m == "primary" else "bone", ol=0)]
+
+
+def garita(x, y, z, s=1.0, m=RT):
+    """A sentry box at a salient: the corbel under it, the round box with its watch slits, a tiled dome, a ball; z its floor."""
+    q = [cone([x, y, z + 0.06], 0.74 * s, 1.0 * s, CL, n=6, r=[180, 0, 0], ol=0), cyl([x, y, z], 0.62 * s, 1.7 * s, CL, n=6),
+         cyl([x, y, z + 1.7 * s], 0.76 * s, 0.14 * s, CQ, n=6, ol=0), sph([x, y, z + 1.86 * s], [0.68 * s, 0.68 * s, 0.6 * s], m, n=6),
+         sph([x, y, z + 2.52 * s], [0.13 * s, 0.13 * s, 0.15 * s], "gold", n=5, ol=0)]
+    for a in (0, 90, 180, 270):
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        q.append(box([x + 0.58 * s * ca, y + 0.58 * s * sa, z + 0.75 * s], [0.12, 0.26 * s, 0.6 * s], "shadow", r=a, ol=0))
+    return q
+
+
+def merlons(a, b, z, off, w=2.3, gap=0.75, d=0.85, h=0.95, m=CQ, ends=None):
+    """Parapet blocks along a -> b, `off` to the left of the direction (negative: the right), embrasures between them
+    and half an embrasure at each end (so two stretches meet in a whole one)."""
+    ax, ay = a
+    bx, by = b
+    L = math.hypot(bx - ax, by - ay)
+    ux, uy = (bx - ax) / L, (by - ay) / L
+    nx, ny = -uy, ux
+    ang = math.degrees(math.atan2(uy, ux))
+    e = gap / 2 if ends is None else ends
+    n = max(1, int(round((L - 2 * e + gap) / (w + gap))))
+    ww = (L - 2 * e - gap * (n - 1)) / n
+    q = []
+    for i in range(n):
+        s = e + ww / 2 + i * (ww + gap)
+        q.append(box([ax + ux * s + nx * off, ay + uy * s + ny * off, z], [ww, d, h], m, r=ang))
+    return q
+
+
+def rim(x, y, z, r, n=8, d=0.55, h=0.85, m="stone", fill=0.62):
+    """Merlons round a drum's rim (radius r at their outer face)."""
+    q = []
+    tw = 2 * r * math.tan(math.pi / n) * fill
+    for i in range(n):
+        a = 360.0 * i / n
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        rr = (r - d / 2) * math.cos(math.pi / n)
+        q.append(box([x + rr * ca, y + rr * sa, z], [d, tw, h], m, r=a))
+    return q
+
+
+def drum(x, y, z, r0, r1, h, m="stone_lt", cap="stone", n=8, mer=True):
+    """A torreon: a battered drum, its cap band, merlons round the rim."""
+    q = [cyl([x, y, z], r0, h, m, n=n, rad2=r1), cyl([x, y, z + h], r1 + 0.3, 0.6, cap, n=n)]
+    if mer:
+        q += rim(x, y, z + h + 0.6, r1 + 0.3, n=n, m=cap)
+    return q
+
+
+def arch2(x, wall, z, w, h, side=-1, m="shadow"):
+    """An arched opening on the wall y = wall facing south (side -1) or north (1): w wide, springing at z + h."""
+    return [box([x, wall + side * 0.02, z], [w, 0.1, h], m, ol=0), cyl([x, wall + (0.03 if side < 0 else 0.07), z + h], w / 2, 0.1, m, n=10, r=[90, 0, 0], ol=0)]
+
+
+def shield(x, wall, z, side=-1, s=1.0, m="primary"):
+    """The arms over a gate: a shield in the owner's colour on its stone field."""
+    y = wall + side * 0.05
+    return [box([x, y, z], [1.3 * s, 0.08, 1.5 * s], CL, ol=0), box([x, y + side * 0.04, z + 0.42 * s], [0.9 * s, 0.08, 0.9 * s], m, ol=0),
+            box([x, y + side * 0.04, z + 0.16 * s], [0.5 * s, 0.08, 0.3 * s], m, ol=0)]
+
+
+def gun(x, y, z, yaw, sc=0.8):
+    """A gun on the terreplein (drawn at three quarters of the size asked: the kit's cannon is a siege piece)."""
+    return use("cannon", [x, y, z], yaw, sc=sc * 0.74)
+
+
+# ---- the level 2 wall's tower and gate (grey masonry: the drawn "stone" curtain, body 4.4, cap 5.1, merlons 5.95 m)
+def torreon():
+    """A drum tower standing a storey above the curtain: crenellated, a banner on its face, a flag."""
+    q = drum(0, 0, 0, 2.95, 2.62, 6.6)
+    q += [cyl([0, 0, 0], 3.05, 0.5, "stone", n=8, rad2=2.95, ol=0)]
+    q += [box([0, -2.66, 2.9], [1.2, 0.1, 2.5], "primary", ol=0), box([0, -2.68, 5.3], [1.44, 0.12, 0.2], "dark_wood", ol=0)]
+    q += [box([sx * 1.75, -1.95, 2.2], [0.14, 0.12, 0.9], "shadow", r=sx * 45, ol=0) for sx in (-1, 1)]
+    q += flag(0, 0, 7.2, h=4.2, w=2.1, fh=1.3)
+    return q
+
+
+def gate_stone():
+    """The gate of a walled town: a gatehouse a storey above the curtain, the arch, the arms over it, merlons and banners; both faces alike."""
+    q = [box([0, 0, 0], [9.0, 4.4, 6.6], "stone_lt"), box([0, 0, 0], [9.2, 4.6, 0.5], "stone", ol=0), box([0, 0, 6.6], [9.5, 4.9, 0.6], "stone")]
+    for side in (-1, 1):
+        wy = side * 2.2
+        q += arch2(0, wy, 0, 3.2, 2.5, side, "black")
+        q += shield(0, wy, 4.5, side)
+        q += [box([sx * 3.1, wy + side * 0.04, 2.6], [0.9, 0.1, 2.9], "primary", ol=0) for sx in (-1, 1)]
+        q += [box([sx * 3.1, wy + side * 0.05, 5.4], [1.1, 0.12, 0.18], "dark_wood", ol=0) for sx in (-1, 1)]
+    q += merlons((-4.75, 0), (4.75, 0), 7.2, 2.02, w=1.5, gap=0.8, d=0.8, h=0.85, m="stone", ends=0.0)
+    q += merlons((-4.75, 0), (4.75, 0), 7.2, -2.02, w=1.5, gap=0.8, d=0.8, h=0.85, m="stone", ends=0.0)
+    q += flag(0, 0, 7.2, h=4.4, w=2.2, fh=1.35)
+    return q
+
+
+# ---- the bastioned trace (coquina: the drawn "bast" curtain, body 3.6, cordon to 4.2 m)
+BAST = [(-4.2, -3.2), (-0.6, -4.9), (7.4, 0.0), (-0.6, 4.9), (-4.2, 3.2)]
+
+
+def _scaled(pts, s):
+    cx = sum(p[0] for p in pts) / len(pts)
+    cy = sum(p[1] for p in pts) / len(pts)
+    return [(cx + (x - cx) * s, cy + (y - cy) * s) for x, y in pts]
+
+
+def bastion(P=BAST, zc=3.6, guns=True, flagpole=True, sc=1.0):
+    """An angle bastion, the salient towards +x: the battered scarp on its darker foot, the cordon, a parapet round its
+    faces and flanks, guns on the terreplein, the garita at the salient, a flag at the gorge."""
+    q = [poly_up(P, 0, zc, CQ, 1.0, 0.93), poly_up(P, 0, 0.6, CD, 1.035, 1.0, ol=0), poly_up(P, zc, zc + 0.26, CL, 0.955, 0.955, ol=0)]
+    par = _scaled(P, 0.86)
+    q.append(wall_run(par, 0.95, 0.8, 0.9, zc + 0.26, CQ))
+    tip = _scaled(P, 0.93)[2]
+    q += garita(tip[0] - 0.25, tip[1], zc + 0.26, 1.0 * sc)
+    if guns:
+        q += [gun(2.4, -1.7, zc + 0.05, -58, 0.72), gun(2.4, 1.7, zc + 0.05, 58, 0.72)]
+    if flagpole:
+        q += flag(-2.6, 0, zc, h=5.0, w=2.2, fh=1.35)
+    return q
+
+
+def gate_bast():
+    """The town gate of a bastioned trace: the rampart pierced by an arch, a portal of pale stone with pilasters, the
+    arms and a pediment, a bell gable over it, a garita at each end; both faces alike."""
+    q = [wall_run([(-4.5, 0), (4.5, 0)], 5.2, 4.5, 3.6), wall_run([(-4.5, 0), (4.5, 0)], 5.34, 5.2, 0.6, 0, CD, ol=0),
+         wall_run([(-4.5, 0), (4.5, 0)], 4.76, 4.76, 0.26, 3.6, CL, ol=0)]
+    for side in (-1, 1):
+        wy = side * 2.62
+        q += [box([0, wy - side * 0.2, 0], [5.4, 0.5, 5.0], CL), box([0, wy - side * 0.16, 5.0], [5.9, 0.6, 0.3], CQ, ol=0)]
+        q += arch2(0, wy + side * 0.06, 0, 2.6, 2.0, side, "black")
+        q += [box([sx * 2.25, wy + side * 0.08, 0], [0.5, 0.14, 5.0], CQ, ol=0) for sx in (-1, 1)]
+        q += shield(0, wy + side * 0.06, 3.55, side, 0.9)
+        q += [roof([0, wy - side * 0.2, 5.3], [5.6, 0.5, 1.2], CL, ridge=0.0)]
+    q += [box([0, 0, 3.86], [5.0, 4.6, 1.14], CL, ol=0)]
+    q += [box([0, 0, 5.0], [1.6, 0.6, 2.7], CL), box([0, -0.32, 6.5], [0.62, 0.06, 0.85], "shadow", ol=0), box([0, 0.32, 6.5], [0.62, 0.06, 0.85], "shadow", ol=0),
+          sph([0, -0.3, 6.95], [0.22, 0.12, 0.26], "bell", n=5, ol=0), sph([0, 0.3, 6.95], [0.22, 0.12, 0.26], "bell", n=5, ol=0), roof([0, 0, 7.7], [1.9, 0.8, 0.7], RT, ridge=1.0)]
+    q += cross(0, 0, 8.35, h=0.9, w=0.5, t=0.12)
+    q += garita(-3.9, 0, 3.86, 0.95) + garita(3.9, 0, 3.86, 0.95)
+    return q
+
+
+BALU = [(-5.0, -4.3), (0.4, -5.2), (8.4, 0.0), (0.4, 5.2), (-5.0, 4.3)]
+
+
+def baluarte_new():
+    """One of Campeche's baluartes: a broad bastion with its guns, a garita at the salient and at each shoulder, the ramp at the gorge."""
+    zc = 4.4
+    q = [poly_up(BALU, 0, zc, CQ, 1.0, 0.94), poly_up(BALU, 0, 0.6, CD, 1.03, 1.0, ol=0), poly_up(BALU, zc, zc + 0.28, CL, 0.962, 0.962, ol=0)]
+    q.append(wall_run(_scaled(BALU, 0.88), 1.0, 0.85, 0.95, zc + 0.28, CQ))
+    top = _scaled(BALU, 0.94)
+    q += garita(top[2][0] - 0.3, 0, zc + 0.28, 1.1) + garita(top[1][0], top[1][1] + 0.35, zc + 0.28, 0.9) + garita(top[3][0], top[3][1] - 0.35, zc + 0.28, 0.9)
+    q += [gun(3.2, -2.0, zc + 0.05, -57, 0.78), gun(3.2, 2.0, zc + 0.05, 57, 0.78), gun(-1.0, -3.0, zc + 0.05, -85, 0.78), gun(-1.0, 3.0, zc + 0.05, 85, 0.78)]
+    q += [box([-2.6, 0, zc], [2.4, 2.2, 1.9], CL), box([-2.6, 0, zc + 1.9], [2.7, 2.5, 0.2], CQ, ol=0), box([-2.6, -1.12, zc], [0.8, 0.08, 1.4], "shadow", ol=0)]
+    q += flag(-2.6, 0, zc + 2.1, h=4.2, w=2.3, fh=1.4)
+    return q
+
+
+# ---- forts
+def fort_square(half=5.4, zc=3.8, br=3.5, keep=True, m=CQ):
+    """A small square fort of four bastions: curtains between arrowhead bastions, a garita at each salient, a gate in
+    the south curtain, the commandant's house with a tiled roof in the court, guns, the flag."""
+    q = [box([0, 0, 0], [2 * half, 2 * half, zc], m), box([0, 0, 0], [2 * half + 0.16, 2 * half + 0.16, 0.6], CD, ol=0),
+         box([0, 0, zc], [2 * half + 0.3, 2 * half + 0.3, 0.26], CL, ol=0)]
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            cx, cy = sx * half, sy * half
+            d = [(cx - sx * br * 0.5, cy - sy * br * 0.5), (cx + sx * br * 0.55, cy - sy * br * 0.75), (cx + sx * br * 0.92, cy + sy * br * 0.92),
+                 (cx - sx * br * 0.75, cy + sy * br * 0.55)]
+            if sx * sy < 0:
+                d = [d[0], d[3], d[2], d[1]]
+            q += [poly_up(d, 0, zc, m, 1.0, 0.93), poly_up(d, 0, 0.6, CD, 1.04, 1.0, ol=0), poly_up(d, zc, zc + 0.26, CL, 0.96, 0.96, ol=0)]
+            q.append(wall_run(_scaled(d, 0.84), 0.7, 0.6, 0.8, zc + 0.26, m, closed=True))
+            tp = _scaled(d, 0.93)[2]
+            q += garita(tp[0] - sx * 0.3, tp[1] - sy * 0.3, zc + 0.26, 0.85)
+    for a, b, off in (((-half, -half), (half, -half), 0.42), ((half, half), (-half, half), 0.42), ((-half, half), (-half, -half), 0.42), ((half, -half), (half, half), 0.42)):
+        q += merlons(a, b, zc + 0.26, off, w=1.7, gap=0.7, d=0.75, h=0.8, m=m, ends=2.9)
+    q += arch2(0, -half - 0.02, 0, 2.2, 1.7, -1, "black") + shield(0, -half - 0.02, 2.75, -1, 0.7)
+    q += [gun(-half + 1.2, -half + 1.0, zc + 0.05, -90, 0.7), gun(half - 1.2, -half + 1.0, zc + 0.05, -90, 0.7)]
+    if keep:
+        q += [box([0, 0.9, zc], [5.4, 3.6, 2.7], "whitewash"), box([0, -0.92, zc], [0.9, 0.08, 1.7], "dark_wood", ol=0)]
+        q += [box([sx * 1.7, -0.92, zc + 0.9], [0.7, 0.08, 0.9], "dark_wood", ol=0) for sx in (-1, 1)]
+        q += tile_roof(0, 0.9, zc + 2.7, 5.4, 3.6, 1.5, ridge=0.5)
+        q += flag(-3.6, 2.6, zc + 0.26, h=6.4, w=2.6, fh=1.6)
+    return q
+
+
+def harbour_fort_new():
+    """A harbour castle (Portobelo's San Jeronimo, Santiago; every West port's first fort): a low battery along the
+    water with its embrasures and guns, a tower house behind it, garitas at the ends, on its rock."""
+    q = [rock_slab(11.5, 0.9, -0.8, 11, n=12, jit=0.1, m="rock_dk")]
+    q += [wall_run([(-6.6, -3.4), (6.6, -3.4), (6.6, 3.6), (-6.6, 3.6)], 2.6, 2.0, 3.4, 0.5, CQ, closed=True), box([0, 0.1, 0.5], [12.0, 6.0, 3.0], CQ, ol=0),
+          wall_run([(-6.6, -3.4), (6.6, -3.4), (6.6, 3.6), (-6.6, 3.6)], 2.74, 2.6, 0.6, 0.5, CD, closed=True, ol=0),
+          wall_run([(-6.6, -3.4), (6.6, -3.4), (6.6, 3.6), (-6.6, 3.6)], 2.3, 2.3, 0.26, 3.9, CL, closed=True, ol=0)]
+    q += merlons((-7.3, -3.4), (7.3, -3.4), 4.16, -0.62, w=2.2, gap=0.85, d=0.8, h=0.85, ends=1.2)
+    q += [gun(x, -2.4, 3.55, -90, 0.72) for x in (-3.05, 0.0, 3.05)]
+    q += [box([0.8, 1.9, 3.5], [6.2, 3.6, 3.6], CL), box([0.8, 1.9, 7.1], [6.6, 4.0, 0.3], CQ, ol=0), box([0.8, 0.08, 3.5], [1.0, 0.08, 1.9], "dark_wood", ol=0)]
+    q += [box([0.8 + sx * 2.0, 0.08, 5.0], [0.7, 0.08, 1.0], "dark_wood", ol=0) for sx in (-1, 1)]
+    q += tile_roof(0.8, 1.9, 7.4, 6.2, 3.6, 1.7, ridge=0.5)
+    q += garita(-7.0, -3.9, 4.16, 1.0) + garita(7.0, -3.9, 4.16, 1.0) + garita(-7.0, 4.1, 4.16, 0.9)
+    q += arch2(0, 4.92, 0.5, 1.9, 1.5, 1, "black")
+    q += flag(-4.6, 2.2, 3.5, h=7.6, w=2.6, fh=1.6)
+    return q
+
+
+def decap(parts, lantern=()):
+    """A landmark as it stands, without its hats: every cone in the owner's colour goes; a small one (a garita's) gives
+    way to a tiled dome and its ball, a tower's to merlons round the rim (a tower listed in `lantern`, by index among
+    the cones, keeps a cupola: it carries a light)."""
+    q = []
+    k = 0
+    for p in parts:
+        if p.get("s") == "cone" and p.get("m") == "primary":
+            x, y, z = p["p"]
+            r = p["rad"]
+            if r <= 1.5 or k in lantern:
+                q += [sph([x, y, z + 0.02], [r * 0.82, r * 0.82, r * 0.72], RT, n=6 if r <= 1.5 else 8), sph([x, y, z + r * 0.74], [0.14, 0.14, 0.16], "gold", n=5, ol=0)]
+            else:
+                q += [cyl([x, y, z - 0.02], r * 0.98, 0.5, "stone", n=p.get("n", 8))] + rim(x, y, z + 0.48, r * 0.98, n=p.get("n", 8), m="stone")
+            k += 1
+        elif p.get("s") == "roof" and p.get("m") == "primary":
+            q.append(dict(p, m=RT))
+        elif p.get("m") == "water_dk":
+            continue                    # (San Marcos's moat was a blue square under the fort)
+        else:
+            q.append(p)
+    return q
+
+
+def morro_new():
+    """El Morro of Havana: the castle on its headland, the landward front of two bastions towards the town (south), the
+    sea platform running out to the point with the light tower on it."""
+    q = [rock_slab(17.5, 1.4, -1.2, 5, n=14, jit=0.16)]
+    body = [(-9.5, -6.5), (9.5, -6.5), (7.0, 5.0), (0.0, 13.0), (-7.0, 5.0)]
+    q += [poly_up(body, 0.8, 6.4, CQ, 1.0, 0.94), poly_up(body, 0.8, 1.6, CD, 1.025, 1.0, ol=0), poly_up(body, 6.4, 6.7, CL, 0.955, 0.955, ol=0)]
+    q.append(wall_run(_scaled(body, 0.88), 0.9, 0.75, 0.9, 6.7, CQ, closed=True))
+    for sx in (-1, 1):
+        d = [(sx * 6.5, -6.0), (sx * 6.2, -9.2), (sx * 14.0, -11.5), (sx * 12.2, -3.6), (sx * 8.6, -3.0)]
+        if sx < 0:
+            d = d[::-1]
+        q += [poly_up(d, 0.8, 5.6, CQ, 1.0, 0.93), poly_up(d, 0.8, 1.5, CD, 1.04, 1.0, ol=0), poly_up(d, 5.6, 5.86, CL, 0.96, 0.96, ol=0)]
+        q.append(wall_run(_scaled(d, 0.85), 0.8, 0.7, 0.85, 5.86, CQ, closed=True))
+        sal = [v for v in _scaled(d, 0.93) if abs(v[0]) > 12.0 and v[1] < -9.0][0]
+        q += garita(sal[0] - sx * 0.35, sal[1] + 0.3, 5.86, 1.0)
+        q += [gun(sx * 9.6, -8.6, 5.65, -90 + sx * 16, 0.8), gun(sx * 11.4, -6.4, 5.65, -90 + sx * 76, 0.8)]
+    q += arch2(0, -6.52, 0.8, 2.6, 2.0, -1, "black") + shield(0, -6.5, 4.3, -1, 0.9)
+    q += [box([0, -0.6, 6.4], [8.4, 5.6, 3.4], CL), box([0, -0.6, 9.8], [8.9, 6.1, 0.3], CQ, ol=0)]
+    q += [box([x, -3.42, 7.0], [1.0, 0.08, 1.5], "dark_wood", ol=0) for x in (-2.6, 0.0, 2.6)]
+    q += tile_roof(0, -0.6, 10.1, 8.4, 5.6, 2.0, ridge=0.55)
+    q += garita(0.0, 12.2, 6.7, 1.05)
+    q += [cyl([0, 7.4, 6.4], 2.0, 11.8, CL, n=8, rad2=1.5), cyl([0, 7.4, 18.2], 2.3, 0.6, CQ, n=8), cyl([0, 7.4, 18.8], 1.15, 2.2, "glass", n=8, ol=0),
+          cyl([0, 7.4, 21.0], 1.5, 0.3, CQ, n=8, ol=0), sph([0, 7.4, 21.3], [1.3, 1.3, 1.15], RT, n=8), sph([0, 7.4, 22.5], [0.2, 0.2, 0.24], "gold", n=5, ol=0),
+          box([0, 5.38, 9.4], [0.7, 0.08, 1.3], "shadow", ol=0), box([0, 5.52, 13.4], [0.6, 0.08, 1.1], "shadow", ol=0)]
+    q += [gun(-3.2, 8.2, 6.5, 115, 0.8), gun(3.2, 8.2, 6.5, 65, 0.8), gun(-5.6, 3.4, 6.5, 160, 0.8), gun(5.6, 3.4, 6.5, 20, 0.8)]
+    q += flag(-5.0, 2.6, 6.4, h=8.4, w=2.9, fh=1.8)
+    return q
+
+
+def fuerza_new():
+    """La Real Fuerza of Havana: the old square castle with its four pointed bastions in the moat, and the round tower
+    with the Giraldilla, the bronze weathervane, on its dome."""
+    q = fort_square(half=5.6, zc=4.4, br=3.7, keep=False)
+    q += [box([0.6, 0.6, 4.4], [6.4, 6.0, 2.9], CL), box([0.6, 0.6, 7.3], [6.9, 6.5, 0.3], CQ, ol=0), box([0.6, -2.42, 4.4], [1.0, 0.08, 1.8], "dark_wood", ol=0)]
+    q += [box([0.6 + sx * 2.0, -2.42, 5.3], [0.7, 0.08, 1.0], "dark_wood", ol=0) for sx in (-1, 1)]
+    q += tile_roof(0.6, 0.6, 7.6, 6.4, 6.0, 1.7, ridge=0.35)
+    q += [cyl([-3.9, 3.9, 4.4], 1.5, 7.6, CL, n=8, rad2=1.3), cyl([-3.9, 3.9, 12.0], 1.6, 0.3, CQ, n=8, ol=0), sph([-3.9, 3.9, 12.3], [1.25, 1.25, 1.05], RT, n=8),
+          cyl([-3.9, 3.9, 13.3], 0.1, 1.0, "gold", n=4, ol=0), box([-3.9, 3.9, 14.3], [0.3, 0.2, 0.9], "gold", ol=0), box([-3.72, 3.9, 14.75], [0.7, 0.1, 0.12], "gold", ol=0),
+          box([-3.9, 2.52, 8.6], [0.5, 0.08, 1.0], "shadow", ol=0)]
+    q += flag(3.6, 3.4, 4.66, h=7.4, w=2.7, fh=1.7)
+    return q
+
+
+def alcazar_new():
+    """The Alcazar de Colon (Santo Domingo): the viceroy's palace of pale stone, two storeys, a loggia of five arches
+    over five between the solid end blocks, a flat roof; the owner's cloths hang from the upper loggia."""
+    q = []
+    for sx in (-1, 1):
+        q += [box([sx * 8.6, 0, 0], [5.2, 9.6, 8.2], CQ), box([sx * 8.6, 0, 0], [5.36, 9.76, 0.6], CD, ol=0), box([sx * 8.6, 0, 8.2], [5.6, 10.0, 0.5], CL), box([sx * 8.6, 0, 8.2], [4.9, 9.3, 0.52], "cobble", ol=0),
+              box([sx * 8.6, 0, 4.0], [5.3, 9.7, 0.22], CL, ol=0)]
+        for z in (1.2, 5.2):
+            q += [box([sx * 8.6, -4.82, z], [0.9, 0.08, 1.6], "dark_wood", ol=0), box([sx * 8.6, 4.82, z], [0.9, 0.08, 1.6], "dark_wood", ol=0),
+                  box([sx * 11.22, 0, z], [0.08, 0.9, 1.6], "dark_wood", ol=0)]
+    q += [box([0, 0.3, 0], [12.2, 7.8, 8.0], CQ), box([0, 0.2, 8.0], [12.4, 8.9, 0.5], CL), box([0, 0.2, 8.0], [11.7, 8.2, 0.52], "cobble", ol=0)]
+    for side, wy in ((-1, -3.9), (1, 4.3)):
+        q += [box([0, wy, 0], [12.0, 0.5, 3.7], CL), box([0, wy, 3.7], [12.2, 0.7, 0.4], CQ, ol=0), box([0, wy, 4.1], [12.0, 0.5, 3.6], CL), box([0, wy, 7.7], [12.2, 0.7, 0.3], CQ, ol=0)]
+        for i in range(5):
+            x = -4.6 + 2.3 * i
+            q += arch2(x, wy + side * 0.25, 0, 1.5, 1.9, side) + arch2(x, wy + side * 0.25, 4.1, 1.5, 1.8, side)
+        if side < 0:
+            q += [box([x, wy - 0.38, 4.2], [1.1, 0.08, 1.3], "primary", ol=0) for x in (-2.3, 0.0, 2.3)]
+    q += flag(0, 0.3, 8.5, h=5.6, w=2.6, fh=1.6)
+    return q
+
+
+def lighthouse_new():
+    """A harbour light of the Indies: a stout tapering tower of whitewashed stone with two bands in the owner's colour,
+    the gallery, the lantern and its tiled cupola."""
+    q = [cyl([0, 0, 0], 3.3, 1.6, "stone", n=8, rad2=3.0), cyl([0, 0, 1.6], 2.7, 16.0, "whitewash", n=8, rad2=1.75),
+         cyl([0, 0, 5.6], 2.52, 2.2, "primary", n=8, rad2=2.39, ol=0), cyl([0, 0, 11.6], 2.17, 2.2, "primary", n=8, rad2=2.04, ol=0),
+         cyl([0, 0, 17.6], 2.5, 0.5, "stone_lt", n=8), cyl([0, 0, 18.1], 1.3, 2.4, "glass", n=8, ol=0), cyl([0, 0, 20.5], 1.65, 0.3, "stone_lt", n=8, ol=0),
+         sph([0, 0, 20.8], [1.45, 1.45, 1.25], RT, n=8), sph([0, 0, 22.1], [0.22, 0.22, 0.26], "gold", n=5, ol=0),
+         box([0, -2.72, 1.6], [1.0, 0.08, 2.0], "dark_wood", ol=0), box([0, -2.3, 8.6], [0.5, 0.08, 1.0], "shadow", ol=0), box([0, -1.98, 14.4], [0.5, 0.08, 1.0], "shadow", ol=0)]
+    q += [cyl([2.3 * math.cos(math.radians(a)), 2.3 * math.sin(math.radians(a)), 18.1], 0.07, 1.0, "dark_wood", n=4, ol=0) for a in range(0, 360, 45)]
+    return q
+
+
+repiece("stone_tower", torreon())
+repiece("stone_gate", gate_stone())
+repiece("bast_point", bastion())
+repiece("bast_gate", gate_bast())
+repiece("baluarte", baluarte_new())
+DEFS["pc_fort_raw"] = fort_square()
+repiece("fort", fort_square())
+repiece("harbour_fort", harbour_fort_new())
+repiece("morro", morro_new())
+repiece("fuerza", fuerza_new())
+repiece("alcazar", alcazar_new())
+repiece("lighthouse", lighthouse_new())
+for _n, _lan in (("morro_sj", (4,)), ("san_marcos", ()), ("ulua", ()), ("fort_charles", ()), ("rock_fort", ())):
+    repiece(_n, decap(DEFS["pc_" + _n], _lan))
+P3_NAMES = ["stone_tower", "stone_gate", "bast_point", "bast_gate", "baluarte", "fort", "harbour_fort", "morro", "fuerza", "alcazar", "lighthouse",
+            "morro_sj", "san_marcos", "ulua", "fort_charles", "rock_fort"]
+# (end of the towns pass, piece 3)
+
 for _nm, _yaws in PIECES:
     for _k in (range(_yaws) if isinstance(_yaws, int) else _yaws):
         S["p_%s__y%d" % (_nm, _k)] = {"name": "p_%s y%d" % (_nm, _k), "zex": ZEXP.get(_nm, ZEX), "frame": "auto",

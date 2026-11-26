@@ -119,3 +119,4 @@ only (roofs and walls stay matte), contrast and saturation x 1.10. Rebuild: rend
 - `gen_spec.py` `ZEXP`: a piece's own height exaggeration where the kit's `ZEX` (1.7) is not wanted.
 - A changed atlas PNG needs `godot --headless --import` before a run that is not the editor shows it.
 
+- The towns pass, piece 3 (2026-11-26): the fortifications (`P3_NAMES` in gen_spec.py). Helpers for more works of the kind: `wall_run` (a battered wall along a polyline), `bastion`, `fort_square`, `garita`, `merlons` (a parapet with embrasures along a segment), `rim` / `drum` (a crenellated round tower), `arch2`, `shield`, `flag`, and `decap` (takes the owner-colour cones off an older landmark).

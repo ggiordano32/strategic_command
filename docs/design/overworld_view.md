@@ -932,3 +932,51 @@ The seam with the layout agent is the plan and site dictionaries (existing keys 
   (Low 2048); not run in a browser here.
 
 **Second pass (2026-11-26).** *One predicate for what is drawn*: `TownPlan.drawn_at(name, pos, low)` (with `LOW_SKIP`) says whether the layer draws a plan item at this quality; `town_layer.gd` skips by it and the painter paints no shadow (`TownPaint.shadow_list`), earth lot or foot line for an item it says is not drawn (on Low the starting towns had 1,996 of 2,933 shadows bare; now 0). *Tracks come from the layout only*: the centre-to-field spokes are gone (595 at the starting towns); the painter draws `plan["tracks"]` and paints the 1.5 m lane between two facing plots as bare earth (a plot grows a lane bed towards a neighbour that faces it). *A field takes its tones from its land*: `crop_tones(ground, rome, crop, hash)` pulls the palette's ground colour towards the crop's hue and scales it so the field's mean luminance is a set fraction of the ground's (cane 1.08, maize 1.04, pasture 1.05, wheat 1.10, fallow 1.04, vines 0.92, tobacco 0.85; a 5 % hash tint on top): worst ratio over every field of the starting towns 0.67 .. 1.38 -> 0.84 .. 1.16 (measured from the painter's own colours against the palette's ground colour, `tests/town_ground_test.gd`, orchards excepted); hedges are one thin line (0.6 px) in the field's own tone darkened 28 %. `town_ground.gdshader`: when a row is under 1.5 screen px (`row_tex / fp`, fading 1.5 to 3) the 3 x 3 taps spread over at least one row period, so a field fades to its flat tone. *Orchards*: where sprites stand (High, the plan's first three orchards) the painter paints only the floor and the sprites' own shadows; where they do not (Low, other orchards) the painted crowns stay (batched polygons). *Cost*: polygons are batched (`_poly` adds a fan to one triangle array, `_f(d)` flushes before any other draw), foot lines and hedges are one command each, the lane loop works on packed arrays, Low draws fewer scuffs and coarser blobs; `stats()` has `sect_ms` by section. Bake CPU (best of 3) before the pass -> now: West High 168 -> 104..114, Rome High 174 -> 69..74, West Low 146 -> 72..77, Rome Low 94 -> 51..71 (the old painter's 177 / 85 / 71 / 48: reached on High, within noise on Low; this machine is loaded).
+## The towns pass, piece 3: the fortifications in the Spanish colonial manner (as built, 2026-11-26, view only)
+
+The third set of the main session's models (`tools/structures/gen_spec.py`, the block "The towns pass, piece 3"; pieces are
+replaced by name with `repiece`, footprints stay inside `CTown.PD`, nothing under `campaign/`). Until now every wall tower,
+fort and castle of the West wore a cone in the owner's colour (an onion cap on a round tower), which is neither of the place
+nor of the time. A work of the 1500s and 1600s in the Indies is low and thick, and the kit now says so with one vocabulary:
+
+- **The scarp** is battered (the renderer's `wall` shape takes a foot and a top thickness; polygons taper to their top) and
+  stands on a darker foot band (`coq_dk`); **the cordon** (`coq_lt`) runs where the terreplein begins; **the parapet** is a low
+  wall round a bastion and blocks with embrasures between them along a curtain (`merlons`, half an embrasure at each end so two
+  stretches meet in a whole one).
+- **The garita** (`garita`): a sentry box corbelled out at a salient, with watch slits, a tiled dome and a gilt ball. It is the
+  mark of the Spanish works and replaces the hats; its dome takes the roof tile's owner glaze.
+- **The owner** is on flags (`flag`: the owner's colour with a pale band), on banners and on the arms over a gate (`shield`),
+  never on a roof shaped like a hat.
+
+The pieces:
+
+- **The stone curtain's tower** (`stone_tower`, the level 2 wall of both packs until Rome has its own): a battered drum a
+  storey above the curtain, a cap band and merlons round the rim, a banner on its face, a flag. **Its gate** (`stone_gate`): a
+  gatehouse with the arch, the arms over it, banners either side, merlons and a flag; both faces alike (the piece has four
+  yaws: a half turn shows the same).
+- **The bastion** (`bast_point`, the towers of the level 3 trace): an arrowhead with its flanks and faces, the parapet, two
+  guns firing across the faces, the garita at the salient, a flag at the gorge. **The gate of the trace** (`bast_gate`): the
+  rampart pierced by an arch, a portal of pale stone with pilasters, the arms and a pediment, a bell gable with its bells, a
+  garita at each end. **Campeche's baluarte**: a broader bastion with three garitas, four guns and a guard house.
+- **The fort** (`fort`, every colonial town's): a square of four arrowhead bastions with a garita at each salient, embrasures
+  along the curtains, a gate with the arms, the commandant's house under a tile roof, the flag. **The harbour fort**: a low
+  battery along the water with embrasures and guns, a tower house behind it, garitas at the ends, on its rock.
+- **El Morro of Havana**: the castle on its headland with the landward front of two bastions towards the town, the barracks
+  under tiles, the sea platform running out to the point and the light tower with a lantern and cupola.
+  **La Fuerza**: the square castle of four bastions and the round tower with the Giraldilla on its dome.
+  **The Alcazar de Colon**: two storeys of pale stone, five arches over five between solid end blocks, a flat roof, the
+  owner's cloths over the upper loggia's rail (it had domes in the owner's colour).
+- **The lighthouse**: a tapering whitewashed tower on a stone base, two bands in the owner's colour, a gallery, the lantern and
+  a tiled cupola.
+- **El Morro of San Juan, San Marcos, San Juan de Ulua, Fort Charles, the rock fort of Tortuga** keep their bodies and lose
+  their hats (`decap`): a garita's cone becomes a tiled dome, a tower's becomes a cap band and merlons, a lantern tower's a
+  cupola, a roof in the flat owner's colour becomes roof tile; San Marcos's moat (a blue square under the fort) is gone.
+
+Where a piece meets the drawn curtain (`town_ring.gd` SPEC) it has the curtain's heights: the bastion's body ends at 3.6 m and
+its cordon at 3.86 (the "bast" ring: 6.1 and 7.1 after the kit's 1.7), the drum tower stands over the "stone" ring's 5.95 m
+merlons. The kit's cannon is a siege piece: guns on a terreplein are drawn at three quarters of the size asked. 41 sprites
+(16 pieces) were rendered at both sizes and packed with `pack.py --append`. Checked on kit sheets in three owners' colours
+(New Spain gold, France blue, England red) and in the game at Havana, Cartagena, Campeche, Santo Domingo, San Juan, Veracruz,
+Portobelo, St Augustine, Port Royal and Port-de-Paix. Rome's stone walls show the same drum tower and gatehouse until piece 4
+gives Rome its own (square towers, an arched gate between them, the citadel's keep). Next pieces: 4 Rome's dwellings, temples,
+walls and harbour, 5 the harbour kit, 6 English, French and Dutch house forms.
