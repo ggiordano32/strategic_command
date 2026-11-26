@@ -160,7 +160,7 @@ func build_sea(sea_sim, side: int, can_act: bool, title: String, pack: String, v
 	card_h = SeaFace.ROWS_H
 	build(sh, side, can_act)
 	# --- the top bar: no Orders / Paths; Units is Ships; Withdraw leaves the battle; the camera chits; the rose beside the weather
-	orders_button.visible = false
+	Kit.tip(orders_button, "Orders", "Show every ship's course, target and place in her line, with a label (O).")
 	paths_button.visible = false
 	book_button.text = "Ships"
 	Kit.tip(book_button, "Ship book", "Points of sail, sails, shot, boarding and every ship's numbers.")
@@ -234,6 +234,48 @@ func build_sea(sea_sim, side: int, can_act: bool, title: String, pack: String, v
 	_sea_deploy_row()
 	result_panel.name = "sea_result"
 	_layout_cards()
+
+
+## (2026-11-26) The top bar on a narrow screen: under 700 px the buttons that carry words (Withdraw, Ships, Keys, Orders) are
+## icon-only and smaller (their tips name them), under 520 px (a phone upright) the Key and Keys buttons leave the bar for the
+## menu, which has both rows, so the whole row of buttons fits at 412 px with the 3D view's two chits. Called by the screen
+## on every layout; nothing happens unless the width crossed a limit.
+var _top_tier := -1
+
+func fit_top(vp_w: float) -> void:
+	var tier := 2 if vp_w < 520.0 else (1 if vp_w < 700.0 else 0)
+	if tier == _top_tier or withdraw_sea_button == null:
+		return
+	_top_tier = tier
+	var compact := tier > 0
+	withdraw_sea_button.text = "" if compact else "Withdraw"
+	book_button.text = "" if compact else "Ships"
+	controls_button.text = "" if compact else "Keys"
+	set_orders_text(orders_button.button_pressed)
+	var small := 40.0 if compact else 0.0
+	withdraw_sea_button.custom_minimum_size.x = small
+	book_button.custom_minimum_size.x = small if compact else 64.0
+	controls_button.custom_minimum_size.x = small if compact else 54.0
+	orders_button.custom_minimum_size.x = small if compact else 78.0
+	key_button.custom_minimum_size.x = small if compact else 46.0
+	if follow_button != null:
+		follow_button.custom_minimum_size.x = small if compact else 46.0
+	map_button.custom_minimum_size.x = small if compact else map_button.custom_minimum_size.x
+	pause_button.custom_minimum_size.x = 56.0 if compact else 74.0
+	speed_button.custom_minimum_size.x = 44.0 if compact else 50.0
+	menu_button.custom_minimum_size.x = 44.0 if compact else 50.0
+	key_button.visible = tier < 2
+	controls_button.visible = tier < 2
+	_top.reset_size()
+	_top.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)   # (as the land builds it: the row grows leftward from the right edge)
+	_top.offset_left -= MARGIN
+	_top.offset_right = -MARGIN
+	_top.offset_bottom += MARGIN
+	_top.offset_top = MARGIN
+
+
+func set_orders_text(on: bool) -> void:
+	orders_button.text = "" if _top_tier > 0 else ("Orders: on" if on else "Orders")
 
 
 func _relabel_groups() -> void:

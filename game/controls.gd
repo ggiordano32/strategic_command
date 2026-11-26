@@ -246,6 +246,8 @@ static var SEA_BINDINGS: Array = [
 		"touch": "The Flee chip", "mouse": "The Flee chip", "keys": []},
 	{"id": "sea_douse", "label": "Douse (while a selected ship burns): all hands to the buckets, the guns silent",
 		"touch": "The Douse chip", "mouse": "The Douse chip", "keys": []},
+	{"id": "sea_orders", "label": "Show every ship's orders (course, target, place in her line)",
+		"touch": "Orders button", "mouse": "Orders button", "keys": [KEY_O]},
 	{"id": "sea_undo", "label": "Undo the last sea orders (up to 5 batches)",
 		"touch": "The Undo toast above the cards (6 s after an order)", "mouse": "Undo button, or the key", "keys": [KEY_Z | KEY_MASK_CTRL]},
 	{"id": "sea_place", "label": "Deployment: place ships inside your zone (a formation button lays the selected ships, or the fleet, out)",

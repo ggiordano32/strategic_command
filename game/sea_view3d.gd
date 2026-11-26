@@ -835,7 +835,7 @@ func _draw_orders() -> void:
 		if sim.u_side[s] != player or sim.u_state[s] != SeaSim.S_SAIL:
 			continue
 		var sel: bool = host.selection.has(s)
-		var al := 0.9 if sel else 0.35
+		var al := 0.9 if (sel or host.show_orders) else 0.35
 		var p: Vector2 = host._pos(s)
 		var flag: Color = host._side_col(sim.u_side[s])
 		match sim.s_mode[s]:
@@ -866,6 +866,9 @@ func _draw_orders() -> void:
 				var fpts: PackedVector2Array = host.course_points(s)
 				for i in range(1, fpts.size()):
 					L.dashed(fpts[i - 1], fpts[i], SeaKey.col("flee", Color.WHITE, al * 0.8), 2.2, 6.0)
+			SeaSim.M_HEAD:
+				if host.show_orders:
+					L.dashed(p, p + Vector2.from_angle(sim.s_tx[s] * TAU / 1024.0) * 160.0, SeaKey.col("course", flag, al), 2.4, 10.0)
 		if sel:
 			# The selected ring, and both broadsides' arcs and reach, loaded (bright) or reloading (dim).
 			var ln := float(ST.stat(sim.s_type[s], "len")) * vis

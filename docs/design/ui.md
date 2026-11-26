@@ -2303,6 +2303,32 @@ the sea HUD at 844 x 390, 1180 x 820 and 1280 x 720), and the updated `sea_scree
 **Known.** The ship card's second line is dense at 84 px (the gauges and the rigging are 2 to 3 px bars); the Orders overlay
 (show every ship's course) has no sea twin; no device check; the Key button's icon is the land's "details" page.
 
+### The sea battle HUD in line with the land's, the second pass (as built, 2026-11-26)
+
+View only (`game/sea_battle.gd`, `game/sea_view3d.gd`, `game/sea_hud.gd`, one row in `game/controls.gd`'s sea page); nothing under
+`sim/`, `campaign/` or `game/net/`, so the rules hash does not move. The owner: "bring it more in line with the battlefield UI".
+Test: `tests/sea_orders_test.gd` (2D and `-- --sea-view=3d`).
+
+- **Orders overlay.** The land's Orders button (top bar, "Orders" / "Orders: on", a toggle) and its key (O, the land's own binding
+  `orders_overlay`) now work at sea: `SeaBattle.show_orders`. On, every ship of the player's is drawn as the selected ones were
+  (course, waypoint ring, target ring at full strength instead of 35 %), a ship holding a heading shows a ray, and each ship with
+  an order wears a label at its end (`order_labels()`, one list for both views: "Sloop 2: Sail, abreast 2/3", "Frigate 1: Board
+  the enemy galleon", "Engage ...", "Fire at ...", "Flee", "Heading", "boarding / repelling ..." for a grappled ship). The place
+  in a line is the view's own record of the last sail order (`_form_rec`); it shows only while the ship still sails to that very
+  place. 2D labels are drawn in the water layer at a size that follows the zoom, 3D labels on the HUD from projected points.
+- **Line abreast by position.** `formation_plan` (`formation_slots` is its first half): the places across the way go to the ships
+  in the order they lie across it (as since 2026-11-12), then any two ships whose courses would cross swap places (a swap of two
+  crossing segments always shortens their sum, so the pass ends with no crossing pair); the same code for the ghost and the order.
+  Line ahead and As they are are unchanged (the leader is the ship nearest the tap; offsets are kept).
+- **Narrow screens.** Under 700 px the top bar's word buttons (Withdraw, Ships, Keys, Orders) are icon-only (the tips name them), and
+  under 520 px the Key and Keys buttons leave the bar for the menu (it has both), so the row fits at 412 px with the 3D chits
+  (before it was 612 px wide in 2D, 714 in 3D, and ran off the left edge of a phone held upright). The status sentence under the
+  bar ("3 ships selected. Tap the sea to sail ...") is a word-wrapped label whose height the toast layout measures: two lines on
+  purpose at 412 px, one at 915 px, always clear of the cards. (The "summary line" of sea.md's 2026-11-10 build, in the 136 px
+  card column, left with that column on 2026-11-13.)
+- **Left open.** No device check; the card's second line is dense at 84 px (it needs the owner's phone); no formation held after
+  arrival; Line ahead's leader rule is not position-matched (the leader is by design the ship nearest the tap).
+
 ### The ship bars explain themselves (as built, 2026-11-16, view only)
 
 The owner, on a weak laptop at Low: "I have no idea what the different bars mean on the ships during battle. Green is health, but I don't

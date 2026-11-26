@@ -102,7 +102,7 @@ func _run() -> void:
 	_check(h.withdraw_sea_button.visible and h.withdraw_sea_button.text == "Withdraw", "Withdraw is on the bar")
 	_check(h.book_button.visible and h.book_button.text == "Ships", "Units is Ships")
 	_check(h.controls_button.visible and h.controls_button.text == "Keys" and h.menu_button.visible and h.pause_button.visible and h.speed_button.visible, "Keys, the menu, Pause and the speed button are on the bar")
-	_check(not h.orders_button.visible and not h.paths_button.visible, "no Orders or Paths at sea")
+	_check(h.orders_button.visible and not h.paths_button.visible, "Orders is on the bar at sea (2026-11-26), Paths is not")
 	_check(h.map_button.visible == v3d and (h.follow_button != null) == v3d, "the map and follow chits are the 3D view's")
 	_check(h.rose != null and h.rose.get_parent() == h._left and h.wx_chip.visible, "the wind rose and the weather chip sit top left")
 	h.withdraw_sea_button.pressed.emit()

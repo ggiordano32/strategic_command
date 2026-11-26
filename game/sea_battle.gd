@@ -221,6 +221,9 @@ var _dep_drag := -1                # the ship a press began on while deploying (
 var _dep_dragging := false
 var _dep_to := Vector2.ZERO        # the drag's point on the sea (metres)
 var _dep_was := false              # the deployment was showing (the bar is rebuilt when it ends)
+var form_uncross := true           # Line abreast swaps places so no two courses cross (a testing aid turns it off for the before picture)
+var show_orders := false           # the Orders overlay (2026-11-26): every ship's course, target and place drawn bright, with its label
+var _form_rec := {}                # ship -> {"kind", "rank", "n", "x", "y"}: the formation the last sail order gave her (view only; the label's "2/6")
 var add_mode := false              # taps add or remove ships (the capsule's Done ends it)
 var formation := "abreast"         # a tap on the sea with several ships selected: abreast / ahead / asis (remembered for the battle)
 var test_shift := false            # testing aids: Shift / Ctrl count as held
@@ -793,6 +796,8 @@ func _draw_ships() -> void:
 				_ships.draw_circle(sp, (1.2 + 1.5 * fl) * lw + 0.6, Color(1, 0.95, 0.6, 0.5 + 0.5 * fl))
 	# Orders: courses, targets, the selection.
 	_draw_orders(lw)
+	if show_orders:
+		_draw_order_labels_2d(lw)
 	if _ghost_on:
 		_draw_ghost_2d(lw)
 	# Status marks over the ships.
@@ -1067,7 +1072,7 @@ func _draw_orders(lw: float) -> void:
 		if sim.u_side[s] != player_side or sim.u_state[s] != SeaSim.S_SAIL:
 			continue
 		var sel := selection.has(s)
-		var al := 0.9 if sel else 0.35
+		var al := 0.9 if (sel or show_orders) else 0.35
 		var p := _pos(s)
 		match sim.s_mode[s]:
 			SeaSim.M_GOTO:
@@ -1098,6 +1103,10 @@ func _draw_orders(lw: float) -> void:
 				var fpts := course_points(s)
 				for i in range(1, fpts.size()):
 					_dashed(fpts[i - 1], fpts[i], SeaKey.col("flee", Color.WHITE, al * 0.8), 1.4 * lw, 6.0 * lw)
+			SeaSim.M_HEAD:
+				if show_orders:
+					var hp := p + Vector2.from_angle(sim.s_tx[s] * TAU / 1024.0) * 160.0
+					_dashed(p, hp, SeaKey.col("course", _side_col(sim.u_side[s]), al), 1.6 * lw, 10.0 * lw)
 		if sel:
 			# The broadsides' arcs and reach, loaded (white) or reloading (dim).
 			var h := sim.heading(s)
@@ -1116,6 +1125,67 @@ func _draw_orders(lw: float) -> void:
 					for i in 8:
 						var a0 := ctr - half + 2.0 * half * float(i) / 8.0
 						_ships.draw_arc(p, dz, a0, a0 + half / 8.0, 4, ac, 1.2 * lw)
+
+
+## (2026-11-26) The Orders overlay's labels, one per ship that has an order: [world point, text, ship]. The same list for the 2D and
+## the 3D screen ("Sloop 2: Sail, abreast 2/6", "Frigate 1: Board the enemy galleon", "Sloop 3: Fire at ...", "Flee", "Heading",
+## "Grappled with ..."). The formation's place is the view's own record of the last sail order (`_form_rec`), shown while the ship
+## is still sailing to that very place.
+func order_labels() -> Array:
+	var out: Array = []
+	for s in sim.n_units:
+		if sim.u_side[s] != player_side or sim.u_state[s] != SeaSim.S_SAIL:
+			continue
+		var nm := _card_short(s)
+		if sim.s_grap[s] >= 0:
+			out.append([_pos(s), "%s: %s %s" % [nm, "boarding" if sim.s_boarder[s] != 0 else "repelling", _name(sim.s_grap[s])], s])
+			continue
+		match sim.s_mode[s]:
+			SeaSim.M_GOTO:
+				var g := Vector2(sim.s_tx[s], sim.s_ty[s]) / 1024.0
+				var txt := "%s: Sail" % nm
+				if _form_rec.has(s):
+					var r: Dictionary = _form_rec[s]
+					if absf(g.x - float(r["x"])) <= 1.5 and absf(g.y - float(r["y"])) <= 1.5:
+						var kind := "abreast" if r["kind"] == "abreast" else ("ahead" if r["kind"] == "ahead" else "as they were")
+						txt += ", %s %d/%d" % [kind, r["rank"], r["n"]]
+				out.append([g, txt, s])
+			SeaSim.M_ENGAGE, SeaSim.M_BOARD, SeaSim.M_FIRE:
+				var t: int = sim.s_tgt[s]
+				if t >= 0:
+					var verb: String = {SeaSim.M_ENGAGE: "Engage", SeaSim.M_BOARD: "Board", SeaSim.M_FIRE: "Fire at"}[sim.s_mode[s]]
+					out.append([_pos(t), "%s: %s %s" % [nm, verb, _name(t)], s])
+			SeaSim.M_FLEE:
+				out.append([Vector2(sim.s_flee_x[s], sim.s_flee_y[s]) / 1024.0 if sim.s_flee_x[s] >= 0 else _pos(s), "%s: Flee" % nm, s])
+			SeaSim.M_HEAD:
+				out.append([_pos(s) + Vector2.from_angle(sim.s_tx[s] * TAU / 1024.0) * 160.0, "%s: Heading" % nm, s])
+	return out
+
+
+const ORDER_FS := 12
+
+func _draw_order_labels_2d(lw: float) -> void:
+	var font := ThemeDB.fallback_font
+	for l in order_labels():
+		var at: Vector2 = l[0]
+		var txt: String = l[1]
+		_ships.draw_set_transform(at + Vector2(10.0, -8.0) * lw, 0.0, Vector2(lw, lw))
+		_ships.draw_string_outline(font, Vector2.ZERO, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, ORDER_FS, 4, Color(0, 0, 0, 0.85))
+		_ships.draw_string(font, Vector2.ZERO, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, ORDER_FS, Color(1, 0.96, 0.8))
+	_ships.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## (3D) The same labels on the HUD from projected points.
+func _draw_order_labels_3d() -> void:
+	var font := ThemeDB.fallback_font
+	var vp := v3.vp_size()
+	for l in order_labels():
+		var a: Vector2 = v3.project(l[0], 0.0) + Vector2(10.0, -8.0)
+		if a.x < -200.0 or a.y < -20.0 or a.x > vp.x + 20.0 or a.y > vp.y + 20.0:
+			continue
+		var txt: String = l[1]
+		_marks.draw_string_outline(font, a, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, ORDER_FS, 4, Color(0, 0, 0, 0.85))
+		_marks.draw_string(font, a, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, ORDER_FS, Color(1, 0.96, 0.8))
 
 
 func _dashed(a: Vector2, b: Vector2, c: Color, w: float, dash: float) -> void:
@@ -1163,7 +1233,7 @@ func _draw_rose() -> void:
 	var nm: String = names[int(round(brg / 45.0)) % 8]
 	var force := "light" if sim.w_str < 40 else "moderate" if sim.w_str < 65 else "fresh" if sim.w_str < 85 else "strong"
 	var secs := sim.tick / 10
-	_rose.draw_string(ThemeDB.fallback_font, Vector2(48, h * 0.5 - 2), "Wind from %s" % nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
+	_rose.draw_string(ThemeDB.fallback_font, Vector2(48, h * 0.5 - 2), ("Wind %s" if get_viewport_rect().size.x < 520.0 else "Wind from %s") % nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
 	_rose.draw_string(ThemeDB.fallback_font, Vector2(48, h * 0.5 + 12), "%s  %d:%02d" % [force, secs / 60, secs % 60], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.8, 0.85, 0.9))
 
 
@@ -1435,6 +1505,11 @@ func _build_hud() -> void:
 		_follow_btn = hud.follow_button
 	marks.reset(sim)
 	hud.card_pressed.connect(_on_card)
+	hud.orders_toggled.connect(func(on: bool):
+		show_orders = on
+		_count("orders_overlay_on" if on else "orders_overlay_off")
+		if _marks != null:
+			_marks.queue_redraw())
 	hud.card_long_pressed.connect(func(u: int):
 		# a long press on one of the card's bars shows what it is (the plate); anywhere else on the card, her page
 		var bar: Array = hud.card_bar_at(get_viewport().get_mouse_position()) if _confirm_orders() else []
@@ -1597,6 +1672,7 @@ func _layout_toasts() -> void:
 
 func _refresh_hud() -> void:
 	marks.update(sim)
+	hud.fit_top(get_viewport_rect().size.x)
 	hud.sea = sim
 	_refresh_deploy()
 	# The speed and pause, the land's: the button shows the speed in force (the last one while paused), the slider the same
@@ -2171,10 +2247,16 @@ func _ghost_go() -> void:
 ## Sail there: several ships take the chosen formation (each its own course order to its slot).
 func _sail_to(w: Vector2, mine: Array[int]) -> void:
 	_undo_begin("Sail")
-	var slots := formation_slots(mine, w, formation)
+	var plan := formation_plan(mine, w, formation)
+	var slots: PackedVector2Array = plan[0]
+	var ranks: PackedInt32Array = plan[1]
 	for i in mine.size():
 		var g := slots[i]
 		order({"tick": sim.tick, "type": SeaSim.O_SAIL, "unit": mine[i], "x": int(g.x), "y": int(g.y)})
+		if mine.size() > 1:
+			_form_rec[mine[i]] = {"kind": formation, "rank": ranks[i], "n": mine.size(), "x": int(g.x), "y": int(g.y)}
+		else:
+			_form_rec.erase(mine[i])
 	if mine.size() > 1:
 		_show_hint("%d ships: %s." % [mine.size(), str(FORMS[_form_index()][0]).to_lower()])
 	AudioFx.play("order_ok", 0.6, 0.0, "ui")
@@ -2553,6 +2635,8 @@ func _draw_marks() -> void:
 		_draw_zones_3d()
 	if _ghost_on:
 		_draw_ghost_3d()
+	if show_orders:
+		_draw_order_labels_3d()
 	var ppm := v3.vp_size().y / v3.size
 	var mt := Time.get_ticks_msec() / 1000.0
 	for s in sim.n_units:
@@ -2701,7 +2785,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_ESCAPE:
 				_deselect()
 			_:
-				if v3 != null and not (e as InputEventKey).echo and Controls.action_for_key(e as InputEventKey, "battle") == "camera_map":
+				if not ke.echo and Controls.action_for_key(ke, "battle") == "orders_overlay":
+					hud.orders_button.button_pressed = not hud.orders_button.button_pressed
+				elif v3 != null and not ke.echo and Controls.action_for_key(ke, "battle") == "camera_map":
 					_map_toggle()
 		return
 	if e is InputEventScreenTouch:
@@ -2945,8 +3031,18 @@ func set_add_mode(on: bool) -> void:
 ## column along the leader's course to the tap, 90 m apart: the leader the one nearest the tap, the rest in order of distance),
 ## As they are (each keeps its offset from the group's centre). Index-aligned with `mine`; clamped to the field.
 func formation_slots(mine: Array[int], w: Vector2, kind: String) -> PackedVector2Array:
+	return formation_plan(mine, w, kind)[0]
+
+
+## formation_slots with each ship's place in the formation: [slots, ranks] (ranks 1-based, index-aligned with `mine`: from the
+## left across the line for Line abreast, from the leader for Line ahead, by selection order for As they are).
+## (2026-11-26) Line abreast gives the places across the way to the ships in the order they lie across it, then swaps any two
+## ships whose courses would cross (a swap of two crossing segments always shortens the sum, so it ends with no crossing pair).
+func formation_plan(mine: Array[int], w: Vector2, kind: String) -> Array:
 	var out := PackedVector2Array()
 	out.resize(mine.size())
+	var ranks := PackedInt32Array()
+	ranks.resize(mine.size())
 	var lo := Vector2(20, 20)
 	var hi := Vector2(sim.field_w - 20, sim.field_h - 20)
 	var c := Vector2.ZERO
@@ -2968,12 +3064,13 @@ func formation_slots(mine: Array[int], w: Vector2, kind: String) -> PackedVector
 				dir = (w - _pos(lead)).normalized()
 			for r in order_idx.size():
 				out[order_idx[r]] = (w - dir * FORM_AHEAD_M * r).clamp(lo, hi)
+				ranks[order_idx[r]] = r + 1
 		"asis":
 			for i in mine.size():
 				out[i] = (w + _pos(mine[i]) - c).clamp(lo, hi)
+				ranks[i] = i + 1
 		_:
-			# (2026-11-12) The places across the way go to the ships in the order they lie across it, so no two courses
-			# cross (the selection order used to send the left-hand ship to the right-hand place).
+			# The places across the way go to the ships in the order they lie across it.
 			var dir2 := (w - c).normalized() if w.distance_to(c) > 1.0 else Vector2.RIGHT
 			var across := Vector2(-dir2.y, dir2.x)
 			var by_across: Array[int] = []
@@ -2983,9 +3080,34 @@ func formation_slots(mine: Array[int], w: Vector2, kind: String) -> PackedVector
 				var pa := _pos(mine[a]).dot(across)
 				var pb := _pos(mine[b]).dot(across)
 				return pa < pb if pa != pb else mine[a] < mine[b])
+			var places := PackedVector2Array()
+			places.resize(mine.size())
+			for r in mine.size():
+				places[r] = (w + across * ((r - (mine.size() - 1) * 0.5) * FORM_ABREAST_M)).clamp(lo, hi)
+			# slot_of[i]: the place index ship i takes; start from the across order, then uncross.
+			var slot_of := PackedInt32Array()
+			slot_of.resize(mine.size())
 			for r in by_across.size():
-				out[by_across[r]] = (w + across * ((r - (mine.size() - 1) * 0.5) * FORM_ABREAST_M)).clamp(lo, hi)
-	return out
+				slot_of[by_across[r]] = r
+			for _pass in (12 if form_uncross else 0):
+				var swapped := false
+				for i in mine.size():
+					for j in range(i + 1, mine.size()):
+						var pi := _pos(mine[i])
+						var pj := _pos(mine[j])
+						var cur := pi.distance_to(places[slot_of[i]]) + pj.distance_to(places[slot_of[j]])
+						var alt := pi.distance_to(places[slot_of[j]]) + pj.distance_to(places[slot_of[i]])
+						if alt < cur - 0.01:
+							var t := slot_of[i]
+							slot_of[i] = slot_of[j]
+							slot_of[j] = t
+							swapped = true
+				if not swapped:
+					break
+			for i in mine.size():
+				out[i] = places[slot_of[i]]
+				ranks[i] = slot_of[i] + 1
+	return [out, ranks]
 
 
 func _box_select() -> void:
