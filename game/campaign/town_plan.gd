@@ -40,6 +40,24 @@ const NA := 24               # footprint radii (angles)
 const R_FULL_M := 38.0       # the footprint of a level 2 town, metres
 const SHADOW_DIR := Vector2(0.62, 0.78)   # the light is north-west: shadows fall south-east
 
+## The wall pieces by pack and wall kind, the only place that names them (point Rome at new models by changing names
+## here): "gate", "tower" (the curtain's towers), and for Rome's stone kinds "gate_tower" (flanks a gate), "every" (metres
+## between towers), "arx_tower" / "arx_gate" / "keep" (the citadel's enclosure, level 3). The West's rows are what its
+## walls always drew.
+const WALL_KIT := {
+	"west": {
+		"pal": {"gate": "pal_gate", "tower": "pal_post"},
+		"stone": {"gate": "stone_gate", "tower": "stone_tower"},
+		"bast": {"gate": "bast_gate", "tower": "bast_point"},
+	},
+	"rome": {
+		"pal": {"gate": "pal_gate", "tower": "pal_post"},
+		"stone": {"gate": "stone_gate", "tower": "stone_tower", "gate_tower": "stone_tower", "every": 35.0},
+		"stone_hi": {"gate": "stone_gate", "tower": "stone_tower", "gate_tower": "stone_tower", "every": 22.0,
+			"arx_tower": "stone_tower", "arx_gate": "stone_gate", "keep": "tower_rome"},
+	},
+}
+
 const WALL_COLS := ["wh", "oc", "bl", "co", "wh", "bl", "oc", "co"]
 
 static var _gen := -1
@@ -1783,8 +1801,12 @@ static func _walls(s: Dictionary, sc: float, walls: int, style: String, harbour:
 		if depth(mid) < 1.5:
 			skip = true
 		open.append(1 if skip else 0)
+	if CData.pack == "rome" and style == "roman" and walls >= 2:
+		_ancient(s, walls, loop, open, ga, items, out, wrings)
+		return
 	# the gate and the towers: sprites on the loop; the ring ends at their body
-	var gname := "pal_gate" if kind == "pal" else ("stone_gate" if kind == "stone" else "bast_gate")
+	var wkit: Dictionary = (WALL_KIT["rome" if CData.pack == "rome" else "west"] as Dictionary).get(kind, (WALL_KIT["west"] as Dictionary)[kind])
+	var gname: String = wkit["gate"]
 	var gate_rc := (4.0 if kind == "pal" else 4.3) * K
 	var tower_every := 5 if kind != "pal" else (3 if (style == "native" and walls >= 2) else 4)
 	var tower_rc: float = float({"pal": 0.95, "stone": 2.6, "bast": 3.8}[kind]) * K
@@ -1797,7 +1819,7 @@ static func _walls(s: Dictionary, sc: float, walls: int, style: String, harbour:
 		if j % tower_every != 2 or open[j - 1] != 0:
 			continue
 		var vtx := loop[j]
-		var tname := "pal_post" if kind == "pal" else ("stone_tower" if kind == "stone" else "bast_point")
+		var tname: String = wkit["tower"]
 		if kind == "bast":
 			mine.append([vtx, "baluarte" if rkey == "campeche" else tname, yaw_facing(vtx - c)])
 		else:
@@ -1810,6 +1832,193 @@ static func _walls(s: Dictionary, sc: float, walls: int, style: String, harbour:
 	for o in mine:
 		out.append(o)
 		items.append(o)
+
+
+## Radius (px) of the disc a kit piece cuts out of a ring (its footprint's larger half side, tightened).
+static func _kit_rc(name: String) -> float:
+	var pd := pd_of(name)
+	return maxf(float(pd[1]), float(pd[2])) * 0.87 * K
+
+
+## The point at arc length dist (px) from vertex j along the closed loop, going `dir` (+1 / -1); [point, edge index].
+static func _arc_from(loop: PackedVector2Array, j: int, dist: float, dir: int) -> Array:
+	var n := loop.size()
+	var cur := loop[j]
+	var k := j
+	var left := dist
+	for _i in n:
+		var nk := posmod(k + dir, n)
+		var seg := cur.distance_to(loop[nk])
+		if seg >= left:
+			return [cur.lerp(loop[nk], left / maxf(seg, 0.001)), k if dir > 0 else nk]
+		left -= seg
+		cur = loop[nk]
+		k = nk
+	return [cur, k]
+
+
+## Rome's ancient wall (levels 2 and 3, view only): a stone curtain on the trace `_walls` walked, with square towers
+## at the trace's corners and every `every` metres, a gate flanked by two towers on the landward road (level 3: on every
+## road that leaves the town) and, at level 3, a citadel: an inner walled enclosure with corner towers on the highest
+## ground. No bastions, no star. The trace, its openings at the harbour and in the sea are `_walls`'.
+static func _ancient(s: Dictionary, walls: int, loop: PackedVector2Array, open: PackedByteArray, ga: float, items: Array, out: Array, wrings: Array) -> void:
+	var c: Vector2 = s["c"]
+	var N := loop.size()
+	var kind := "stone" if walls == 2 else "stone_hi"
+	var kit: Dictionary = (WALL_KIT["rome"] as Dictionary)[kind]
+	var gname: String = kit["gate"]
+	var tname: String = kit["tower"]
+	var gtname: String = kit["gate_tower"]
+	var trad := _kit_rc(tname)
+	var gtr := _kit_rc(gtname)
+	var gate_rc := 4.3 * K
+	var every := float(kit["every"]) * K
+	var da := TAU / float(N)
+	var mine: Array = []
+	var circles: Array = []
+	# the gates: the main street's end (vertex 0) and at level 3 every road that leaves the town
+	var gates: Array = [0]
+	if walls >= 3:
+		for line in s["streets"]:
+			var pl: PackedVector2Array = line
+			for end in [pl[0], pl[pl.size() - 1]]:
+				var dv: Vector2 = (end as Vector2) - c
+				var j := posmod(int(round((atan2(dv.y, dv.x) - ga) / da)), N)
+				if dv.length() < (loop[j] - c).length() * 0.7 or gates.size() >= 4:
+					continue
+				if open[j] != 0 or open[posmod(j - 1, N)] != 0 or depth(loop[j]) < 1.5:
+					continue
+				var apart := true
+				for g in gates:
+					if loop[j].distance_to(loop[int(g)]) < 26.0 * K:
+						apart = false
+				if apart:
+					gates.append(j)
+	var towers: Array = []   # [point, name, radius]
+	for g in gates:
+		var gp := loop[int(g)]
+		var tangent := loop[(int(g) + 1) % N] - loop[posmod(int(g) - 1, N)]
+		mine.append([gp, gname, yaw_along(tangent)])
+		circles.append([gp, gate_rc])
+		for dir in [1, -1]:
+			var fl := _arc_from(loop, int(g), gate_rc + gtr * 0.85, dir)
+			var fp: Vector2 = fl[0]
+			if open[int(fl[1])] != 0 or depth(fp) < 1.5:
+				continue
+			towers.append([fp, gtname, gtr])
+	# the curtain's towers: at corners first, then every `every` metres from the last
+	var acc := 0.0
+	for j in range(1, N):
+		acc += loop[j].distance_to(loop[j - 1])
+		if gates.has(j):
+			acc = 0.0
+			continue
+		if open[j] != 0 or open[j - 1] != 0 or depth(loop[j]) < 1.5:
+			continue
+		var d0 := loop[j] - loop[j - 1]
+		var d1 := loop[(j + 1) % N] - loop[j]
+		var turn := absf(d0.angle_to(d1))
+		if acc < every * (0.55 if turn > 0.2 else 1.0):
+			continue
+		var near := false
+		for g in gates:
+			if loop[j].distance_to(loop[int(g)]) < gate_rc + gtr * 2.0 + trad:
+				near = true
+		for t in towers:
+			if loop[j].distance_to(t[0] as Vector2) < every * 0.5:
+				near = true
+		if near:
+			continue
+		towers.append([loop[j], tname, trad])
+		acc = 0.0
+	for t in towers:
+		mine.append([t[0], t[1], 0])
+		circles.append([t[0], float(t[2])])
+	var runs := TownRing.clip_runs(loop, true, circles, open)
+	if not runs.is_empty():
+		wrings.append({"kind": kind, "runs": runs, "seed": int(c.x) * 7 + int(c.y)})
+	if walls >= 3:
+		_arx(s, kit, loop, mine, wrings, items)
+	for o in mine:
+		out.append(o)
+		items.append(o)
+
+
+## The citadel of an ancient town of wall level 3: a square walled enclosure with a tower at each corner and a gate
+## on the side towards the town, the keep inside, on the highest ground of the footprint (`s["fort"]`; the enclosure
+## slides towards the centre when it does not fit inside the wall).
+static func _arx(s: Dictionary, kit: Dictionary, loop: PackedVector2Array, mine: Array, wrings: Array, items: Array) -> void:
+	var fp: Vector2 = s["fort"]
+	if fp == Vector2.ZERO:
+		return
+	var c: Vector2 = s["c"]
+	var atn: String = kit["arx_tower"]
+	var agn: String = kit["arx_gate"]
+	var kn: String = kit["keep"]
+	var atr := _kit_rc(atn)
+	var place := Vector2.ZERO
+	var half := 0.0
+	for k in [0.0, 0.1, 0.2, 0.3]:
+		for hm in [8.0, 7.0, 6.2]:
+			var p := fp.lerp(c, k)
+			var good := p.distance_to(c) > 12.0 * K
+			var h: float = hm * K
+			for sx in [-1.0, 1.0]:
+				for sy in [-1.0, 1.0]:
+					var q := p + Vector2(sx * h, sy * h)
+					if not (_in_loop(loop, q, 0.5 * K) and depth(q) >= 3.0):
+						good = false
+			if good and place == Vector2.ZERO:
+				place = p
+				half = h
+	if place == Vector2.ZERO:
+		return
+	# houses the enclosure stands on make room (the plan kept the citadel's own ground clear)
+	var keep_items: Array = []
+	for it in items:
+		var o2: Array = it
+		var q2: Vector2 = (o2[0] as Vector2) - place
+		if _burnable(str(o2[1])) and absf(q2.x) < half + 2.0 * K and absf(q2.y) < half + 2.0 * K:
+			continue
+		keep_items.append(it)
+	if keep_items.size() != items.size():
+		items.clear()
+		items.append_array(keep_items)
+	# the keep is the tower the plan stood on the citadel's ground (the battle plan's agreement: no piece is added), moved with the enclosure
+	for it in items:
+		var o: Array = it
+		if str(o[1]) == kn and (o[0] as Vector2).distance_to(fp) < 0.5:
+			o[0] = place
+	var sq := PackedVector2Array([place + Vector2(-half, -half), place + Vector2(half, -half), place + Vector2(half, half), place + Vector2(-half, half)])
+	# the gate on the side facing the town's centre
+	var best := -2.0
+	var gside := 0
+	for e in 4:
+		var dn := TownRing.out_normal(sq[e], sq[(e + 1) % 4]).dot((c - place).normalized())
+		if dn > best:
+			best = dn
+			gside = e
+	var gmid := (sq[gside] + sq[(gside + 1) % 4]) * 0.5
+	var circles: Array = [[gmid, 4.0 * K]]
+	mine.append([gmid, agn, yaw_along(sq[(gside + 1) % 4] - sq[gside])])
+	for q in sq:
+		circles.append([q, atr])
+		mine.append([q, atn, 0])
+	var runs := TownRing.clip_runs(sq, true, circles)
+	if not runs.is_empty():
+		wrings.append({"kind": "stone", "runs": runs, "seed": int(place.x) * 5 + int(place.y)})
+
+
+## True when q lies inside the closed loop with at least `margin` px to its edges.
+static func _in_loop(loop: PackedVector2Array, q: Vector2, margin: float) -> bool:
+	if not Geometry2D.is_point_in_polygon(q, loop):
+		return false
+	var n := loop.size()
+	for j in n:
+		var cp := Geometry2D.get_closest_point_to_segment(q, loop[j], loop[(j + 1) % n])
+		if q.distance_to(cp) < margin:
+			return false
+	return true
 
 
 ## Atlas sprite name of a piece at a yaw, falling back to the nearest yaw that was rendered.

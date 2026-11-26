@@ -740,3 +740,25 @@ The owner: "We also need a mini map". `game/campaign/mini_map.gd`, one Control m
   lon -14), and the Libyan sea along the south edge (lat 32 to 33.9, lon 13 to 26.5); the enclosed Mediterranean stays blue.
   Re-baked with `tools/bake_chart.gd -- --pack=rome` (`--check` PASS, 0 differing pixels); only `rome_chart_z.png` and the
   sidecar changed (the coast distance field is the same). `tests/map_style_key_test.gd`.
+## Ancient walls for the Rome pack (as built, 2026-11-26)
+
+Rome's towns took the West's walls by wall level: a palisade, a stone wall and, at level 3, the angled-bastion trace, which is
+seventeenth-century work on a map of 280 BC. View only: nothing under `campaign/` or `sim/` changed (the wall level is still
+`CTown.facts`' `walls`; the campaign map's walls are drawn from it alone, and the battle map's walls are a separate plan).
+
+- **Kind by pack**: `TownPlan.WALL_KIT` is the one table that names the wall pieces by pack and wall kind (`gate`, `tower`, and for
+  Rome's stone kinds `gate_tower`, `every` (metres between towers), `arx_tower`, `arx_gate`, `keep`). The West rows are what its
+  walls always drew (pixel-identical pictures, three West towns at walls 3). To point Rome at new models, change the names there.
+- **Level 1** (Rome): the palisade with the timber gate, as before. **Level 2**: a stone curtain (the ring mesh's "stone") with
+  `stone_tower` every 35 m of wall (and at a sharp corner after 19 m), one `stone_gate` on the landward road flanked by two towers.
+  **Level 3**: a higher, thicker curtain (ring kind `stone_hi`: 4.4 m thick, body 10.2, walk 11.6), a tower every 22 m, a gate
+  flanked by two towers on every road that leaves the town (up to four, 26 m apart at least, never on the harbour opening), and a
+  citadel (`_arx`): a square walled enclosure (kind "stone") of 12.4 to 16 m a side with a `stone_tower` at each corner, a
+  `stone_gate` on the side towards the plaza and the keep (`tower_rome`, only where the plan stood one) inside, on the plan's highest ground (`s["fort"]`; it
+  slides up to 30% towards the centre to fit inside the curtain, and the houses it stands on are dropped). No bastions, no star trace,
+  no glacis.
+- **Trace**: the same loop, harbour opening and sea cut as the West's (`_walls`); `_ancient` only changes what stands on it. A tower or
+  gate flank is not placed on an open edge or where the ground depth is under 1.5.
+- **Left out**: ditch line on the palisade (never drawn on the map), a taller tower for level 3 (no model: the kit's `tower_rome`
+  with its cone roof reads as a house-sized lantern at this scale; see the hand-back for the models wanted).
+- **Tests**: `tests/town_plan_test.gd`, `tests/town_tap_test.gd`; `tests/look_prof.gd --walls=3` puts every town at that wall level.

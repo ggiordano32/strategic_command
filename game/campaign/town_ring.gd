@@ -7,7 +7,7 @@ extends RefCounted
 ##                         the stretch's centre line), sorted: the town layer merges them with the pieces by y
 ##   shadow_polys(ring)    the stretches' cast shadows on the ground (south-east), for the town ground's paint
 ##   foot_polys(ring)      the contact band round the foot, for the same
-## Each ring is {"kind": "stone" | "bast" | "star" | "pal", "runs": [PackedVector2Array of world px, travelling clockwise on
+## Each ring is {"kind": "stone" | "stone_hi" | "bast" | "star" | "pal", "runs": [PackedVector2Array of world px, travelling clockwise on
 ## the screen so the outside is on the left of the direction (d.y, -d.x)], "t": thickness in metres (0 the kind's)}.
 ## Cross-section (the kit's pieces, heights exaggerated by the kit's 1.7): the body to hb, the cap band to hc, the
 ## walk on top at hc, merlons (stone) to hm on the outer lip at the kit's 2.4 m spacing; bastioned walls (West) have
@@ -24,6 +24,9 @@ const MITRE_MAX := 3.0              # a mitre longer than this many half thickne
 const SPEC := {
 	"stone": {"t": 3.2, "hb": 7.5, "hc": 8.7, "hm": 10.1, "mt": 1.5, "ml": 1.15, "pitch": 2.4, "course": 1.5, "ink": Color(0.30, 0.27, 0.23),
 		"face": Color(0.74, 0.71, 0.69), "cap": Color(0.58, 0.56, 0.59), "top": Color(0.60, 0.58, 0.57), "mtop": Color(0.68, 0.65, 0.60)},
+	# Rome's level 3 curtain: higher and thicker than "stone", the same masonry
+	"stone_hi": {"t": 4.4, "hb": 10.2, "hc": 11.6, "hm": 13.1, "mt": 1.7, "ml": 1.25, "pitch": 2.6, "course": 1.5, "ink": Color(0.30, 0.27, 0.23),
+		"face": Color(0.76, 0.72, 0.68), "cap": Color(0.58, 0.56, 0.59), "top": Color(0.60, 0.58, 0.57), "mtop": Color(0.68, 0.65, 0.60)},
 	"bast": {"t": 4.4, "hb": 6.1, "hc": 7.1, "hm": 7.1, "mt": 0.0, "ml": 0.0, "pitch": 2.4, "course": 1.7, "ink": Color(0.40, 0.33, 0.20),
 		"face": Color(0.76, 0.68, 0.51), "cap": Color(0.76, 0.70, 0.61), "top": Color(0.80, 0.72, 0.56), "mtop": Color(0.80, 0.72, 0.56)},
 	"star": {"t": 1.9, "hb": 6.1, "hc": 7.1, "hm": 7.1, "mt": 0.0, "ml": 0.0, "pitch": 2.4, "course": 1.7, "ink": Color(0.30, 0.23, 0.12),

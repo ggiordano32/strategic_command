@@ -2,7 +2,7 @@ extends SceneTree
 ## Overworld frame-time attribution (windowed, vsync off): at each look_bench zoom, the steady frame with
 ## everything, then with one layer hidden at a time; the difference is that layer's cost. Also the draw calls,
 ## primitives and the process time per frame.
-##   DISPLAY=:0 godot --path . --disable-vsync --resolution 2000x923 -s tests/look_prof.gd -- --pack=west|rome --style=table|relief [--zooms=1.2,0.6,0] [--n=150] [--parts] [--fog]
+##   DISPLAY=:0 godot --path . --disable-vsync --resolution 2000x923 -s tests/look_prof.gd -- --pack=west|rome --style=table|relief [--zooms=1.2,0.6,0] [--n=150] [--parts] [--fog] [--walls=3]
 ## --parts: the overlay by part instead of the map's layers (markers, names, standards, last-seen, fleet markers,
 ## lanes; the overlay's nodes; the ships and their wakes; the fog; `sel`: an army of the player selected, its cost
 ## is negative: the frame with it minus the frame without; `sel+X`: selected and X hidden, also printed as X's cost
@@ -35,6 +35,7 @@ var parts := false
 var rg: Array = []   # ... and on the GPU
 var rc: Array = []   # the viewport's measured render time on the CPU, ms (less hurt by other processes than the frame)
 var fog := false
+var walls := -1
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -48,6 +49,8 @@ func _initialize() -> void:
 			parts = true
 		elif a == "--fog":
 			fog = true
+		elif a.begins_with("--walls="):
+			walls = int(a.get_slice("=", 1))   # every town at this wall level (the cost of the wall pieces)
 		elif a.begins_with("--zooms="):
 			zooms = []
 			for z in a.get_slice("=", 1).split(","):
@@ -60,6 +63,15 @@ func _initialize() -> void:
 	var humans: Array = [CData.faction_index("brethren" if pack == "west" else "rome")]
 	var st: Dictionary = CState.new_campaign("Z", 3, humans, {}, [], pack)
 	st["humans"] = humans
+	if walls >= 0:
+		for rs in st["regions"]:
+			var found := false
+			for sl in rs["slots"]:
+				if int(sl[0]) == int(CData.WALLS):
+					sl[1] = walls
+					found = true
+			if not found:
+				(rs["slots"] as Array).append([int(CData.WALLS), walls])
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
 	cs = CampaignScreen.new()
 	cs.open({"state": st, "session": {"subs": [], "plans": {}, "seen": {}}}, "look_prof")
