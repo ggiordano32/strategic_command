@@ -1902,3 +1902,145 @@ dugouts with a fire canoe, fire ships, must play alike tick by tick both ways); 
 probe). Every sea battle hash moved (`determinism_test --only=sea` finals, old -> new: frigates 680db9d8 -> 82db9ada, sloops_galleon c0380bbb -> 455ffc7c, boarding 1425562a -> 9e9dbf53, upwind 0a586bbb -> 714ccfef, downwind 97c20b85 -> 4105a7f5, coast d2cda710 -> 72c72915, melee e2269075 -> d241f85f, fireship 08854f71 -> 2c8d5e46, flight 0987aec7 -> 4581fa77, galleys 262b8656 -> 783ba548; printed, not pinned); the campaign auto-resolves sea battles by formula, so no campaign pin
 moved). The flight rally check (`tests/sea_checks.gd`) rallied in 1 of its 4 seeds after the change (3 before): it runs
 8 seeds now, 2 at least (3 of 8).
+
+### The side edge of the reflected start (as built, 2026-11-26)
+
+Open since the index-order edge closed the same day: with the ships acting in an order no side holds, four triremes a
+side under the AI still lost about 7 in 10 mirrored fights from side 0's place (ns 20 of 72, we 17, camp 19; the
+gauge layouts fair). Sim only (`sim/sea_sim.gd`); nothing under `campaign/` or `game/`.
+
+**Why.** Every start is a reflection: the two lines stand at the same places across the field, side 0 looking north
+(or east), side 1 south (or west), so what is a ship's starboard hand for one fleet is the other fleet's port. A sim
+with a hand (a rule that prefers starboard over port, or a rounding that prefers north or west) plays the mirror image
+of a battle otherwise, and the reflected start hands the edge to one place. Found with `tests/sea_mirror_probe.gd`: an
+open-sea battle from an exact mirror-image start (the wind held from dead east), each ship compared with her twin
+every tick; the first field that stops being a mirror image names the rule. At HEAD the fleets parted at tick 1.
+The hands, in the order the probe met them:
+- **The ram set-up on the keel line** (`_ram_heading`): a galley dead ahead of her mark (two fleets meeting square
+  on, as the ns and we lines do; never exactly on the gauge layouts' slanted axis, which is why those were fair) set
+  up on the mark's starboard beam, both fleets alike. The main share: with only this rule put back
+  (`dbg_side` 1) the winner changes in 17-28 of 72 battles a cell and side 0 drops to 18 / 32 / 25 of 72 (ns / we /
+  camp); at HEAD, making only this rule even took the four-trireme cells from 20 / 17 / 19 to 33 / 43 / 34.
+- **Rounding**: a ship's heading read as `s_h16 >> 4` (a turn to port came out half a unit farther round than the
+  same turn to starboard) and every `>> 12` of a signed product (a way north or west a unit longer than the same way
+  south or east). Now `heading()` rounds to the nearest unit (a half to the even one) and `_r12()` rounds half away
+  from zero, in every moving, aiming and steering sum of the battle (the land generation and the deployment helpers
+  keep theirs). Alone a unit a tick; amplified by the fight, it decided the open-sea battles.
+- **The rule of the road** (`_gives_way`, `_give_way`): head on both turned to starboard; crossing, the ship with
+  the other on her starboard side gave way; two ships abreast fell through to that crossing rule. With it put back
+  (`dbg_side` 4) the winner changes in 14-17 of 72.
+- **A turn nearly astern** (`_move`, TURN_ASTERN or more off) always went to starboard (`dbg_side` 2: 12-15 of 72).
+- Ties met less often: a ship blocked dead ahead tried starboard first (`_avoid`), the engage rule's two headings
+  alike in score took the one with the target to port, a boarder or fire ship coming up dead ahead or astern of her
+  mark lay on its starboard side (`_hold_alongside`, `_fs_alongside`).
+The last agent's reading ("the starboard turns of the give-way rule and the wind fall differently on the two fleets")
+was half right: the hand, yes, the give-way rule a smaller part of it; the wind no part (holding the wind at 10 %
+strength changed nothing; oared craft feel it only as leeway).
+
+**The fix: no hand.** Each choice is now made by the geometry, which the mirror image reflects too:
+- `_free_hand(s, x, y, h)`: the side of a line to take when nothing else chooses: away from the nearest other hull
+  under way within 400 m, else toward the field's middle, else a hash bit of the tick and the seed (`_tie_bit()`,
+  another bit than `_first_side()`'s; never the side or the index).
+- The ram set-up on the keel line: `_free_hand` (so a line's ships spread to their own outer beams instead of
+  crossing each other's bows); off the line the side she is on, as before (the exact sign of the product, not the
+  rounded metres).
+- Who gives way: head on both; much the same way the one astern, abreast both; crossing, the one that would come to
+  the crossing of the two courses later (her way there over her speed against the other's), at the same time or on
+  courses that do not meet ahead of both, both. The heading she takes: head on, away from the side the other lies on
+  (dead ahead `_free_hand`); crossing, toward her side (passing astern of her); else away from her.
+- A turn nearly astern: round by the side away from the nearest hull (`_free_hand` on the line of her goal, so her own
+  turn does not flip it and a goal wavering about dead astern does not swing her).
+- Blocked dead ahead: first to the side with more clear water (`_clear_run` at 20 degrees each way), alike
+  `_free_hand`. The engage rule's tie: the heading on `_free_hand`'s side. On the keel line alongside: `_beam_of`.
+- Deterministic and lockstep-safe: integers, no new state (every choice a function of hashed state, the tick and the
+  seed). `static var dbg_side` (measuring only, never set in play) puts the old hands back by bit (1 the ram set-up,
+  2 the astern turn, 4 the rule of the road) for `tests/sea_side_probe.gd --side=N`.
+
+Now a trireme battle from the exact mirror start stays a mirror image tick for tick until the first missile volley's
+RNG draw (tick 861) and only diverges by chance after; so do the mixed Roman fleet and the dugouts
+(`tests/sea_side_test.gd`). The sailing fleets part earlier, by a unit of place (a frigate pair at tick 300): at
+their first RNG draw too, a wind shift (below); their plan cells are fair.
+
+**Measured** (`tests/sea_side_probe.gd`, both sides the AI, the same fleet each side, sea_probe's scenario by seed,
+72 seeds a cell; side 0 wins of 72, before -> after; the interval of 50 % is 26-46; mean battle length):
+
+| Fleets | Start | side 0 wins | length |
+|---|---|---|---|
+| trireme 4 a side | ns | 20 -> 31 | 322 -> 342 s |
+|  | we | 17 -> 38 | 400 -> 406 s |
+|  | gauge0 | 33 -> 38 | 336 -> 338 s |
+|  | gauge1 | 39 -> 39 | 339 -> 338 s |
+|  | camp | 19 -> 27 | 324 -> 358 s |
+| trireme 2 a side | ns | 51 -> 36 | 315 -> 338 s |
+|  | we | 47 -> 31 | 396 -> 406 s |
+|  | gauge0 | 33 -> 34 | 242 -> 239 s |
+|  | gauge1 | 34 -> 32 | 247 -> 240 s |
+|  | camp | 31 -> 29 | 327 -> 353 s |
+| trireme 8 a side | ns | 50 -> 28 | 437 -> 417 s |
+|  | we | 47 -> 32 | 457 -> 440 s |
+|  | gauge0 | 40 -> 33 | 396 -> 438 s |
+|  | gauge1 | 37 -> 40 | 405 -> 427 s |
+|  | camp | 44 -> 28 | 410 -> 392 s |
+| quinquereme + 2 triremes + lembos | ns | 14 -> 34 | 424 -> 389 s |
+|  | we | 25 -> 34 | 466 -> 484 s |
+|  | camp | 25 -> 31 | 421 -> 409 s |
+| 2 Punic quinqueremes + 2 triremes | ns | 20 -> 38 | 422 -> 325 s |
+|  | camp | 20 -> 26 | 436 -> 366 s |
+| 3 piraguas + 3 war canoes | ns | 28 -> 39 | 630 -> 658 s |
+|  | we | 32 -> 32 | 689 -> 760 s |
+|  | camp | 28 -> 36 | 634 -> 720 s |
+| 2 great canoes + 2 war canoes | ns | 49 -> 36 | 620 -> 631 s |
+|  | camp | 52 -> 31 | 660 -> 682 s |
+
+Before, cells were off both ways (the hand favoured side 0 with 2 or 8 triremes and the great canoes, side 1 with 4
+and the mixed fleets: pooled over the ns, we and camp cells 619 of 1368, 45 %, the errors cancelling); after, every
+cell is inside 26-46, pooled 617 of 1368 (45 %: ns 48 %, we 46 %, camp 41 %). The pooled lean to side 1 is the waters,
+not a hand: the campaign's coasts (`camp`) are not placed symmetrically (more coasts to the north and west, the we
+start chosen when there is one), and the we start puts side 1 to windward (oared craft feel only leeway). **The
+weather gauge for an oared fleet** is worth nothing by design (drive 100 % on every heading; the wind is leeway only):
+the gauge cells, 6 of them, 216 of 432 for side 0 before and after.
+
+The plan (`sea`, 72 seeds a cell, the sailing fleets; `tools/balance/table.py`): no cell moved beyond its interval;
+side 0 wins ai ns 33 -> 39, we 45 -> 43, gauge0 34 -> 32, gauge1 36 -> 40, camp 36 -> 42, hold ns 13 -> 14, we 19 -> 17,
+gauge0 22 -> 25, gauge1 14 -> 10, camp 9 -> 10; the median battle 4.8 min both; boardings 635 -> 699 over the 720
+battles (+10 %, inside the combined interval; most in hold we 85 -> 112, hold gauge0 88 -> 107), groundings 78 -> 71.
+
+**The flight rally** (`tests/sea_checks.gd`, the AI side flees and is let go; `tests/sea_rally_probe.gd` over 72
+seeds, an older sim from a copy of the project): rallied 32 of 72 before the index change (e56e4be), 27 at HEAD, 31
+after this change: about 2 in 5 throughout. The check's "3 of 4 before, 1 of 4 after" was four seeds' chance, not
+the index order. The check now runs 16 seeds and wants 3 (under 3 % to miss by chance at 2 in 5).
+
+**The corvus count** (`determinism_test` "sea galleys over 6 seeds" read 0 corvus after the change, 7 before): the
+corvus was still used; the count missed it. The design's rule is that any grapple a corvus ship makes is a corvus
+boarding (`EV_GRAPPLE` b 1, a corvus melee), but `stats["corvus"]` was counted only when `_corvus()` dropped the
+bridge (an enemy within reach at a relative speed up to `CORVUS_REL`), not when the ordinary boarding rule grappled
+first (her mark stopped or slowed to 150 or less by another ship's blow, any relative speed; under 360 otherwise), and
+the corvus ship is in board mode, so that rule runs before `_corvus()` in the same tick. In the 6-seed scenario the
+new approach (the ram set-up spreading the lines to their outer beams) has the quinquereme come alongside a trireme
+just stopped by a ram (8 drops by the events over the 6 seeds, all through that rule) instead of ramming first and
+dropping through `_corvus()` (7). Now the count is kept in `_grapple` (every grapple with the corvus), so it reads what
+the design calls a corvus boarding; the stats are not hashed. Measured on Roman against Punic quinqueremes (2 a side,
+`tests/sea_corvus_probe.gd --ships0=quinquereme:2 --ships1=quinquereme_p:2 --seeds=36`, each seed both ways: 72
+battles a start; drops counted from the events in both sims, so before and after count alike; before: the project at
+a4e77f2): ns: the corvus side won 57 -> 59 of 72, drops 1.80 -> 2.05 a battle, the corvus ships' rams 42 -> 54; camp:
+55 -> 53, 1.69 -> 1.94, 36 -> 46. Not lower: the approach still brings the corvus ship in and the bridge drops on
+either hand. The approach was not changed for it, so the side cells were not re-measured.
+
+**The co-op test** (`tests/sea_checks.gd` `lockstep_coop`, run by `lockstep_test --only=sea`): its scripted battle
+ended at frame 332 with the change (376 before), before player 1's re-admission (frame 344) and 32 frames after the
+joiner (60 wanted). The AI's frigate and galleon now start 200 m farther off (y 360 and 200, were 560 and 400): the
+battle runs to tick 7675 (side 1 wins), every scripted step happens (gift, refused order, pause, 4x, drop at 304,
+back at 348, the deck melee, the fire ship) and the joiner compares 1820 frames from frame 300. The checks and their
+thresholds are unchanged.
+
+**The frigates' parting** (first written as "a frigate pair at tick 172, no rule found"): not a hand. With the probe's
+start a frigate pair stays a mirror image to tick 300, where the battle's RNG is first drawn: a wind shift
+(`_wind`: the goal moves 18 units, `w_from` one unit that tick, inside the step, after the probe has held the wind),
+which turns one ship's point of sail and not her twin's (drive 92 % against 93 %, speed 618 against 620); later seeds
+part at the first broadside's random hits. `tests/sea_mirror_probe.gd` now prints the tick of the first RNG draw and
+counts a rig as damage, and `tests/sea_side_test.gd` wants the parting to come at or after that draw.
+
+Tests: `tests/sea_side_test.gd` (new: mirror-image galley battles stay mirror images until the RNG; seven mirrored
+galley cells, 12 seeds each, side 0 a fair share); `tests/sea_mirror_probe.gd`, `tests/sea_side_probe.gd`,
+`tests/sea_rally_probe.gd`, `tests/sea_corvus_probe.gd` (new probes). Every sea battle hash moved (printed, not pinned): see the dated row in
+docs/history/2026-11.md. No campaign pin moved (the campaign resolves sea fights by formula).

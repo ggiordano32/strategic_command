@@ -687,7 +687,7 @@ func setup(scn: Dictionary, p_seed: int) -> void:
 	_order_ships()
 	_layout(str(scn.get("layout", "ns")), units)
 	for s in n_units:
-		s_want[s] = s_h16[s] >> 4
+		s_want[s] = heading(s)
 	_setup_deploy(scn)
 	fl_s0 = PackedInt32Array([_fl_strength(0), _fl_strength(1)])
 	_lt_setup()
@@ -1350,6 +1350,9 @@ func step() -> void:
 ## RNG is drawn in the same order too.
 static var dbg_off := 0   # (measuring only, never set in play: bit 1 index order, 2 index-staggered thinking and
                           # steering, 4 strikes one by one, 8 contact pushes one by one, 16 fleets judged side 0 first)
+static var dbg_side := 0  # (measuring only, never set in play; docs/design/sea.md "The side edge of the reflected start":
+                          # bit 1 the ram set-up's tie to the target's starboard, 2 a turn nearly astern to starboard,
+                          # 4 the rule of the road (head on to starboard; crossing, the one with the other to starboard))
 
 
 func _order_ships() -> void:
@@ -1378,6 +1381,51 @@ func _first_side() -> int:
 	return (x >> 7) & 1
 
 
+## A hash bit of the tick and the seed (another bit than _first_side()'s): a tie broken by it favours neither side
+## nor either hand.
+func _tie_bit() -> int:
+	var x := (tick + 1) * 0x9E3779B1 + seed_value * 0x85EBCA6B
+	x ^= x >> 15
+	return (x >> 11) & 1
+
+
+## (2026-11-26, the side edge) Which side of the line through (px, py) on heading h ship s should take when nothing
+## else chooses: away from the nearest other hull under way (within NEAR_HAND_M), else toward the field's middle,
+## else by _tie_bit(). 1: the line's starboard side (the right of heading h), -1: port. A rule of the geometry,
+## never of the hand: the mirror image of a battle makes the mirror-image choice.
+const NEAR_HAND_M := 400
+func _free_hand(s: int, px: int, py: int, h: int) -> int:
+	var ch := FM.cos_a(h)
+	var sh := FM.sin_a(h)
+	var best := -1
+	var bd := NEAR_HAND_M * U
+	for o in ordr:
+		if o == s or u_state[o] != S_SAIL:
+			continue
+		var d := FM.approx_len(s_x[o] - s_x[s], s_y[o] - s_y[s])
+		if d < bd:
+			bd = d
+			best = o
+	if best >= 0:
+		var a := ((s_y[best] - py) / U) * ch - ((s_x[best] - px) / U) * sh
+		if a != 0:
+			return -1 if a > 0 else 1
+	var m := ((field_h * U / 2 - py) / U) * ch - ((field_w * U / 2 - px) / U) * sh
+	if m != 0:
+		return 1 if m > 0 else -1
+	return 1 if _tie_bit() != 0 else -1
+
+
+## The side of ship o's keel line the point (x, y) lies on: 1 starboard, -1 port; on the line (dead ahead or astern),
+## _free_hand's side (2026-11-26, the side edge: was starboard).
+func _beam_of(o: int, x: int, y: int) -> int:
+	var h := heading(o)
+	var c := ((y - s_y[o]) / U) * FM.cos_a(h) - ((x - s_x[o]) / U) * FM.sin_a(h)
+	if c != 0:
+		return 1 if c > 0 else -1
+	return _free_hand(o, s_x[o], s_y[o], h)
+
+
 ## Ship s's place in the thinking and steering cycles: her place in her side's list (both sides' first ships think
 ## on the same tick).
 func _phase(s: int) -> int:
@@ -1392,8 +1440,21 @@ func _wind() -> void:
 		w_from = (w_from + (1 if FM.angle_diff(w_from, w_goal) > 0 else -1)) & FM.ANGLE_MASK
 
 
+## v / 4096 to the nearest whole, a half away from zero: the same size either way (2026-11-26, the side edge: `>> 12`
+## rounds down, so a ship's way north or west came out a unit a tick longer than the same way south or east).
+static func _r12(v: int) -> int:
+	return (v + 2048) >> 12 if v >= 0 else -((-v + 2048) >> 12)
+
+
+## Her heading in angle units: s_h16 (sixteenths) to the nearest unit, a half to the even one (2026-11-26, the side
+## edge: rounded down, a turn to port read half a unit farther round than the same turn to starboard).
 func heading(s: int) -> int:
-	return (s_h16[s] >> 4) & FM.ANGLE_MASK
+	var h16 := s_h16[s]
+	var q := h16 >> 4
+	var r := h16 & 15
+	if r > 8 or (r == 8 and q & 1 == 1):
+		q += 1
+	return q & FM.ANGLE_MASK
 
 
 func _vmax(s: int) -> int:
@@ -1465,12 +1526,12 @@ func _clear_run(s: int, h: int, dist: int, edge_ok: bool) -> int:
 	var cs := FM.cos_a(h)
 	var sn := FM.sin_a(h)
 	var w := ST.stat(s_type[s], "beam") / 2 + 12
-	var wx := ((-sn * w) >> 12) * U
-	var wy := ((cs * w) >> 12) * U
+	var wx := _r12(-sn * w) * U
+	var wy := _r12(cs * w) * U
 	var m := 40
 	while m <= dist:
-		var x := s_x[s] + ((cs * m) >> 12) * U
-		var y := s_y[s] + ((sn * m) >> 12) * U
+		var x := s_x[s] + _r12(cs * m) * U
+		var y := s_y[s] + _r12(sn * m) * U
 		if _blocked(s, x, y) or _blocked(s, x + wx, y + wy) or _blocked(s, x - wx, y - wy):
 			return m - 40
 		if not edge_ok and (x < EDGE_M * U or y < EDGE_M * U or x > (field_w - EDGE_M) * U or y > (field_h - EDGE_M) * U) \
@@ -1495,7 +1556,13 @@ func _avoid(s: int, h: int, edge_ok: bool) -> int:
 		return h
 	# (The side she is already turning to first: no swinging either side of
 	# an island.)
-	var first := 1 if FM.angle_diff(h, heading(s)) >= 0 else -1
+	var d0 := FM.angle_diff(h, heading(s))
+	var first := 1 if d0 > 0 else -1
+	if d0 == 0 or d0 == -FM.ANGLE_HALF:
+		# (2026-11-26, the side edge) Blocked dead ahead: first to the side with more clear water (was starboard).
+		var rp := _clear_run(s, (h + 57) & FM.ANGLE_MASK, reach, edge_ok)
+		var rm := _clear_run(s, (h - 57) & FM.ANGLE_MASK, reach, edge_ok)
+		first = 1 if rp > rm else (-1 if rm > rp else _free_hand(s, s_x[s], s_y[s], h))
 	for k in range(1, 9):
 		for sg: int in [first, -first]:
 			var c := (h + sg * k * 57) & FM.ANGLE_MASK
@@ -1562,13 +1629,18 @@ func _steer(s: int) -> void:
 # wants for hulls she would pass closer than the clearance (AV_CLR_PCT % of
 # the two lengths + AV_CLR_M; the closest point of approach of the two
 # straight runs, she on her wanted heading, the other as she sails). Who
-# gives way (_gives_way, the rule of the road): a ship that is stopped,
+# gives way (_gives_way): a ship that is stopped,
 # grappled, struck or aground is kept clear of by everyone; head on both
-# turn to starboard; the overtaking ship keeps clear; crossing, the ship
-# with the other on her starboard side gives way (the other stands on,
-# unless they would touch within 4 s). The ship giving way takes the
-# nearest heading (AV_STEP steps, starboard first head on and crossing,
-# else away from the other) that is clear of every hull near her and of
+# give way; the overtaking ship keeps clear (abreast, both); crossing, the
+# ship that would come to the crossing later gives way (the other stands on,
+# unless they would touch within 4 s; at the same time, both). (2026-11-26,
+# the side edge: no rule of the hand. The rule of the road, head on both to
+# starboard and crossing the ship with the other on her starboard side
+# giving way, made the mirror image of a battle play otherwise, and a
+# reflected start, which every layout is, gave one fleet the edge.) The ship
+# giving way takes the nearest heading (AV_STEP steps, first away from the
+# side the other lies on head on (dead ahead: _free_hand), toward it
+# crossing, passing astern of her, else away from her) that is clear of every hull near her and of
 # land; none: the clearest one, at AV_SLOW % of her speed. She goes back
 # to her course only with AV_HYST_PCT % of the clearance (no weaving).
 # Deliberate contact is never avoided: a ship's own boarding, fire ship or
@@ -1659,12 +1731,37 @@ func _gives_way(s: int, o: int) -> bool:
 	if absi(rb) < 40 and absi(rb2) < 40:
 		return true  # (head on: both)
 	if absi(FM.angle_diff(hs, ho)) < 200:
-		# Much the same way: the one astern (o ahead of her) keeps clear.
+		# Much the same way: the one astern (o ahead of her) keeps clear; abreast, both.
 		if absi(rb) < 256 and absi(rb2) > 256:
 			return true
 		if absi(rb2) < 256 and absi(rb) > 256:
 			return false
-	return rb > 0 and rb < 330
+		if dbg_side & 4 == 0:
+			return true
+	if dbg_side & 4 != 0:
+		return rb > 0 and rb < 330  # (measuring only: the old rule of the road)
+	# Crossing: the one that comes to the crossing of the two courses later keeps clear (passes astern); the same
+	# time, or courses that do not meet ahead of both, both.
+	var cs := FM.cos_a(hs)
+	var ss := FM.sin_a(hs)
+	var co := FM.cos_a(ho)
+	var so := FM.sin_a(ho)
+	var dx := (s_x[o] - s_x[s]) / U
+	var dy := (s_y[o] - s_y[s]) / U
+	var den := cs * so - ss * co
+	if den == 0:
+		return true
+	var a := dx * so - dy * co      # her way to the crossing x den
+	var b := dx * ss - dy * cs      # o's way to the crossing x den
+	if den < 0:
+		den = -den
+		a = -a
+		b = -b
+	if a < 0 or b < 0:
+		return true
+	var ta := a * maxi(s_spd[o], 1)
+	var tb := b * maxi(s_spd[s], 1)
+	return ta >= tb
 
 
 ## The heading ship s steers, `want` or one that keeps clear of the hulls
@@ -1708,8 +1805,17 @@ func _give_way(s: int, want: int, edge_ok: bool) -> int:
 			first_t = t
 			hard = true
 			var rb := FM.angle_diff(heading(s), FM.atan2_a(s_y[o] - s_y[s], s_x[o] - s_x[s]))
-			if absi(rb) < 40 or (rb > 0 and rb < 330 and absi(FM.angle_diff(heading(s), heading(o))) >= 200):
-				pref = 1  # (head on, or crossing from starboard: to starboard, passing astern of her)
+			if dbg_side & 4 != 0:
+				# (measuring only: the old rule of the road)
+				if absi(rb) < 40 or (rb > 0 and rb < 330 and absi(FM.angle_diff(heading(s), heading(o))) >= 200):
+					pref = 1
+				else:
+					pref = -1 if rb > 0 else 1
+			elif absi(rb) < 40:
+				# Head on: away from the side she lies on; dead ahead, the side away from the nearest hull.
+				pref = -1 if rb > 0 else (1 if rb < 0 else _free_hand(s, s_x[s], s_y[s], heading(s)))
+			elif absi(FM.angle_diff(heading(s), heading(o))) >= 200:
+				pref = 1 if rb > 0 else -1  # (crossing: toward her side, passing astern of her)
 			else:
 				pref = -1 if rb > 0 else 1
 	if not hard:
@@ -1768,8 +1874,8 @@ func _closing(s: int, t: int) -> Array:
 	if ST.stat(s_type[s], "oars") != 0:
 		return [s_x[t], s_y[t]]
 	var want_r := _want_range(s)
-	var ox := ((FM.cos_a(w_from) * want_r) >> 12) * U
-	var oy := ((FM.sin_a(w_from) * want_r) >> 12) * U
+	var ox := _r12(FM.cos_a(w_from) * want_r) * U
+	var oy := _r12(FM.sin_a(w_from) * want_r) * U
 	var wx := s_x[t] + ox
 	var wy := s_y[t] + oy
 	var lx := s_x[t] - ox
@@ -1795,8 +1901,8 @@ func _engage_heading(s: int, t: int) -> int:
 	if lt_on[s] != 0 and ai_sides[u_side[s]] != 0 and d > want_r + 60 and _bw(t) > 2 * _bw(s):
 		# (2026-11-13) The AI's light ship at a line ship: for her stern, to rake her.
 		var th := heading(t)
-		var rx := clampi(s_x[t] - ((FM.cos_a(th) * want_r) >> 12) * U * 2 / 3, EDGE_M * U, (field_w - EDGE_M) * U)
-		var ry := clampi(s_y[t] - ((FM.sin_a(th) * want_r) >> 12) * U * 2 / 3, EDGE_M * U, (field_h - EDGE_M) * U)
+		var rx := clampi(s_x[t] - _r12(FM.cos_a(th) * want_r) * U * 2 / 3, EDGE_M * U, (field_w - EDGE_M) * U)
+		var ry := clampi(s_y[t] - _r12(FM.sin_a(th) * want_r) * U * 2 / 3, EDGE_M * U, (field_h - EDGE_M) * U)
 		return _course(s, rx, ry)
 	if d > want_r + 220:
 		var cl := _closing(s, t)
@@ -1817,8 +1923,8 @@ func _engage_heading(s: int, t: int) -> int:
 		var score := absi(FM.angle_diff(h, c))
 		if s_rl[s * 2 + i] > 0:
 			score += 160
-		if score < bs:
-			bs = score
+		if score < bs or (score == bs and FM.angle_diff(h, c) * _free_hand(s, s_x[s], s_y[s], h) > 0):
+			bs = score  # (2026-11-26, the side edge: alike, the way away from the nearest hull; was cands[0])
 			best = c
 	return best
 
@@ -1839,8 +1945,8 @@ func _board_heading(s: int, t: int) -> int:
 		return FM.atan2_a(int(cl[1]) - s_y[s], int(cl[0]) - s_x[s])
 	var th := heading(t)
 	var lead := clampi(d * 10 / maxi(s_spd[s] * 10 / U, 2), 0, 60)  # ticks ahead
-	var tx := s_x[t] + ((FM.cos_a(th) * s_spd[t]) >> 12) * lead / 4
-	var ty := s_y[t] + ((FM.sin_a(th) * s_spd[t]) >> 12) * lead / 4
+	var tx := s_x[t] + _r12(FM.cos_a(th) * s_spd[t]) * lead / 4
+	var ty := s_y[t] + _r12(FM.sin_a(th) * s_spd[t]) * lead / 4
 	if _pack_wait(s, t, d):
 		# (2026-11-16, the boarding pack) Hove to outside her reach till the pack is up: they go in together.
 		s_sail[s] = 0
@@ -1853,8 +1959,8 @@ func _board_heading(s: int, t: int) -> int:
 	if d > 90:
 		# Come up under her stern, where her broadsides do not bear.
 		var back := ST.stat(s_type[t], "len") / 2 + mini(d / 3, 70)
-		var ax := tx - ((FM.cos_a(th) * back) >> 12) * U
-		var ay := ty - ((FM.sin_a(th) * back) >> 12) * U
+		var ax := tx - _r12(FM.cos_a(th) * back) * U
+		var ay := ty - _r12(FM.sin_a(th) * back) * U
 		s_sail[s] = 1 if galley else 2  # (a galley cruises in)
 		return _course(s, ax, ay)
 	# Close: come up alongside, matching her speed.
@@ -1883,8 +1989,8 @@ func _fire_heading(s: int) -> int:
 	var d := FM.approx_len(s_x[t] - s_x[s], s_y[t] - s_y[s]) / U
 	var lead := clampi(d * 10 / maxi(s_spd[s] * 10 / U, 2), 0, 80)
 	var th := heading(t)
-	var tx := s_x[t] + ((FM.cos_a(th) * s_spd[t]) >> 12) * lead
-	var ty := s_y[t] + ((FM.sin_a(th) * s_spd[t]) >> 12) * lead
+	var tx := s_x[t] + _r12(FM.cos_a(th) * s_spd[t]) * lead
+	var ty := s_y[t] + _r12(FM.sin_a(th) * s_spd[t]) * lead
 	var b := FM.atan2_a(ty - s_y[s], tx - s_x[s])
 	s_sail[s] = 2
 	var rowed := ST.stat(s_type[s], "oars") != 0
@@ -1999,7 +2105,13 @@ func _move(s: int) -> void:
 		if absi(diff) * 16 <= rate:
 			s_h16[s] = want * 16
 		else:
-			s_h16[s] = (s_h16[s] + (rate if diff > 0 or absi(diff) >= TURN_ASTERN else -rate)) & 16383
+			var stb := diff > 0
+			if absi(diff) >= TURN_ASTERN:
+				# (2026-11-26, the side edge) Nearly astern: round by the side away from the nearest hull (else toward
+				# the middle), judged on the line of her goal, so her own turn does not change it and a goal wavering
+				# about dead astern does not swing her; was always starboard.
+				stb = true if dbg_side & 2 != 0 else _free_hand(s, s_x[s], s_y[s], want) < 0
+			s_h16[s] = (s_h16[s] + (rate if stb else -rate)) & 16383
 	h = heading(s)
 	# Speed.
 	var tv := target_speed(s)
@@ -2014,8 +2126,8 @@ func _move(s: int) -> void:
 	if st != S_SAIL:
 		lee = lee * 3 / 2
 	var wt := (w_from + FM.ANGLE_HALF) & FM.ANGLE_MASK
-	var nx := s_x[s] + ((FM.cos_a(h) * s_spd[s]) >> 12) + ((FM.cos_a(wt) * lee) >> 12)
-	var ny := s_y[s] + ((FM.sin_a(h) * s_spd[s]) >> 12) + ((FM.sin_a(wt) * lee) >> 12)
+	var nx := s_x[s] + _r12(FM.cos_a(h) * s_spd[s]) + _r12(FM.cos_a(wt) * lee)
+	var ny := s_y[s] + _r12(FM.sin_a(h) * s_spd[s]) + _r12(FM.sin_a(wt) * lee)
 	# The edge: a fleeing ship (or any not fighting) leaves the battle.
 	var out := nx < 0 or ny < 0 or nx > field_w * U or ny > field_h * U
 	if out:
@@ -2031,20 +2143,20 @@ func _move(s: int) -> void:
 		s_spd[s] = s_spd[s] * 15 / 16
 	# Land: the bow and the hull's middle.
 	var half := ST.stat(ty, "len") * U / 2
-	var bx := nx + ((FM.cos_a(h) * (half >> 6)) >> 6)
-	var by := ny + ((FM.sin_a(h) * (half >> 6)) >> 6)
+	var bx := nx + _r12(FM.cos_a(h) * half)
+	var by := ny + _r12(FM.sin_a(h) * half)
 	if _blocked(s, s_x[s], s_y[s]) and st == S_SAIL:
 		# Aground amidships: she works off, slowly and without leeway, once
 		# her bow points at open water within 60 m (the steering turns her).
 		s_spd[s] = mini(s_spd[s], _vmax(s) / 10)
 		var ok := false
 		for m: int in [20, 40, 60]:
-			if not _blocked(s, s_x[s] + ((FM.cos_a(h) * m) >> 12) * U, s_y[s] + ((FM.sin_a(h) * m) >> 12) * U):
+			if not _blocked(s, s_x[s] + _r12(FM.cos_a(h) * m) * U, s_y[s] + _r12(FM.sin_a(h) * m) * U):
 				ok = true
 				break
 		if ok:
-			s_x[s] = clampi(s_x[s] + ((FM.cos_a(h) * s_spd[s]) >> 12), 0, field_w * U)
-			s_y[s] = clampi(s_y[s] + ((FM.sin_a(h) * s_spd[s]) >> 12), 0, field_h * U)
+			s_x[s] = clampi(s_x[s] + _r12(FM.cos_a(h) * s_spd[s]), 0, field_w * U)
+			s_y[s] = clampi(s_y[s] + _r12(FM.sin_a(h) * s_spd[s]), 0, field_h * U)
 		else:
 			s_spd[s] = 0
 		return
@@ -2059,8 +2171,8 @@ func _move(s: int) -> void:
 			# The bow is on the bank: she lies there (the steering turns her off).
 			return
 		# The middle too: back her off along her wake.
-		var px := s_x[s] - ((FM.cos_a(h) * 2 * U) >> 12)
-		var py := s_y[s] - ((FM.sin_a(h) * 2 * U) >> 12)
+		var px := s_x[s] - _r12(FM.cos_a(h) * 2 * U)
+		var py := s_y[s] - _r12(FM.sin_a(h) * 2 * U)
 		if not _blocked(s, px, py):
 			s_x[s] = px
 			s_y[s] = py
@@ -2076,20 +2188,20 @@ func _hold_alongside(s: int) -> void:
 	if s_boarder[s] == 0:
 		var lee := 20 * w_str / 100
 		var wt := (w_from + FM.ANGLE_HALF) & FM.ANGLE_MASK
-		var nx := s_x[s] + ((FM.cos_a(wt) * lee) >> 12) + ((FM.cos_a(heading(s)) * s_spd[s]) >> 12)
-		var ny := s_y[s] + ((FM.sin_a(wt) * lee) >> 12) + ((FM.sin_a(heading(s)) * s_spd[s]) >> 12)
+		var nx := s_x[s] + _r12(FM.cos_a(wt) * lee) + _r12(FM.cos_a(heading(s)) * s_spd[s])
+		var ny := s_y[s] + _r12(FM.sin_a(wt) * lee) + _r12(FM.sin_a(heading(s)) * s_spd[s])
 		if not _blocked(s, nx, ny):
 			s_x[s] = clampi(nx, 0, field_w * U)
 			s_y[s] = clampi(ny, 0, field_h * U)
 		return
 	# The boarder: beside her, on the side it came from, heading with her.
 	var oh := heading(o)
-	var side := 1 if FM.angle_diff(oh, FM.atan2_a(s_y[s] - s_y[o], s_x[s] - s_x[o])) >= 0 else -1
+	var side := _beam_of(o, s_x[s], s_y[s])
 	var along := 0
 	var m := s_join[s]
 	if m >= 0:
 		# A joiner: the first boarder's other side, then hers again fore and aft (by rank among the joiners).
-		var ms := 1 if FM.angle_diff(oh, FM.atan2_a(s_y[m] - s_y[o], s_x[m] - s_x[o])) >= 0 else -1
+		var ms := _beam_of(o, s_x[m], s_y[m])
 		var r := 0
 		for j in s:
 			if s_join[j] == m:
@@ -2099,8 +2211,8 @@ func _hold_alongside(s: int) -> void:
 			along = ((r + 1) / 2) * ST.stat(s_type[o], "len") / 3 * (1 if r % 4 < 2 else -1)
 	var gap := (ST.stat(s_type[s], "beam") + ST.stat(s_type[o], "beam")) / 2 + 2
 	var pa := (oh + side * 256) & FM.ANGLE_MASK
-	var gx := s_x[o] + ((FM.cos_a(pa) * gap) >> 12) * U + ((FM.cos_a(oh) * along) >> 12) * U
-	var gy := s_y[o] + ((FM.sin_a(pa) * gap) >> 12) * U + ((FM.sin_a(oh) * along) >> 12) * U
+	var gx := s_x[o] + _r12(FM.cos_a(pa) * gap) * U + _r12(FM.cos_a(oh) * along) * U
+	var gy := s_y[o] + _r12(FM.sin_a(pa) * gap) * U + _r12(FM.sin_a(oh) * along) * U
 	s_x[s] += (gx - s_x[s]) / 6
 	s_y[s] += (gy - s_y[s]) / 6
 	var dh := FM.angle_diff(heading(s), oh)
@@ -2111,11 +2223,11 @@ func _hold_alongside(s: int) -> void:
 func _fs_alongside(s: int) -> void:
 	var o := s_fsg[s]
 	var oh := heading(o)
-	var side := 1 if FM.angle_diff(oh, FM.atan2_a(s_y[s] - s_y[o], s_x[s] - s_x[o])) >= 0 else -1
+	var side := _beam_of(o, s_x[s], s_y[s])
 	var gap := (ST.stat(s_type[s], "beam") + ST.stat(s_type[o], "beam")) / 2 + 2
 	var pa := (oh + side * 256) & FM.ANGLE_MASK
-	var gx := s_x[o] + ((FM.cos_a(pa) * gap) >> 12) * U
-	var gy := s_y[o] + ((FM.sin_a(pa) * gap) >> 12) * U
+	var gx := s_x[o] + _r12(FM.cos_a(pa) * gap) * U
+	var gy := s_y[o] + _r12(FM.sin_a(pa) * gap) * U
 	s_x[s] += (gx - s_x[s]) / 4
 	s_y[s] += (gy - s_y[s]) / 4
 	s_spd[s] = s_spd[o]
@@ -2163,8 +2275,8 @@ func _contacts() -> void:
 			if d < lim:
 				var push := (lim - d) / 2 + 1
 				var ang := FM.atan2_a(dy, dx) if d > 0 else ((s_rank[a] * 2 + u_side[a]) * 97) & FM.ANGLE_MASK
-				var px := (FM.cos_a(ang) * (push >> 4)) >> 8
-				var py := (FM.sin_a(ang) * (push >> 4)) >> 8
+				var px := _r12(FM.cos_a(ang) * push)
+				var py := _r12(FM.sin_a(ang) * push)
 				if one:
 					if not _blocked(a, s_x[a] - px, s_y[a] - py) and s_grap[a] < 0:
 						s_x[a] -= px
@@ -2223,8 +2335,8 @@ func _contacts() -> void:
 		var reach := ((ST.stat(s_type[s], "len") + ST.stat(s_type[t], "len")) * 40 / 100 + 8) * U
 		if d2 > reach:
 			continue
-		var vx := ((FM.cos_a(heading(s)) * s_spd[s]) >> 12) - ((FM.cos_a(heading(t)) * s_spd[t]) >> 12)
-		var vy := ((FM.sin_a(heading(s)) * s_spd[s]) >> 12) - ((FM.sin_a(heading(t)) * s_spd[t]) >> 12)
+		var vx := _r12(FM.cos_a(heading(s)) * s_spd[s]) - _r12(FM.cos_a(heading(t)) * s_spd[t])
+		var vy := _r12(FM.sin_a(heading(s)) * s_spd[s]) - _r12(FM.sin_a(heading(t)) * s_spd[t])
 		if FM.approx_len(vx, vy) > 360 and s_spd[t] > 150:
 			continue
 		if jm >= 0:
@@ -2260,6 +2372,10 @@ func _grapple(s: int, t: int, cv: int = 0) -> void:
 	s_bd_t[s] = tick
 	s_mode[s] = M_FREE
 	stats["boardings"] = int(stats["boardings"]) + 1
+	if cv != 0:
+		# (2026-11-26) Every grapple a corvus ship makes is a corvus boarding (the design's rule, EV_GRAPPLE b 1), the
+		# ordinary boarding rule's too (her mark slowed by a blow); was counted only when _corvus() dropped it.
+		stats["corvus"] = int(stats.get("corvus", 0)) + 1
 	_event(EV_GRAPPLE, s, cv, t, 0, 0)
 	if u_state[t] == S_STRUCK:
 		_capture(t, s)
@@ -3528,8 +3644,8 @@ func _escape_goal(s: int) -> void:
 			l = mini(l, (field_h + 60 - ym) * 4096 / sn)
 		elif sn < 0:
 			l = mini(l, (ym + 60) * 4096 / -sn)
-		var ex := xm + ((c * l) >> 12)
-		var ey := ym + ((sn * l) >> 12)
+		var ex := xm + _r12(c * l)
+		var ey := ym + _r12(sn * l)
 		var dmin := 1 << 30
 		for e in ordr:
 			if u_side[e] != u_side[s] and u_state[e] == S_SAIL and s_lit[e] < 0:
@@ -3967,15 +4083,15 @@ func _lt_station(s: int) -> bool:
 	var qs := 0
 	var m := 0
 	var k := 0
-	var ps := ((s_y[s] / U) * ca - (s_x[s] / U) * sa) >> 12
+	var ps := _r12((s_y[s] / U) * ca - (s_x[s] / U) * sa)
 	for f in ordr:
 		if u_side[f] != side or u_state[f] != S_SAIL or s_mode[f] == M_FLEE:
 			continue
-		var pf := ((s_y[f] / U) * ca - (s_x[f] / U) * sa) >> 12
+		var pf := _r12((s_y[f] / U) * ca - (s_x[f] / U) * sa)
 		if _lt_line(f):
 			pmin = mini(pmin, pf)
 			pmax = maxi(pmax, pf)
-			qs += ((s_x[f] / U) * ca + (s_y[f] / U) * sa) >> 12
+			qs += _r12((s_x[f] / U) * ca + (s_y[f] / U) * sa)
 		elif lt_on[f] != 0:
 			m += 1
 			if pf < ps or (pf == ps and f < s):
@@ -3985,8 +4101,8 @@ func _lt_station(s: int) -> bool:
 	if m > 1:
 		var width := maxi(pmax - pmin, (m - 1) * LT_SPREAD_M)
 		gp = gp - width / 2 + width * k / (m - 1)
-	var gx := (gq * ca - gp * sa) >> 12
-	var gy := (gq * sa + gp * ca) >> 12
+	var gx := _r12(gq * ca - gp * sa)
+	var gy := _r12(gq * sa + gp * ca)
 	# Out of every enemy line ship's reach (one step back for the nearest that is not).
 	var short := 0
 	for e in ordr:
@@ -3994,8 +4110,8 @@ func _lt_station(s: int) -> bool:
 			var dd := FM.approx_len(gx - s_x[e] / U, gy - s_y[e] / U)
 			short = maxi(short, shot_range(e, ST.SHOT_ROUND) + LT_CLEAR_M - dd)
 	if short > 0:
-		gx += (ca * short) >> 12
-		gy += (sa * short) >> 12
+		gx += _r12(ca * short)
+		gy += _r12(sa * short)
 	gx = clampi(gx, EDGE_M + 20, field_w - EDGE_M - 20)
 	gy = clampi(gy, EDGE_M + 20, field_h - EDGE_M - 20)
 	var dist := FM.approx_len(gx * U - s_x[s], gy * U - s_y[s]) / U
@@ -4056,7 +4172,7 @@ func _lead_point(s: int, t: int, d: int) -> Array:
 	var cruise := maxi(_vmax(s) * CRUISE_PCT / 100, 1)
 	var lead := clampi(d * U / maxi(s_spd[s], cruise), 0, 80)
 	var th := heading(t)
-	return [s_x[t] + ((FM.cos_a(th) * s_spd[t]) >> 12) * lead, s_y[t] + ((FM.sin_a(th) * s_spd[t]) >> 12) * lead]
+	return [s_x[t] + _r12(FM.cos_a(th) * s_spd[t]) * lead, s_y[t] + _r12(FM.sin_a(th) * s_spd[t]) * lead]
 
 
 ## A ram ship engaging t: set up SETUP_M off the beam of t she is on, then
@@ -4072,24 +4188,28 @@ func _ram_heading(s: int, t: int) -> int:
 	var st := FM.sin_a(th)
 	var rx := (s_x[s] - px) / U
 	var ry := (s_y[s] - py) / U
-	var along := (rx * ct + ry * st) >> 12
-	var across := (ry * ct - rx * st) >> 12
-	var sg := 1 if across >= 0 else -1
+	var along := _r12(rx * ct + ry * st)
+	var across := _r12(ry * ct - rx * st)
+	var sg := 1 if ry * ct - rx * st >= 0 else -1
+	if ry * ct - rx * st == 0 and dbg_side & 1 == 0:
+		# (2026-11-26, the side edge) On her keel line (dead ahead or astern of her: two fleets meeting square on):
+		# either beam serves; not always her starboard, the side away from the nearest hull (_free_hand).
+		sg = _free_hand(s, px, py, th)
 	var acr := absi(across)
 	var half := ST.stat(s_type[t], "len") / 2
 	var aim := 0
 	if s_spd[t] > 100 and s_spd[t] * 10 < _vmax(s) * 9:
 		aim = -half / 2  # (the diekplous: for her stern quarter)
-	var ax := px + ((ct * aim) >> 12) * U
-	var ay := py + ((st * aim) >> 12) * U
+	var ax := px + _r12(ct * aim) * U
+	var ay := py + _r12(st * aim) * U
 	var fresh := s_dash[s] > 0 and (s_sail[s] == 2 or s_dash[s] * 3 > ST.stat(s_type[s], "dash") * 10)
 	if tick - s_ram_t[s] >= RAM_COOL and fresh and acr >= 10 and absi(along - aim) * 10 <= acr * 7 + half * 10 \
 			and d < SETUP_M * 2:
 		_run_stroke(s, d - ST.stat(s_type[s], "len") / 2 <= RUN_M)
 		return FM.atan2_a(ay - s_y[s], ax - s_x[s])
 	s_sail[s] = 1
-	var gx := clampi(ax + ((-st * sg * SETUP_M) >> 12) * U, EDGE_M * U, (field_w - EDGE_M) * U)
-	var gy := clampi(ay + ((ct * sg * SETUP_M) >> 12) * U, EDGE_M * U, (field_h - EDGE_M) * U)
+	var gx := clampi(ax + _r12(-st * sg * SETUP_M) * U, EDGE_M * U, (field_w - EDGE_M) * U)
+	var gy := clampi(ay + _r12(ct * sg * SETUP_M) * U, EDGE_M * U, (field_h - EDGE_M) * U)
 	return FM.atan2_a(gy - s_y[s], gx - s_x[s])
 
 
@@ -4125,8 +4245,8 @@ func _galley_flee(s: int) -> bool:
 		l = mini(l, (field_h + 60 - ym) * 4096 / sn)
 	elif sn < 0:
 		l = mini(l, (ym + 60) * 4096 / -sn)
-	s_flee_x[s] = (xm + ((c * l) >> 12)) * U
-	s_flee_y[s] = (ym + ((sn * l) >> 12)) * U
+	s_flee_x[s] = (xm + _r12(c * l)) * U
+	s_flee_y[s] = (ym + _r12(sn * l)) * U
 	return true
 
 
@@ -4144,8 +4264,8 @@ func _rams() -> void:
 			continue
 		var ha := heading(a)
 		var hl := ST.stat(s_type[a], "len") * U / 2
-		var px := s_x[a] + ((FM.cos_a(ha) * (hl >> 6)) >> 6)
-		var py := s_y[a] + ((FM.sin_a(ha) * (hl >> 6)) >> 6)
+		var px := s_x[a] + _r12(FM.cos_a(ha) * hl)
+		var py := s_y[a] + _r12(FM.sin_a(ha) * hl)
 		for b in ordr:
 			if b == a or u_side[b] == u_side[a] or not (u_state[b] == S_SAIL or u_state[b] == S_STRUCK) or s_lit[b] >= 0:
 				continue
@@ -4158,17 +4278,17 @@ func _rams() -> void:
 			var hb := heading(b)
 			var cb := FM.cos_a(hb)
 			var sb := FM.sin_a(hb)
-			var along := (rx * cb + ry * sb) >> 12
-			var across := (ry * cb - rx * sb) >> 12
+			var along := _r12(rx * cb + ry * sb)
+			var across := _r12(ry * cb - rx * sb)
 			if absi(along) > half_b + 2 * U or absi(across) > ST.stat(tb, "beam") * U / 2 + 2 * U:
 				continue
 			# Her keel abreast of the bow inside the rammer's bow cone.
 			var kl := clampi(along, -half_b, half_b)
-			var kx := s_x[b] + ((cb * kl) >> 12)
-			var ky := s_y[b] + ((sb * kl) >> 12)
+			var kx := s_x[b] + _r12(cb * kl)
+			var ky := s_y[b] + _r12(sb * kl)
 			if absi(FM.angle_diff(ha, FM.atan2_a(ky - s_y[a], kx - s_x[a]))) > RAM_CONE:
 				continue
-			var closing := s_spd[a] - ((s_spd[b] * FM.cos_a(hb - ha)) >> 12)
+			var closing := s_spd[a] - _r12(s_spd[b] * FM.cos_a(hb - ha))
 			if closing < RAM_MIN:
 				continue
 			hits.append_array([a, b, closing])
@@ -4250,11 +4370,10 @@ func _corvus() -> void:
 			var dy := s_y[t] - s_y[s]
 			if absi(dx) > reach or absi(dy) > reach or FM.approx_len(dx, dy) > reach:
 				continue
-			var vx := ((FM.cos_a(heading(s)) * s_spd[s]) >> 12) - ((FM.cos_a(heading(t)) * s_spd[t]) >> 12)
-			var vy := ((FM.sin_a(heading(s)) * s_spd[s]) >> 12) - ((FM.sin_a(heading(t)) * s_spd[t]) >> 12)
+			var vx := _r12(FM.cos_a(heading(s)) * s_spd[s]) - _r12(FM.cos_a(heading(t)) * s_spd[t])
+			var vy := _r12(FM.sin_a(heading(s)) * s_spd[s]) - _r12(FM.sin_a(heading(t)) * s_spd[t])
 			if FM.approx_len(vx, vy) > CORVUS_REL:
 				continue
-			stats["corvus"] = int(stats.get("corvus", 0)) + 1
 			_grapple(s, t, 1)
 			break
 

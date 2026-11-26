@@ -5576,3 +5576,18 @@ after. Within a tick the ships think and steer in `ordr` (rank by rank, the side
 seed), as every other per-ship rule. Measured: with identical mirrored fleets a battle now plays the same whichever
 side is listed first (0 of 720 winners change, was 225); the AI side's results otherwise within noise (no cell of the
 `sea` plan moved beyond its interval).
+
+## 94. Sea battle AI: no hand (2026-11-26)
+
+`sim/sea_sim.gd` (docs/design/sea.md "The side edge of the reflected start (as built, 2026-11-26)"). Every start is
+a reflection, so a rule that favours starboard hands one fleet's place the edge. The AI's choices that had a hand now
+follow the geometry: a ram galley dead ahead of her mark sets up on the beam away from the nearest hull (was the
+mark's starboard); a turn nearly astern goes round away from the nearest hull (was starboard); blocked dead ahead,
+first to the side with more clear water; the engage rule's tie the same way. Who gives way: head on both, away from
+the side the other lies on; abreast both; crossing, the one that reaches the crossing later passes astern (was the
+rule of the road: head on to starboard, the ship with the other to starboard gives way). Last ties: a hash bit of the
+tick and the seed. Measured (72 seeds a cell, both sides the AI, mirrored fleets): every galley and dugout cell now
+26-46 of 72 for side 0 (was 14-52; four triremes a side on ns 20 -> 31); the sailing plan within its intervals. The
+corvus is used as before (Roman against Punic quinqueremes, 72 battles a start: drops 1.80 -> 2.05 a battle on ns,
+1.69 -> 1.94 on camp, the corvus side 57 -> 59 and 55 -> 53 of 72); its count now takes every grapple a corvus ship
+makes (it missed those made by the ordinary boarding rule, which the new approach makes more often).

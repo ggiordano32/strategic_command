@@ -448,7 +448,7 @@ static func flight() -> int:
 	# Rally: the AI (side 1) flees, the player (side 0) heaves to and lets it go.
 	var rallied := 0
 	var held := 0
-	for sd in range(1, 9):
+	for sd in range(1, 17):
 		var scn := scenario("flight")
 		scn["ai_sides"] = [0, 1]
 		# (2026-11-12: the start formation closed the line to 85 m and the beaten fleet broke off sooner and nearer the
@@ -458,8 +458,9 @@ static func flight() -> int:
 		# so the frigate was beaten alone and the brigantine, nearer the edge, ran off the field before it could rally
 		# (1 of 4); the rally is checked with a second frigate in her place, a fleet the hold does not touch.)
 		scn["units"][3]["t"] = "frigate"
-		# (2026-11-26, the index-order edge: the ships act by their place in their side's list, the side first by a
-		# hash of the tick; the fleet rallied in 1 of the 4 seeds (3 of 4 before): 8 seeds, 2 at least.)
+		# (2026-11-26, the index-order edge: the fleet rallied in 1 of the 4 seeds (3 of 4 before). Measured over 72
+		# seeds (tests/sea_rally_probe.gd) it rallies about 2 in 5 whatever the order: 32 before the index change,
+		# 27 after it, 31 after the side edge (no hand). 16 seeds, 3 at least (under 3 % by chance at 2 in 5).)
 		for k in 4:
 			var ud: Dictionary = scn["units"][k]
 			ud["x"] = at[k][0]
@@ -491,11 +492,11 @@ static func flight() -> int:
 				break
 			if sim.decided_tick >= 0:
 				break
-	if rallied < 2 or held != rallied:
+	if rallied < 3 or held != rallied:
 		fails += 1
-		printerr("FAIL sea flight rally: rallied in %d of 8, holding %d" % [rallied, held])
+		printerr("FAIL sea flight rally: rallied in %d of 16, holding %d" % [rallied, held])
 	else:
-		print("PASS sea flight rally: let go, the fleet rallied and held in %d of 8" % rallied)
+		print("PASS sea flight rally: let go, the fleet rallied and held in %d of 16 (72 seeds: 2 in 5)" % rallied)
 	# The clock: a fleet in flight does not hold the field, whatever its power.
 	var c := SeaSim.new()
 	var cs := scenario("flight")
@@ -1204,8 +1205,11 @@ static func lockstep_coop() -> int:
 		# turning off the wind carries her way, so a sound one runs.)
 		{"side": 1, "t": "brigantine", "x": 1040, "y": 860, "head": 90, "crew": 60, "rig": 30, "troops": 10,
 			"ck": "new_spain", "tk": [["musketeers", 100]]},
-		{"side": 1, "t": "frigate", "x": 900, "y": 560, "head": 180, "ck": "new_spain"},
-		{"side": 1, "t": "galleon", "x": 700, "y": 400, "head": 180, "ck": "new_spain"}]}
+		# (2026-11-26, the side edge: with the frigate at y 560 and the galleon at 400 the battle ended at frame 332,
+		# before player 1 was admitted again (frame 344) and 32 frames after the joiner (60 wanted); 200 m farther
+		# off, the AI's line comes up later and the battle runs past every scripted step.)
+		{"side": 1, "t": "frigate", "x": 900, "y": 360, "head": 180, "ck": "new_spain"},
+		{"side": 1, "t": "galleon", "x": 700, "y": 200, "head": 180, "ck": "new_spain"}]}
 	var home := [0, 1, 1, -1, -1, -1]
 	const LEAD := 3
 	var peers: Array = []
@@ -1359,9 +1363,10 @@ static func lockstep_coop() -> int:
 	if bad >= 0 or bad_j >= 0:
 		fails += 1
 		printerr("FAIL sea co-op: hashes differ (players at frame %d, joiner at %d)" % [bad, bad_j])
-	elif n_cmp < 300 or n_j < 60:  # (2026-11-12: with no tacking this battle ends at about frame 376, was over 400)
+	elif n_cmp < 300 or n_j < 60:  # (2026-11-12: ended at about frame 376; 2026-11-26: the start moved, see above)
 		fails += 1
-		printerr("FAIL sea co-op: too few frames compared (%d, joiner %d)" % [n_cmp, n_j])
+		printerr("FAIL sea co-op: too few frames compared (%d, joiner %d from frame %d; end tick %d, winner %d)" % [n_cmp,
+			n_j, join_from, int(a.ls.sim.tick), int(a.ls.sim.winner)])
 	else:
 		print("PASS sea co-op: two players equal on %d frames, a joiner from frame %d on %d (end tick %d, winner %d)" % [
 			n_cmp, join_from, n_j, int(a.ls.sim.tick), int(a.ls.sim.winner)])
