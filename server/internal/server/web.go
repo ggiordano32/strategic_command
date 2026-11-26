@@ -33,6 +33,12 @@ type Web struct {
 	files    map[string]*webFile
 	stop     chan struct{}
 	wg       sync.WaitGroup
+	stampMu  sync.Mutex
+	stampMod time.Time // the stamp file's time and size when it was last read
+	stampLen int64
+	stampOK  bool
+	stampTxt string // the stamp line
+	stampRul string // its rules: token's value ("" when the stamp has none)
 }
 
 type webFile struct {
@@ -102,6 +108,40 @@ func (wb *Web) BuildStamp() string {
 		return ""
 	}
 	return strings.TrimSpace(string(b))
+}
+
+// ServedRules returns the served build's stamp line and the value of its
+// rules: token, read from build_stamp.txt. The file is stat-ed on every call
+// and read again when its time or size changed, so a build published by a
+// directory swap is seen without a restart. ("", "") when there is no web
+// directory or no stamp file; rules is "" when the stamp has no such token.
+func (wb *Web) ServedRules() (stamp, rules string) {
+	if wb.dir == "" {
+		return "", ""
+	}
+	wb.stampMu.Lock()
+	defer wb.stampMu.Unlock()
+	full := filepath.Join(wb.dir, "build_stamp.txt")
+	st, err := os.Stat(full)
+	if err != nil || !st.Mode().IsRegular() {
+		wb.stampOK, wb.stampTxt, wb.stampRul = false, "", ""
+		return "", ""
+	}
+	if wb.stampOK && wb.stampLen == st.Size() && wb.stampMod.Equal(st.ModTime()) {
+		return wb.stampTxt, wb.stampRul
+	}
+	b, err := os.ReadFile(full)
+	if err != nil {
+		return "", ""
+	}
+	wb.stampTxt, wb.stampRul = strings.TrimSpace(string(b)), ""
+	for _, part := range strings.Fields(wb.stampTxt) {
+		if v, ok := strings.CutPrefix(part, "rules:"); ok {
+			wb.stampRul = v
+		}
+	}
+	wb.stampMod, wb.stampLen, wb.stampOK = st.ModTime(), st.Size(), true
+	return wb.stampTxt, wb.stampRul
 }
 
 // file returns the cached file, reloading it if it changed on disk.

@@ -48,7 +48,7 @@ func newEnv(t *testing.T, mod func(*Config)) *env {
 	web := filepath.Join(dir, "web")
 	os.MkdirAll(web, 0o755)
 	os.WriteFile(filepath.Join(web, "index.html"), []byte("<html>"+string(bytes.Repeat([]byte("hello world "), 300))+"</html>"), 0o644)
-	os.WriteFile(filepath.Join(web, "build_stamp.txt"), []byte("20261005T000000Z src:abc sim:def rules:12345678\n"), 0o644)
+	os.WriteFile(filepath.Join(web, "build_stamp.txt"), []byte("20261005T000000Z src:abc sim:def rules:r1\n"), 0o644)
 	cfg := Config{DataDir: filepath.Join(dir, "data"), WebDir: web, LogDir: filepath.Join(dir, "logs"),
 		TestMode: true, CompressWeb: true, LeaseDuration: 120 * time.Second, BackupKeep: 3}
 	if mod != nil {

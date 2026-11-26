@@ -52,7 +52,9 @@ func _ready() -> void:
 			cache_dir = accounts_path.get_base_dir().path_join("cache") + "/"
 	accounts = Accounts.new(accounts_path)
 	api.base_url = Api.detect_base_url(str(accounts.data.get("server", "")))
-	if FileAccess.file_exists("res://build_stamp.txt"):
+	# (An exported build only: the export scripts leave build_stamp.txt in the project folder, so a run from the sources
+	# would report the last export's rules, not its own, and the server would refuse its uploads as a stale build.)
+	if not OS.has_feature("editor") and FileAccess.file_exists("res://build_stamp.txt"):
 		build = FileAccess.get_file_as_string("res://build_stamp.txt").strip_edges()
 	rules = rules_hash(build)
 	if OS.has_feature("web"):

@@ -31,6 +31,7 @@ type Config struct {
 	// log files kept (0 = default 180, negative = keep all).
 	TeleDayBytes, TeleIPDayBytes int64
 	TeleKeepDays                 int
+	NoEnforceRules               bool // accept uploads whatever rules hash they carry (-enforce-rules=false)
 	NoTelemetry                  bool // POST /telemetry answers ok and stores nothing (the desktop host)
 }
 

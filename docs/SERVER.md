@@ -107,6 +107,7 @@ Configuration: flags, or the environment variable in brackets (flags win).
 | `-backup-keep` | `SC_BACKUP_KEEP` | `12` | backups kept |
 | `-compress` | `SC_COMPRESS` | `true` | precompress the web build |
 | `-brotli-max` | `SC_BROTLI_MAX` | `true` | also brotli quality 11 in the background |
+| `-enforce-rules` | `SC_ENFORCE_RULES` | `true` | refuse (409 `stale_build`) any upload computed by rules other than the served build's, section 10; `false` / `0` accepts all |
 | `-lease` | `SC_LEASE` | `120s` | battle lease length |
 | `-room-grace` | `SC_ROOM_GRACE` | `90s` | an empty, started live battle room is kept this long for reconnects |
 | `-log-level` | `SC_LOG_LEVEL` | `info` | `debug` also logs static file requests |
@@ -406,6 +407,40 @@ discordapp / ptb / canary), is never returned to clients after being set
   export; `/api/info` returns it, and the home page says "A newer version of
   the game is on the server: reload the page" when it differs from the
   running build.
+  A run from the sources (the editor binary, every test) ignores a `build_stamp.txt` an export left in the
+  project folder and computes its rules hash from the sources (`game/net/net.gd`, 2026-11-26): before, such a run
+  reported the last export's rules, and the stale-build check below would have refused it.
+- **The server refuses stale uploads** (2026-11-26, `Server.rulesOK`): the
+  `rules` a client sends is the 8 hex digits of its stamp's `rules:` token
+  (computed from the sources when it has no stamp, the same hash), so the
+  server compares that string with the `rules:` token of the served
+  `build_stamp.txt` (a `rules:` prefix on the request is ignored; `sim:` and
+  `build` are not compared). The server still runs no rules. Covered:
+  `POST /api/c/{id}/state` (turn, battle and story uploads), `POST
+  /api/campaigns` (a created state) and `POST /api/custom` (a room carries
+  the host's rules). Not covered, by design: reads, `/submit`, `/unsubmit`,
+  battle claims / heartbeats / choices, join, `/api/custom/join`, live room
+  traffic, telemetry (none stores a client-computed state), and the
+  rollback (an operator action that copies an old row). The answer is `409
+  {"error": "stale_build", "stamp", "served_rules", "message"}`, nothing
+  stored. The check is the uploader's build against the served build, never
+  against the campaign's earlier rows, so a campaign made under older rules
+  goes on. With nothing to compare (no stamp file, a stamp without `rules:`,
+  a request without `rules`) the request is accepted and a warning is logged
+  once; `-enforce-rules=false` (`SC_ENFORCE_RULES=0`) turns it off. The stamp
+  is stat-ed on every compare and read again when its time or size changed,
+  so a build published by swapping `build/web` is seen at once. (The static
+  file server likewise stats each file per request and reloads and
+  recompresses a changed one, so a swapped build is served without a
+  restart; `Warm` only runs at start.) Client: the 409 sets the same
+  "New version available" prompt as the stale-build guard (`stale_refused`
+  in `online_campaign.gd`, kept until a reload, not cleared by the `/api/info`
+  probe). Kept across the reload: a fought battle's outcome in the outbox
+  (saved on the device; the state the old build computed from it is
+  dropped and the new build applies the outcome), the half-made plan and the
+  seat. Computed again by the new build: the turn resolution, the battle's
+  state. A story answer is asked again. Test: `tests/online_refusal_test.gd`,
+  `server/internal/server/rules_test.go`, a check in `tests/online_e2e.py`.
 - Policy for deploying a new build mid-campaign: rules changes that keep the
   format are fine between turns (both players reload); a format change needs
   `CState.VERSION` bumped and a migration (none exists yet), else the

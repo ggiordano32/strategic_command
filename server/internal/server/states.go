@@ -137,6 +137,9 @@ func (s *Server) putState(w http.ResponseWriter, r *http.Request, seat Seat) {
 		s.failErr(w, err)
 		return
 	}
+	if !s.rulesOK(w, "state upload", req.Rules) {
+		return
+	}
 	req.Hash = strings.ToLower(req.Hash)
 	if req.Kind != "turn" && req.Kind != "battle" && req.Kind != "story" {
 		fail(w, http.StatusBadRequest, "bad_request", "kind must be turn, battle or story")

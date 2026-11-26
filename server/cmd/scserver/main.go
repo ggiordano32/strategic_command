@@ -60,6 +60,7 @@ func main() {
 	teleIP := flag.String("telemetry-ip-day-bytes", env("SC_TELEMETRY_IP_DAY_BYTES", "52428800"), "telemetry bytes accepted per UTC day from one address, 0 = default 50 MB, negative = no limit (SC_TELEMETRY_IP_DAY_BYTES)")
 	teleKeep := flag.Int("telemetry-keep-days", mustInt(env("SC_TELEMETRY_KEEP_DAYS", "-1")), "days of telemetry files kept; negative = keep all (the default: the logs are the playtest record), 0 = 180 (SC_TELEMETRY_KEEP_DAYS)")
 	teleOn := flag.Bool("telemetry", envBool("SC_TELEMETRY", true), "accept playtest telemetry; false: POST /telemetry answers ok and stores nothing (SC_TELEMETRY)")
+	enforce := flag.Bool("enforce-rules", envBool("SC_ENFORCE_RULES", true), "refuse uploads computed by rules other than the served build's, 409 stale_build (SC_ENFORCE_RULES)")
 	backupNow := flag.Bool("backup-now", false, "write one backup and exit")
 	flag.Parse()
 
@@ -76,7 +77,7 @@ func main() {
 		TrustedProxy: tp, BackupEvery: *backupEvery, BackupKeep: *backupKeep, TestMode: *testMode,
 		CompressWeb: *compress, BrotliMax: *brMax, LeaseDuration: *lease, RoomGrace: *roomGrace,
 		CustomTTL: *customTTL, GameURL: *gameURL, AllowedOrigins: server.ParseOrigins(*origins),
-		TeleDayBytes: mustInt64(*teleDay), TeleIPDayBytes: mustInt64(*teleIP), TeleKeepDays: *teleKeep, NoTelemetry: !*teleOn}
+		TeleDayBytes: mustInt64(*teleDay), TeleIPDayBytes: mustInt64(*teleIP), TeleKeepDays: *teleKeep, NoTelemetry: !*teleOn, NoEnforceRules: !*enforce}
 	srv, err := server.New(cfg, log, nil)
 	if err != nil {
 		log.Error("startup failed", "err", err)

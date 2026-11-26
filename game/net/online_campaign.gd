@@ -62,6 +62,7 @@ var resolve_grace := 4.0
 var refused := ""             ## why this campaign cannot be played here ("" = fine)
 var offline := false
 var stale := false            ## the server's build is not the one this device runs: it neither resolves nor uploads (reload)
+var stale_refused := false    ## the server answered an upload 409 stale_build (this page's rules are not the served build's): stays until the page is reloaded
 var stale_check := Callable() ## testing aid: returns true when the server runs another build (replaces the Net probe)
 var last_resolve := {}        ## {base, computed, result: won / already / lost / ...}
 var resolve_barrier := Callable()  ## testing aid: awaited between computing and uploading
@@ -118,7 +119,17 @@ func _api(method: String, p: String, body = null, opts: Dictionary = {}) -> Dict
 			_t("online_error", {"path": p.get_slice("?", 0), "status": int(r["status"]), "error": str(r["error"])})
 	else:
 		_set_offline(false)
+	_note_stale_refusal(r)
 	return r
+
+
+## A 409 stale_build answer (the server compared this device's rules hash with
+## the served build's): show the reload prompt, keep everything else as it is.
+func _note_stale_refusal(r: Dictionary) -> void:
+	if not r["ok"] and int(r["status"]) == 409 and str(r["error"]) == "stale_build" and not stale_refused:
+		stale_refused = true
+		stale = true
+		changed.emit("summary")
 
 
 func _set_offline(v: bool) -> void:
@@ -268,8 +279,10 @@ static func pack_refusal(nst: Dictionary) -> String:
 ## `stale` (and tells the screen) when the server runs another build than this
 ## device; true when it is fine or the stamp cannot be reached (offline: as before).
 func build_ok() -> bool:
-	var now := false
-	if stale_check.is_valid():
+	var now := stale_refused
+	if stale_refused:
+		pass  # (the server itself said so: no probe can clear it, only a reload)
+	elif stale_check.is_valid():
 		now = bool(await stale_check.call())
 	else:
 		var net := get_node_or_null("/root/Net")
@@ -488,6 +501,9 @@ func _resolve(forced: bool) -> String:
 		_t("online_resolved", {"turn": int(base["turn"]), "ms": ms, "hash": h, "forced": body["forced"], "already": already,
 			"battles": (nst["battles"] as Array).size()})
 		return "already" if already else "ok"
+	if str(up["error"]) == "stale_build":
+		last_resolve["result"] = "stale_build"
+		return "stale_build"  # (nothing was stored; the turn is resolved again by the new build after the reload)
 	if int(up["status"]) == 409:
 		last_resolve["result"] = "lost"
 		await sync()
@@ -559,6 +575,8 @@ func answer_story(pid: int, k: int) -> Dictionary:
 				_adopt(nst, int(r["data"]["version"]), h)
 			else:
 				sync()
+			return r
+		if str(r["error"]) == "stale_build":
 			return r
 		if int(r["status"]) == 409:
 			if not await sync():
@@ -674,6 +692,10 @@ func _flush_outbox() -> String:
 					var rr := await _api("POST", "/state", {"base_version": int(item["base"]), "kind": "battle",
 						"battle_id": bid, "outcome": item["outcome"], "hash": str(item["hash"]), "state_gz": str(item["gz"]),
 						"rules": rules, "build": build})
+					if str(rr["error"]) == "stale_build":
+						result = "stale_build"
+						_outbox_retry = 30.0
+						break
 					mine_already = rr["ok"] and bool(rr["data"].get("already", false))
 					if mine_already:
 						mine[str(int(rr["data"]["version"]))] = 1
@@ -712,6 +734,15 @@ func _flush_outbox() -> String:
 			_outbox_backoff = minf(_outbox_backoff * 2.0, 60.0)
 			break
 		var err := str(r["error"])
+		if err == "stale_build":
+			# Refused, not lost: the outcome stays in the outbox and the new build applies it after the reload.
+			item.erase("base")
+			item.erase("hash")
+			item.erase("gz")
+			_save_cache()
+			result = "stale_build"
+			_outbox_retry = 30.0
+			break
 		if err == "conflict":
 			if not await sync():
 				result = "network"

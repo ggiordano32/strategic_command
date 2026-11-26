@@ -519,6 +519,7 @@ tools/run_server.sh 8070                         # serve build/web + API + telem
 python3 tests/online_e2e.py                      # two headless clients against a test server (~30 s)
 godot --headless --script res://tests/net_test.gd  # client server choice: address normalising, per-server seats, state_version check
 godot --headless --script res://tests/online_stale_test.gd  # online client guards: stale build refusal, missing pack, parsed-copy adoption, auto-resolve retry
+godot --headless --script res://tests/online_refusal_test.gd  # the server's 409 stale_build: reload prompt, battle result kept in the outbox (server: -enforce-rules, SERVER.md section 10)
 tools/export_desktop.sh [windows linux macos]    # build/desktop/<platform>/ + zip, scserver bundled beside the game
 tools/itch_push.sh                               # butler push, channels web / windows / linux / mac (not run yet)
 (cd server && PATH=$HOME/.local/go/bin:$PATH go run ./cmd/webcheck -url http://127.0.0.1:8070)

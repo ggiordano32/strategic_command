@@ -31,6 +31,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -134,6 +135,22 @@ def run_teams(base, tmp, args):
     sys.exit(0 if not FAILS else 1)
 
 
+def source_rules_hash():
+    """The rules hash a client without a stamp computes (game/net/net.gd rules_hash; tools/export_web.sh):
+    SHA-1 of campaign/*.gd + campaign/data/*.gd + sim/*.gd, sorted paths, first 8 hex digits."""
+    import glob
+    import hashlib
+    paths = []
+    for d in ["campaign", "campaign/data", "sim"]:
+        paths += glob.glob(os.path.join(REPO, d, "*.gd"))
+    paths.sort(key=lambda q: os.path.relpath(q, REPO))
+    h = hashlib.sha1()
+    for q in paths:
+        with open(q, "rb") as f:
+            h.update(f.read())
+    return h.hexdigest()[:8]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8071)
@@ -157,9 +174,19 @@ def main():
     threading.Thread(target=hook.serve_forever, daemon=True).start()
     hook_url = "http://127.0.0.1:%d/api/webhooks/1/test" % hook.server_address[1]
     base = "http://127.0.0.1:%d" % args.port
+    # A scratch web dir whose stamp carries this checkout's rules hash, so the server's stale-build check
+    # (409 stale_build for uploads computed by other rules) is live: the clients compute the same hash from
+    # the sources, and must pass it; a request with another hash must be refused.
+    webdir = os.path.join(tmp, "web")
+    os.makedirs(webdir)
+    rules_h = source_rules_hash()
+    with open(os.path.join(webdir, "index.html"), "w") as f:
+        f.write("<html></html>")
+    with open(os.path.join(webdir, "build_stamp.txt"), "w") as f:
+        f.write("20261126T000000Z src:00000000 sim:00000000 rules:%s ob:00000000\n" % rules_h)
     srv_log = open(os.path.join(tmp, "server.log"), "w")
     srv = subprocess.Popen([binary, "-addr", "127.0.0.1:%d" % args.port,
-                            "-data", os.path.join(tmp, "data"), "-web", os.path.join(REPO, "build", "web"),
+                            "-data", os.path.join(tmp, "data"), "-web", webdir,
                             "-log-dir", os.path.join(tmp, "logs"), "-test-mode", "-compress=false"],
                            stdout=srv_log, stderr=srv_log)
     try:
@@ -169,6 +196,13 @@ def main():
                     break
             except Exception:
                 time.sleep(0.1)
+        try:
+            api(base, "POST", "/api/campaigns", None, {"name": "x", "rules": "deadbeef", "build": "old", "seat": 0})
+            check(False, "an upload computed by other rules is refused")
+        except urllib.error.HTTPError as e:
+            body = json.loads(e.read() or b"{}")
+            check(e.code == 409 and body.get("error") == "stale_build" and rules_h in body.get("stamp", ""),
+                  "other rules refused: 409 stale_build with the stamp (%s %s)" % (e.code, body.get("error")))
         if args.teams:
             run_teams(base, tmp, args)  # exits
         clients = {}

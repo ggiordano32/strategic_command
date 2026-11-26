@@ -258,6 +258,9 @@ func (s *Server) createCampaign(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
+	if !s.rulesOK(w, "create campaign", req.Rules) {
+		return
+	}
 	if !s.inviteOK(w, r, req.Invite, "this server needs an invite key to create campaigns") {
 		return
 	}

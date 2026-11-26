@@ -72,6 +72,9 @@ func (s *Server) createCustom(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
+	if !s.rulesOK(w, "create custom room", req.Rules) {
+		return
+	}
 	if !s.inviteOK(w, r, req.Invite, "this server needs an invite key to create battles") {
 		return
 	}

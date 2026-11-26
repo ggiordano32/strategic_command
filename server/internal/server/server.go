@@ -63,6 +63,7 @@ const (
 
 // Server holds everything.
 type Server struct {
+	warned   sync.Map // keys of messages already logged by warnOnce
 	cfg      Config
 	db       *store.DB
 	log      *slog.Logger
@@ -466,6 +467,51 @@ func reply(w http.ResponseWriter, status int, v any) {
 
 func fail(w http.ResponseWriter, status int, code, msg string) {
 	reply(w, status, map[string]any{"error": code, "message": msg})
+}
+
+// rulesOK is the stale-build check for every request that stores a state
+// computed by a client (or opens a room that carries its rules): the
+// uploader's rules hash must be the served build's. The server runs no game
+// rules, it compares two strings: the `rules` the client sends (the hash its
+// build stamp carries, "rules:xxxxxxxx" without the prefix; computed from
+// the sources when it has no stamp) and the rules: token of the served
+// build_stamp.txt (read fresh, see Web.ServedRules). With nothing to compare
+// (no stamp, no token, no rules in the request, or -enforce-rules=false) the
+// request is accepted, and the gap is logged once. Otherwise the answer is
+// 409 {"error": "stale_build", ...} and false.
+func (s *Server) rulesOK(w http.ResponseWriter, what, rules string) bool {
+	if s.cfg.NoEnforceRules {
+		s.warnOnce("off", "rules check is off (-enforce-rules=false)")
+		return true
+	}
+	stamp, served := s.web.ServedRules()
+	if stamp == "" {
+		s.warnOnce("nostamp", "rules check skipped: no build_stamp.txt is served")
+		return true
+	}
+	if served == "" {
+		s.warnOnce("notoken:"+stamp, "rules check skipped: the build stamp has no rules: token", "stamp", stamp)
+		return true
+	}
+	rules = strings.TrimPrefix(strings.TrimSpace(rules), "rules:")
+	if rules == "" {
+		s.warnOnce("norules:"+what, "rules check skipped: request carries no rules", "request", what)
+		return true
+	}
+	if rules == served {
+		return true
+	}
+	s.log.Warn("upload refused: stale build", "request", what, "client_rules", clip(rules, 40), "served_rules", served)
+	reply(w, http.StatusConflict, map[string]any{"error": "stale_build", "stamp": stamp, "served_rules": served,
+		"message": "A new version of the game is out; this device runs older rules. Reload the page to go on. Nothing you did is lost."})
+	return false
+}
+
+// warnOnce logs a message the first time its key is seen.
+func (s *Server) warnOnce(key, msg string, args ...any) {
+	if _, dup := s.warned.LoadOrStore(key, true); !dup {
+		s.log.Warn(msg, args...)
+	}
 }
 
 func (s *Server) failErr(w http.ResponseWriter, err error) {
