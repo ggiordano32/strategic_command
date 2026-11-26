@@ -107,6 +107,14 @@ extends SceneTree
 ##    A's chain ends in an appended attack on an AI unit (ORDER_ATTACK
 ##    "append" 1, 2026-10-30): queued on both as the final record and given
 ##    on both at the same pop. Every frame equal, the same pops on all three.
+## 21. Malformed inputs are refused whole (2026-11-26; "--only=malformed"; docs/design "Malformed inputs are refused
+##    whole"): skirmish, players 0 and 1 on side 0 against the AI. Peer A gets the messages as sent (raw values), B
+##    their JSON round trip, C the same messages with only the well formed inputs. Player 0 sends, one a frame, an
+##    input with a bad value (a String, a bool, an Array, a Dictionary, null, a fractional, a huge float, a huge int,
+##    infinity; in a move, a pause and the type) and each order type with a required key missing or an index out of
+##    range, each beside a valid move; a message with a bad mark and one with a bad player. A, B and C hash equal on
+##    every frame (a refused input changes nothing), A and B count the same `rejected`, marks and message numbers,
+##    and a later valid move is applied.
 ## Exits 0 on success.
 
 const BattleSim := preload("res://sim/battle_sim.gd")
@@ -205,6 +213,11 @@ func _init() -> void:
 		print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
 		quit(0 if _ok else 1)
 		return
+	if OS.get_cmdline_user_args().has("--only=malformed"):
+		_test_malformed()
+		print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
+		quit(0 if _ok else 1)
+		return
 	if OS.get_cmdline_user_args().has("--only=shore"):
 		_test_lockstep_shore()
 		print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
@@ -243,6 +256,7 @@ func _init() -> void:
 	_test_file()
 	_test_bld()
 	_test_camp()
+	_test_malformed()
 	print("RESULT: %s" % ("PASS" if _ok else "FAIL"))
 	quit(0 if _ok else 1)
 
@@ -449,8 +463,56 @@ func _test_camp() -> void:
 			or not c.camp_breach() or not d.camp_breach():
 		_fail("camp: a burnt section's %d cells did not come back open on a restored copy" % open0)
 		return
-	print("PASS camp: gates' hit points in the hash; restored at %.1f s with gate %d at %d of %d hp, 600 ticks hash-equal and the same grid; a burnt section's %d palisade cells open on a restored copy" % [
-		t_snap / 10.0, half, hp_snap, a.g_hp0[half] / 100, open0])
+	# The route preview plans for the unit's own side (2026-11-26): route_to(..., side) gives the camp side's route
+	# whichever side the sim planned for last, and puts the sim's side back.
+	var e := BattleSim.new()
+	e.setup(scen.duplicate(true), 2024)
+	for t in 20:
+		e.step()
+	var cs: int = e.cg_side
+	var uo := -1
+	var ue := -1
+	for u in e.n_units:
+		if e.u_side[u] == cs and uo < 0 and UT.cls(e.u_type[u]) != UT.CLS_MISSILE:
+			uo = u
+		elif e.u_side[u] != cs and ue < 0 and UT.cls(e.u_type[u]) != UT.CLS_MISSILE:
+			ue = u
+	var src := Vector2i(e.u_ax[ue], e.u_ay[ue])
+	var dst := Vector2i(e.u_ax[uo], e.u_ay[uo])
+	var gm: int = e._ground_mask(uo)
+	e._plan_path(ue, dst.x, dst.y)  # (the sim plans for the enemy side)
+	var r_after_enemy: PackedInt32Array = e.route_to(src.x, src.y, dst.x, dst.y, gm, cs)
+	var ps_kept: bool = e._ps == 1 - cs
+	e._plan_path(uo, src.x, src.y)  # (the sim plans for the camp's side)
+	var r_after_own: PackedInt32Array = e.route_to(src.x, src.y, dst.x, dst.y, gm, cs)
+	var r_enemy: PackedInt32Array = e.route_to(src.x, src.y, dst.x, dst.y, gm, 1 - cs)
+	if r_after_enemy != r_after_own or not ps_kept or e._ps != cs:
+		_fail("camp: route_to for the camp's side differs after the sim planned for the enemy (%s / %s), or the sim's side was not put back" % [
+			r_after_enemy, r_after_own])
+		return
+	# The sim's own planners too (2026-11-26): planned for the enemy side, snapshot, restored into a fresh sim (whose
+	# _ps is whatever restore() left); an attack-move by the camp side's unit at the enemy runs on hash-equal.
+	e._plan_path(ue, dst.x, dst.y)
+	var f := BattleSim.new()
+	f.setup(scen.duplicate(true), 2024)
+	if not f.restore(e.snapshot()):
+		_fail("camp: restore for the attack-move check failed")
+		return
+	var adv := {"tick": e.tick, "type": BattleSim.ORDER_ADVANCE, "unit": uo, "x": src.x, "y": src.y, "facing": e.u_face[uo],
+		"width": 30 * BattleSim.M, "run": 0}
+	e.queue_order(adv.duplicate())
+	f.queue_order(adv.duplicate())
+	var adv_bad := 0
+	for t in 400:
+		e.step()
+		f.step()
+		if e.state_hash() != f.state_hash():
+			adv_bad += 1
+	if adv_bad > 0 or e.route_to(src.x, src.y, dst.x, dst.y, gm, cs) != f.route_to(src.x, src.y, dst.x, dst.y, gm, cs):
+		_fail("camp: an attack-move after a restore diverged from the unrestored sim (%d of 400 ticks)" % adv_bad)
+		return
+	print("PASS camp: gates' hit points in the hash; restored at %.1f s with gate %d at %d of %d hp, 600 ticks hash-equal and the same grid; a burnt section's %d palisade cells open on a restored copy; route_to for the camp's side the same after planning for either side (%d waypoints; %d for the enemy side); an attack-move after a restore 400 ticks hash-equal (%d charges)" % [
+		t_snap / 10.0, half, hp_snap, a.g_hp0[half] / 100, open0, r_after_own.size() / 2, r_enemy.size() / 2, e.stat_adv_charge])
 
 
 func _test_vet() -> void:
@@ -3455,3 +3517,145 @@ func _test_lockstep_shore() -> void:
 	else:
 		print("PASS shore lockstep: %d frames A/B and %d A/C equal (C joined at frame %d, a party on the water); the Land ticks %s on both (the frigate's by its player; the sloop's from the other player refused); copies restored mid-paddle equal" % [
 			n_ab, n_ac, c_join, str(lands_a)])
+
+
+func _test_malformed() -> void:
+	var sc: Dictionary = Scenarios.make("skirmish")
+	sc["ai_sides"] = [1]
+	var probe := BattleSim.new()
+	probe.setup(sc.duplicate(true), 4242)
+	var home := _home_split(probe)
+	var mine: Array[int] = []
+	var enemy := -1
+	for u in probe.n_units:
+		if home[u] == 0 and UT.stat(probe.u_type[u], "fixed") == 0 and UT.cls(probe.u_type[u]) != UT.CLS_ART:
+			mine.append(u)
+		elif probe.u_side[u] == 1 and enemy < 0:
+			enemy = u
+	if mine.size() < 2 or enemy < 0:
+		_fail("malformed: skirmish has no two units of player 0 and an enemy")
+		return
+	var u0: int = mine[0]
+	var u1: int = mine[1]
+	var nu: int = probe.n_units
+	var M := BattleSim.M
+	var mv := func(u: int, dx: int) -> Dictionary:
+		return {"type": BattleSim.ORDER_MOVE, "unit": u, "x": probe.u_ax[u] + dx * M, "y": probe.u_ay[u] - 10 * M,
+			"facing": 768, "width": 30 * M, "run": 0}
+	var no := func(o: Dictionary, key: String) -> Dictionary:
+		var o2 := o.duplicate()
+		o2.erase(key)
+		return o2
+	# Each bad input: [input, refused by the lockstep (true) or skipped by the sim (false)].
+	var bad: Array = []
+	for v in ["abc", true, [1], {"a": 1}, null, 1.5, 1e20, 1 << 40, INF]:
+		var o: Dictionary = mv.call(u0, 5)
+		o["x"] = v
+		bad.append([o, true])
+	bad.append([{"type": Lockstep.C_PAUSE, "want": "yes"}, true])
+	bad.append([{"type": [BattleSim.ORDER_HALT], "unit": u0}, true])
+	bad.append([no.call(mv.call(u0, 5), "unit"), true])
+	var far: Dictionary = mv.call(u0, 5)
+	far["unit"] = nu + 4
+	bad.append([far, true])
+	for key in ["x", "y", "facing", "width"]:
+		bad.append([no.call(mv.call(u0, 5), key), false])
+		var adv: Dictionary = no.call(mv.call(u0, 5), key)
+		adv["type"] = BattleSim.ORDER_ADVANCE
+		bad.append([adv, false])
+	bad.append([{"type": BattleSim.ORDER_ATTACK, "unit": u0, "run": 1}, false])
+	bad.append([{"type": BattleSim.ORDER_ATTACK, "unit": u0, "target": nu + 3, "run": 1}, false])
+	bad.append([{"type": BattleSim.ORDER_ATTACK, "unit": u0, "target": -5, "run": 1}, false])
+	for typ in [BattleSim.ORDER_RELEASE, BattleSim.ORDER_ATTEMPT, BattleSim.ORDER_PARLEY]:
+		bad.append([{"type": typ, "unit": u0}, false])
+	var n_sim := 0
+	for b in bad:
+		if not bool(b[1]):
+			n_sim += 1
+	var peers: Array = []
+	for k in 3:
+		var ls = Lockstep.new()
+		ls.setup(sc.duplicate(true), 4242, home, [0, 1], 0)
+		peers.append(ls)
+	var a = peers[0]
+	var b = peers[1]
+	var c = peers[2]
+	var n := [0, 0]
+	var k_bad_at := bad.size() + 2
+	var p_bad_at := bad.size() + 4
+	var last_at := bad.size() + 10
+	var last_mv: Dictionary = mv.call(u0, -12)
+	var bad_frames := 0
+	var differ := ""
+	var applied_dx := -1
+	for fr in last_at + 40:
+		for p in [0, 1]:
+			var k := fr + 2
+			var os_all: Array = []
+			var os_ok: Array = []
+			if p == 0 and fr < bad.size():
+				os_all.append(bad[fr][0])
+				var ok_mv: Dictionary = mv.call(u1, 4 if fr % 2 == 0 else -4)
+				os_all.append(ok_mv)
+				os_ok.append(ok_mv)
+			elif p == 0 and fr == last_at:
+				os_all.append(last_mv)
+				os_ok.append(last_mv)
+			var msg := {"p": p, "n": n[p] + 1, "k": k, "o": os_all}
+			var msg_c := {"p": p, "n": n[p] + 1, "k": k, "o": os_ok}
+			if p == 1 and fr == k_bad_at:
+				# A bad mark: the message counts, its inputs (a well formed move here) are dropped, the mark stays.
+				msg["k"] = "late"
+				msg["o"] = [mv.call(mine[mine.size() - 1], 3)]
+				msg_c.erase("k")
+			for q in 3:
+				var o2: Array = []
+				for o in (msg_c if q == 2 else msg)["o"]:
+					var o3: Dictionary = o.duplicate()
+					o3["f"] = k
+					o2.append(o3)
+				var m2: Dictionary = (msg_c if q == 2 else msg).duplicate()
+				m2["o"] = o2
+				if q == 1:
+					m2 = JSON.parse_string(JSON.stringify(m2))
+				var r: String = peers[q].receive(m2)
+				if r != "ok":
+					differ = "peer %d answered %s to player %d's message at frame %d" % [q, r, p, fr]
+			n[p] += 1
+		if fr == p_bad_at:
+			# A bad player: "bad", nothing changes (its place in a stream cannot be known).
+			var junk := {"p": [0], "n": n[0] + 1, "k": fr + 3, "o": [mv.call(u0, 2)]}
+			if a.receive(junk) != "bad" or b.receive(JSON.parse_string(JSON.stringify(junk))) != "bad":
+				differ = "a message with a bad player was not refused"
+		for q in 3:
+			if not peers[q].can_advance():
+				differ = "peer %d cannot advance at frame %d (waiting for %s)" % [q, fr, str(peers[q].waiting_for())]
+			else:
+				peers[q].advance()
+		if a.state_hash() != b.state_hash() or a.state_hash() != c.state_hash():
+			bad_frames += 1
+		if fr == last_at + 3:
+			applied_dx = a.sim.u_dx[u0]
+		if differ != "":
+			break
+	if differ != "":
+		_fail("malformed: " + differ)
+		return
+	if bad_frames > 0:
+		_fail("malformed: the raw, the JSON and the clean peer differ on %d frames" % bad_frames)
+		return
+	if a.rejected != b.rejected or a.rejected <= c.rejected or str(a.marks) != str(b.marks) \
+			or str(a.last_n) != str(b.last_n) or str(a.marks) != str(c.marks) or str(a.last_n) != str(c.last_n):
+		_fail("malformed: receipt differs: rejected %d / %d / %d, marks %s / %s / %s, last_n %s / %s / %s" % [
+			a.rejected, b.rejected, c.rejected, a.marks, b.marks, c.marks, a.last_n, b.last_n, c.last_n])
+		return
+	if a.sim.stat_bad_orders != n_sim or b.sim.stat_bad_orders != n_sim or c.sim.stat_bad_orders != 0:
+		_fail("malformed: the sim skipped %d / %d / %d orders, %d expected on A and B" % [a.sim.stat_bad_orders,
+			b.sim.stat_bad_orders, c.sim.stat_bad_orders, n_sim])
+		return
+	var want_x := clampi(int(last_mv["x"]), 0, a.sim.field_w)
+	if applied_dx != want_x:
+		_fail("malformed: the later valid move was not applied (dx %d, %d sent)" % [applied_dx, want_x])
+		return
+	print("PASS malformed: %d bad inputs (%d refused by the lockstep, %d skipped by the sim), a bad mark and a bad player; raw, JSON and clean peers equal on %d frames, rejected %d / %d (%d clean), the later move applied" % [
+		bad.size(), bad.size() - n_sim, n_sim, last_at + 40, a.rejected, b.rejected, c.rejected])

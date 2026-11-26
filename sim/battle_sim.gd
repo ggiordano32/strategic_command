@@ -748,6 +748,7 @@ const RZ_N := 12                  # (ints a zone: kind, 7 parameters, its boundi
 const TRAIL := 4                 # waypoints a unit's anchor passed, kept for its stragglers
 const WP_REACH := 4 * M          # a waypoint counts as reached this close
 const PATH_INF := 1 << 28
+const NG_MAX := 65536              # street graph nodes at most (_dijkstra packs a node index in 16 bits)
 const SEARCH_CAP := 64           # settlement maps: a target search looks at most at this many men
 const DIST_PER_TICK := 2         # street graph distance tables built per tick at most (the rest wait)
 const DITCH_SPEED := 450         # per mille of the speed while crossing a ditch (foot only)
@@ -1988,6 +1989,7 @@ var u_skc := PackedInt32Array()       # 1: its places are drawn into the trees (
 var _ob_ax := PackedInt32Array()      # buildings' aim points (from the static cells, built on first use)
 var _ob_ay := PackedInt32Array()
 var stat_ab_orders: int = 0           # ability orders applied
+var stat_bad_orders: int = 0          # malformed orders skipped (order_malformed; diagnostics, not hashed)
 var stat_pis_shots: int = 0           # pistol shots at contact
 var stat_pis_hits: int = 0
 var stat_pis_kills: int = 0
@@ -5816,6 +5818,7 @@ func _setup_map(f: Dictionary) -> void:
 		ng_e0 = (gr["e0"] as PackedInt32Array).duplicate()
 		ng_to = (gr["to"] as PackedInt32Array).duplicate()
 		ng_w = (gr["w"] as PackedInt32Array).duplicate()
+		_ng_cap()
 	if f.has("land"):
 		map_info["land"] = f["land"]  # (view data: cliffs and outcrops; the cells are in obs)
 	if city_on == 0 and riv_on == 0 and f.has("nav"):
@@ -5828,6 +5831,7 @@ func _setup_map(f: Dictionary) -> void:
 		ng_e0 = (lgr["e0"] as PackedInt32Array).duplicate()
 		ng_to = (lgr["to"] as PackedInt32Array).duplicate()
 		ng_w = (lgr["w"] as PackedInt32Array).duplicate()
+		_ng_cap()
 	if riv_on != 0:
 		var rl: Dictionary = f["river"]
 		map_info["river"] = rl
@@ -5840,6 +5844,7 @@ func _setup_map(f: Dictionary) -> void:
 		ng_e0 = (rgr["e0"] as PackedInt32Array).duplicate()
 		ng_to = (rgr["to"] as PackedInt32Array).duplicate()
 		ng_w = (rgr["w"] as PackedInt32Array).duplicate()
+		_ng_cap()
 		var bx0 := ob_w
 		var by0 := ob_h
 		var bx1 := -1
@@ -7080,14 +7085,21 @@ func _dist_table(dst: int, force: bool = false) -> PackedInt32Array:
 	return dist
 
 
+## Where the street graph is built: no more nodes than _dijkstra's key holds.
+func _ng_cap() -> void:
+	assert(ng_x.size() <= NG_MAX, "street graph of %d nodes: more than NG_MAX (%d)" % [ng_x.size(), NG_MAX])
+
+
 func _dijkstra(dst: int) -> PackedInt32Array:
 	var cnt_n := ng_x.size()
 	var dist := PackedInt32Array()
 	dist.resize(cnt_n)
 	dist.fill(PATH_INF)
-	var heap := PackedInt32Array()
+	# (Key = d << 16 | node in 64 bits, 2026-11-26; was d * 4096 + node in 32 bits: the same order of expansion,
+	# (d, node) compared lexicographically, for every graph under 4,096 nodes whose distances stayed under 2^19.)
+	var heap := PackedInt64Array()
 	dist[dst] = 0
-	heap.append(dst)  # key = d * 4096 + node
+	heap.append(dst)
 	while not heap.is_empty():
 		var top := heap[0]
 		var last := heap[heap.size() - 1]
@@ -7107,8 +7119,8 @@ func _dijkstra(dst: int) -> PackedInt32Array:
 				heap[i] = heap[c]
 				i = c
 			heap[i] = last
-		var d := top >> 12
-		var v := top & 4095
+		var d := top >> 16
+		var v := top & 65535
 		if d > dist[v]:
 			continue
 		for e in range(ng_e0[v], ng_e0[v + 1]):
@@ -7118,7 +7130,7 @@ func _dijkstra(dst: int) -> PackedInt32Array:
 			var nd := d + ng_w[e]
 			if nd < dist[to]:
 				dist[to] = nd
-				var key := nd * 4096 + to
+				var key := (nd << 16) | to
 				heap.append(key)
 				var j := heap.size() - 1
 				while j > 0:
@@ -7272,8 +7284,22 @@ func _leg_fix(u: int, gx: int, gy: int, gm: int) -> void:
 ## The way a unit's anchor at (ax, ay) would go to (gx, gy) through the
 ## streets (planned as _plan_path plans it, but read-only: no state, no
 ## cache): the waypoints, interleaved x, y, (gx, gy) last; empty if every
-## way there is shut. For the view (route previews, refusals).
-func route_to(ax: int, ay: int, gx: int, gy: int, gm: int = MapGen.NAV_GROUND) -> PackedInt32Array:
+## way there is shut. For the view (route previews, refusals). `side`: the
+## side it is planned for (a camp's gates are open to their own side), set
+## for the call and put back after (2026-11-26: the view and every caller
+## in the sim pass the unit's side; -2, kept for tests and probes: the side
+## last set, _ps).
+func route_to(ax: int, ay: int, gx: int, gy: int, gm: int = MapGen.NAV_GROUND, side: int = -2) -> PackedInt32Array:
+	if side == -2:
+		return _route_to(ax, ay, gx, gy, gm)
+	var ps0 := _ps
+	_ps = side
+	var r := _route_to(ax, ay, gx, gy, gm)
+	_ps = ps0
+	return r
+
+
+func _route_to(ax: int, ay: int, gx: int, gy: int, gm: int) -> PackedInt32Array:
 	if (gm & NAV_WATER) != 0 and aw_x.size() > 0:
 		return _route_amph(ax, ay, gx, gy, gm)
 	var out := PackedInt32Array()
@@ -10032,6 +10058,7 @@ func _destr_graph() -> void:
 	ng_e0 = e0
 	ng_to = to
 	ng_w = ww
+	_ng_cap()
 
 
 ## _destr_graph: a closed pair of graph nodes at ip (inside) and op (outside), tagged `tag` (ng_gate), joined to each
@@ -12038,14 +12065,21 @@ func _apply_orders(max_player: int = 1 << 30) -> void:
 		return
 	var due: Array = []
 	var rest: Array = []
+	var bad := 0
 	for o in pending_orders:
-		if int(o["tick"]) <= tick and int(o["player"]) < max_player:
+		if int(o.get("tick", 0)) <= tick and int(o.get("player", 0)) < max_player:
+			if order_malformed(self, o):
+				bad += 1  # (skipped whole when due; the tick's other orders are applied)
+				continue
 			due.append(o)
 		else:
 			rest.append(o)
+	if due.is_empty() and bad == 0:
+		return
+	stat_bad_orders += bad
+	pending_orders = rest
 	if due.is_empty():
 		return
-	pending_orders = rest
 	due.sort_custom(_order_less)
 	_placing = PackedInt32Array()
 	for o in due:
@@ -12503,7 +12537,7 @@ func _adv_walk(u: int, t: int) -> bool:
 		return true
 	var x0 := u_cx[u]
 	var y0 := u_cy[u]
-	var rt := route_to(x0, y0, u_cx[t], u_cy[t], _ground_mask(u))
+	var rt := route_to(x0, y0, u_cx[t], u_cy[t], _ground_mask(u), u_side[u])
 	if rt.is_empty():
 		return false
 	var straight := maxi(FM.approx_len(u_cx[t] - x0, u_cy[t] - y0), 10 * M)
@@ -12559,6 +12593,48 @@ func _adv_march(u: int) -> void:
 	stat_adv_resume += 1
 
 
+## Malformed orders (2026-11-26): order o lacks a key its type needs (the
+## order rules read it without a default) or names a unit or target index
+## out of range. _apply_orders skips such an order whole when it is due;
+## the tick's other orders are applied. Orders without a unit of their own:
+## ORDER_READY, ORDER_PURSUE, ORDER_END, ORDER_WORKS, ORDER_WITHDRAW_ALL.
+static func order_malformed(sim, o: Dictionary) -> bool:
+	if not o.has("tick") or not o.has("player") or not o.has("seq") or not order_keys_ok(o):
+		return true
+	var typ := int(o["type"])
+	if typ != ORDER_READY and typ != ORDER_PURSUE and typ != ORDER_END and typ != ORDER_WORKS \
+			and typ != ORDER_WITHDRAW_ALL:
+		var u := int(o.get("unit", -1))
+		if not o.has("unit") or u < 0 or u >= sim.n_units:
+			return true
+	if typ == ORDER_ATTACK or typ == ORDER_RELEASE or typ == ORDER_ATTEMPT or typ == ORDER_PARLEY:
+		var t := int(o.get("target", -1))
+		if t < -1 or t >= sim.n_units:
+			return true  # (a unit, or -1: none; ORDER_ABILITY's target may name a gate as -2 - g)
+	return false
+
+
+## Order o has the keys its type needs (the reads without a default in the
+## order rules): a known type; a move or attack-move x, y, facing, width;
+## an attack its target unless it is at a gate, wall, building or tower;
+## a release, an attempt or a parley its target. Also checked by
+## apply_order_rule, which OrderPreview runs on orders not yet applied.
+static func order_keys_ok(o: Dictionary) -> bool:
+	if not o.has("type"):
+		return false
+	var typ := int(o["type"])
+	if typ < ORDER_MOVE or typ > ORDER_LAST:
+		return false
+	if typ == ORDER_MOVE or typ == ORDER_ADVANCE:
+		return o.has("x") and o.has("y") and o.has("facing") and o.has("width")
+	if typ == ORDER_ATTACK:
+		return o.has("target") or int(o.get("gate", -1)) >= 0 or int(o.get("wall", -1)) >= 0 \
+			or int(o.get("bld", -1)) >= 0 or int(o.get("tower", -1)) >= 0
+	if typ == ORDER_RELEASE or typ == ORDER_ATTEMPT or typ == ORDER_PARLEY:
+		return o.has("target")
+	return true
+
+
 ## Units an order applies to (in index order): its unit, or every ready unit
 ## of the side for an army-wide withdrawal. Shared with OrderPreview.
 static func order_units(sim, o: Dictionary) -> Array[int]:
@@ -12584,6 +12660,8 @@ static func order_units(sim, o: Dictionary) -> Array[int]:
 ## applies orders through this, and OrderPreview predicts not-yet-applied
 ## orders through the same function, so the two can never disagree.
 static func apply_order_rule(sim, u: int, d: Dictionary, o: Dictionary) -> void:
+	if not order_keys_ok(o):
+		return  # (malformed: the fields as they were)
 	if int(o["type"]) == ORDER_ADVANCE:
 		o = adv_as_move(o)
 	var typ := int(o["type"])
@@ -13790,6 +13868,7 @@ func unit_half_width(u: int) -> int:
 # ----------------------------------------------------------------- step ---
 
 func step() -> void:
+	_lofc_w = 0  # (also here: a step that stopped on an error left it 1)
 	if phase == PHASE_DEPLOY:
 		_deploy_step()
 		return
@@ -15576,7 +15655,7 @@ func _stuck_release(u: int, k: int) -> void:
 			stat_unstick[1] += 1
 		elif u_order[u] == O_MOVE and (st == 0 or st == 2) and city_on != 0 and u_pn[u] > 0 \
 				and (reach_u(u, u_pgx[u], u_pgy[u]) != reach_u(u, u_ax[u], u_ay[u]) \
-				or route_to(u_ax[u], u_ay[u], u_pgx[u], u_pgy[u], _ground_mask(u)).is_empty()):
+				or route_to(u_ax[u], u_ay[u], u_pgx[u], u_pgy[u], _ground_mask(u), u_side[u]).is_empty()):
 			# No way to where it is going (a march to a stair's foot across a
 			# shut gate; the street graph not reaching a pocket by an alley
 			# too narrow for its 3 m line): the move is over, as above.
@@ -16096,7 +16175,7 @@ func _gather(u: int) -> int:
 			best = i
 	if best < 0:
 		return 2 if cut else 0
-	var r := route_to(pos_x[best], pos_y[best], u_ax[u], u_ay[u], _ground_mask(u))
+	var r := route_to(pos_x[best], pos_y[best], u_ax[u], u_ay[u], _ground_mask(u), u_side[u])
 	if r.size() < 4:
 		return 0  # (a clear line to the anchor, or no way at all: nothing to show them)
 	u_trn[u] = 0
@@ -28655,6 +28734,7 @@ func _camp_graph() -> void:
 			ng_w.append(int(x[1]))
 	ng_e0.append(ng_to.size())
 	ng_gate = ng
+	_ng_cap()
 	_nn_key = -1
 	_dist_cache = {}
 	_dist_epoch = -1

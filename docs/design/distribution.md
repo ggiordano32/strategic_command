@@ -73,6 +73,29 @@ relay's echo is dropped as a duplicate by message number, which also makes
 any replay of the stream harmless. Late input (for a frame its sender had
 already promised) is dropped by every peer alike.
 
+**Malformed inputs are refused whole (2026-11-26).** `Lockstep.receive`
+checks a message before it changes anything: every value must be a number,
+an int in the int32 range or a finite whole float in it (JSON numbers
+arrive as floats, so a sender's own raw `5` and the others' parsed `5.0`
+get the same verdict and the same int). A message whose player or number
+is not one is refused ("bad") and changes nothing. An input carrying a
+String, a bool, an Array, a Dictionary, null, a fraction or a huge number
+(or one that is not a Dictionary) is dropped whole and counted in
+`rejected`, keeping its index so its message's other inputs keep their
+order key; a bad mark drops every input of its message and keeps the old
+mark. The message still counts as received (`last_n` moves on), so the
+sender's next message is not a gap and nobody waits on a mark that never
+comes. In the sim, `BattleSim.order_malformed` skips a due order whole when
+it lacks a key its type reads without a default (a move's or attack-move's
+x, y, facing, width; an attack's target unless it is at a gate, wall,
+building or tower; a release's, an attempt's or a parley's target; any
+unit order's unit) or names a unit or target out of range; the tick's
+other orders are applied (counted in `stat_bad_orders`, not hashed).
+`apply_order_rule` refuses the same missing keys, so the order preview
+never stops on one. `step()` also clears the line-of-fire write flag at
+its start. Valid battles are unchanged (`tests/sim_hash_trace.gd` equal);
+tested in `tests/lockstep_test.gd` 21 ("--only=malformed").
+
 **Command table.** `u_cmd` (who commands each unit), `u_away` (for whom a
 unit is held) and `u_home` (who commands it by default: the campaign faction
 of the unit if it is a human of the battle, other units of a side with

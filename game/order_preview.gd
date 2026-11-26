@@ -274,7 +274,7 @@ func _route_cached(u: int, a: Vector2i, b: Vector2i) -> PackedInt32Array:
 	if key != _route_key:
 		_route_key = key
 		var gm: int = sim._ground_mask(u)
-		_route = sim.route_to(a.x, a.y, b.x, b.y, gm)
+		_route = sim.route_to(a.x, a.y, b.x, b.y, gm, sim.u_side[u])
 	return _route
 
 
@@ -340,7 +340,7 @@ func wall_refusal(u: int, x: int, y: int) -> String:
 	var e := BattleSim.ascent_end(sim, ws.z, from.x, from.y, ws.x, ws.y)
 	var gm: int = sim._ground_mask(u)
 	var foot: Vector2i = sim.stair_pt(ws.z, e, 2)
-	if sim.route_to(from.x, from.y, foot.x, foot.y, gm).is_empty():
+	if sim.route_to(from.x, from.y, foot.x, foot.y, gm, sim.u_side[u]).is_empty():
 		return "No way to a stair of that wall from here"
 	return ""
 
@@ -403,7 +403,7 @@ func route_from_fields(u: int, d: Dictionary) -> Dictionary:
 	if _routes.size() > 96:
 		_routes.clear()
 	var gm: int = sim._ground_mask(u)
-	var r: PackedInt32Array = sim.route_to(ax, ay, gx, gy, gm)
+	var r: PackedInt32Array = sim.route_to(ax, ay, gx, gy, gm, sim.u_side[u])
 	var pts := PackedInt32Array([sim.u_cx[u], sim.u_cy[u]])
 	pts.append_array(r)
 	var out := {"pts": pts, "blocked": r.is_empty() or int(d.get("snap", 0)) == 3, "goal": Vector2i(gx, gy)}
@@ -501,7 +501,7 @@ func _leg(u: int, a: Vector2i, b: Vector2i) -> Dictionary:
 		return _routes[key]
 	if _routes.size() > 96:
 		_routes.clear()
-	var r: PackedInt32Array = sim.route_to(a.x, a.y, b.x, b.y, sim._ground_mask(u))
+	var r: PackedInt32Array = sim.route_to(a.x, a.y, b.x, b.y, sim._ground_mask(u), sim.u_side[u])
 	var pts := PackedInt32Array([a.x, a.y])
 	if r.is_empty():
 		pts.append_array([b.x, b.y])

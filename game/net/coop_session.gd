@@ -537,7 +537,10 @@ func _apply_item(it: Dictionary) -> void:
 		if r == "gap":
 			_request_snapshot("gap")
 			return
-		for o in it.get("o", []):
+		var its_o = it.get("o", [])
+		for o in (its_o if its_o is Array else []):
+			if not (o is Dictionary) or not Lockstep.input_ok(o):
+				continue  # (malformed: refused by the lockstep too)
 			if int(o.get("type", 0)) == Lockstep.C_ADMIT and int(o.get("who", -1)) == me:
 				admitted_at = maxi(admitted_at, int(o.get("f", -1)))
 				_ready_at = -1.0

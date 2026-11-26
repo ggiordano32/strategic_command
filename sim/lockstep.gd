@@ -115,7 +115,7 @@ var drop_at := {}            # player -> frame from which they are not awaited
 var last_s := 0              # last relay sequence number processed
 
 # ---- diagnostics (not state) ----
-var rejected := 0            # inputs refused by the command rules
+var rejected := 0            # inputs refused by the command rules or malformed (receive)
 var late := 0                # inputs for frames already promised (dropped)
 var applied := 0
 
@@ -326,7 +326,20 @@ func _active_mask() -> int:
 ## A player's message {p, n, k, o: [inputs with "f" and "type"]}. Returns
 ## "ok", "dup" (already applied: ignored) or "gap" (a message is missing:
 ## the caller must resync).
+##
+## Malformed inputs are refused whole (2026-11-26): every value of a message
+## and of its inputs must be a number (num_ok) before anything changes. A
+## message whose "p" or "n" is not one is "bad" and changes nothing (its
+## place in a stream cannot be known). An input with any other value (or
+## that is not a Dictionary) is dropped whole and counted in `rejected`; it
+## keeps its index, so the others of its message keep the (n, i) and the
+## order seq they were sent with. A "k" that is not a number drops every
+## input of the message and keeps the old mark. Either way the message
+## counts as received (last_n moves on), so the sender's next message is
+## not a gap and every peer stays in step.
 func receive(msg: Dictionary) -> String:
+	if not num_ok(msg.get("p", -1)) or not num_ok(msg.get("n", 0)):
+		return "bad"
 	var p := int(msg.get("p", -1))
 	var n := int(msg.get("n", 0))
 	if p < 0 or p >= SERVER:
@@ -338,12 +351,15 @@ func receive(msg: Dictionary) -> String:
 		return "gap"
 	last_n[p] = n
 	var prev_mark := int(marks.get(p, -1))
-	var k := int(msg.get("k", prev_mark))
+	var k_ok := num_ok(msg.get("k", prev_mark))
+	var k := int(msg.get("k", prev_mark)) if k_ok else prev_mark
 	var orders = msg.get("o", [])
 	if orders is Array:
 		var i := 0
 		for o in orders:
-			if not (o is Dictionary):
+			if not k_ok or not (o is Dictionary) or not input_ok(o):
+				rejected += 1
+				i += 1
 				continue
 			var d := {}
 			for key in o:
@@ -362,6 +378,26 @@ func receive(msg: Dictionary) -> String:
 	if k > prev_mark:
 		marks[p] = k
 	return "ok"
+
+
+## A value an input may carry: an int in the int32 range, or a float that is
+## finite, whole and in that range (JSON numbers arrive as floats: a raw 5
+## and a parsed 5.0 give the same verdict and the same int). A String, a
+## bool, an Array, a Dictionary, null, a fractional or a huge number is not.
+static func num_ok(v) -> bool:
+	if v is int:
+		return v >= -2147483648 and v <= 2147483647
+	if v is float:
+		return is_finite(v) and v == floorf(v) and v >= -2147483648.0 and v <= 2147483647.0
+	return false
+
+
+## Every value of input o is a number (num_ok).
+static func input_ok(o: Dictionary) -> bool:
+	for key in o:
+		if not num_ok(o[key]):
+			return false
+	return true
 
 
 ## A relay event {s, t: "drop", who, after, to}: `who` is not awaited after
