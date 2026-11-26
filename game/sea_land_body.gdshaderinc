@@ -85,8 +85,10 @@ vec4 sea_land_color(vec2 p) {
 		float bw = 7.0 + 8.0 * (low ? 0.5 : n1) + 3.0 * (n3 - 0.5);
 		float beach = 1.0 - smoothstep(bw - 3.5, bw, inl);
 		vec3 col = mix(ground, sand * 1.22, beach * (1.0 - 0.85 * smoothstep(0.35, 0.6, steep)));
-		float wet = 1.0 - smoothstep(0.0, 2.6, inl);
-		col = mix(col, col * vec3(0.80, 0.78, 0.74), wet * (1.0 - 0.6 * steep));
+		// The wet band above the water: darker, saturated sand a metre or two wide, a darker still line at the swash's edge.
+		float wet = 1.0 - smoothstep(0.0, 2.2, inl);
+		col = mix(col, col * vec3(0.72, 0.70, 0.66), wet * (1.0 - 0.6 * steep));
+		col *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.7, inl)) * (1.0 - 0.6 * steep);
 		// Steep coast: a cliff band along the water instead of the beach.
 		float cw = 5.0 + 9.0 * steep;
 		float cmask = smoothstep(0.32, 0.55, steep) * (1.0 - smoothstep(cw - 1.0, cw + 2.5, inl));

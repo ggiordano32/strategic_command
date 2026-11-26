@@ -48,7 +48,9 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 col = sea_water_color(wp).rgb;
+	vec3 wl_n;
+	vec3 col = sea_water_color_n(wp, wl_n).rgb;
+	vec3 vw = (INV_VIEW_MATRIX * vec4(normalize(VIEW), 0.0)).xyz;
 	if (wx_caps > 0.0) {
 		float f = smoothstep(0.64, 0.88, vnoise(wp / 3.1 + vec2(t * 0.5, 0.0)) * 0.6 + vnoise(wp / 1.3 - vec2(t * 0.7, 0.0)) * 0.4);
 		col = mix(col, vec3(0.95, 0.98, 1.0), f * wx_caps * 0.5);
@@ -58,10 +60,17 @@ void fragment() {
 		vec3 L = normalize(vec3(-0.62 * 0.8, 0.9, -0.78 * 0.8));
 		float lit = dot(swn, L) - L.y;
 		col *= 1.0 + sw_shade * lit * 1.6;
-		vec3 vw = (INV_VIEW_MATRIX * vec4(normalize(VIEW), 0.0)).xyz;
 		vec3 hv = normalize(L + vw);
 		float spec = pow(max(dot(swn, hv), 0.0), sw_shine);
-		col += vec3(1.0, 0.97, 0.88) * spec * sw_gloss * 0.55;
+		col += vec3(1.0, 0.97, 0.88) * spec * sw_gloss * 0.55 * (1.0 - 0.8 * wl_ovc);
+		// The sky thrown back at a grazing eye (Fresnel) from the fine ripples as well as the swell, in the weather's own sky colour,
+		// and a restrained sun glitter on the ripples' slopes (none under cloud).
+		vec3 nn = normalize(vec3(swn.x + wl_n.x, swn.y * wl_n.y, swn.z + wl_n.z));
+		float cv = clamp(dot(nn, vw), 0.0, 1.0);
+		float fr = 0.02 + 0.98 * pow(1.0 - cv, 5.0);
+		col = mix(col, wl_sky * (0.78 + 0.22 * nn.y), clamp(fr * 1.1 * wl_par.w, 0.0, 0.6));
+		float gl = pow(max(dot(nn, hv), 0.0), 140.0);
+		col += vec3(1.0, 0.96, 0.84) * gl * 0.35 * (1.0 - wl_ovc);
 	}
 	col += vec3(0.6, 0.7, 1.0) * wx_flash * 0.3;
 	ALBEDO = clamp(col, vec3(0.0), vec3(1.0));

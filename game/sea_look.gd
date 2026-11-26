@@ -22,6 +22,8 @@ const SeaSim := preload("res://sim/sea_sim.gd")
 const Quality := preload("res://game/quality.gd")
 const BattleLook := preload("res://game/battle_look.gd")
 const GroundPalette := preload("res://game/ground_palette.gd")
+const Weather := preload("res://game/weather.gd")
+const WaterLook := preload("res://game/water_look.gd")
 const Atlas := preload("res://game/battlekit_atlas.gd")
 const Atlas2 := preload("res://game/battlekit_atlas2.gd")
 const CData := preload("res://campaign/cdata.gd")
@@ -92,6 +94,8 @@ var _wind_vis := 0.0
 var _seed := 1
 var _clock := 0.0
 var _cell := Vector2i(-1, -1)
+var water_key := ""                    # the water palette chosen (game/water_look.gd)
+var _scn_weather := ""
 var _region := -1
 
 
@@ -108,6 +112,7 @@ func setup(sim, seed_v: int, scn: Dictionary, cell: Vector2i, region: int) -> vo
 	field = Vector2(sim.field_w, sim.field_h)
 	_cell = cell
 	_region = region
+	_scn_weather = str(scn.get("weather", ""))
 	has_cell = cell.x >= 0 and CData.REGIONS.size() > 0
 	var land: Dictionary = scn.get("land", {})
 	kind = int(land.get("kind", 0))
@@ -489,14 +494,16 @@ func _materials() -> void:
 		m.set_shader_parameter("shore_amp", SHORE_AMP)
 		BattleLook.apply(m)
 	water_mat.set_shader_parameter("hi", 0.0 if low else 1.0)
-	if not tropic:
-		# The Mediterranean: a deeper blue, the shallows less turquoise (R2).
-		water_mat.set_shader_parameter("c_sand", Vector3(0.74, 0.80, 0.70))
-		water_mat.set_shader_parameter("c_shal", Vector3(0.30, 0.62, 0.70))
-		water_mat.set_shader_parameter("c_tq", Vector3(0.14, 0.46, 0.64))
-		water_mat.set_shader_parameter("c_mid", Vector3(0.08, 0.32, 0.55))
-		water_mat.set_shader_parameter("c_blue", Vector3(0.06, 0.25, 0.47))
-		water_mat.set_shader_parameter("c_deep", Vector3(0.04, 0.18, 0.37))
+	# The water of its place (game/water_look.gd): the palette from the pack, the region (key and area) and the ground, the sky from the weather.
+	var rk := ""
+	var area := ""
+	if has_cell and _region >= 0 and _region < CData.REGIONS.size():
+		rk = str(CData.REGIONS[_region].get("key", ""))
+		area = str(CData.REGIONS[_region].get("area", ""))
+	var wspec: Dictionary = Weather.spec(str(_scn_weather))
+	water_key = WaterLook.choose("west" if tropic else "rome", palette, WaterLook.SEA, rk, area, float(wspec["cover"]) > 0.0)
+	WaterLook.apply_sea(water_mat, water_key)
+	WaterLook.apply_sky(water_mat, wspec)
 	var pal := GroundPalette.get_palette(palette)
 	land_mat.set_shader_parameter("low", low)
 	land_mat.set_shader_parameter("base_col", _v3(pal["base"]))

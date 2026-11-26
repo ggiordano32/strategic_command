@@ -39,7 +39,19 @@ uniform vec3 field_col = vec3(0.70, 0.64, 0.38);
 // The sea and a ditch (settlement maps): R sea, G ditch, one texel per 4 m.
 uniform sampler2D seamap : filter_linear, repeat_disable;
 uniform bool sea_on = false;
-uniform vec3 sea_col = vec3(0.18, 0.36, 0.5);
+uniform vec3 sea_col = vec3(0.18, 0.36, 0.5);       // (the water's mid tone: game/impacts3d.gd reads it for splashes)
+// The water of its place (game/water_look.gd, apply_land): the bottom's colour, the clear tone a few metres down, mid and deep tones;
+// wl_par = (clarity, foam, wave size, sky reflection); the weather's sky and its overcast share; the breeze the ripples travel with
+// and a river's flow (0 = none known: still).
+uniform vec3 wl_bed = vec3(0.70, 0.72, 0.56);
+uniform vec3 wl_clear = vec3(0.30, 0.62, 0.62);
+uniform vec3 wl_mid = vec3(0.12, 0.40, 0.52);
+uniform vec3 wl_deep = vec3(0.07, 0.24, 0.38);
+uniform vec4 wl_par = vec4(1.0, 1.0, 1.0, 1.0);
+uniform vec3 wl_sky = vec3(0.56, 0.74, 0.96);
+uniform float wl_ovc = 0.0;
+uniform vec2 wl_wind = vec2(0.82, 0.57);
+uniform vec2 wl_flow = vec2(0.0);
 uniform vec3 ditch_col = vec3(0.27, 0.21, 0.15);
 // A river crossing (field maps): R water (under a bridge too), G the ford's
 // shallows, one texel per 2 m.
@@ -350,24 +362,26 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 	float contour_k = 1.0;
 	highp float hm_w = 0.0;
 	float sea = 0.0;
+	float wet = 0.0;
 	float ditch = 0.0;
 	float wr = 0.0;   // the raw water mask (0.5 = the shore line), for the resin edge
+	float dsea = 0.0; // the sea's distance from the shore, metres (the seamap's alpha: terrain_layer bakes it)
+	float rivw = 0.0;
 	if (sea_on) {
-		vec2 sv = texture(seamap, world / veg_size_px).rg;
+		vec4 sv = texture(seamap, world / veg_size_px);
 		wr = sv.r;
 		sea = smoothstep(0.35, 0.65, sv.r);
 		ditch = smoothstep(0.3, 0.7, sv.g);
+		wet = sv.b;
+		dsea = sv.a * 80.0;
 	}
 	float ford = 0.0;
-	float wet = 0.0;
 	float pave_m = 0.0;     // streets, plaza and paved settlement ground (no flock)
 	float felt_m = 0.0;     // under the woods
 	float rock_o = 0.0;
-	if (sea_on) {
-		wet = texture(seamap, world / veg_size_px).b;
-	}
 	if (riv_on) {
 		vec3 rw = texture(rivmap, world / riv_size_px).rgb;
+		rivw = rw.r;
 		wr = max(wr, rw.r);
 		sea = max(sea, smoothstep(0.35, 0.65, rw.r));
 		ford = smoothstep(0.3, 0.7, rw.g);
@@ -704,42 +718,96 @@ vec3 terrain_col(highp vec2 world, float ob_in) {
 		col *= 1.0 - 0.3 * wstrip;
 	}
 	if ((sea_on || riv_on) && sea > 0.0) {
-		// Water: depth tint (the river bed lies below the plain), two
-		// scrolling ripple layers, glints, and a light animated band of
-		// foam along the shore.
+		// Water of its place: the colour is the depth. The bottom's own colour shows through the clear shallows with the red taken out
+		// first, then the clear tone, then the deep one; the surface has two or three scales of small waves that travel with the
+		// breeze, the sky thrown back at a grazing eye, a little sun glitter, and a soft lace where it meets the land.
 		float t = TIME;
-		float depth = terrain_on && riv_on ? clamp((h_base_m - hm_w) / 2.2, 0.0, 1.0) : 0.5;
-		vec3 water = mix(sea_col * 1.1, sea_col * 0.74, depth);
-		float foam = sea * (1.0 - sea) * 4.0;
+		bool is_river = riv_on && rivw > wr - 0.001 && rivw > 0.0;
+		float wdm_w = (wr - 0.5) * mpp / max(wfw, 1e-5);   // metres from the waterline on the water side
+		float dep;
+		if (is_river) {
+			float hd = terrain_on ? clamp((h_base_m - hm_w) / 2.2, 0.0, 1.0) : 0.5;
+			dep = min(0.25 + 2.6 * hd, 0.2 + 2.5 * max(wdm_w, 0.0));
+		} else {
+			dep = min(0.2 + dsea * 0.08 + 0.0008 * dsea * dsea, 70.0);
+			dep = min(dep, 0.15 + 0.5 * max(wdm_w, 0.0));
+		}
+		dep = max(dep, 0.05);
+		float clar = max(wl_par.x, 0.1);
+		float dc = dep / clar;
+		float dmid = dep / pow(clar, 0.35);
+		vec3 bed = wl_bed;
 		if (!low) {
-			float r1 = vnoise(wm / 7.0 + vec2(t * 0.30, t * 0.10));
-			float r2 = vnoise(wm / 2.9 + vec2(-t * 0.21, t * 0.33) + 17.0);
-			float rip = r1 * 0.6 + r2 * 0.4;
-			water *= 0.9 + 0.2 * rip;
-			float glint = smoothstep(0.74, 0.9, rip) * (0.5 + 0.5 * sin(t * 1.7 + wm.x * 0.9 + wm.y * 0.6));
-			water += vec3(0.5, 0.58, 0.6) * glint * 0.2;
-			foam *= 0.75 + 0.25 * sin(t * 1.3 + wm.x * 0.5 + wm.y * 0.35);
+			bed *= 0.88 + 0.24 * vnoise(wm / 5.5 + vec2(4.4, 1.9));
 		}
+		vec3 wcol = mix(wl_clear, wl_mid, smoothstep(1.5, 12.0, dmid));
+		wcol = mix(wcol, wl_deep, smoothstep(8.0, 60.0, dmid));
+		vec3 bt = bed * exp(-vec3(0.55, 0.14, 0.07) * dc * 0.9);
+		float vis = exp(-dc * 0.9);
+		vec3 water = mix(wcol, bt, vis);
+		float foam = 0.0;
+		vec2 wd = normalize(wl_wind + 1e-4);
+		vec2 wnrm = normalize(wgr + 1e-6);   // toward the water's inside
+		if (!low) {
+			// Caustics on the bottom: bright netted lines in clear shallows only (none under cloud, none in murky water).
+			float cau = (1.0 - smoothstep(1.0, 6.0 * clar, dep)) * smoothstep(0.45, 1.0, clar) * (1.0 - wl_ovc);
+			if (cau > 0.01 && mpp < 1.0) {
+				float c1 = 1.0 - abs(2.0 * vnoise(wm / 2.2 + vec2(t * 0.25, -t * 0.17)) - 1.0);
+				float c2 = 1.0 - abs(2.0 * vnoise(wm / 1.3 - vec2(t * 0.18, t * 0.23) + 7.3) - 1.0);
+				water += vec3(0.10, 0.13, 0.10) * smoothstep(0.5, 0.95, c1 * c2) * cau * (1.0 - smoothstep(0.4, 1.0, mpp));
+			}
+			// The surface: three scales of waves before the breeze (a river's flow if the map has one), phases warped so nothing tiles.
+			bool flows = dot(wl_flow, wl_flow) > 0.01;
+			vec2 wv = flows ? normalize(wl_flow) : wd;
+			float spd = flows ? 2.4 : 1.0;
+			float rg = wl_par.z * (flows ? 0.8 : 1.0);
+			vec2 wp1 = vec2(-wv.y, wv.x);
+			float wpw = vnoise(wm / 13.0 + vec2(1.3, 9.1));
+			float ph1 = dot(wm, wv) / 7.5 * 6.283 - t * 1.5 * spd + 2.6 * wpw;
+			float ph2 = dot(wm, wv * 0.94 + wp1 * 0.34) / 3.1 * 6.283 - t * 2.3 * spd + 2.2 * vnoise(wm / 6.1 + vec2(7.7, 2.2));
+			float ph3 = dot(wm, wv * 0.7 - wp1 * 0.71) / 1.25 * 6.283 - t * 3.1 * spd + 3.0 * vnoise(wm / 2.7 + vec2(3.9, 5.5));
+			float l3 = 1.0 - smoothstep(0.35, 0.9, mpp);
+			float l1 = 1.0 - smoothstep(1.6, 3.5, mpp);
+			float l2 = 1.0 - smoothstep(0.6, 1.5, mpp);
+			vec2 gs = wv * (cos(ph1) * 0.060 * 0.84) * l1 + (wv * 0.94 + wp1 * 0.34) * (cos(ph2) * 0.045 * 2.0) * l2
+				+ (wv * 0.7 - wp1 * 0.71) * (cos(ph3) * 0.016 * 5.0) * l3;
+			vec3 wn = normalize(vec3(-gs.x * rg, 1.0, -gs.y * rg));
+			water *= 1.0 + 0.5 * (wn.x * -fake_ld.x + wn.z * -fake_ld.y) * 0.6;   // the lamp lights and darkens the slopes a little
+#ifdef V3D
+			vec3 vw = normalize(wl_vw);
+#else
+			vec3 vw = vec3(0.0, 1.0, 0.0);
+#endif
+			float cv = clamp(dot(wn, vw), 0.0, 1.0);
+			float fr = 0.02 + 0.98 * pow(1.0 - cv, 5.0);
+			float far_k = 1.0 - 0.5 * smoothstep(0.5, 2.0, mpp);
+			water = mix(water, wl_sky * (0.78 + 0.22 * wn.y), clamp(fr * 1.1 * wl_par.w, 0.0, 0.6) * far_k);
+			vec3 Ld = normalize(vec3(-fake_ld.x * 0.8, 0.85, -fake_ld.y * 0.8));
+			float gl = pow(max(dot(wn, normalize(Ld + vw)), 0.0), 130.0);
+			water += vec3(1.0, 0.96, 0.84) * gl * 0.32 * (1.0 - wl_ovc) * (1.0 - smoothstep(0.6, 1.8, mpp));
+		}
+		// The lace at the waterline: a soft line broken by noise, breathing in and out; more on windward shores and in a blow.
+		float sdist = wr < 0.97 ? wdm_w : max(dsea, 2.0);
+		if (is_river) {
+			sdist = wdm_w;
+		}
+		float wx_blow = clamp(wx_surf.x * 0.5 + wl_ovc * 0.5, 0.0, 1.0);
+		float fk = wl_par.y * (0.75 + 0.45 * clamp(dot(wd, -wnrm), -1.0, 1.0)) * (1.0 + 0.6 * wx_blow);
+		float br = 0.5 + 0.5 * sin(t * 0.85 + wm.x * 0.06 + wm.y * 0.043 + (low ? 0.0 : 2.0 * vnoise(wm / 17.0)));
+		float lacen = low ? 0.7 : smoothstep(0.28, 0.72, vnoise(wm / 1.4 + vec2(t * 0.1, -t * 0.07)) * 0.65 + vnoise(wm / 0.6) * 0.35);
+		float reach = (is_river ? 0.14 : 0.35) + (is_river ? 0.3 : 1.3) * br * fk;
+		foam = (1.0 - smoothstep(0.0, reach, sdist - 0.05)) * (0.3 + 0.7 * lacen) * smoothstep(-0.4, 0.1, sdist) * clamp(fk, 0.0, 1.6);
+		foam += (is_river ? 0.0 : 1.0) * smoothstep(0.7, 0.95, vnoise(wm / 5.0 + vec2(t * 0.1, 2.0)) ) * (1.0 - smoothstep(1.5, 4.0, sdist)) * 0.15 * wl_par.y * wx_blow;
 		float wdpx = (wr - 0.5) / max(wfw, 1e-4);   // pixels inside the shore line
-		if (board) {
-			// Poured resin over a painted bed: the bed shows sandy-teal in the shallows at the rim.
-			vec3 bed = mix(sea_col * 1.3 + vec3(0.10, 0.09, 0.02), sand_col * 0.9, 0.3);
-			water = mix(water, bed, (1.0 - smoothstep(0.55, 0.98, wr)) * 0.65);
-			foam *= 0.25;
-		}
 		col = mix(col, water, sea);
-		col = mix(col, vec3(0.88, 0.92, 0.9), foam * 0.45);
+		col = mix(col, vec3(0.90, 0.94, 0.93), clamp(foam, 0.0, 1.0) * (board ? 0.62 : 0.45));
 		if (board) {
-			// The cut edge where the resin meets the board: a crisp dark meniscus line.
-			col *= 1.0 - 0.42 * (1.0 - smoothstep(0.5, 1.5, abs(wdpx)));
+			// The cut edge where the resin meets the board: a soft dark meniscus line.
+			col *= 1.0 - 0.3 * (1.0 - smoothstep(0.5, 1.5, abs(wdpx)));
 			if (resin_on) {
-				// Glossy specular band just inside the edge (brighter on the banks facing the lamp, upper left) and
-				// a broad stretched sheen over the surface.
-				vec2 wn = normalize(wgr + 1e-6);
+				// Glossy specular band just inside the edge (brighter on the banks facing the lamp, upper left).
 				float band = smoothstep(1.4, 2.8, wdpx) * (1.0 - smoothstep(5.0, 12.0, wdpx));
-				col += vec3(0.8, 0.9, 0.95) * band * (0.22 + 0.4 * clamp(dot(wn, vec2(0.7071, 0.7071)), 0.0, 1.0)) * sea;
-				float sh = vnoise(vec2(dot(wm, vec2(0.8, 0.6)) / 46.0, dot(wm, vec2(-0.6, 0.8)) / 6.5) + vec2(3.3, 8.8));
-				col += vec3(0.9, 0.95, 1.0) * smoothstep(0.58, 0.78, sh) * 0.16 * sea;
+				col += vec3(0.8, 0.9, 0.95) * band * (0.14 + 0.28 * clamp(dot(wnrm, vec2(0.7071, 0.7071)), 0.0, 1.0)) * sea;
 			}
 		}
 	}

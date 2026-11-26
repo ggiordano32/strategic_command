@@ -30,6 +30,9 @@ var hide_hud := false
 var quality := ""
 var run_frames := 0
 var at_ship := -1
+var pack := ""      # --pack=west|rome (the content pack; havana sets west)
+var region_key := ""  # --region=KEY: the battle's campaign cell is that region's dock (palette and place)
+var weather := ""     # --weather=TOKENS
 
 
 func _initialize() -> void:
@@ -52,6 +55,9 @@ func _initialize() -> void:
 		elif a.begins_with("--run="): run_frames = int(v)
 		elif a.begins_with("--atship="): at_ship = int(v)
 		elif a.begins_with("--quality="): quality = v
+		elif a.begins_with("--pack="): pack = v
+		elif a.begins_with("--region="): region_key = v
+		elif a.begins_with("--weather="): weather = v
 	_run.call_deferred()
 
 
@@ -101,6 +107,12 @@ func _run() -> void:
 	var b = SeaBattle.new()
 	var cell := Vector2i(-1, -1)
 	var region := -1
+	if pack != "":
+		PackView.use_pack(pack)
+	if region_key != "":
+		region = CData.region_index(region_key)
+		var rc := CFleet.dock(region)
+		cell = Vector2i(CGrid.cx(rc), CGrid.cy(rc))
 	match sc:
 		"line":
 			b.scenario = line_scenario()
@@ -119,6 +131,8 @@ func _run() -> void:
 		_:
 			b.scenario = Checks.scenario(sc)
 	b.scenario["ai_sides"] = [0, 1]
+	if weather != "":
+		b.scenario["weather"] = weather
 	b.seed_value = 7
 	b.look_cell = cell
 	b.look_region = region
@@ -127,6 +141,7 @@ func _run() -> void:
 	b.speed_q = 0
 	root.add_child(b)
 	await _f(6)
+	print("WATER ", b._look.water_key, " region ", region, " cell ", cell, " has_cell ", b._look.has_cell, " pack ", CData.pack)
 	if b.v3 != null and b.v3.coast != null:
 		var cs = b.v3.coast
 		print("COAST verts %d tris %d trees %d kit_instances %d kit_tris %d forts %d" % [cs.verts, cs.tris, cs.trees, cs.kit_instances, cs.kit_tris, b._look.forts.size()])

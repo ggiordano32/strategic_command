@@ -31,6 +31,9 @@ const BoardView := preload("res://game/board_view.gd")
 const TuftLayer := preload("res://game/tuft_layer.gd")
 const TerrainNodes := preload("res://game/terrain_nodes.gd")
 const Ground2 := preload("res://game/ground2.gd")
+const Weather := preload("res://game/weather.gd")
+const WaterLook := preload("res://game/water_look.gd")
+const CData := preload("res://campaign/cdata.gd")
 const FieldSdf := preload("res://game/field_sdf.gd")
 const NODE_M := 2.0                       # texture node spacing (metres)
 const LIGHT := Vector3(-0.55, -0.7, 0.85) # from the upper left, fairly high
@@ -447,6 +450,52 @@ func _soften_trodden(bytes: PackedByteArray, vw: int, vh: int) -> void:
 		bytes[k * 4 + 1] = clampi(int(src[k] + 0.5), 0, 255)
 
 
+var water_key := ""   # the water palette chosen for this map (game/water_look.gd)
+
+
+## The sea's distance from the shore into the seamap's alpha (metres / 80 as a byte, 0 on land): a chamfer distance over the 4 m cells,
+## taken from the cell's centre (the first water cell reads 2 m: half a cell from the cell edge the sim's shore lies on).
+func _sea_distance(sb: PackedByteArray, vw: int, vh: int) -> void:
+	var d := PackedFloat32Array()
+	d.resize(vw * vh)
+	for k in vw * vh:
+		d[k] = 1.0e6 if sb[k * 4] != 0 else 0.0
+	for j in vh:
+		for i in vw:
+			var k := j * vw + i
+			if d[k] == 0.0:
+				continue
+			var v := d[k]
+			if i > 0:
+				v = minf(v, d[k - 1] + 4.0)
+			if j > 0:
+				v = minf(v, d[k - vw] + 4.0)
+				if i > 0:
+					v = minf(v, d[k - vw - 1] + 5.66)
+				if i < vw - 1:
+					v = minf(v, d[k - vw + 1] + 5.66)
+			d[k] = v
+	for j in range(vh - 1, -1, -1):
+		for i in range(vw - 1, -1, -1):
+			var k := j * vw + i
+			if d[k] == 0.0:
+				continue
+			var v := d[k]
+			if i < vw - 1:
+				v = minf(v, d[k + 1] + 4.0)
+			if j < vh - 1:
+				v = minf(v, d[k + vw] + 4.0)
+				if i < vw - 1:
+					v = minf(v, d[k + vw + 1] + 5.66)
+				if i > 0:
+					v = minf(v, d[k + vw - 1] + 5.66)
+			d[k] = v
+	for k in vw * vh:
+		var m_dist := d[k] - 2.0 if d[k] > 0.0 else 0.0
+		# (the board's edge counts as open water: the sea goes on past the map)
+		sb[k * 4 + 3] = clampi(int(m_dist / 80.0 * 255.0 + 0.5), 0, 255)
+
+
 ## Ground features texture from the sim's 4 m vegetation grid.
 func _build_veg() -> void:
 	var m := material_ref
@@ -487,21 +536,21 @@ func _build_veg() -> void:
 	# R sea, G ditch; nothing is bound on other maps.
 	var any := false
 	var sb := PackedByteArray()
-	sb.resize(vw * vh * 3)
+	sb.resize(vw * vh * 4)
 	for k in vw * vh:
 		var b2 := veg[k]
 		if (b2 & MapGen.V_WATER) != 0 and sim.riv_on == 0:
-			sb[k * 3] = 255
+			sb[k * 4] = 255
 			any = true
 		if (b2 & MapGen.V_DITCH) != 0:
-			sb[k * 3 + 1] = 255
+			sb[k * 4 + 1] = 255
 			any = true
 	if any:
 		# Wet sand: land cells beside the sea, two cells deep (B).
 		for j in vh:
 			for i in vw:
 				var q := j * vw + i
-				if sb[q * 3] != 0:
+				if sb[q * 4] != 0:
 					continue
 				var near := 0
 				for dj in range(-2, 3):
@@ -510,18 +559,29 @@ func _build_veg() -> void:
 						continue
 					for di in range(-2, 3):
 						var ii := i + di
-						if ii < 0 or ii >= vw or sb[(jj * vw + ii) * 3] == 0:
+						if ii < 0 or ii >= vw or sb[(jj * vw + ii) * 4] == 0:
 							continue
 						near = maxi(near, 255 - (maxi(absi(di), absi(dj)) - 1) * 110)
-				sb[q * 3 + 2] = near
+				sb[q * 4 + 2] = near
 	var base: Color = GroundPalette.get_palette(int(sim.ter_info.get("palette", 0)))["base"]
 	if any or sim.riv_on != 0:
-		m.set_shader_parameter("sea_col", Vector3(0.16 + base.r * 0.1, 0.33 + base.g * 0.1, 0.46 + base.b * 0.05))
+		# The water of its place (game/water_look.gd): the palette from the pack, the ground, the kind of water and the weather.
+		var wspec: Dictionary = Weather.spec(Weather.current)
+		var pal_id := int(sim.ter_info.get("palette", 0))
+		var wkind := WaterLook.RIVER if sim.riv_on != 0 else WaterLook.SEA
+		var city: Dictionary = (sim.map_info.get("city", {}) as Dictionary) if any else {}
+		if any and int(city.get("west", 0)) != 0 and int(city.get("plan", -1)) == MapGen.PLAN_OPPIDUM:
+			wkind = WaterLook.LAKE   # (the natives' oppidum on its shore: the lake of Tayasal)
+		water_key = WaterLook.choose(CData.pack, pal_id, wkind, "", "", float(wspec["cover"]) > 0.0)
+		WaterLook.apply_land(m, water_key)
+		WaterLook.apply_sky(m, wspec)
+		m.set_shader_parameter("wl_wind", Vector2(0.82, 0.57).normalized())   # (a fixed breeze: the land battle has no wind of its own)
 	# (Lost in the 2026-10-10 visual upgrade, so the sea and the ditch were
 	# drawn as plain ground: restored with the landforms.)
 	m.set_shader_parameter("sea_on", any)
 	if any:
-		var simg := Image.create_from_data(vw, vh, false, Image.FORMAT_RGB8, sb)
+		_sea_distance(sb, vw, vh)
+		var simg := Image.create_from_data(vw, vh, false, Image.FORMAT_RGBA8, sb)
 		m.set_shader_parameter("seamap", ImageTexture.create_from_image(simg))
 	# A river crossing: the water and the ford's shallows, 1 m texels, each
 	# a soft coverage of the river's own line (MapGen.river_cy; the sim's

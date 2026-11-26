@@ -6,6 +6,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_schlick_ggx;
 #define V3D
 #include "res://game/board_view.gdshaderinc"
+varying vec3 wl_vw;   // from the fragment to the eye, world space (the water body reads it for its sky reflection)
 #include "res://game/terrain_body.gdshaderinc"
 
 // Ground decals the 2D views draw as their own layers: the settlement's streets (game/city_streets.gd's texture over its rect, world
@@ -33,7 +34,9 @@ const vec3 G2_FLAG_MEAN = vec3(0.674, 0.635, 0.557);
 varying highp vec2 vworld;   // world px
 
 void vertex() {
-	vworld = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz * ppm;
+	vec3 wl_wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vworld = wl_wpos.xz * ppm;
+	wl_vw = INV_VIEW_MATRIX[3].xyz - wl_wpos;
 }
 
 float g2_cut(float f, float th) {
