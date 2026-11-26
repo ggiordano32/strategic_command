@@ -379,6 +379,8 @@ var lt_t0 := -1                            # ... the battle's first broadside (t
 var lt_t1 := -1                            # ... the tick a line ship of each side had fired
 var gal_on := 0                            # (R1) 1: a galley in the battle (the galley arrays are hashed)
 var stat_fl := PackedInt32Array([0, 0, 0, 0])  # view / probe: fleet flights, rallies, withdrawals, wins on the clock refused
+var s_rank := PackedInt32Array()           # (2026-11-26, the index-order edge) per ship: her place among her side's ships
+var ordr := PackedInt32Array()             # ... the tick's ship order: rank by rank, the side going first by _first_side()
 var pending_orders: Array = []
 var _order_seq := 0
 
@@ -677,6 +679,12 @@ func setup(scn: Dictionary, p_seed: int) -> void:
 		var hd := bearing_to_angle(int(d.get("head", 0)))
 		s_h16[s] = hd * 16
 		s_spd[s] = _vmax(s) * 55 / 100  # under way when it begins
+	s_rank.resize(n_units)
+	var nk := [0, 0]
+	for s in n_units:
+		s_rank[s] = int(nk[u_side[s]])
+		nk[u_side[s]] = s_rank[s] + 1
+	_order_ships()
 	_layout(str(scn.get("layout", "ns")), units)
 	for s in n_units:
 		s_want[s] = s_h16[s] >> 4
@@ -1304,17 +1312,18 @@ func step() -> void:
 	if phase == PH_DEPLOY:
 		_deploy_step()
 		return
+	_order_ships()
 	_apply_orders()
 	_wind()
 	if tick % FL_EVERY == 0 and decided_tick < 0:
 		_fleet_judge()
-	for s in n_units:
-		if (tick + s) % 10 == 0 and ai_sides[u_side[s]] != 0 and u_state[s] == S_SAIL and decided_tick < 0:
+	for s in ordr:
+		if (tick + _phase(s)) % 10 == 0 and ai_sides[u_side[s]] != 0 and u_state[s] == S_SAIL and decided_tick < 0:
 			_think(s)
-	for s in n_units:
-		if (tick + s) % 5 == 0 or s_want[s] < 0:
+	for s in ordr:
+		if (tick + _phase(s)) % 5 == 0 or s_want[s] < 0:
 			_steer(s)
-	for s in n_units:
+	for s in ordr:
 		_move(s)
 	if gal_on != 0:
 		_stroke()
@@ -1331,6 +1340,48 @@ func step() -> void:
 		_morale()
 	_decide()
 	tick += 1
+
+
+## (2026-11-26, the index-order edge; docs/design/sea.md "The index-order edge (as built, 2026-11-26)") The order
+## the ships act in this tick: by their place in their own side's list (s_rank), the two sides' ships of a place
+## together, the side going first by _first_side() (a hash of the tick and the seed: neither side holds it). Every
+## rule that runs over the ships (thinking, steering, moving, contacts, boarding claims, broadsides landing, fires,
+## morale) runs in this order, so a battle plays the same whichever side's ships the scenario lists first, and the
+## RNG is drawn in the same order too.
+static var dbg_off := 0   # (measuring only, never set in play: bit 1 index order, 2 index-staggered thinking and
+                          # steering, 4 strikes one by one, 8 contact pushes one by one, 16 fleets judged side 0 first)
+
+
+func _order_ships() -> void:
+	ordr.resize(n_units)
+	if dbg_off & 1 != 0:
+		for s in n_units:
+			ordr[s] = s
+		return
+	var lists: Array = [[], []]
+	for s in n_units:
+		(lists[u_side[s]] as Array).append(s)
+	var f := _first_side()
+	var k := 0
+	for r in maxi((lists[0] as Array).size(), (lists[1] as Array).size()):
+		for j in 2:
+			var l: Array = lists[f ^ j]
+			if r < l.size():
+				ordr[k] = int(l[r])
+				k += 1
+
+
+## The side that goes first this tick: a hash bit of the tick and the seed.
+func _first_side() -> int:
+	var x := (tick + 1) * 0x9E3779B1 + seed_value * 0x85EBCA6B
+	x ^= x >> 15
+	return (x >> 7) & 1
+
+
+## Ship s's place in the thinking and steering cycles: her place in her side's list (both sides' first ships think
+## on the same tick).
+func _phase(s: int) -> int:
+	return s if dbg_off & 2 != 0 else s_rank[s]
 
 
 func _wind() -> void:
@@ -1637,7 +1688,7 @@ func _give_way(s: int, want: int, edge_ok: bool) -> int:
 	var pref := 0
 	var first_t := AV_T + 1
 	var vmx := (v + 1200) * AV_T / U + 80
-	for o in n_units:
+	for o in ordr:
 		if o == s or u_state[o] == S_SUNK or u_state[o] == S_FLED:
 			continue
 		var dx := absi(s_x[o] - s_x[s]) / U
@@ -1894,7 +1945,7 @@ func _flee_goal(s: int) -> void:
 	for i in 4:
 		var c: Array = cands[i]
 		var dmin := 1 << 40
-		for e in n_units:
+		for e in ordr:
 			if u_side[e] != u_side[s] and u_state[e] == S_SAIL:
 				dmin = mini(dmin, FM.approx_len(int(c[0]) - s_x[e], int(c[1]) - s_y[e]))
 		var own := FM.approx_len(int(c[0]) - s_x[s], int(c[1]) - s_y[s])
@@ -2080,10 +2131,25 @@ func _contacts() -> void:
 	var tw := PackedInt32Array()
 	tw.resize(n_units)
 	tw.fill(-1)
-	for a in n_units:
+	# (2026-11-26) Every pair's push is worked out from the places at the start of the contacts and applied
+	# together after (a ship pushed by two hulls takes both); one by one, the ship listed first moved before the
+	# next pair was measured. Each ship's touching partner is the nearest one.
+	var one := dbg_off & 8 != 0
+	var mx := PackedInt32Array()
+	var my := PackedInt32Array()
+	var twd := PackedInt32Array()
+	mx.resize(n_units)
+	my.resize(n_units)
+	twd.resize(n_units)
+	mx.fill(0)
+	my.fill(0)
+	twd.fill(1 << 40)
+	for ia in n_units:
+		var a := ordr[ia]
 		if u_state[a] == S_SUNK or u_state[a] == S_FLED:
 			continue
-		for b in range(a + 1, n_units):
+		for ib in range(ia + 1, n_units):
+			var b := ordr[ib]
 			if u_state[b] == S_SUNK or u_state[b] == S_FLED:
 				continue
 			if s_grap[a] == b or s_grap[b] == a or s_fsg[a] == b or s_fsg[b] == a:
@@ -2096,15 +2162,21 @@ func _contacts() -> void:
 			var d := FM.approx_len(dx, dy)
 			if d < lim:
 				var push := (lim - d) / 2 + 1
-				var ang := FM.atan2_a(dy, dx) if d > 0 else (a * 97) & FM.ANGLE_MASK
+				var ang := FM.atan2_a(dy, dx) if d > 0 else ((s_rank[a] * 2 + u_side[a]) * 97) & FM.ANGLE_MASK
 				var px := (FM.cos_a(ang) * (push >> 4)) >> 8
 				var py := (FM.sin_a(ang) * (push >> 4)) >> 8
-				if not _blocked(a, s_x[a] - px, s_y[a] - py) and s_grap[a] < 0:
-					s_x[a] -= px
-					s_y[a] -= py
-				if not _blocked(b, s_x[b] + px, s_y[b] + py) and s_grap[b] < 0:
-					s_x[b] += px
-					s_y[b] += py
+				if one:
+					if not _blocked(a, s_x[a] - px, s_y[a] - py) and s_grap[a] < 0:
+						s_x[a] -= px
+						s_y[a] -= py
+					if not _blocked(b, s_x[b] + px, s_y[b] + py) and s_grap[b] < 0:
+						s_x[b] += px
+						s_y[b] += py
+				else:
+					mx[a] -= px
+					my[a] -= py
+					mx[b] += px
+					my[b] += py
 				# (2026-11-12) Friends slide past with a little way lost; enemies foul each other more. A ship
 				# bearing away after touching (UNSTICK_TICKS) loses none.
 				var keep := 49 if u_side[a] == u_side[b] else 47
@@ -2112,18 +2184,31 @@ func _contacts() -> void:
 					s_spd[a] = s_spd[a] * keep / 50
 				if s_touch[b] < UNSTICK_TICKS:
 					s_spd[b] = s_spd[b] * keep / 50
-				if tw[a] < 0:
-					tw[a] = b
-				if tw[b] < 0:
-					tw[b] = a
-	for s in n_units:
+				if one:
+					if tw[a] < 0:
+						tw[a] = b
+					if tw[b] < 0:
+						tw[b] = a
+				else:
+					if d < twd[a]:
+						twd[a] = d
+						tw[a] = b
+					if d < twd[b]:
+						twd[b] = d
+						tw[b] = a
+	if not one:
+		for s in ordr:
+			if (mx[s] != 0 or my[s] != 0) and s_grap[s] < 0 and not _blocked(s, s_x[s] + mx[s], s_y[s] + my[s]):
+				s_x[s] += mx[s]
+				s_y[s] += my[s]
+	for s in ordr:
 		if tw[s] >= 0:
 			s_touch[s] += 1
 			s_tw[s] = tw[s]
 		else:
 			s_touch[s] = 0
 			s_tw[s] = -1
-	for s in n_units:
+	for s in ordr:
 		if u_state[s] != S_SAIL or s_mode[s] != M_BOARD or s_grap[s] >= 0:
 			continue
 		var t := s_tgt[s]
@@ -2148,10 +2233,10 @@ func _contacts() -> void:
 			_grapple(s, t, 1 if ST.stat(s_type[s], "corvus") != 0 else 0)
 	if gal_on != 0:
 		_corvus()
-	for s in n_units:
+	for s in ordr:
 		if s_lit[s] < 0 or s_fsg[s] >= 0 or u_state[s] != S_SAIL:
 			continue
-		for o in n_units:
+		for o in ordr:
 			if o == s or u_state[o] == S_SUNK or u_state[o] == S_FLED or s_lit[o] >= 0:
 				continue
 			var lim2 := ((ST.stat(s_type[s], "len") + ST.stat(s_type[o], "len")) * 45 / 100 + 4) * U
@@ -2303,12 +2388,12 @@ func _join_settle(m: int) -> void:
 	if s_jw[m] == 0:
 		return
 	var tot := s_jw[m] + k_dw[m]
-	for j in n_units:
+	for j in ordr:
 		if s_join[j] == m:
 			tot += s_jw[j]
 	var l := k_jl[m]
 	var given := l * k_dw[m] / maxi(tot, 1)
-	for j in n_units:
+	for j in ordr:
 		if s_join[j] != m:
 			continue
 		var sh := l * s_jw[j] / maxi(tot, 1)
@@ -2339,7 +2424,7 @@ func _charge_men(s: int, n: int) -> void:
 
 ## Every DECK_EVERY ticks: each boarding under way fights a deck step.
 func _decks() -> void:
-	for s in n_units:
+	for s in ordr:
 		if k_on[s] != 0:
 			if s_grap[s] < 0 or s_boarder[s] == 0:
 				_deck_close(s)
@@ -2673,7 +2758,7 @@ func _deck_step(s: int) -> void:
 func _pool_coming(s: int, t: int) -> bool:
 	var sd := u_side[s]
 	var lim := POOL_M * U
-	for f in n_units:
+	for f in ordr:
 		if f == s or u_side[f] != sd or u_state[f] != S_SAIL or s_grap[f] >= 0 or s_mode[f] != M_BOARD or s_tgt[f] != t:
 			continue
 		var dx := s_x[f] - s_x[t]
@@ -2819,7 +2904,7 @@ func guns_working(s: int) -> int:
 func _gunnery() -> void:
 	var fire := PackedInt32Array()   # ship, side, target, guns working
 	var gm := _grap_sides()
-	for s in n_units:
+	for s in ordr:
 		if u_state[s] != S_SAIL or ST.stat(s_type[s], "guns") == 0 or s_douse[s] != 0:
 			continue  # (dousing: the gun crews are at the buckets; loaded guns keep their load)
 		var rate := _crew_rate(s)
@@ -2846,7 +2931,7 @@ func _gunnery() -> void:
 func _grap_sides() -> PackedInt32Array:
 	var gm := PackedInt32Array()
 	gm.resize(n_units)
-	for a in n_units:
+	for a in ordr:
 		var b := s_grap[a]
 		if b < 0 or b >= n_units or s_boarder[a] == 0:
 			continue
@@ -2880,11 +2965,11 @@ func under_guns(s: int, t: int) -> bool:
 ## index order, the remainder a roll. It costs the craft men (troops and
 ## crew in proportion) and a little morale, never hull.
 func _small_arms() -> void:
-	for s in n_units:
+	for s in ordr:
 		if u_state[s] != S_SAIL or ST.deck(s_type[s]) == ST.DECK_LOW or s_crew[s] <= 0:
 			continue
 		var tg: Array[int] = []
-		for t in n_units:
+		for t in ordr:
 			if u_side[t] != u_side[s] and u_state[t] == S_SAIL and s_grap[t] < 0 and under_guns(s, t):
 				tg.append(t)
 		if tg.is_empty():
@@ -2919,7 +3004,7 @@ func _pick_target(s: int, k: int) -> int:
 	var rng := shot_range(s, s_ld[s * 2 + k]) * U
 	var best := -1
 	var bd := 1 << 40
-	for t in n_units:
+	for t in ordr:
 		if u_side[t] == u_side[s] or u_state[t] != S_SAIL:
 			continue
 		var dx := s_x[t] - s_x[s]
@@ -2949,7 +3034,7 @@ func _pick_target(s: int, k: int) -> int:
 ## A friendly ship lies in the line of fire from s to t (d: distance).
 func _masked(s: int, t: int, d: int) -> bool:
 	var bt := FM.atan2_a(s_y[t] - s_y[s], s_x[t] - s_x[s])
-	for f in n_units:
+	for f in ordr:
 		if f == s or u_side[f] != u_side[s] or u_state[f] == S_SUNK or u_state[f] == S_FLED:
 			continue
 		var dx := s_x[f] - s_x[s]
@@ -3053,7 +3138,7 @@ func _sink(s: int) -> void:
 
 ## Friends of ship s within 500 m lose heart.
 func _shock(s: int, n: int) -> void:
-	for f in n_units:
+	for f in ordr:
 		if f != s and u_side[f] == u_side[s] and u_state[f] == S_SAIL:
 			if FM.approx_len(s_x[f] - s_x[s], s_y[f] - s_y[s]) < 500 * U:
 				s_mor[f] -= n
@@ -3062,7 +3147,7 @@ func _shock(s: int, n: int) -> void:
 # ------------------------------------------------------------ fire, morale ---
 
 func _fires() -> void:
-	for s in n_units:
+	for s in ordr:
 		if s_burn[s] == 0:
 			s_douse[s] = 0
 			continue
@@ -3125,7 +3210,7 @@ func _fireship_burn(s: int) -> void:
 			s_fsg[s] = -1
 		else:
 			_ignite(o, mini(maxi(s_burn[o], 1) + FS_FEED, FIRE_MAX))
-	for o2 in n_units:
+	for o2 in ordr:
 		if o2 == s or o2 == o or u_state[o2] == S_SUNK or u_state[o2] == S_FLED or s_lit[o2] >= 0:
 			continue
 		var r := (FS_SPREAD_M + (ST.stat(s_type[s], "len") + ST.stat(s_type[o2], "len")) / 2) * U
@@ -3149,7 +3234,7 @@ func _blast(s: int) -> void:
 	s_crew[s] = s_crew[s] / 10
 	s_troops[s] = s_troops[s] / 10
 	_sink(s)
-	for f in n_units:
+	for f in ordr:
 		if f == s or u_state[f] == S_SUNK or u_state[f] == S_FLED:
 			continue
 		var d := FM.approx_len(s_x[f] - s_x[s], s_y[f] - s_y[s]) / U
@@ -3167,7 +3252,12 @@ func _blast(s: int) -> void:
 func _morale() -> void:
 	if decided_tick >= 0:
 		return
-	for s in n_units:
+	# (2026-11-26) Every ship's choice is made on the same second's state, then the colours come down together:
+	# one by one, a ship that struck first was no longer an enemy near the next (who then fought on), and her
+	# friends' shock counted before theirs were judged.
+	var one := dbg_off & 4 != 0
+	var down: Array[int] = []
+	for s in ordr:
 		if u_state[s] != S_SAIL:
 			continue
 		if tick - s_hit_t[s] > 80 and s_mor[s] < 100:
@@ -3178,14 +3268,23 @@ func _morale() -> void:
 		var hull_pct := s_hull[s] * 100 / s_hull0[s]
 		var near := _enemy_within(s, 400)
 		if s_mor[s] <= 0 or (near and (crew_pct < 18 or (hull_pct < 12 and s_rig[s] * 100 / s_rig0[s] < 25))):
-			if ST.is_fire(s_type[s]):
-				_light(s)  # (a fire ship's volunteers never strike: they fire her)
+			if one:
+				_strike_or_light(s)
 			else:
-				_strike(s)
+				down.append(s)
+	for s in down:
+		_strike_or_light(s)
+
+
+func _strike_or_light(s: int) -> void:
+	if ST.is_fire(s_type[s]):
+		_light(s)  # (a fire ship's volunteers never strike: they fire her)
+	else:
+		_strike(s)
 
 
 func _enemy_within(s: int, m: int) -> bool:
-	for e in n_units:
+	for e in ordr:
 		if u_side[e] != u_side[s] and u_state[e] == S_SAIL and s_lit[e] < 0:
 			if FM.approx_len(s_x[e] - s_x[s], s_y[e] - s_y[s]) < m * U:
 				return true
@@ -3208,7 +3307,7 @@ func _strike(s: int) -> void:
 
 func fighting(side: int) -> int:
 	var n := 0
-	for s in n_units:
+	for s in ordr:
 		if u_side[s] == side and u_state[s] == S_SAIL and s_lit[s] < 0:
 			n += 1
 	return n
@@ -3218,7 +3317,7 @@ func fighting(side: int) -> int:
 ## their crews).
 func power(side: int) -> int:
 	var p := 0
-	for s in n_units:
+	for s in ordr:
 		if u_side[s] == side and u_state[s] == S_SAIL and s_lit[s] < 0:
 			p += (_guns_eq(s) * 10 + s_hull[s] / 10) * (s_hull[s] * 100 / s_hull0[s] + s_crew[s] * 100 /
 				maxi(s_crew0[s], 1)) / 200
@@ -3244,7 +3343,7 @@ func _decide() -> void:
 		return
 	winner = w
 	decided_tick = tick
-	for s in n_units:
+	for s in ordr:
 		if u_state[s] == S_STRUCK and u_side[s] != w:
 			u_state[s] = S_TAKEN
 			s_by[s] = w
@@ -3263,7 +3362,7 @@ func _decide() -> void:
 ## and crew lost by share, and a ship struck or taken counts 1000 more.
 func _fl_damage(side: int) -> int:
 	var d := 0
-	for s in n_units:
+	for s in ordr:
 		if u_side[s] != side or ST.is_fire(s_type[s]):
 			continue
 		d += (s_hull0[s] - s_hull[s]) * 1000 / maxi(s_hull0[s], 1) + (s_crew0[s] - s_crew[s]) * 1000 / maxi(s_crew0[s], 1)
@@ -3276,7 +3375,7 @@ func _fl_damage(side: int) -> int:
 ## share of the guns her crew can serve, over its ships still fighting.
 func _fl_strength(side: int) -> int:
 	var p := 0
-	for s in n_units:
+	for s in ordr:
 		if u_side[s] == side and u_state[s] == S_SAIL and s_lit[s] < 0 and not ST.is_fire(s_type[s]):
 			var cr := _crew_rate(s)
 			if ST.is_galley(s_type[s]):
@@ -3294,7 +3393,7 @@ func _fl_can_run(s: int) -> bool:
 
 ## An enemy of side `side` within m metres of one of its fighting ships.
 func _fl_near(side: int, m: int) -> bool:
-	for s in n_units:
+	for s in ordr:
 		if u_side[s] == side and u_state[s] == S_SAIL and _enemy_within(s, m):
 			return true
 	return false
@@ -3321,7 +3420,9 @@ func _fleet_judge() -> void:
 	var taken := [int(now[0]) - fl_hist[slot], int(now[1]) - fl_hist[FL_HIST + slot]]
 	fl_hist[slot] = int(now[0])
 	fl_hist[FL_HIST + slot] = int(now[1])
-	for side in 2:
+	var f0 := 0 if dbg_off & 16 != 0 else _first_side()
+	for j in 2:
+		var side := f0 ^ j
 		if ai_sides[side] == 0:
 			continue
 		if fl_on[side] == 2:
@@ -3340,7 +3441,7 @@ func _fleet_judge() -> void:
 		var ratio := mine * 100 / theirs
 		var tot := 0
 		var crip := 0
-		for s in n_units:
+		for s in ordr:
 			if u_side[s] != side or ST.is_fire(s_type[s]) or u_state[s] == S_FLED:
 				continue
 			tot += 1
@@ -3359,7 +3460,7 @@ func _fleet_judge() -> void:
 
 ## The fleeing fleet of side `side`: every ship that can sail away runs.
 func _fl_send(side: int) -> void:
-	for s in n_units:
+	for s in ordr:
 		if u_side[s] == side and _fl_can_run(s) and s_mode[s] != M_FLEE:
 			s_mode[s] = M_FLEE
 			s_ffl[s] = 1
@@ -3382,7 +3483,7 @@ func _fl_fleeing(side: int, now: Array) -> void:
 		for k in FL_HIST:
 			fl_hist[k] = int(now[0])
 			fl_hist[FL_HIST + k] = int(now[1])
-		for s in n_units:
+		for s in ordr:
 			if u_side[s] == side and s_ffl[s] != 0:
 				s_ffl[s] = 0
 				if u_state[s] == S_SAIL and s_mode[s] == M_FLEE:
@@ -3392,7 +3493,7 @@ func _fl_fleeing(side: int, now: Array) -> void:
 	if tick - fl_t[side] >= FL_CAP_TICKS and not _fl_near(side, FL_CLEAR_M):
 		# Out of reach long enough: the fleet has withdrawn.
 		stat_fl[2] += 1
-		for s in n_units:
+		for s in ordr:
 			if u_side[s] == side and u_state[s] == S_SAIL and s_grap[s] < 0 and s_mode[s] == M_FLEE:
 				u_state[s] = S_FLED
 				s_end_t[s] = tick
@@ -3430,7 +3531,7 @@ func _escape_goal(s: int) -> void:
 		var ex := xm + ((c * l) >> 12)
 		var ey := ym + ((sn * l) >> 12)
 		var dmin := 1 << 30
-		for e in n_units:
+		for e in ordr:
 			if u_side[e] != u_side[s] and u_state[e] == S_SAIL and s_lit[e] < 0:
 				dmin = mini(dmin, FM.approx_len(ex * U - s_x[e], ey * U - s_y[e]) / U)
 		var v := dmin - l * 100 / dr
@@ -3506,14 +3607,14 @@ func _think(s: int) -> void:
 	# (Joint boarding) The side's free dugout pack: its boarding strength (fire rows and lit hulls aside).
 	var pack := 0
 	if canoe_s:
-		for f in n_units:
+		for f in ordr:
 			if u_side[f] == u_side[s] and u_state[f] == S_SAIL and s_grap[f] < 0 and s_lit[f] < 0 \
 					and ST.stat(s_type[f], "canoe") != 0 and not ST.is_fire(s_type[f]):
 				pack += s_crew[f] * s_bq[f] / 100 + s_troops[f] * 12 / 10
 	var best := -1
 	var bs := 1 << 40
 	var cur_score := 1 << 40
-	for t in n_units:
+	for t in ordr:
 		if u_side[t] == u_side[s] or u_state[t] != S_SAIL or s_lit[t] >= 0:
 			continue
 		var d := FM.approx_len(s_x[t] - s_x[s], s_y[t] - s_y[s]) / U
@@ -3525,7 +3626,7 @@ func _think(s: int) -> void:
 			# (Joint boarding, 2026-11-01) The pack goes for the most guns it can carry together (its dugouts already
 			# grappled to her count in), ties by distance; none it can carry: the fewest defenders, as above.
 			var pk := pack
-			for f in n_units:
+			for f in ordr:
 				if s_grap[f] == t and u_side[f] == u_side[s] and ST.stat(s_type[f], "canoe") != 0:
 					pk += s_crew[f] * s_bq[f] / 100 + s_troops[f] * 12 / 10
 			if pk * 100 >= dfn * DECK_BONUS_PCT / 100 * CANOE_PACK_PCT:
@@ -3560,7 +3661,7 @@ func _think(s: int) -> void:
 		# Released with no prey: a struck enemy close by is a prize for the taking.
 		var pz := -1
 		var pd := LT_PRIZE_M * U
-		for t in n_units:
+		for t in ordr:
 			if u_side[t] != u_side[s] and u_state[t] == S_STRUCK and s_grap[t] < 0:
 				var dp := FM.approx_len(s_x[t] - s_x[s], s_y[t] - s_y[s])
 				if dp < pd:
@@ -3592,7 +3693,7 @@ func _think(s: int) -> void:
 	# (Native vessels, 2026-11-01) A dugout counts every free dugout of her side as going in with her: the
 	# canoes close and board together rather than trade shots with a swivel (docs/design/sea.md "Native vessels").
 	var canoe := ST.stat(s_type[s], "canoe") != 0
-	for f in n_units:
+	for f in ordr:
 		if f != s and u_side[f] == u_side[s] and u_state[f] == S_SAIL and s_tgt[f] == t2 \
 				and (s_mode[f] == M_BOARD or s_grap[f] == t2):
 			my_b += s_crew[f] * s_bq[f] / 100 + s_troops[f] * 12 / 10
@@ -3635,7 +3736,7 @@ func _think(s: int) -> void:
 func _low_threat(s: int) -> int:
 	var best := -1
 	var bd := LOW_KEEP_M * U
-	for t in n_units:
+	for t in ordr:
 		if u_side[t] == u_side[s] or u_state[t] != S_SAIL or s_grap[t] >= 0 or s_lit[t] >= 0:
 			continue
 		if ST.dead_zone_m(s_type[s], s_type[t]) <= 0:
@@ -3653,7 +3754,7 @@ func _low_threat(s: int) -> int:
 
 ## (2026-11-16, the boarding pack) A friend of s is boarding t or going to.
 func _boarded_by_friends(s: int, t: int) -> bool:
-	for f in n_units:
+	for f in ordr:
 		if f != s and u_side[f] == u_side[s] and u_state[f] == S_SAIL and s_tgt[f] == t \
 				and (s_mode[f] == M_BOARD or s_grap[f] == t):
 			return true
@@ -3667,7 +3768,7 @@ func _boarded_by_friends(s: int, t: int) -> bool:
 func _pack_free(s: int, t: int) -> int:
 	var sum := 0
 	var lim := PACK_M * U
-	for f in n_units:
+	for f in ordr:
 		if f == s or u_side[f] != u_side[s] or u_state[f] != S_SAIL or s_grap[f] >= 0 or s_lit[f] >= 0:
 			continue
 		if ST.is_fire(s_type[f]) or ST.is_galley(s_type[f]) or s_mode[f] == M_FLEE or s_mode[f] == M_BOARD:
@@ -3695,7 +3796,7 @@ func _pack_wait(s: int, t: int, d: int) -> bool:
 	var mine := s_crew[s] * _deck_pct(s) / 100 + s_troops[s]
 	if mine * 100 >= (s_crew[t] + s_troops[t]) * DECK_BREAK_ATT:
 		return false
-	for f in n_units:
+	for f in ordr:
 		if f == s or u_side[f] != u_side[s] or u_state[f] != S_SAIL or s_grap[f] >= 0 or s_mode[f] != M_BOARD \
 				or s_tgt[f] != t:
 			continue
@@ -3742,9 +3843,9 @@ func _lt_setup() -> void:
 	lt_t0 = -1
 	lt_t1 = -1
 	var top := PackedInt32Array([0, 0])
-	for s in n_units:
+	for s in ordr:
 		top[u_side[s]] = maxi(top[u_side[s]], _bw(s))
-	for s in n_units:
+	for s in ordr:
 		var w := _bw(s)
 		var sd := u_side[s]
 		if w > 0 and w * 100 < top[sd] * LT_PCT and w * 100 < top[1 - sd] * LT_ENEMY_PCT:
@@ -3763,7 +3864,7 @@ func _lt_held(side: int) -> bool:
 	var mine := false
 	var theirs := false
 	var worn := false
-	for f in n_units:
+	for f in ordr:
 		if u_state[f] == S_SAIL and s_mode[f] != M_FLEE and _lt_line(f):
 			if u_side[f] == side:
 				mine = true
@@ -3776,7 +3877,7 @@ func _lt_held(side: int) -> bool:
 
 ## A line ship of side `side` fights (not fleeing).
 func _lt_has_line(side: int) -> bool:
-	for f in n_units:
+	for f in ordr:
 		if u_side[f] == side and u_state[f] == S_SAIL and s_mode[f] != M_FLEE and _lt_line(f):
 			return true
 	return false
@@ -3788,7 +3889,7 @@ func _lt_busy(t: int) -> bool:
 	var o := s_tgt[t]
 	if o >= 0 and u_side[o] != u_side[t] and _lt_line(o) and (s_mode[t] == M_ENGAGE or s_mode[t] == M_BOARD):
 		return true
-	for f in n_units:
+	for f in ordr:
 		if u_side[f] != u_side[t] and s_tgt[f] == t and u_state[f] == S_SAIL and _lt_line(f) \
 				and (s_mode[f] == M_ENGAGE or s_mode[f] == M_BOARD):
 			return true
@@ -3805,7 +3906,7 @@ func _lt_fresh(s: int, t: int) -> bool:
 ## A fresh enemy line ship bears on s: s within its round-shot range + 20 m
 ## and in the arc of one of its broadsides.
 func _lt_threat(s: int) -> bool:
-	for t in n_units:
+	for t in ordr:
 		if u_side[t] == u_side[s] or u_state[t] != S_SAIL or not _lt_fresh(s, t):
 			continue
 		var dx := s_x[s] - s_x[t]
@@ -3832,7 +3933,7 @@ func _lt_station(s: int) -> bool:
 	var ln := 0
 	var near := -1
 	var nd := 1 << 40
-	for f in n_units:
+	for f in ordr:
 		if u_side[f] == side and u_state[f] == S_SAIL and _lt_line(f) and s_mode[f] != M_FLEE:
 			lx += s_x[f] / U
 			ly += s_y[f] / U
@@ -3844,7 +3945,7 @@ func _lt_station(s: int) -> bool:
 	var ex := 0
 	var ey := 0
 	var en := 0
-	for e in n_units:
+	for e in ordr:
 		if u_side[e] != side and u_state[e] == S_SAIL and s_lit[e] < 0:
 			ex += s_x[e] / U
 			ey += s_y[e] / U
@@ -3867,7 +3968,7 @@ func _lt_station(s: int) -> bool:
 	var m := 0
 	var k := 0
 	var ps := ((s_y[s] / U) * ca - (s_x[s] / U) * sa) >> 12
-	for f in n_units:
+	for f in ordr:
 		if u_side[f] != side or u_state[f] != S_SAIL or s_mode[f] == M_FLEE:
 			continue
 		var pf := ((s_y[f] / U) * ca - (s_x[f] / U) * sa) >> 12
@@ -3888,7 +3989,7 @@ func _lt_station(s: int) -> bool:
 	var gy := (gq * sa + gp * ca) >> 12
 	# Out of every enemy line ship's reach (one step back for the nearest that is not).
 	var short := 0
-	for e in n_units:
+	for e in ordr:
 		if u_side[e] != side and u_state[e] == S_SAIL and _bw(e) > 2 * _bw(s):
 			var dd := FM.approx_len(gx - s_x[e] / U, gy - s_y[e] / U)
 			short = maxi(short, shot_range(e, ST.SHOT_ROUND) + LT_CLEAR_M - dd)
@@ -3928,7 +4029,7 @@ func _guns_eq(s: int) -> int:
 ## The dash meter of every galley: it drains a tenth of a second a tick at
 ## ramming speed and refills DASH_FILL a second off it; empty, she drops to cruise.
 func _stroke() -> void:
-	for s in n_units:
+	for s in ordr:
 		var dm := ST.stat(s_type[s], "dash") * 10
 		if dm <= 0:
 			continue
@@ -3995,7 +4096,7 @@ func _ram_heading(s: int, t: int) -> int:
 func _nearest_enemy(s: int) -> int:
 	var best := -1
 	var bd := 1 << 40
-	for e in n_units:
+	for e in ordr:
 		if u_side[e] != u_side[s] and u_state[e] == S_SAIL and s_lit[e] < 0:
 			var d := FM.approx_len(s_x[e] - s_x[s], s_y[e] - s_y[s])
 			if d < bd:
@@ -4037,7 +4138,7 @@ func _galley_flee(s: int) -> bool:
 ## is one blow to both.
 func _rams() -> void:
 	var hits := PackedInt32Array()
-	for a in n_units:
+	for a in ordr:
 		var ra := ST.stat(s_type[a], "ram")
 		if ra <= 0 or u_state[a] != S_SAIL or s_grap[a] >= 0 or tick - s_ram_t[a] < RAM_COOL:
 			continue
@@ -4045,7 +4146,7 @@ func _rams() -> void:
 		var hl := ST.stat(s_type[a], "len") * U / 2
 		var px := s_x[a] + ((FM.cos_a(ha) * (hl >> 6)) >> 6)
 		var py := s_y[a] + ((FM.sin_a(ha) * (hl >> 6)) >> 6)
-		for b in n_units:
+		for b in ordr:
 			if b == a or u_side[b] == u_side[a] or not (u_state[b] == S_SAIL or u_state[b] == S_STRUCK) or s_lit[b] >= 0:
 				continue
 			var tb := s_type[b]
@@ -4134,11 +4235,11 @@ func _ram_hit(t: int, dmg: int) -> void:
 ## grapple reach of an enemy (firing at will, or her ordered target) at a
 ## relative speed up to CORVUS_REL drops it and boards at once.
 func _corvus() -> void:
-	for s in n_units:
+	for s in ordr:
 		if ST.stat(s_type[s], "corvus") == 0 or u_state[s] != S_SAIL or s_grap[s] >= 0 or s_lit[s] >= 0 \
 				or tick - s_cv_t[s] < CORVUS_COOL:
 			continue
-		for t in n_units:
+		for t in ordr:
 			if u_side[t] == u_side[s] or not (u_state[t] == S_SAIL or u_state[t] == S_STRUCK) or s_grap[t] >= 0 \
 					or s_lit[t] >= 0 or ST.is_fire(s_type[t]):
 				continue
@@ -4180,7 +4281,7 @@ func _troop_shot(s: int) -> int:
 func _missiles() -> void:
 	if decided_tick >= 0:
 		return
-	for s in n_units:
+	for s in ordr:
 		if not ST.is_galley(s_type[s]) or u_state[s] != S_SAIL or s_grap[s] >= 0:
 			continue
 		if s_msl[s] > 0:
@@ -4190,7 +4291,7 @@ func _missiles() -> void:
 			continue
 		var best := -1
 		var bd := MSL_M * U + 1
-		for t in n_units:
+		for t in ordr:
 			if u_side[t] == u_side[s] or u_state[t] != S_SAIL or s_lit[t] >= 0 or s_grap[t] >= 0:
 				continue
 			if s_fire[s] == 0 and t != s_tgt[s]:
@@ -4244,7 +4345,7 @@ func _think_douse(s: int) -> void:
 func _board_threat(s: int) -> bool:
 	if s_grap[s] >= 0:
 		return true
-	for e in n_units:
+	for e in ordr:
 		if u_side[e] == u_side[s] or u_state[e] != S_SAIL or s_mode[e] != M_BOARD or s_tgt[e] != s:
 			continue
 		var dx := s_x[e] - s_x[s]
@@ -4259,7 +4360,7 @@ func _board_threat(s: int) -> bool:
 func _think_fire(s: int) -> void:
 	var best := -1
 	var bv := -1
-	for t in n_units:
+	for t in ordr:
 		if u_side[t] == u_side[s] or u_state[t] != S_SAIL or s_lit[t] >= 0 or ST.is_fire(s_type[t]):
 			continue
 		var v := ST.stat(s_type[t], "guns") * 10 + s_hull[t] / 10

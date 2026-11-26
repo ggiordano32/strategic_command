@@ -5566,3 +5566,13 @@ pacing number beyond the intervals (largest at 15 / 30 / 60 9.62 / 12.18 / 13.61
 eliminations 0.54 -> 0.43, battles 42.4 -> 42.3, wars 6.25 -> 6.62); trade agreements standing at turn 40 10.0 ->
 10.8 and made a campaign 15.6 -> 16.5 (beyond, the change itself); eliminated by 60 of 72: Brethren 21 -> 16, Itza
 7 -> 10, Miskito 7 -> 4, France 3 -> 1, England 1 -> 0 (none beyond the combined intervals).
+## 93. Sea battle AI: the ships think in their side's turn, no index edge (2026-11-26)
+
+`sim/sea_sim.gd` (docs/design/sea.md "The index-order edge (as built, 2026-11-26)"). The battle AI's decisions are
+unchanged; when they are made changed. A ship thinks every 10 ticks and steers every 5 at her place in her own side's
+list (`s_rank`): both sides' first ships on the same tick, both second ships the next. Before, the cycle was by unit
+index, so the side listed first thought and steered up to 0.9 s before the other at the start and on every cycle
+after. Within a tick the ships think and steer in `ordr` (rank by rank, the side first by a hash of the tick and the
+seed), as every other per-ship rule. Measured: with identical mirrored fleets a battle now plays the same whichever
+side is listed first (0 of 720 winners change, was 225); the AI side's results otherwise within noise (no cell of the
+`sea` plan moved beyond its interval).

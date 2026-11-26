@@ -1823,3 +1823,82 @@ The owner: "It lets you click some areas and not others along the coast, it shou
 - The rule: (a) the point is not on drawn land and its cell is open sea: that cell, as before. (b) The point is on drawn water but its cell is land or other water: the open-sea cell whose centre is nearest, within `SNAP_WATER` = 3.5 cells (a sea move, also for a loaded fleet; first built at 2.5, widened at the merge: the leftovers were small bays drawn on land cells 2.5 to 4 cells from the sea); none: refused with "Ships cannot reach that water." (a lake, a lagoon, the far ocean). (c) The point is on drawn land and the fleet is loaded: a landing as before (when the cell under it is open sea, the nearest land cell within 1.5 cells is the tapped one; none: a sea move to the cell). (d) The point is on drawn land and the fleet is empty: the nearest open-sea cell within `SNAP_LAND` = 1.5 cells (the player meant the water by that shore), else the old refusal "No army aboard: ...". Ties go to the lowest cell index. Settlement, fleet, lane, dock and blockade taps are handled before, as before.
 - A snapped tap is an ordinary sea move (same sounds and toasts); a refusal flashes its words with the refused sound. Telemetry: `fleet_move` carries `snap: 1` when snapped; `fleet_tap_refused` with `why` (`no_army`, `no_water`).
 - Measured (the probe's AFTER lines, an empty fleet; share of the drawn water near the shore that now gives a sea destination, counting only water with open sea within 4 cells and not on an other-water cell): West 0.5-cell band 99.7 % (before 60.2 % in open-sea cells), 1.5-cell band 99.9 %; Rome 99.4 % (before 56.0 %) and 99.7 % (at 2.5 cells: 98.8 / 99.6 and 98.0 / 99.2). Over all the drawn water of the band (lakes, the Pacific and the far Atlantic included): West 84.3 % sea / 15.7 % none at 0.5 cells, Rome 82.2 % / 17.8 %; the rest are the bodies no ship reaches. Test: `tests/sea_tap_test.gd`.
+
+### The index-order edge (as built, 2026-11-26)
+
+Open since 2026-10-24 (STATUS, the Rome navy line): with identical fleets on mirrored starts, the side whose ships are
+listed first won more (sea_probe `--swap`: 2 in 3 of the trireme battles then, 62 % of the frigate duels after the
+sailing pass, 56 % after the volley rule of 2026-11-12). Sim only (`sim/sea_sim.gd`); nothing under `campaign/` or
+`game/`.
+
+**Measured before** (HEAD 4a74b9b; `sea` plan, 5 layouts x 2 modes, 72 seeds a cell, each played as listed and with
+`--swap`): the lower-index side won 49.2 % pooled (ai 49.7, hold 48.8; every cell 46-55 %), the frigate duel 47.9 %,
+four triremes a side 52.1 %. The win-rate edge the older measurements saw is no longer there: the volley rule
+(`_gunnery`, every broadside of a tick chosen before any lands) took it out. What was left was the sim still
+depending on the order: the same battle with the ships listed the other way had another winner in 31 % of the plan's
+battles (54 % under the AI, 9 % with side 0 hove to), 88 % of the frigate duels and 56 % of the trireme battles. A
+player who happened to be side 0 did not win more, but the battle he got was a different one.
+
+**The places that favoured an index** (found with `tests/sea_swap_probe.gd`: each battle played both ways, every ship
+compared with her own self every tick; the first tick and field that differ):
+- **The thinking and steering cycles by index** (`(tick + s) % 10`, `% 5`): ship 0 thought at tick 0, the enemy's
+  first ship at tick 9, so the side listed first reacted up to 0.9 s sooner. Every battle differed from tick 1. With
+  only this left (`dbg_off` 2): 120 of 120 AI battles differ, 31 of 120 (26 %) change winner.
+- **Every per-ship loop in index order**: the broadsides of a tick landing (and their hit rolls drawn from the RNG)
+  in index order, the contact pushes, the boarding claims (who grapples first in a mutual boarding), rams, fires,
+  small arms, strikes. With only this left (`dbg_off` 1): 116 of 120 differ (typically at the first broadside, the
+  hulls after the hit rolls), 59 of 120 (49 %) change winner.
+- Order effects inside a tick, which the fix also removes: contact pushes applied one pair at a time (the first pair
+  moved a ship before the next pair was measured; 25 of 360 winners change with the old way back, `dbg_off` 8),
+  strikes one by one (a ship that struck first was no longer "an enemy near" for the next; no winner changed in 360,
+  `dbg_off` 4), the fleets' judgements always side 0 first (none changed, `dbg_off` 16).
+The win-rate shares of these are within noise at 72 seeds, as is the edge itself; the share of the battles each
+changes is the measure above.
+
+**The fix.**
+- A ship's place in the cycles is her place in her own side's list (`s_rank`): both sides' first ships think on the
+  same tick, both second ships the next, and so on.
+- The tick's order (`ordr`, rebuilt at each step): the ships rank by rank, the two sides' ships of a rank together, the
+  side going first by `_first_side()`, a hash bit of the tick and the seed (neither side holds it). Every rule that runs
+  over the ships (orders aside: those keep (tick, player, seq)) runs in this order, so the RNG is drawn in the same
+  order too, whichever side is listed first.
+- Contacts: every pair's push is worked out from the places at the start and applied together; a ship's touching
+  partner is the nearest one. Strikes: every ship's choice made on the same second's state, the colours come down
+  together. The fleets' judgements: the side first by `_first_side()`.
+- Deterministic and lockstep-safe: integers, the order a function of the tick, the seed and the sides; `s_rank` and
+  `ordr` are script variables (in the snapshot), not hashed (both are rebuilt from hashed state). `static var dbg_off`
+  (measuring only, never set in play) switches the parts off by bit for the probes (`sea_probe --dbg=N`,
+  `sea_swap_probe --dbg=N`); 31 plays HEAD's battles exactly (72 of 72 ns winners both ways).
+
+**After** (the same 72 seeds a cell): every battle plays tick for tick the same with the ships listed either way, so the
+lower-index side wins exactly 50 % and no winner changes:
+
+| Cell | side 0 wins as listed, before | with `--swap`, before | lower-index before | winner changes before | after (as listed = swap) | winner changes after |
+|---|---|---|---|---|---|---|
+| ai ns | 33 / 72 | 36 / 72 | 48 % | 39 / 72 | 33 / 72 | 0 |
+| ai we | 44 / 72 | 37 / 72 | 55 % | 39 / 72 | 45 / 72 | 0 |
+| ai gauge0 | 36 / 72 | 39 / 72 | 48 % | 37 / 72 | 34 / 72 | 0 |
+| ai gauge1 | 33 / 72 | 37 / 72 | 47 % | 38 / 72 | 36 / 72 | 0 |
+| ai camp | 40 / 72 | 39 / 72 | 51 % | 41 / 72 | 36 / 72 | 0 |
+| hold ns | 13 / 72 | 14 / 72 | 49 % | 9 / 72 | 13 / 72 | 0 |
+| hold we | 19 / 72 | 18 / 72 | 51 % | 3 / 72 | 19 / 72 | 0 |
+| hold gauge0 | 23 / 72 | 23 / 72 | 50 % | 6 / 72 | 22 / 72 | 0 |
+| hold gauge1 | 8 / 72 | 11 / 72 | 48 % | 5 / 72 | 14 / 72 | 0 |
+| hold camp | 8 / 72 | 14 / 72 | 46 % | 8 / 72 | 9 / 72 | 0 |
+| pooled | | | 49.2 % +- 2.6 | 225 / 720 | lower-index 50.0 % | 0 / 720 |
+| frigate duel (ns, we, camp) | 106 / 216 | 115 / 216 | 47.9 % | 189 / 216 | 113 / 216 | 0 |
+| triremes 4 a side (ns, gauge0, camp) | 121 / 216 | 112 / 216 | 52.1 % | 121 / 216 | 73 / 216 | 0 |
+
+The plan's ordinary cells (as listed): no cell moved beyond its interval (side 0 wins above; battle length and
+boardings within noise). The trireme battles on the ns layout went 44 -> 20 of 72 for side 0 (gauge0 33 -> 34, camp
+44 -> 19): that is the mirrored start, not the index (the start is a reflection, so the rule of the road's
+starboard turns and the wind's side fall differently on the two fleets); it was hidden under the order before. Open:
+the side edge of the reflected start in galley fights.
+
+Cost (a bench outside the tree, old and new sim in one process, 40 a side, AI v AI, 3,000 ticks x 3 seeds x 2): 15.8 -> 15.2 ms a tick (within noise on a shared machine).
+
+Tests: `tests/sea_swap_test.gd` (new: 19 mirrored battles, fleets on every layout under the AI and hove to, galleys,
+dugouts with a fire canoe, fire ships, must play alike tick by tick both ways); `tests/sea_swap_probe.gd` (new, the
+probe). Every sea battle hash moved (`determinism_test --only=sea` finals, old -> new: frigates 680db9d8 -> 82db9ada, sloops_galleon c0380bbb -> 455ffc7c, boarding 1425562a -> 9e9dbf53, upwind 0a586bbb -> 714ccfef, downwind 97c20b85 -> 4105a7f5, coast d2cda710 -> 72c72915, melee e2269075 -> d241f85f, fireship 08854f71 -> 2c8d5e46, flight 0987aec7 -> 4581fa77, galleys 262b8656 -> 783ba548; printed, not pinned); the campaign auto-resolves sea battles by formula, so no campaign pin
+moved). The flight rally check (`tests/sea_checks.gd`) rallied in 1 of its 4 seeds after the change (3 before): it runs
+8 seeds now, 2 at least (3 of 8).

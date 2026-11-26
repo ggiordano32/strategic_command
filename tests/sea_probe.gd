@@ -30,6 +30,7 @@ extends SceneTree
 ## sides, and prints the wins by fleet (A: --ships0's, B: --ships1's), the
 ## battles decided only at the time limit and the galleys' rams (on the
 ## beam, bow to bow), corvus boardings and missile volleys.
+## --dbg=N: SeaSim.dbg_off (measuring only: the index-order fixes of 2026-11-26 switched off by bit).
 ## Prints only; no pass / fail.
 
 const SeaSim := preload("res://sim/sea_sim.gd")
@@ -88,6 +89,8 @@ func _initialize() -> void:
 			ships1 = _ship_list(a.substr(9))
 		elif a == "--mirror":
 			mirror = true
+		elif a.begins_with("--dbg="):
+			SeaSim.dbg_off = int(a.substr(6))  # (measuring: the index-order fixes switched off, SeaSim.dbg_off)
 	if rows:
 		_rows()
 	for mode in modes:

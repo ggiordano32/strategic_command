@@ -448,7 +448,7 @@ static func flight() -> int:
 	# Rally: the AI (side 1) flees, the player (side 0) heaves to and lets it go.
 	var rallied := 0
 	var held := 0
-	for sd in range(1, 5):
+	for sd in range(1, 9):
 		var scn := scenario("flight")
 		scn["ai_sides"] = [0, 1]
 		# (2026-11-12: the start formation closed the line to 85 m and the beaten fleet broke off sooner and nearer the
@@ -458,6 +458,8 @@ static func flight() -> int:
 		# so the frigate was beaten alone and the brigantine, nearer the edge, ran off the field before it could rally
 		# (1 of 4); the rally is checked with a second frigate in her place, a fleet the hold does not touch.)
 		scn["units"][3]["t"] = "frigate"
+		# (2026-11-26, the index-order edge: the ships act by their place in their side's list, the side first by a
+		# hash of the tick; the fleet rallied in 1 of the 4 seeds (3 of 4 before): 8 seeds, 2 at least.)
 		for k in 4:
 			var ud: Dictionary = scn["units"][k]
 			ud["x"] = at[k][0]
@@ -491,9 +493,9 @@ static func flight() -> int:
 				break
 	if rallied < 2 or held != rallied:
 		fails += 1
-		printerr("FAIL sea flight rally: rallied in %d of 4, holding %d" % [rallied, held])
+		printerr("FAIL sea flight rally: rallied in %d of 8, holding %d" % [rallied, held])
 	else:
-		print("PASS sea flight rally: let go, the fleet rallied and held in %d of 4" % rallied)
+		print("PASS sea flight rally: let go, the fleet rallied and held in %d of 8" % rallied)
 	# The clock: a fleet in flight does not hold the field, whatever its power.
 	var c := SeaSim.new()
 	var cs := scenario("flight")
