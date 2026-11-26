@@ -58,6 +58,15 @@ const WALL_KIT := {
 	},
 }
 
+## Graphics Low draws fewer pieces of a plan: no trees, palms or oranges, none of LOW_SKIP, and every second house, adobe and hut (by the
+## parity of its position). `drawn_at` is the one place that says so: the town layer skips what it says is not drawn and the painter
+## paints no shadow, lot or foot line for it.
+const LOW_SKIP := ["barrels", "cannon", "stela", "flagpole", "well", "rowboat", "canoe", "crane", "skull_rock", "totem"]
+
+## An orchard's tree sprites: centres this many px apart (about 1.6 crown widths) and at most this many to a field.
+const ORCHARD_GAP := 9.5
+const ORCHARD_MAX := 12
+
 const WALL_COLS := ["wh", "oc", "bl", "co", "wh", "bl", "oc", "co"]
 
 static var _gen := -1
@@ -69,6 +78,17 @@ static var _cw := 0
 static var _ch := 0
 static var _spx := 1.0
 static var _neigh := {}       # grid flag -> Array of site points
+
+
+## Whether the plan item `nm` at `pos` is drawn at this quality (see LOW_SKIP).
+static func drawn_at(nm: String, pos: Vector2, low: bool) -> bool:
+	if not low:
+		return true
+	if nm.begins_with("tree") or nm.begins_with("palm") or nm == "orange" or LOW_SKIP.has(nm):
+		return false
+	if (nm.begins_with("house") or nm.begins_with("adobe") or nm == "hut") and (int(pos.x) + int(pos.y)) % 2 == 0:
+		return false
+	return true
 
 
 static func _sync() -> void:
@@ -219,6 +239,7 @@ static func site(r: int, grid: bool) -> Dictionary:
 	var key := r * 2 + (1 if grid else 0)
 	if not _sites.has(key):
 		_sites[key] = _from_baked(r) if grid and not CTown.site(r).is_empty() else _make_site(r, grid)
+		_country(_sites[key])
 	return _sites[key]
 
 
@@ -834,6 +855,16 @@ static func clears(s: Dictionary, p: Vector2) -> bool:
 		var fd: Dictionary = f
 		if p.distance_to(fd["ctr"] as Vector2) < (float(fd["hl"]) + 6.0) * 1.2 and Geometry2D.is_point_in_polygon(p, fd["quad"]):
 			return true
+	for fm in s.get("farm_sites", []):   # (the farmsteads' ground, whichever of them the plan shows, and their fields)
+		var fmd: Dictionary = fm
+		if p.distance_to(fmd["pos"] as Vector2) < 6.0 * K:
+			return true
+		var ff: Dictionary = fmd["field"]
+		if p.distance_to(ff["ctr"] as Vector2) < (float(ff["hl"]) + 6.0) * 1.2 and Geometry2D.is_point_in_polygon(p, ff["quad"]):
+			return true
+	for t in s.get("tracks", []):   # (a track is no place for a tree)
+		if _near_line(t, p, 2.2 * K):
+			return true
 	return false
 
 
@@ -951,8 +982,9 @@ static func _build(s: Dictionary, r: int, f: Dictionary) -> Dictionary:
 				if inside(s, mp, 1.0) and depth(mp) > 4.0 and mp.distance_to(church_pos) > 9.0 * K:
 					_item(items, mp, "mansion", yaw_facing(-Vector2(-cdirv.y, cdirv.x) + cdirv * 0.5))
 			var fp: Vector2 = s["fort"]
-			if lvl == 2 and fp != Vector2.ZERO and fp.distance_to(church_pos) > 14.0 * K and not _lm_on(lms, "high", f):
-				if _item(items, fp, "fort", 0) and CData.pack == "west":
+			if lvl == 2 and fp != Vector2.ZERO and fp.distance_to(church_pos) > 14.0 * K and not _lm_on(lms, "high", f) \
+					and (_piece_area("fort") <= 0.14 * _land_area(s) or CITADEL_OK.has(rkey)):   # (F7: a citadel does not take a spit's land, but Port Royal's Fort Charles stood on its tip)
+				if _item(items, fp, "fort", 0) and CData.pack == "west" and not CITADEL_OK.has(rkey):   # (no room on the spit for a star trace: the kit fort stands as it is)
 					_star(s, items, wrings, hidden, fp, 1.0)
 		"roman":
 			var tn := "shrine" if lvl == 0 else "temple"
@@ -1183,48 +1215,116 @@ static func _build(s: Dictionary, r: int, f: Dictionary) -> Dictionary:
 		moored = _moored(s, f, lvl, water)
 	if int(f["siege"]) >= 0:
 		_siege_camp(s, f, items)
+	_fit(s, items, hidden)
+	_thin(s, items)
 	# palms along the shore, orchard trees on the fields, a few broadleaf trees on the edge
 	var fields: Array = s["fields"]
-	var n_f := 1 + lvl + (1 if lvl == 2 else 0)
+	var n_f := mini(6 + 3 * lvl, 14)   # F4: the belt shows more of its fields as the town grows (the nearest ring first)
 	if style == "haven":
 		n_f = 0
 	if style == "native" or style == "maya":
-		n_f = 2 + lvl
+		n_f = 4 + 2 * lvl
+	var camp: Array = []
+	for it in items:
+		if str((it as Array)[1]).begins_with("camp_"):
+			camp.append((it as Array)[0])
 	var fields_out: Array = []
-	for i in mini(n_f, fields.size()):
-		fields_out.append(fields[i])
-	for fd in s["fields"]:
-		var fdd: Dictionary = fd
-		var idx := (s["fields"] as Array).find(fd)
-		if bool(fdd["orchard"]) and idx < n_f and style != "native" and style != "maya" and style != "haven":
+	for i in fields.size():
+		if fields_out.size() >= n_f:
+			break
+		var fq: PackedVector2Array = (fields[i] as Dictionary)["quad"]
+		var hit := false
+		for cp in camp:   # (a siege camp's ground is not ploughed)
+			if Geometry2D.is_point_in_polygon(cp, fq) or ((fields[i] as Dictionary)["ctr"] as Vector2).distance_to(cp) < float((fields[i] as Dictionary)["hl"]) + 3.0 * K:
+				hit = true
+		if not hit:
+			fields_out.append(fields[i])
+	var n_orch := 0
+	for fdd in fields_out:
+		var fd2: Dictionary = fdd
+		if bool(fd2["orchard"]) and n_orch < 3 and style != "native" and style != "maya" and style != "haven":
+			n_orch += 1
 			var ctr: Vector2 = fdd["ctr"]
 			var row: Vector2 = fdd["row"]
 			var nrm := Vector2(-row.y, row.x)
 			var hl: float = fdd["hl"]
 			var hw: float = fdd["hw"]
-			var cols := 4
-			var rows := 3
-			for i in cols:
-				for j in rows:
-					var tp := ctr + row * (float(i) - float(cols - 1) * 0.5) * hl * 0.5 + nrm * (float(j) - float(rows - 1) * 0.5) * hw * 0.62
-					_item(items, tp, "orange", 0)
+			# crowns about 6 px wide stand 1.6 crown widths apart in staggered rows so the ground shows between them, 12 at most
+			var gap_px := ORCHARD_GAP
+			var nrows := maxi(int(floor(hw * 1.7 / (gap_px * 0.87))) + 1, 1)
+			var placed_o := 0
+			for j in nrows:
+				var off_v := (float(j) - float(nrows - 1) * 0.5) * gap_px * 0.87
+				var ncol := maxi(int(floor(hl * 1.7 / gap_px)) + 1, 1)
+				for i in ncol:
+					if placed_o >= ORCHARD_MAX:
+						break
+					var off_u := (float(i) - float(ncol - 1) * 0.5) * gap_px + (gap_px * 0.5 if (j & 1) == 1 and ncol > 1 else 0.0)
+					if absf(off_u) > hl * 0.9:
+						continue
+					_item(items, ctr + row * off_u + nrm * off_v, "orange", 0)
+					placed_o += 1
 	var trng := _seed_rng(r, 11)
 	var tropic := style != "roman"
-	for k in 14:
+	# F6: garden trees break the outline of an open town (3 to 8, by level: in the gaps between houses and on the
+	# footprint's edge); none inside a walled town's ring
+	var want_t: int = 0
+	if walls <= 0:
+		want_t = 2 if style == "haven" else int([3, 5, 8][lvl])
+	var placed_t := 0
+	for k in 70:
+		if placed_t >= want_t:
+			break
 		var a := trng.randf() * TAU
-		var rr := rad_at(s["rad"], a) * sc * trng.randf_range(0.55, 0.98)
+		var edge := k % 2 == 0
+		var rr := rad_at(s["rad"], a) * sc * (trng.randf_range(0.92, 1.06) if edge else trng.randf_range(0.35, 0.85))
 		var q := c + Vector2(cos(a), sin(a)) * rr
-		if not inside(s, q, sc) or depth(q) < 2.5 or not _free(items, q, 2.8 * K):
+		if depth(q) < 3.0 or not _free(items, q, 3.0 * K) or _fp_wet(q, "orange", 0, FIT_MARGIN):
 			continue
+		var bad := false
 		for st2 in s["streets"]:
 			if _near_line(st2, q, 3.0 * K):
-				q = Vector2.ZERO
+				bad = true
 				break
-		if q == Vector2.ZERO:
+		for fo in fields_out:
+			if Geometry2D.is_point_in_polygon(q, (fo as Dictionary)["quad"]):
+				bad = true
+		if bad:
 			continue
-		var tname := "palm_a" if (tropic and k % 3 == 0) else ("palm_b" if (tropic and k % 3 == 1) else ("tree_b1" if k % 2 == 0 else "tree_b2"))
+		var tname: String = (["palm_a", "palm_b", "orange", "tree_b1"][k % 4] if tropic else ["tree_b1", "tree_b2", "orange", "tree_b2"][k % 4])
+		if style == "haven" or style == "native" or style == "maya":
+			tname = ["palm_a", "palm_b"][k % 2]
 		_item(items, q, tname, 0)
-	# size on screen (world px): width and the height above the anchor of the tallest piece
+		placed_t += 1
+	# size on screen (world px): width and the height above the anchor of the tallest piece (the town alone: the farmsteads
+	# added below are not part of it, so the tap target does not grow)
+	var box := _box_of(items, c)
+	var half_w: float = box[0]
+	var top: float = box[1]
+	var bottom: float = box[2]
+	for m in moored:
+		items.append(m)
+	# F3: farmsteads, each with its field (not part of the tap target: the box above is of the town alone)
+	var farms_out: Array = _farmsteads(s, f, items, fields_out, walls, sc, camp, wall_items)
+	items.sort_custom(func(a, b): return (a[0] as Vector2).y < (b[0] as Vector2).y)
+	for it in items:
+		var ii2: Array = it
+		var nm3: String = ii2[1]
+		var pd3: Array = pd_of(nm3)
+		if pd3.is_empty():
+			continue
+		if nm3 == "ulua" or nm3.begins_with("ship_") or hidden.has(ii2[0]):
+			continue
+		if float(pd3[3]) >= 5.0 and not nm3.begins_with("quay") and not nm3.begins_with("pier") and not nm3.begins_with("slipway"):
+			paint_shadows.append([ii2[0], nm3, ii2[2]])
+	return {"c": c, "items": items, "walls": wall_items, "streets": streets_out, "fields": fields_out, "sc": sc,
+		"farms": farms_out, "tracks": _plan_tracks(s, wall_items, walls, sc, streets_out),
+		"quay": quay_line, "water": water, "harbour": harbour, "half_w": half_w, "top": top, "bottom": bottom,
+		"shadows": paint_shadows, "style": style, "lvl": lvl, "ring": ring_style, "wrings": wrings, "hidden": hidden}
+
+
+## The screen size of a town's pieces: [half width, height above the anchor, depth below it] in world px.
+static func _box_of(items: Array, c: Vector2) -> Array:
 	var half_w := 14.0
 	var top := 18.0
 	var bottom := 12.0
@@ -1243,22 +1343,140 @@ static func _build(s: Dictionary, r: int, f: Dictionary) -> Dictionary:
 			half_w = maxf(half_w, absf(d2.x) + float(te[2]) * 0.5 / float(te[6]) * K)
 		top = maxf(top, -d2.y + hpx)
 		bottom = maxf(bottom, d2.y + 3.0 * K)
-	for m in moored:
-		items.append(m)
-	items.sort_custom(func(a, b): return (a[0] as Vector2).y < (b[0] as Vector2).y)
-	for it in items:
-		var ii2: Array = it
-		var nm3: String = ii2[1]
-		var pd3: Array = pd_of(nm3)
-		if pd3.is_empty():
+	return [half_w, top, bottom]
+
+
+## The farmsteads a plan shows (level 0: 1 to 2, 1: 2 to 3, 2: 3 to 5), taken in order from the site's list: each is the culture's
+## smallest dwelling, and its field joins the plan's fields. Pieces not on land, on another piece, on the camp, a plan track or a wall are
+## skipped. Returns the farmsteads' positions (plan["farms"]: the tap target is not made from them, the layer skips them in its box).
+static func _farmsteads(s: Dictionary, f: Dictionary, items: Array, fields_out: Array, walls: int, sc: float, camp: Array, wall_items: Array) -> Array:
+	var style: String = f["style"]
+	var lvl: int = f["lvl"]
+	var r: int = s["r"]
+	var want: int = [1, 2, 3][lvl] + (_hh(r, 21) & 1) + (1 if lvl == 2 and (_hh(r, 22) & 1) == 1 else 0)
+	if style == "haven":
+		want = mini(want, 2)
+	var out: Array = []
+	var ptracks: Array = _plan_tracks(s, wall_items, walls, sc)
+	for fm in s["farm_sites"]:
+		if out.size() >= want:
+			break
+		var fd: Dictionary = fm
+		var pos: Vector2 = fd["pos"]
+		var field: Dictionary = fd["field"]
+		var nm := ""
+		match style:
+			"town":
+				nm = "adobe_sa" if (_hh(r, out.size()) & 3) == 0 else "house_s_" + str(WALL_COLS[(_hh(r, out.size() + 3)) % WALL_COLS.size()])
+			"roman":
+				nm = "hovel"
+			"native":
+				nm = "palapa" if (_hh(r, out.size()) % 4) == 0 else "hut"
+			"maya":
+				nm = "maya_house"
+			_:
+				nm = "shack_a" if (_hh(r, out.size()) & 1) == 0 else "shack_b"
+		if inside(s, pos, sc * 1.08) or _fp_wet(pos, nm, int(fd["yaw"]), 2.4):
 			continue
-		if nm3 == "ulua" or nm3.begins_with("ship_") or hidden.has(ii2[0]):
+		var bad := false
+		for o in items:
+			var oo: Array = o
+			var pd: Array = pd_of(str(oo[1]))
+			if not pd.is_empty() and pos.distance_to(oo[0] as Vector2) < (float(pd[0]) + 3.0) * K * 0.9 + 3.0:
+				bad = true
+				break
+		for cp in camp:
+			if pos.distance_to(cp as Vector2) < 9.0 * K or Geometry2D.is_point_in_polygon(cp, field["quad"]):
+				bad = true
+		for t in ptracks:
+			if _near_line(t, pos, 4.0 * K) or _near_line(t, field["ctr"], float(field["hw"]) + 1.5 * K):
+				bad = true
+		for g in fields_out:   # (not over a belt field of this plan)
+			if Geometry2D.intersect_polygons(field["quad"], (g as Dictionary)["quad"]).size() > 0 or Geometry2D.is_point_in_polygon(pos, (g as Dictionary)["quad"]):
+				bad = true
+		if bad:
 			continue
-		if float(pd3[3]) >= 5.0 and not nm3.begins_with("quay") and not nm3.begins_with("pier") and not nm3.begins_with("slipway"):
-			paint_shadows.append([ii2[0], nm3, ii2[2]])
-	return {"c": c, "items": items, "walls": wall_items, "streets": streets_out, "fields": fields_out, "sc": sc,
-		"quay": quay_line, "water": water, "harbour": harbour, "half_w": half_w, "top": top, "bottom": bottom,
-		"shadows": paint_shadows, "style": style, "lvl": lvl, "ring": ring_style, "wrings": wrings, "hidden": hidden}
+		items.append([pos, nm, int(fd["yaw"])])
+		fields_out.append(field)
+		out.append(pos)
+	return out
+
+
+## The tracks as the plan shows them (F5): the site's tracks, each ending on a street; in a walled town each ends at a gate: the
+## way runs round outside the wall to the nearest gate.
+## An open town's tracks end on the street the level shows: the site's tracks end on the full-size town's street, but a smaller
+## town (level 0, native and haven styles) cuts its streets shorter, so a track ending past that cut gets a leg to the nearest street point.
+## (The layout pass found 582 of 765 roads of walls 0 ending on a street; the cut streets were the cause.)
+static func _snap_tracks(tracks: Array, streets: Array) -> Array:
+	if streets.is_empty():
+		return tracks
+	var out: Array = []
+	for t in tracks:
+		var tl: PackedVector2Array = t
+		if tl.size() < 2:
+			out.append(tl)
+			continue
+		var last := tl[tl.size() - 1]
+		var best := last
+		var bd := 1e9
+		for st in streets:
+			var sl: PackedVector2Array = st
+			for k in sl.size() - 1:
+				var cp := Geometry2D.get_closest_point_to_segment(last, sl[k], sl[k + 1])
+				if cp.distance_to(last) < bd:
+					bd = cp.distance_to(last)
+					best = cp
+		if bd <= 2.0 * K:
+			out.append(tl)
+			continue
+		var nt := tl.duplicate()
+		if bd > 6.0 * K:
+			nt.append(last.lerp(best, 0.5))
+		nt.append(best)
+		out.append(nt)
+	return out
+
+
+static func _plan_tracks(s: Dictionary, wall_items: Array, walls: int, sc: float, streets: Array = []) -> Array:
+	var tracks: Array = s["tracks"]
+	if walls <= 0:
+		return _snap_tracks(tracks, streets)
+	var gates: Array = []
+	for w in wall_items:
+		var nm := str((w as Array)[1])
+		if nm.ends_with("_gate"):
+			gates.append((w as Array)[0])
+	if gates.is_empty():
+		return _snap_tracks(tracks, streets)
+	var c: Vector2 = s["c"]
+	var out: Array = []
+	for t in tracks:
+		var tl: PackedVector2Array = t
+		var pts := PackedVector2Array()
+		for q in tl:
+			if not inside(s, q, sc * 1.25):
+				pts.append(q)
+			else:
+				break
+		if pts.is_empty():
+			continue
+		var last := pts[pts.size() - 1]
+		var bg: Vector2 = gates[0]
+		for g in gates:
+			if (g as Vector2).distance_to(last) < bg.distance_to(last):
+				bg = g
+		var dl := (last - c).normalized()
+		var dg := (bg - c).normalized()
+		var ra := rad_at(s["rad"], atan2(dg.y, dg.x)) * sc * 1.25
+		var rb := rad_at(s["rad"], atan2(dl.y, dl.x)) * sc * 1.25
+		if dl.dot(dg) < 0.9:
+			var dm := (dl + dg).normalized() if dl.dot(dg) > -0.9 else Vector2(-dl.y, dl.x)
+			pts.append(c + dm * maxf(ra, rb) * 1.05)
+		pts.append(c + dg * ra)
+		pts.append(bg + dg * 3.0 * K)
+		pts.append(bg)
+		out.append(pts)
+	return out
 
 
 ## The Rome pack's shipyard along the shore: ship sheds (neosoikoi) on their slipways, one slip at yard level 1, two at 2, a row of
@@ -1310,6 +1528,671 @@ static func _free(items: Array, p: Vector2, rad: float) -> bool:
 			return false
 	return true
 
+
+
+# ------------------------------------------------------------------ the country round the town (F3, F4, F5)
+
+static var _line_gen := -1
+static var _roads_c: Array = []
+static var _rivers_c: Array = []
+
+
+## The map's road and river polylines (world px), once per map.
+static func _lines() -> void:
+	if _line_gen == Geo.gen and not _roads_c.is_empty():
+		return
+	_line_gen = Geo.gen
+	_roads_c = []
+	_rivers_c = []
+	for i in Geo.ROADS.size():
+		_roads_c.append(Geo.road_line(i))
+	for i in Geo.RIVERS.size():
+		_rivers_c.append(Geo.river_line(i))
+
+
+static func _hh(a: int, b: int) -> int:
+	var h := ((a + 1) * 73856093) ^ ((b + 1) * 19349663)
+	h = ((h ^ (h >> 13)) * 1274126177) & 0x7FFFFFFF
+	return h
+
+
+## True when the box (centre, row direction, half sides, grown by pad) holds a point of one of the polylines.
+static func _box_hits(lines: Array, ctr: Vector2, row: Vector2, hl: float, hw: float, pad: float) -> bool:
+	var nrm := Vector2(-row.y, row.x)
+	var reach := hl + hw + pad + 8.0
+	for ln in lines:
+		var pl: PackedVector2Array = ln
+		for i in pl.size():
+			if pl[i].distance_to(ctr) > reach + 12.0 and (i == 0 or pl[i - 1].distance_to(ctr) > reach + 12.0):
+				continue
+			var a: Vector2 = pl[i]
+			var b: Vector2 = pl[i] if i == 0 else pl[i - 1]
+			var n := maxi(1, int(a.distance_to(b) / 2.5))
+			for k in n + 1:
+				var q := b.lerp(a, float(k) / float(n)) - ctr
+				if absf(q.dot(row)) < hl + pad and absf(q.dot(nrm)) < hw + pad:
+					return true
+	return false
+
+
+static func _near_lines(lines: Array, p: Vector2, reach: float) -> Array:
+	var out: Array = []
+	for ln in lines:
+		var pl: PackedVector2Array = ln
+		for q in pl:
+			if q.distance_to(p) < reach:
+				out.append(ln)
+				break
+	return out
+
+
+## The tracks of a town (view only): from each road that reaches it (the polyline comes within 0.9 radii of the centre) the
+## outer part of the road, then a leg to the nearest point of a street of the plan at its smallest size (level 0).
+static func _make_tracks(s: Dictionary) -> Array:
+	_lines()
+	var c: Vector2 = s["c"]
+	var rm := _max_rad(s["rad"])
+	var out: Array = []
+	var dirs: Array = []
+	for ln in _near_lines(_roads_c, c, rm * 3.4):
+		var pl: PackedVector2Array = ln
+		var bi := -1
+		var bd := 1e9
+		for i in pl.size():
+			var d := pl[i].distance_to(c)
+			if d < bd:
+				bd = d
+				bi = i
+		if bd > rm * 0.9:
+			continue
+		for dr in [1, -1]:
+			var pts := PackedVector2Array()
+			var i := bi
+			while i >= 0 and i < pl.size():
+				if pl[i].distance_to(c) > 3.4 * rm:
+					break
+				pts.append(pl[i])
+				i += dr
+			if pts.size() < 3:
+				continue
+			pts.reverse()    # outermost first
+			var far := pts[0].distance_to(c)
+			if far < rm * 1.5:
+				continue
+			var bearing := (pts[0] - c).normalized()
+			var dup := false
+			for q in dirs:
+				if bearing.dot(q as Vector2) > 0.82:
+					dup = true
+			if dup:
+				continue
+			dirs.append(bearing)
+			var trk := PackedVector2Array()
+			for q2 in pts:
+				var dq := (q2 - c)
+				if dq.length() > maxf(rad_at(s["rad"], atan2(dq.y, dq.x)) * 0.62, 6.0):
+					trk.append(q2)
+			if trk.size() < 2:
+				continue
+			# the leg to the nearest street point inside the smallest town
+			var best := Vector2.ZERO
+			var bdist := 1e9
+			var last := trk[trk.size() - 1]
+			for st in s["streets"]:
+				var sl: PackedVector2Array = st
+				for k in sl.size() - 1:
+					if not inside(s, sl[k], 0.55) or not inside(s, sl[k + 1], 0.55):
+						continue
+					var cp := Geometry2D.get_closest_point_to_segment(last, sl[k], sl[k + 1])
+					if cp.distance_to(last) < bdist:
+						bdist = cp.distance_to(last)
+						best = cp
+			if best != Vector2.ZERO:
+				var mid := last.lerp(best, 0.5)
+				trk.append(mid)
+				trk.append(best)
+				out.append(trk)
+	return out
+
+
+## The belt of fields (F4): one brick grid of 22 x 13 m plots with 1.5 m lanes, its long side along the nearest track (the
+## contour on a hill), the cells kept that are on land, off the roads, tracks and rivers, outside the footprint and on this
+## town's side of the half way lines; taken round the town in eight sectors, nearest first, up to 14.
+## The direction (unit, along the polyline, sign free) of the nearest polyline segment within maxd of p; zero when none.
+static func _nearest_dir(lines: Array, p: Vector2, maxd: float) -> Vector2:
+	var bd := maxd
+	var bv := Vector2.ZERO
+	for ln in lines:
+		var pl: PackedVector2Array = ln
+		for i in pl.size() - 1:
+			if pl[i].distance_to(p) > maxd + 40.0 and pl[i + 1].distance_to(p) > maxd + 40.0:
+				continue
+			var cp := Geometry2D.get_closest_point_to_segment(p, pl[i], pl[i + 1])
+			var d := cp.distance_to(p)
+			if d < bd and pl[i].distance_to(pl[i + 1]) > 0.5:
+				bd = d
+				bv = (pl[i + 1] - pl[i]).normalized()
+	return bv
+
+
+## A plot's quad (turned or not) passes the belt's own tests: on land and not steep, outside the footprint and the reach, on this
+## town's side of the half way lines, off roads, rivers and tracks.
+static func _plot_ok(s: Dictionary, quad: PackedVector2Array, ctr: Vector2, row: Vector2, hl: float, hw: float, reach: float, near_pts: Array,
+		near_roads: Array, near_riv: Array, trk_lines: Array) -> bool:
+	var c: Vector2 = s["c"]
+	if depth(ctr) < 2.4 or _slope(ctr) > 20.0:
+		return false
+	for q in quad:
+		if depth(q) < 2.4 or _slope(q) > 24.0 or inside(s, q, 1.05) or q.distance_to(c) > reach:
+			return false
+		for o in near_pts:
+			if q.distance_to(o as Vector2) < q.distance_to(c):
+				return false
+	return not (_box_hits(near_roads, ctr, row, hl, hw, 3.0) or _box_hits(near_riv, ctr, row, hl, hw, 3.0) or _box_hits(trk_lines, ctr, row, hl, hw, 3.0))
+
+
+## True when the quad (grown by half a lane) overlaps one of the plots already taken.
+static func _overlaps(quad: PackedVector2Array, taken: Array) -> bool:
+	var g := Geometry2D.offset_polygon(quad, 0.5 * K)
+	var gq: PackedVector2Array = g[0] if not g.is_empty() else quad
+	for t in taken:
+		if not Geometry2D.intersect_polygons(gq, t as PackedVector2Array).is_empty():
+			return true
+	return false
+
+
+static func _belt(s: Dictionary, tracks: Array) -> Array:
+	var best: Array = []
+	var bn := -1
+	for sz in 3:
+		for ro in 3:
+			var res := _belt_one(s, tracks, sz, ro)
+			if res.size() > bn + (0 if sz == 0 else 1):   # (the biggest plots win unless a smaller grid fits clearly more)
+				bn = res.size()
+				best = res
+	return best
+
+
+static func _belt_one(s: Dictionary, tracks: Array, sz: int, ro: int) -> Array:
+	_lines()
+	var c: Vector2 = s["c"]
+	var rad: PackedFloat32Array = s["rad"]
+	var rm := _max_rad(rad)
+	var r: int = s["r"]
+	var neigh := _neighbours(true)
+	var near_pts: Array = []
+	for k in neigh.size():
+		if k != r and (neigh[k] as Vector2).distance_to(c) < rm * 7.0 + 80.0:
+			near_pts.append(neigh[k])
+	var row := Vector2.RIGHT
+	if tracks.size() > 0:
+		var t0: PackedVector2Array = tracks[0]
+		row = (t0[1] - t0[0]).normalized()
+	elif bool(s["hill"]) and (s["up"] as Vector2) != Vector2.ZERO:
+		var up: Vector2 = s["up"]
+		row = Vector2(-up.y, up.x)
+	else:
+		row = s["axis"]
+	if ro == 1:
+		row = Vector2(-row.y, row.x)
+	elif ro == 2:
+		row = (s["axis"] as Vector2) if (s["axis"] as Vector2) != Vector2.ZERO else row.rotated(0.6)
+	var nrm := Vector2(-row.y, row.x)
+	var hl: float = [11.0, 9.0, 8.0][sz] * K
+	var hw: float = [6.5, 5.5, 5.0][sz] * K
+	var pl_l := 2.0 * hl + 1.5 * K
+	var pl_w := 2.0 * hw + 1.5 * K
+	var near_roads := _near_lines(_roads_c, c, rm * 4.0 + 40.0)
+	var near_riv := _near_lines(_rivers_c, c, rm * 4.0 + 40.0)
+	var trk_lines: Array = tracks
+	var reach := rm * 2.35 + 4.0 * K
+	var cells: Array = []
+	var ni := int(reach / pl_l) + 2
+	var nj := int(reach / pl_w) + 2
+	for j in range(-nj, nj + 1):
+		for i in range(-ni, ni + 1):
+			var ctr := c + row * ((float(i) + (0.5 if (j & 1) == 1 else 0.0)) * pl_l) + nrm * (float(j) * pl_w)
+			var dc := ctr - c
+			var e := dc.length() / maxf(rad_at(rad, atan2(dc.y, dc.x)), 8.0)
+			if e < 1.0 or e > 2.5 or dc.length() > reach:
+				continue
+			var quad := PackedVector2Array([ctr - row * hl - nrm * hw, ctr + row * hl - nrm * hw, ctr + row * hl + nrm * hw, ctr - row * hl + nrm * hw])
+			var ok := depth(ctr) >= 2.4 and _slope(ctr) <= 20.0
+			if ok:
+				for q in quad:
+					if depth(q) < 2.4 or _slope(q) > 24.0 or inside(s, q, 1.05) or q.distance_to(c) > reach:
+						ok = false
+						break
+					for o in near_pts:
+						if q.distance_to(o as Vector2) < q.distance_to(c):
+							ok = false
+							break
+					if not ok:
+						break
+			if ok and (_box_hits(near_roads, ctr, row, hl, hw, 3.0) or _box_hits(near_riv, ctr, row, hl, hw, 3.0) or _box_hits(trk_lines, ctr, row, hl, hw, 3.0)):
+				ok = false
+			if ok:
+				cells.append([ctr, e, quad])
+	# eight sectors, nearest first, round robin
+	var sect: Array = [[], [], [], [], [], [], [], []]
+	for ce in cells:
+		var dd: Vector2 = (ce[0] as Vector2) - c
+		sect[posmod(int(floor(fposmod(atan2(dd.y, dd.x) + float(_hh(r, 3) & 7), TAU) / (TAU / 8.0))), 8)].append(ce)
+	for sc_ in sect:
+		(sc_ as Array).sort_custom(func(a, b): return float(a[1]) < float(b[1]))
+	var out: Array = []
+	var taken_q: Array = []
+	var round_ := 0
+	while out.size() < 14:
+		var any := false
+		for k in 8:
+			var si := (k + _hh(r, 5)) & 7
+			var sa: Array = sect[si]
+			if round_ < sa.size() and out.size() < 14:
+				any = true
+				var ce2: Array = sa[round_]
+				var ctr2: Vector2 = ce2[0]
+				var h := _hh(r * 31 + round_, si)
+				# a little variety inside the cell: smaller plots now and then, never over the lane
+				var shr := 1.0 - 0.12 * float(h % 3)
+				var hl2 := hl * shr
+				var hw2 := hw * (1.0 - 0.1 * float((h >> 3) % 3))
+				# T5: a plot near a road or track turns its long side along it (when the turned plot is still on dry land, off the
+				# roads, rivers, tracks and footprint and clear of the plots already taken); else it keeps the grid's direction
+				var row2 := row
+				var quad2 := PackedVector2Array([ctr2 - row * hl2 - nrm * hw2, ctr2 + row * hl2 - nrm * hw2, ctr2 + row * hl2 + nrm * hw2, ctr2 - row * hl2 + nrm * hw2])
+				var rd := _nearest_dir(near_roads + trk_lines, ctr2, 60.0 * K)
+				var turned := false
+				if rd != Vector2.ZERO and absf(rd.dot(row)) < 0.97:
+					var qt := PackedVector2Array([ctr2 - rd * hl2 - Vector2(-rd.y, rd.x) * hw2, ctr2 + rd * hl2 - Vector2(-rd.y, rd.x) * hw2,
+						ctr2 + rd * hl2 + Vector2(-rd.y, rd.x) * hw2, ctr2 - rd * hl2 + Vector2(-rd.y, rd.x) * hw2])
+					if _plot_ok(s, qt, ctr2, rd, hl2, hw2, reach, near_pts, near_roads, near_riv, trk_lines) and not _overlaps(qt, taken_q):
+						row2 = rd
+						quad2 = qt
+						turned = true
+				if not turned and _overlaps(quad2, taken_q):
+					continue
+				taken_q.append(quad2)
+				out.append({"ctr": ctr2, "row": row2, "hl": hl2, "hw": hw2, "quad": quad2,
+					"orchard": out.size() % 3 == 2, "crop": _crop(s, ctr2, h), "e": float(ce2[1])})
+		if not any:
+			break
+		round_ += 1
+	# nearest ring first (the order the levels show them in), the sectors' spread kept inside each ring
+	var ring1: Array = []
+	var ring2: Array = []
+	for f in out:
+		if float((f as Dictionary)["e"]) < 1.65:
+			ring1.append(f)
+		else:
+			ring2.append(f)
+	var res: Array = ring1 + ring2
+	for f2 in res:
+		(f2 as Dictionary).erase("e")
+	return res
+
+
+## A field's crop 0..3 by the region: West 0 sugar cane (lowlands), 1 maize (native and mainland towns), 2 tobacco, 3 pasture; Rome 0 wheat,
+## 1 vines (slopes), 2 fallow, 3 pasture.
+static func _crop(s: Dictionary, p: Vector2, h: int) -> int:
+	var v := h % 10
+	if CData.pack == "west":
+		var rkey := str(CData.REGIONS[int(s["r"])]["key"])
+		var low := _elev(p) < 60.0
+		var main_ := rkey in ["tayasal", "merida", "campeche", "bluefields", "cabo_gracias", "belize", "darien", "veracruz", "tampico", "portobelo", "cartagena", "maracaibo", "coro", "cumana", "la_guaira", "santa_marta"]
+		if v >= 8:
+			return 3
+		if main_ or v == 7:
+			return 1
+		if rkey in ["havana", "santiago_de_cuba", "puerto_principe", "santo_domingo", "santiago_caballeros", "leogane", "port_de_paix"] and v >= 5:
+			return 2
+		return 0 if low else 1
+	if v >= 8:
+		return 3
+	if _slope(p) > 7.0 or v >= 6:
+		return 1
+	return 2 if v == 5 else 0
+
+
+## The farmsteads of a town (F3): along each track that leaves it (each street's far end when the town has none), between 1.2 and
+## 2.2 radii of the centre, 4 to 8 m back from the way, each with its own field beside it; a priority list the plan takes the
+## first of by level. [{"pos", "yaw", "field"}]
+static func _farm_sites(s: Dictionary, tracks: Array, belt: Array) -> Array:
+	var c: Vector2 = s["c"]
+	var rad: PackedFloat32Array = s["rad"]
+	var rm := _max_rad(rad)
+	var r: int = s["r"]
+	var neigh := _neighbours(true)
+	var near_pts: Array = []
+	for k in neigh.size():
+		if k != r and (neigh[k] as Vector2).distance_to(c) < rm * 7.0 + 80.0:
+			near_pts.append(neigh[k])
+	var lanes: Array = []
+	for t in tracks:
+		lanes.append(t)
+	if lanes.size() < 3:   # few roads: along the lines the streets point
+		for st in s["streets"]:
+			var sl: PackedVector2Array = st
+			if sl.size() < 2:
+				continue
+			var d := (sl[sl.size() - 1] - c).normalized()
+			if d == Vector2.ZERO:
+				continue
+			lanes.append(PackedVector2Array([c + d * rm * 2.6, c + d * rm * 1.0]))
+	var near_roads := _near_lines(_roads_c, c, rm * 4.0 + 40.0)
+	var near_riv := _near_lines(_rivers_c, c, rm * 4.0 + 40.0)
+	var out: Array = []
+	var taken: Array = []
+	for f in belt:
+		taken.append(f)
+	for round_ in 6:
+		for li in lanes.size():
+			var ln: PackedVector2Array = lanes[li]
+			# the outer part of the lane between 1.2 and 2.2 radii, sampled by arc length
+			var pts: Array = []
+			for k in ln.size() - 1:
+				var seg := ln[k + 1] - ln[k]
+				var n := maxi(1, int(seg.length() / 3.0))
+				for m in n:
+					var q := ln[k] + seg * (float(m) / float(n))
+					var dq := q - c
+					var e := dq.length() / maxf(rad_at(rad, atan2(dq.y, dq.x)), 8.0)
+					if e >= 1.2 and e <= 2.2:
+						pts.append([q, seg.normalized()])
+			if pts.is_empty():
+				continue
+			var h := _hh(r * 17 + li, round_ + 9)
+			var idx := (h % maxi(pts.size(), 1))
+			if round_ > 0:
+				idx = (idx + pts.size() * (round_ * 37 % 100) / 100) % pts.size()
+			var pa: Array = pts[idx]
+			var q0: Vector2 = pa[0]
+			var tg: Vector2 = pa[1]
+			var nv := Vector2(-tg.y, tg.x)
+			var side := 1.0 if ((h >> 4) & 1) == 0 else -1.0
+			for sd in [side, -side]:
+				var back := (4.0 + float((h >> 6) % 5)) * K * float(sd)
+				var pos := q0 + nv * back
+				var away := nv * float(sd)
+				var yaw := yaw_facing(-away)
+				# the field behind the farmstead (further from the lane), long side along it
+				var done := false
+				for fz in [[10.0, 6.5, 4.2], [8.5, 4.8, 3.4], [-8.5, 4.8, 3.4]]:   # (beside it, behind it; smaller where it is tight)
+					var fctr := pos + away * float(fz[0]) * K
+					var fhl := float(fz[1]) * K
+					var fhw := float(fz[2]) * K
+					var fq := PackedVector2Array([fctr - tg * fhl - nv * fhw, fctr + tg * fhl - nv * fhw, fctr + tg * fhl + nv * fhw, fctr - tg * fhl + nv * fhw])
+					if _farm_ok(s, pos, fq, fctr, tg, fhl, fhw, taken, out, near_pts, near_roads, near_riv, tracks):
+						var fd := {"ctr": fctr, "row": tg, "hl": fhl, "hw": fhw, "quad": fq, "orchard": false, "crop": _crop(s, fctr, h)}
+						out.append({"pos": pos, "yaw": yaw, "field": fd})
+						taken.append(fd)
+						done = true
+						break
+				if done:
+					break
+		if out.size() >= 8:
+			break
+	return out
+
+
+static func _farm_ok(s: Dictionary, pos: Vector2, fq: PackedVector2Array, fctr: Vector2, tg: Vector2, fhl: float, fhw: float, taken: Array, farms: Array,
+		near_pts: Array, near_roads: Array, near_riv: Array, tracks: Array) -> bool:
+	var c: Vector2 = s["c"]
+	if depth(pos) < 3.5 or _slope(pos) > 15.0 or inside(s, pos, 1.12) or _fp_wet(pos, "house_s", 0, 2.4):
+		return false
+	for q in fq:
+		if depth(q) < 3.0 or _slope(q) > 22.0 or inside(s, q, 1.10):
+			return false
+	for o in near_pts:
+		if pos.distance_to(o as Vector2) < pos.distance_to(c) or fctr.distance_to(o as Vector2) < fctr.distance_to(c):
+			return false
+	for f in taken:
+		var fd: Dictionary = f
+		if Geometry2D.intersect_polygons(fq, fd["quad"]).size() > 0 or Geometry2D.is_point_in_polygon(pos, fd["quad"]) \
+				or pos.distance_to(fd["ctr"] as Vector2) < float(fd["hl"]) + 5.0 * K:
+			return false
+	for fm in farms:
+		var fmd: Dictionary = fm
+		if pos.distance_to(fmd["pos"] as Vector2) < 14.0 * K:
+			return false
+	var nrm := Vector2(-tg.y, tg.x)
+	if _box_hits(near_roads, fctr, tg, fhl, fhw, 2.5) or _box_hits(near_riv, fctr, tg, fhl, fhw, 2.5) \
+			or _box_hits(near_roads, pos, tg, 3.5 * K, 3.0 * K, 2.5) or _box_hits(near_riv, pos, tg, 3.5 * K, 3.0 * K, 2.5):
+		return false
+	if _box_hits(tracks, pos, tg, 3.5 * K, 3.0 * K, 2.5 * K) and nrm != Vector2.ZERO and false:
+		return false
+	return true
+
+
+## Adds the country to a site once: tracks, the belt of fields, the farmstead sites, the cleared radius.
+static func _country(s: Dictionary) -> void:
+	if s.has("farm_sites"):
+		return
+	_lines()
+	var tracks: Array = _make_tracks(s)
+	s["tracks"] = tracks
+	var belt := _belt(s, tracks)
+	s["fields"] = belt
+	var farms := _farm_sites(s, tracks, belt)
+	s["farm_sites"] = farms
+	var c: Vector2 = s["c"]
+	var far := float(s["clear_r"])
+	for f in belt:
+		for q in (f as Dictionary)["quad"] as PackedVector2Array:
+			far = maxf(far, q.distance_to(c) + 4.0)
+	for fm in farms:
+		far = maxf(far, ((fm as Dictionary)["pos"] as Vector2).distance_to(c) + 14.0 * K)
+		for q in ((fm as Dictionary)["field"] as Dictionary)["quad"] as PackedVector2Array:
+			far = maxf(far, q.distance_to(c) + 4.0)
+	s["clear_r"] = far
+
+
+# ------------------------------------------------------------------ fitting to the shore (F1, F2, F7)
+
+## Pieces that belong at the waterline (the harbour kit, a hulk on the beach, a lighthouse on its mole, Carthago's cothon,
+## stilt houses in the shallows) and the landmark fort history puts on its reef (San Juan de Ulua): never fitted to the shore.
+const WET_OK := ["quay", "pier", "crane", "slipway", "shed", "hullframe", "hull", "rowboat", "canoe", "careened", "lighthouse", "cothon",
+	"ulua", "stilt_house", "ship", "barrels", "cannon", "tent"]
+const WALL_NAMES := ["pal_gate", "pal_post", "stone_gate", "stone_tower", "bast_gate", "bast_point", "baluarte"]
+## Pieces never dropped: the landmarks, the civic centre (church, plaza's fountain), forts.
+const KEEP := ["morro", "fuerza", "san_felipe", "morro_sj", "harbour_fort", "san_marcos", "alcazar", "ulua", "fort_charles", "rock_fort",
+	"byrsa", "euryalus", "acropolis", "greek_temple", "fort", "tower_rome", "skull_rock", "gallows", "chapel", "church", "cathedral",
+	"twin_cathedral", "shrine", "temple", "capitol", "itza_temple", "maya_pyramid", "longhouse", "hut_big", "fountain", "well", "flagpole",
+	"cothon", "careened", "camp_flag", "totem"]
+const FIT_MARGIN := 0.6      # px of land depth every footprint corner keeps
+const ROCK := ["morro", "fuerza", "san_felipe", "morro_sj", "harbour_fort", "san_marcos", "fort", "fort_charles", "rock_fort", "alcazar", "byrsa", "euryalus"]
+const ROCK_MARGIN := 5.0     # a fort's rock base reaches past its footprint: it keeps more land round it
+
+
+static func _margin_of(nm: String) -> float:
+	return ROCK_MARGIN if ROCK.has(nm) else FIT_MARGIN
+## Towns whose citadel stands though it takes over 14 % of the land (history): Port Royal's fort at the tip of the Palisadoes.
+const CITADEL_OK := ["port_royal"]
+## Taverns a town keeps whatever the thinning (Port Royal's waterfront: the buccaneers' port).
+const TAVERNS_KEEP := {"port_royal": 2}
+const MAX_AREA := 0.34       # F7: the pieces' share of the land within two radii
+
+
+static func _is_house(nm: String) -> bool:
+	return nm.begins_with("house_") or nm.begins_with("adobe") or nm == "roman_house" or nm == "hovel" or nm == "hut" or nm == "palapa" \
+		or nm == "maya_house" or nm.begins_with("shack") or nm == "burnt"
+
+
+## True when a corner of the piece's footprint (its half width and depth at its yaw) is under `margin` px of land.
+static func _fp_wet(p: Vector2, nm: String, yaw: int, margin: float) -> bool:
+	var pd := pd_of(nm)
+	if pd.is_empty():
+		return false
+	var hw := float(pd[1]) * K
+	var hd := float(pd[2]) * K
+	if hw <= 0.0:
+		hw = float(pd[0]) * K
+		hd = hw
+	var ang := -float(yaw) * PI * 0.25
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			if depth(p + Vector2(float(sx) * hw, float(sy) * hd).rotated(ang)) < margin:
+				return true
+	return depth(p) < margin
+
+
+## The unit vector towards deeper land at p (the gradient of the shore distance), Vector2.ZERO on flat ground.
+static func _inland(p: Vector2) -> Vector2:
+	var g := Vector2(depth_f(p + Vector2(3, 0)) - depth_f(p - Vector2(3, 0)), depth_f(p + Vector2(0, 3)) - depth_f(p - Vector2(0, 3)))
+	return g.normalized() if g.length() > 0.001 else Vector2.ZERO
+
+
+## The nearest dry spot for a piece found by walking inland from p (at most maxm metres), Vector2.ZERO when none.
+static func _slide(s: Dictionary, items: Array, skip: int, p: Vector2, nm: String, yaw: int, maxm: float, margin: float, collide: bool = true) -> Vector2:
+	var q := p
+	var pd := pd_of(nm)
+	var rad := float(pd[0]) * K * 0.5 if not pd.is_empty() else 3.0
+	var steps := int(maxm / 0.6)
+	var fall: Vector2 = (s["c"] as Vector2) - p
+	for _i in steps + 1:
+		if not _fp_wet(q, nm, yaw, margin):
+			var ok := true
+			for k in items.size() if collide else 0:
+				if k == skip:
+					continue
+				var oo: Array = items[k]
+				var pd2 := pd_of(str(oo[1]))
+				if not pd2.is_empty() and q.distance_to(oo[0] as Vector2) < rad + float(pd2[0]) * K * 0.5:
+					ok = false
+					break
+			if ok:
+				return q
+		var u := _inland(q)
+		if u == Vector2.ZERO:
+			u = fall.normalized() if fall.length() > 0.1 else Vector2.DOWN
+		q += u * 0.6 * K
+	return Vector2.ZERO
+
+
+## F1: every piece but the harbour's stands with all footprint corners on land. A wet piece slides inland along the shore
+## normal; with no room it is dropped (houses and other small pieces; never the landmarks, the church or the fountain).
+static func _fit(s: Dictionary, items: Array, hidden: Array) -> void:
+	var i := items.size() - 1
+	while i >= 0:
+		var it: Array = items[i]
+		var nm := str(it[1])
+		i -= 1
+		if WET_OK.has(nm) or WALL_NAMES.has(nm) or nm.begins_with("ship_") or nm.begins_with("camp_") or pd_of(nm).is_empty():
+			continue
+		if hidden.has(it[0]):
+			continue
+		var pos: Vector2 = it[0]
+		if not _fp_wet(pos, nm, int(it[2]), _margin_of(nm)):
+			continue
+		var keep := KEEP.has(nm)
+		var q := _slide(s, items, i + 1, pos, nm, int(it[2]), 34.0 if keep else 8.0, _margin_of(nm), not keep)
+		if q == Vector2.ZERO and _margin_of(nm) != FIT_MARGIN:
+			q = _slide(s, items, i + 1, pos, nm, int(it[2]), 50.0, FIT_MARGIN, not keep)
+		if q != Vector2.ZERO:
+			it[0] = q
+			if keep:   # a landmark that moved takes the ground of the small pieces under it
+				var rc := float(pd_of(nm)[0]) * K * 0.6
+				var j := items.size() - 1
+				while j >= 0:
+					var oj: Array = items[j]
+					var nj := str(oj[1])
+					if j != i + 1 and not KEEP.has(nj) and not WET_OK.has(nj) and not WALL_NAMES.has(nj) and not pd_of(nj).is_empty() \
+							and (oj[0] as Vector2).distance_to(q) < rc + float(pd_of(nj)[0]) * K * 0.5:
+						items.remove_at(j)
+						if j < i + 1:
+							i -= 1
+					j -= 1
+		elif not keep and not (nm == "baluarte"):
+			items.remove_at(i + 1)
+
+
+## The pieces' footprint area (m x m, in px^2) over the land of the town's own side of the half way lines within two
+## footprint radii: F7's measure. (land_area is per site, cached.)
+static func _land_area(s: Dictionary) -> float:
+	if s.has("land_area"):
+		return float(s["land_area"])
+	var c: Vector2 = s["c"]
+	var rm := _max_rad(s["rad"])
+	var r: int = s["r"]
+	var neigh := _neighbours(true)
+	var near: Array = []
+	for k in neigh.size():
+		if k != r and (neigh[k] as Vector2).distance_to(c) < 5.0 * rm + 60.0:
+			near.append(neigh[k])
+	var step := 3.0
+	var land := 0
+	var n := int(2.0 * rm / step)
+	for iy in range(-n, n + 1):
+		for ix in range(-n, n + 1):
+			var q := c + Vector2(float(ix), float(iy)) * step
+			if q.distance_to(c) > 2.0 * rm or depth(q) < 0.0:
+				continue
+			var mine := true
+			for o in near:
+				if q.distance_to(o as Vector2) < q.distance_to(c):
+					mine = false
+					break
+			if mine:
+				land += 1
+	s["land_area"] = float(land) * step * step
+	return float(s["land_area"])
+
+
+static func _piece_area(nm: String) -> float:
+	if WALL_NAMES.has(nm) or nm.begins_with("ship_") or nm.begins_with("camp_") or nm == "orange" or nm.begins_with("palm") or nm.begins_with("tree_") \
+			or nm == "flagpole" or nm == "well" or nm == "stela" or nm == "totem" or nm == "rack" \
+			or nm in ["quay", "pier", "slipway", "hullframe", "hull", "rowboat", "canoe", "careened", "stilt_house"]:
+		return 0.0   # (the strip along the waterline is not land cover)
+	var pd := pd_of(nm)
+	if pd.is_empty():
+		return 0.0
+	return 4.0 * float(pd[1]) * float(pd[2]) * K * K
+
+
+## F7: when the pieces cover more than MAX_AREA of the land within two radii, drop the least important (the dwellings
+## farthest from the centre first, then warehouses, taverns, mansion and the like; never the KEEP pieces) until under it.
+static func _thin(s: Dictionary, items: Array) -> void:
+	var land := _land_area(s)
+	if land <= 0.0:
+		return
+	var c: Vector2 = s["c"]
+	var lim := 2.0 * _max_rad(s["rad"])
+	var area := 0.0
+	for it in items:
+		var ii: Array = it
+		if (ii[0] as Vector2).distance_to(c) <= lim:
+			area += _piece_area(str(ii[1]))
+	if area / land <= MAX_AREA:
+		return
+	var cand: Array = []
+	for k in items.size():
+		var ii2: Array = items[k]
+		var nm := str(ii2[1])
+		if KEEP.has(nm) or (WET_OK.has(nm) and nm != "shed" and nm != "crane" and nm != "lighthouse") or _piece_area(nm) <= 0.0 or (ii2[0] as Vector2).distance_to(c) > lim:
+			continue
+		var cls := 0 if _is_house(nm) else (2 if (nm == "shed" or nm == "crane" or nm == "lighthouse") else 1)
+		cand.append([cls, -(ii2[0] as Vector2).distance_to(c), k])
+	cand.sort_custom(func(a, b): return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
+	var drop: Array = []
+	var taverns := 0
+	for itn in items:
+		if str((itn as Array)[1]) == "tavern":
+			taverns += 1
+	var t_keep: int = int(TAVERNS_KEEP.get(str(CData.REGIONS[int(s["r"])]["key"]), 0))
+	for cd in cand:
+		if area / land <= MAX_AREA:
+			break
+		var kk := int(cd[2])
+		if str((items[kk] as Array)[1]) == "tavern":
+			if taverns <= t_keep:
+				continue
+			taverns -= 1
+		area -= _piece_area(str((items[kk] as Array)[1]))
+		drop.append(kk)
+	drop.sort()
+	drop.reverse()
+	for kk2 in drop:
+		items.remove_at(int(kk2))
 
 
 # ------------------------------------------------------------------ landmarks, a sack, a siege, moored ships
@@ -1395,9 +2278,19 @@ static func _put(s: Dictionary, items: Array, pos: Vector2, name: String, yaw: i
 		var q := pos + away * float(k) * 2.5 * K * (1.0 if k % 2 == 0 else -0.5)
 		if not sea and depth(q) < 1.5:
 			continue
+		if not sea and not WET_OK.has(name) and _fp_wet(q, name, yaw, _margin_of(name)):
+			q = _slide(s, items, -1, q, name, yaw, 30.0, _margin_of(name))
+			if q == Vector2.ZERO:
+				continue
 		if _free(items, q, rad):
 			_item(items, q, name, yaw)
 			return true
+	if not sea and KEEP.has(name):   # a landmark is never dropped: it stands where it was and the fit slides it inland
+		for k in 6:
+			var q2 := pos + away * float(k) * 2.5 * K * (1.0 if k % 2 == 0 else -0.5)
+			if depth(q2) >= 1.5 and _free(items, q2, rad * 0.5):
+				_item(items, q2, name, yaw)
+				return true
 	return false
 
 
@@ -1502,8 +2395,8 @@ static func _sea_wall(s: Dictionary, items: Array, out: Array, wrings: Array) ->
 		var skip := absi(i - mid) <= 3
 		var sp: Vector2 = (shore[i] as Array)[0]
 		var nv: Vector2 = (shore[i] as Array)[1]
-		var pos := sp - nv * 2.0 * K
-		if not skip and depth(pos) < 0.8:
+		var pos := sp - nv * 4.4 * K
+		if not skip and depth(pos) < 2.0 * K + 0.5:
 			skip = true
 		if skip:
 			if cur.size() >= 2:
@@ -1513,11 +2406,12 @@ static func _sea_wall(s: Dictionary, items: Array, out: Array, wrings: Array) ->
 		cur.append(pos)
 		sea_dir += nv
 		if i % 4 == 1:
-			var bp := sp - nv * 2.6 * K
-			var bit: Array = [bp, "baluarte", yaw_facing(nv)]
-			items.append(bit)
-			out.append(bit)
-			circles.append([bp, 3.6 * K])
+			var bp := sp - nv * 6.6 * K
+			if not _fp_wet(bp, "baluarte", yaw_facing(nv), 2.0 * K):
+				var bit: Array = [bp, "baluarte", yaw_facing(nv)]
+				items.append(bit)
+				out.append(bit)
+				circles.append([bp, 4.2 * K])
 	if cur.size() >= 2:
 		runs.append(cur)
 	var fin: Array = []
@@ -1538,9 +2432,8 @@ static func _sea_wall(s: Dictionary, items: Array, out: Array, wrings: Array) ->
 ## the chart's citadel and harbour fort. The ring walks the trace's inside by half its thickness, with an opening at
 ## the gate; the piece the plan placed there stays in the items (collision, the battle's agreement) and is not drawn;
 ## the owner's flag stands in the parade (a camp flag: the civic-piece test reads flagpoles).
-static func _star(s: Dictionary, items: Array, wrings: Array, hidden: Array, pos: Vector2, sc: float) -> void:
-	hidden.append(pos)
-	var c: Vector2 = s["c"]
+## The trace's loop of a star fort at pos (its gate towards the town's centre).
+static func _star_loop(c: Vector2, pos: Vector2, sc: float) -> PackedVector2Array:
 	var towards := (c - pos)
 	if towards.length() < 1.0:
 		towards = Vector2(0.0, 1.0)
@@ -1552,6 +2445,50 @@ static func _star(s: Dictionary, items: Array, wrings: Array, hidden: Array, pos
 	for i in v.size() / 2:
 		var q := Vector2(float(v[2 * i]), float(v[2 * i + 1])) * 0.1 * sc * K
 		loop.append(pos + q.rotated(th))
+	return loop
+
+
+static func _loop_dry(loop: PackedVector2Array, margin: float) -> bool:
+	for q in loop:
+		if depth(q) < margin:
+			return false
+	return true
+
+
+static func _star(s: Dictionary, items: Array, wrings: Array, hidden: Array, pos: Vector2, sc: float) -> void:
+	var c: Vector2 = s["c"]
+	# F2: the star and its piece stand on land with a margin: slide inland along the shore normal, then smaller traces
+	var piece := -1
+	for k in range(items.size() - 1, -1, -1):
+		if (items[k] as Array)[0] == pos:
+			piece = k
+			break
+	var pname := str((items[piece] as Array)[1]) if piece >= 0 else "fort"
+	var fit_pos := pos
+	var fit_sc := sc
+	var found := false
+	for shrink in [1.0, 0.9, 0.8, 0.7, 0.6]:
+		var q := pos
+		for _i in 50:
+			if _loop_dry(_star_loop(c, q, sc * float(shrink)), 2.0 * K + 1.5) and not _fp_wet(q, pname, 0, _margin_of(pname)):
+				found = true
+				break
+			var u := _inland(q)
+			if u == Vector2.ZERO:
+				u = (c - q).normalized()
+			q += u * 0.8 * K
+		if found:
+			fit_pos = q
+			fit_sc = sc * float(shrink)
+			break
+	if found and fit_pos != pos:
+		if piece >= 0:
+			(items[piece] as Array)[0] = fit_pos
+		pos = fit_pos
+	sc = fit_sc
+	hidden.append(pos)
+	var loop := _star_loop(c, pos, sc)
+	var trace: Dictionary = FortTraces.T["fuerza"]
 	var ring := {"kind": "star", "t": 1.9}
 	loop = TownRing.offset_loop(loop, -TownRing.thickness(ring) * K * 0.5)
 	var g: int = int(trace["gate"])
@@ -1785,6 +2722,21 @@ static func _walls(s: Dictionary, sc: float, walls: int, style: String, harbour:
 			var uk := Vector2(cos(ak), sin(ak))
 			vals += rad_at(rad, ak) * sc * _lvl_dir(s, uk, sc) * wsc * (0.5 if dd == 0.0 else 0.25)
 		rr.append(vals)
+	# F2: the ring keeps a margin off the coast (its towers and gate stand on it): pull each vertex in along its ray until it
+	# is on land by the margin of its kind, even the neighbours out, pull again
+	var wmg := 8.0 if kind == "pal" else (9.0 if walls < 3 else 10.0)
+	for pass_i in 2:
+		for j in N:
+			var aj3 := ga + da * float(j)
+			var u3 := Vector2(cos(aj3), sin(aj3))
+			var r3 := rr[j]
+			while r3 > 8.0 and depth(c + u3 * r3) < wmg:
+				r3 -= 1.0
+			rr[j] = r3
+		if pass_i == 0:
+			var rs := rr.duplicate()
+			for j in N:
+				rr[j] = minf(rs[j], (rs[(j + N - 1) % N] + rs[(j + 1) % N]) * 0.5 + 3.0)
 	var loop := PackedVector2Array()
 	for j in N:
 		var aj2 := ga + da * float(j)
@@ -1798,9 +2750,26 @@ static func _walls(s: Dictionary, sc: float, walls: int, style: String, harbour:
 			var md := (mid - c)
 			if md.length() > 0.1 and md.normalized().dot(cd) > sea_thr:
 				skip = true
-		if depth(mid) < 1.5:
-			skip = true
+		if depth(mid) < wmg * 0.5 or depth(loop[j]) < wmg * 0.8 or depth(loop[(j + 1) % N]) < wmg * 0.8:
+			skip = true   # no room on this stretch (a spit): the ring is open there, no tower stands on it
 		open.append(1 if skip else 0)
+	# the gate stands where the ring has room: a few vertices either side of the main street's end
+	var gchk: String = "stone_gate" if (CData.pack == "rome" and style == "roman" and walls >= 2) else str(((WALL_KIT["rome" if CData.pack == "rome" else "west"] as Dictionary).get(kind, (WALL_KIT["west"] as Dictionary)[kind]) as Dictionary)["gate"])
+	var j0 := 0
+	if _gate_bad(loop, open, 0, gchk):
+		for d in range(1, 9):
+			for sg in [1, -1]:
+				if j0 == 0 and not _gate_bad(loop, open, posmod(d * sg, N), gchk):
+					j0 = posmod(d * sg, N)
+	if j0 != 0:
+		var l2 := PackedVector2Array()
+		var o2 := PackedByteArray()
+		for k in N:
+			l2.append(loop[(k + j0) % N])
+			o2.append(open[(k + j0) % N])
+		loop = l2
+		open = o2
+		ga += da * float(j0)
 	if CData.pack == "rome" and style == "roman" and walls >= 2:
 		_ancient(s, walls, loop, open, ga, items, out, wrings)
 		return
@@ -1812,14 +2781,18 @@ static func _walls(s: Dictionary, sc: float, walls: int, style: String, harbour:
 	var tower_rc: float = float({"pal": 0.95, "stone": 2.6, "bast": 3.8}[kind]) * K
 	var circles: Array = [[loop[0], gate_rc]]
 	var tangent := loop[1 % N] - loop[N - 1]
-	var mine: Array = [[loop[0], gname, yaw_along(tangent)]]
+	var mine: Array = []
+	if not _gate_bad(loop, open, 0, gname):   # (no room for a gate: the ring is just left open there)
+		mine.append([loop[0], gname, yaw_along(tangent)])
 	if kind == "bast" and rkey == "campeche":
 		tower_rc = 3.4 * K
 	for j in range(2, N - 1):
-		if j % tower_every != 2 or open[j - 1] != 0:
+		if j % tower_every != 2 or open[j - 1] != 0 or open[j] != 0:
 			continue
 		var vtx := loop[j]
 		var tname: String = wkit["tower"]
+		if _fp_wet(vtx, "baluarte" if (kind == "bast" and rkey == "campeche") else tname, 0 if kind != "bast" else yaw_facing(vtx - c), 2.0 * K):
+			continue
 		if kind == "bast":
 			mine.append([vtx, "baluarte" if rkey == "campeche" else tname, yaw_facing(vtx - c)])
 		else:
@@ -1832,6 +2805,12 @@ static func _walls(s: Dictionary, sc: float, walls: int, style: String, harbour:
 	for o in mine:
 		out.append(o)
 		items.append(o)
+
+
+static func _gate_bad(loop: PackedVector2Array, open: PackedByteArray, j: int, gname: String) -> bool:
+	var n := loop.size()
+	var jm := posmod(j - 1, n)
+	return open[j] != 0 or open[jm] != 0 or _fp_wet(loop[j], gname, yaw_along(loop[(j + 1) % n] - loop[jm]), 2.0 * K)
 
 
 ## Radius (px) of the disc a kit piece cuts out of a ring (its footprint's larger half side, tightened).
@@ -1886,7 +2865,7 @@ static func _ancient(s: Dictionary, walls: int, loop: PackedVector2Array, open: 
 				var j := posmod(int(round((atan2(dv.y, dv.x) - ga) / da)), N)
 				if dv.length() < (loop[j] - c).length() * 0.7 or gates.size() >= 4:
 					continue
-				if open[j] != 0 or open[posmod(j - 1, N)] != 0 or depth(loop[j]) < 1.5:
+				if open[j] != 0 or open[posmod(j - 1, N)] != 0 or depth(loop[j]) < 8.0:
 					continue
 				var apart := true
 				for g in gates:
@@ -1903,7 +2882,7 @@ static func _ancient(s: Dictionary, walls: int, loop: PackedVector2Array, open: 
 		for dir in [1, -1]:
 			var fl := _arc_from(loop, int(g), gate_rc + gtr * 0.85, dir)
 			var fp: Vector2 = fl[0]
-			if open[int(fl[1])] != 0 or depth(fp) < 1.5:
+			if open[int(fl[1])] != 0 or depth(fp) < 8.0:
 				continue
 			towers.append([fp, gtname, gtr])
 	# the curtain's towers: at corners first, then every `every` metres from the last
@@ -1913,7 +2892,7 @@ static func _ancient(s: Dictionary, walls: int, loop: PackedVector2Array, open: 
 		if gates.has(j):
 			acc = 0.0
 			continue
-		if open[j] != 0 or open[j - 1] != 0 or depth(loop[j]) < 1.5:
+		if open[j] != 0 or open[j - 1] != 0 or depth(loop[j]) < 8.0:
 			continue
 		var d0 := loop[j] - loop[j - 1]
 		var d1 := loop[(j + 1) % N] - loop[j]

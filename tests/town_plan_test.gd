@@ -20,6 +20,10 @@ const LM_EXTRA := ["harbour_fort", "fort", "tower_rome", "skull_rock"]
 ## next, CTown takes the first n (same count, other points: the turn order can differ at level 2).
 const KNOWN := {"port_royal": ["gallows"]}
 const KNOWN_ORDER := ["port_royal"]
+## (2026-11-26, towns in their land) Pieces the overworld may show fewer of, or none, where the town's land has no room: Port Royal
+## stands on a spit of about 2,500 px2; the waterfront taverns would cover over a third of it (TownPlan._thin, F7): at least two stay
+## (TownPlan.TAVERNS_KEEP, checked in town_ground_test). The citadel stands (TownPlan.CITADEL_OK, second pass).
+const KNOWN_ROOM := {"port_royal": ["tavern"]}
 const CIVIC := ["chapel", "church", "cathedral", "twin_cathedral", "shrine", "temple", "capitol", "itza_temple",
 	"maya_pyramid", "longhouse", "hut_big", "flagpole"]
 
@@ -174,6 +178,17 @@ func _landmarks_agree() -> int:
 					sa.sort()
 					sb.sort()
 					var tag := "%s %s lvl %d walls %d" % [pack, key, lvl, walls]
+					for kr in KNOWN_ROOM.get(key, []):
+						while sa.has(kr):
+							sa.erase(kr)
+						while sb.has(kr):
+							sb.erase(kr)
+						for e3 in a.duplicate():
+							if str(e3[0]) == kr:
+								a.erase(e3)
+						for e4 in b.duplicate():
+							if str(e4[0]) == kr:
+								b.erase(e4)
 					for kn in KNOWN.get(key, []):
 						if sa.has(kn) and not sb.has(kn):
 							sa.erase(kn)

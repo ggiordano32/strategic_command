@@ -839,3 +839,96 @@ take 1.9 to 1.95. 93 sprites (13 pieces; the well has one yaw) were rendered at 
 Brethren grey, New Spain gold) and in the game at Tayasal, Cabo Gracias a Dios and Port-de-Paix. Next pieces: 3 the
 fortifications (walls, bastions, forts and towers still carry onion caps in the owner's colour), 4 Rome's dwellings and
 temples and the harbour and wall pieces the Rome update asked for, 5 the harbour kit, 6 English, French and Dutch house forms.
+
+## Towns in their land, the layout (as built, 2026-11-26, view only)
+
+The owner: "We should work on the city integration into the environment in the overworld." Layout half (`game/campaign/town_plan.gd`);
+the paint half (`town_paint.gd`, shaders) is another change. Nothing under `campaign/` or `sim/`: the rules hash does not move.
+`tests/town_fit_test.gd` holds it (all towns, levels 0-2, walls 0-3, yard 0/1/3; `-- --report` prints tables).
+
+- **F1 only the harbour stands on water.** `_fit` (after walls and siege camp): every piece whose footprint (CTown.PD half width and depth
+  at its yaw, times K) has a corner on water slides inland along the shore normal (`_inland`, the depth gradient; 8 m, landmarks 34 m),
+  else is dropped (houses and small pieces; never `KEEP`: landmarks, church, fountain). `_put` and `_star` fit landmarks as they are placed
+  (a fort keeps 5 px more land: its rock base). Exceptions (`WET_OK`): the harbour kit (quay, pier, crane, slipway, shed, hullframe, boats,
+  canoes, careened hulk, lighthouse on its mole), Carthago's cothon, San Juan de Ulua on its reef, Miskito stilt houses.
+- **F2 walls follow the shore.** `_walls` pulls each ring vertex in along its ray until it keeps a margin of its kind (palisade 8 px,
+  stone 9, bastioned 10: tower and gate corners stay dry with 2 m), edges with no room are left open and carry no tower, the gate moves up
+  to 8 vertices to where it fits (none when nothing does). Cartagena's sea wall runs 4.4 m inside the shore, its baluartes 6.6 m. Star
+  forts (`_star`) slide inland and then shrink (0.9 .. 0.6) until every vertex has 2 m + 1.5 px.
+- **F7 small islands.** `_thin`: pieces' footprint area over the land within two radii on the town's side of the half way lines
+  (`_land_area`, `_piece_area`; the waterline strip is not counted) is kept under 0.34: dwellings farthest first, then warehouses, taverns,
+  mansion, sheds. The level 2 citadel is not built where it alone would take over 14 % of the land (Port Royal's spit).
+  `town_plan_test.gd` gained `KNOWN_ROOM` (Port Royal may show fewer taverns and no citadel).
+- **F4 belt of fields.** `site()` now calls `_country` once per site: `site["fields"]` is a brick grid of plots (22 x 13 m, or 18 x 11 / 16 x 10
+  where tight) with 1.5 m lanes, long side along the nearest track (or contour/axis), kept on land, off roads/tracks/rivers, outside the
+  footprint and on the town's side of the half way lines, taken round eight sectors, nearest ring first, at most 14. Same keys plus `crop`
+  (West 0 cane, 1 maize, 2 tobacco, 3 pasture; Rome 0 wheat, 1 vines, 2 fallow, 3 pasture). The plan shows the first 6 + 3 x level (native 4 + 2 x level), skipping the siege camp's ground.
+- **F3 farmsteads.** `site["farm_sites"]` (`pos`, `yaw`, `field`) along tracks (street lines when few roads), 1.2 to 2.2 radii, 4 to 8 m back,
+  each with its own small field; the plan takes 1-2 / 2-3 / 3-5 by level, the culture's smallest dwelling, skipping camp, plan tracks, other
+  pieces. They are in `plan["items"]`, listed in `plan["farms"]` (positions); `half_w/top/bottom` come from `_box_of` over the town alone,
+  so the tap target does not grow (test: recomputed without farms). Their fields are appended to `plan["fields"]`. `clears()` (trees) also covers farm sites and tracks.
+- **F5 roads.** `site["tracks"]` (the painter's `_tracks` uses it when present) run from each road reaching the town to a street at the smallest
+  size; `plan["tracks"]` are the same, or in a walled town run round outside the wall to the nearest gate.
+- **F6 trees.** Open towns get 3 / 5 / 8 garden trees (gaps and footprint edge, off streets and fields); walled towns none.
+- Tests: `town_fit_test`, `town_plan_test`, `town_tap_test`, `map_style_key_test`, `coast_tap_probe` pass. Open: the painter should use `plan["tracks"]` and
+  stop drawing a spoke from the centre to every used field; fewer farmsteads than asked where land is tight (mean 1.0 / 1.5 / 1.8 by level).
+
+**Second pass (2026-11-26).** *Orchard sprites*: `TownPlan.ORCHARD_GAP` 9.5 px (about 1.6 crown widths), staggered rows, `ORCHARD_MAX` 12 a field (a 22 x 13 m orchard shows about 5). *Plots follow the road* (`_belt_one`, `_nearest_dir`, `_plot_ok`, `_overlaps`): a plot with a road or track within 60 m turns its long side along the nearest segment when the turned quad still passes the belt's own tests (dry land, slope, outside the footprint, off roads, rivers and tracks, clear of the plots taken), else keeps the grid's direction. *Walls-0 roads* (`_snap_tracks`): the cause was that a smaller town (level 0, native, haven) cuts its streets shorter than the site's full-size ones the tracks were made to end on, so a track ended in the air; an open town's `plan["tracks"]` now get a leg to the nearest street point of the plan (roads ending on a street or gate with walls 0: 582 of 765 -> 747 of 765, walls 3 unchanged at 747). *Port Royal keeps its fort*: `CITADEL_OK` lifts the 14 % land test for the level 2 citadel there and `_star` is skipped (no room for a star trace: the kit fort stands, Fort Charles stays at the mouth), `TAVERNS_KEEP` makes `_thin` leave two taverns; `KNOWN_ROOM` in `town_plan_test.gd` is narrowed to the tavern count.
+
+## Towns in their land, the painted ground (as built, 2026-11-26, view only)
+
+The owner: "We should work on the city integration into the environment in the overworld." The ground under the towns was one
+texture for the whole map at 2 map px a texel (3 on Low) mixed into the land shader: at zoom 2.4 a texel was 5 screen px, so earth,
+streets, fields and shadows were a blur with square steps, the fields dark brown blocks and the clearing a soft smudge. Nothing under
+`campaign/` or `sim/` (the rules hash does not move); `town_plan.gd`, `town_ring.gd`, the atlas and `minis_layer.gd` untouched.
+The seam with the layout agent is the plan and site dictionaries (existing keys kept; a field's `crop` is read with
+`.get("crop", <the old index>)`).
+
+- **Tiles in one atlas** (`game/campaign/town_paint.gd`). Each town is painted into a tile of one SubViewport atlas: the site's
+  footprint with its clearing (1.45 radii) and every field site, plus a 10 px feather. At most 0.5 map px a texel on High (atlas 4096
+  wide, up to 2048 high), 1.0 on Low (2048 x 1024); the atlas is as high as the shelf packing needs (West 49 towns: 4096 x 1240 High,
+  2048 x 632 Low; Rome 36: 4096 x 928, 2048 x 472). If the towns do not fit, the largest tile takes a 7 % coarser scale, again and again,
+  never the smallest (`tests/town_paint_test.gd` squeezes the atlas to test it). A tile is a Control with `clip_contents` that first
+  erases itself (a `blend_disabled` shader) and then paints, so a pass is idempotent and a repaint is: queue the one tile, show it, update
+  the viewport once (the other tiles are hidden for that pass and keep their texels). Repaint is by a hash of the town's plan, its ring
+  trees and the pack; the layout is by the sites' rects. The first bake is spread over frames (`BUDGET_MS` 22 of tile painting a
+  frame) and a tile is invisible until painted.
+- **Drawn over the land, lit as the land** (`town_ground.gdshader`, `table_land.gdshaderinc`). `MapView` has a `MeshInstance2D`
+  (behind the parent, right after the land): one mesh, one quad a town, uv a window of the atlas: one draw call, off-screen quads
+  cost nothing. The land's whole colour pipeline moved into one function, `table_land_color(wp, tile, ...)` (ground texture, the
+  landscape shadows, the tile laid on before the light, the relief bands from the real elevation, the high ground's tan, the coast
+  sand, contours, grade, grain); the land shader and the tile shader both call it, so a tile cannot be lit differently from the land beside
+  it (the old land shader's output is the same with an empty tile). A viewport texture has no mipmaps, so above 1.3 texels under a
+  screen px the tile shader averages 3 x 3 taps spread over the footprint (rows and street edges do not shimmer on zoom out). The quad is
+  opaque only where the tile has paint (alpha ramps 0 to 0.03), so the sea is never covered. A little paper tooth (the land's grain
+  at 23 px) modulates the paint.
+- **What stays of the whole-map texture.** The `towns` sampler is gone from the land shader. `shade` (the same size as before, 2 / 3 px a
+  texel) carries only what the tiles cannot: the shadows of the landscape's own trees and rocks all over the map (`landtrees.gd`'s
+  lists, painted once and again only when the landscape changes). A town's ring trees' shadows are in its tile.
+- **G2, the base worked into the board.** Packed earth in the region's soil (`_soil`: pale dust on arid and dry ground, brown on
+  temperate, red-brown in the jungle (green ground, forest 40 or more), the palette's rock on rocky), a core at 0.84 of the footprint, a
+  wear zone to 1.0, scuffed patches (1.3 to 3.4 px, density falling outward) and worn-grass patches inside the edge, 55 tufts, all on a
+  simplex-noise radius (features 3 to 6 m): no circle, no blur ring. Earth round every house, streets a shade paler with a darker verge,
+  the plaza paved (joints) from level 2 and in Roman and Maya towns, tracks as paired wheel ruts over a strip fading into the map's road
+  and out at the tile edge, paths from each field to the town.
+- **G3, fields.** Rows along the field's `row` at 1.2 to 2.0 m (1.5 times that on Low) in a furrow tone and a row tone (cane has pale tops),
+  a hedge with a pale lip, rounded corners, a hash tint per field, pasture with dots, vines dark rows on pale earth, fallow brown furrows,
+  orchards and olives as rows of round crowns with their own shadows. West crop 0 to 3: cane, maize, tobacco, pasture; Rome: wheat, vines,
+  fallow, pasture (`crop` missing: the old index). Colours are kept under the land's lit green after the grade (the first fallow and
+  tobacco went maroon and near black under the LUT and were lifted).
+- **G4, shadows.** `HEIGHT_M` (houses 6.5 and 9.5 m, mansion 9.5, chapel 12.5, church 17, cathedral 20, adobe 4: the kit's models times
+  `ZEXP` / `ZEX`) sizes the cast shadow at 0.5 m a metre of height; pieces not listed keep the rule data's height at 0.34 as before. Four
+  stacked hulls from the full length to the foot (0.45 dark at the foot, 0.14 at the tip), a tight dark line round every footprint, a short
+  halo, walls and rings as before.
+- **G5, the waterline.** `town_shore.gdshader` paints a narrow band of the coast's sand (wobbling edge) where the footprint meets the
+  shore; `town_coast_mask.gdshader` (multiply blend, from the coast field the land shader reads) clears the tile over water past a
+  quay's width. `tests/town_paint_test.gd` reads the atlas back: no texel above 3 % alpha more than 6 px seaward of the coast, for both packs.
+- **Relief style.** It draws no town ground (never did: the `towns` texture was only in the table material); the ground mesh is hidden
+  there and the style still works (`map_style_key_test`).
+- **Cost** `tests/look_prof.gd` West table, High, 2000 x 923 vsync off, 100 frames, two rounds on a machine loaded by other agents, mean frame ms before -> after: 2.4: 41.8, 36.1 -> 39.3, 35.1; 1.2: 41.8, 31.8 -> 34.7, 30.7; 0.6: 34.7, 30.8 -> 32.1 (round 2 not finished); GPU median 18.4, 16.2 -> 17.9, 15.8 at 2.4. Draw calls +1 at every zoom (8359 -> 8360, 7816 -> 7817, 7828 -> 7829), primitives +98: the one mesh. Differences are inside the run-to-run spread. Texture memory by Godot's counter (it counts a viewport texture twice), whole map open, West High 107.1 -> 145.9 MB, Rome High 90.9 -> 119.9, West Low 97.7 -> 107.6, Rome Low 86.8 -> 94.2; nominal sizes: West High 8.8 MB (1880 x 1175) -> 19.4 MB atlas + 8.4 MB shade, Rome High 3.7 -> 14.5 + 3.7, West Low 3.9 -> 4.9 + 3.75, Rome Low 1.6 -> 3.7 + 1.6. Bake CPU (all tile painting; before one frame): West High 177 ms -> about 168 ms over 8 frames of at most 22 ms plus one tile, Rome High 85 -> 174 ms (the rows and scuffs; 6 frames), West Low 71 -> 146, Rome Low 48 -> 94; the worst single tile 6 to 10 ms. A town changing repaints one tile (about 2 to 9 ms). The explicit `--rendering-method gl_compatibility` run is the project's own default renderer and printed the same atlas sizes and PASS; Forward+ was not run (the web build is compatibility only).
+- **Open.** The orchard crowns are painted flat; if the layout agent keeps tree sprites on orchard fields they stand on top of them. The
+  taps are an approximation of mipmaps (a real chain would need a readback or a second, smaller atlas). Memory: Godot's counter reports
+  a viewport texture at twice its size, the nominal sizes are in the table. Web: 4096 wide is the most the High atlas asks of the GPU
+  (Low 2048); not run in a browser here.
+
+**Second pass (2026-11-26).** *One predicate for what is drawn*: `TownPlan.drawn_at(name, pos, low)` (with `LOW_SKIP`) says whether the layer draws a plan item at this quality; `town_layer.gd` skips by it and the painter paints no shadow (`TownPaint.shadow_list`), earth lot or foot line for an item it says is not drawn (on Low the starting towns had 1,996 of 2,933 shadows bare; now 0). *Tracks come from the layout only*: the centre-to-field spokes are gone (595 at the starting towns); the painter draws `plan["tracks"]` and paints the 1.5 m lane between two facing plots as bare earth (a plot grows a lane bed towards a neighbour that faces it). *A field takes its tones from its land*: `crop_tones(ground, rome, crop, hash)` pulls the palette's ground colour towards the crop's hue and scales it so the field's mean luminance is a set fraction of the ground's (cane 1.08, maize 1.04, pasture 1.05, wheat 1.10, fallow 1.04, vines 0.92, tobacco 0.85; a 5 % hash tint on top): worst ratio over every field of the starting towns 0.67 .. 1.38 -> 0.84 .. 1.16 (measured from the painter's own colours against the palette's ground colour, `tests/town_ground_test.gd`, orchards excepted); hedges are one thin line (0.6 px) in the field's own tone darkened 28 %. `town_ground.gdshader`: when a row is under 1.5 screen px (`row_tex / fp`, fading 1.5 to 3) the 3 x 3 taps spread over at least one row period, so a field fades to its flat tone. *Orchards*: where sprites stand (High, the plan's first three orchards) the painter paints only the floor and the sprites' own shadows; where they do not (Low, other orchards) the painted crowns stay (batched polygons). *Cost*: polygons are batched (`_poly` adds a fan to one triangle array, `_f(d)` flushes before any other draw), foot lines and hedges are one command each, the lane loop works on packed arrays, Low draws fewer scuffs and coarser blobs; `stats()` has `sect_ms` by section. Bake CPU (best of 3) before the pass -> now: West High 168 -> 104..114, Rome High 174 -> 69..74, West Low 146 -> 72..77, Rome Low 94 -> 51..71 (the old painter's 177 / 85 / 71 / 48: reached on High, within noise on Low; this machine is loaded).

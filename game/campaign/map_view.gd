@@ -120,6 +120,7 @@ static var water_high := true
 ## or "relief" (the hillshaded relief of 2026-10-10). A view preference in user://settings.cfg [map] style =
 ## auto | table | relief (auto: table for both packs since 2026-11-26; relief stays a choice in Settings); "--map-style=table|relief" overrides it.
 const TABLE_LAND_SHADER := preload("res://game/campaign/table_land.gdshader")
+const TOWN_GROUND_SHADER := preload("res://game/campaign/town_ground.gdshader")
 const MapLook := preload("res://game/campaign/map_look.gd")
 const TABLE_TINT := 0.15      # the owner wash over the land in the table style
 const TABLE_EDGE_W := 3.6
@@ -128,6 +129,7 @@ static var style_pref := "auto"
 static var _elev_tex: ImageTexture = null
 static var _elev_gen := -1
 var _table: Node2D = null
+var _ground: MeshInstance2D = null
 var _pulse_node: Node2D = null
 ## Beaches and cliffs along the coast (2026-10-22): a coast cell a fleet may land on (CFleet.land_ok's geometric part:
 ## land with open sea beside it) gets a sand strip on the land side of the coastline, any other coast cell (water
@@ -294,6 +296,10 @@ func _make_water() -> void:
 	_table.visible = false
 	_table.draw.connect(_draw_table_land)
 	add_child(_table)
+	_ground = MeshInstance2D.new()   # the towns' ground tiles (town_paint.gd): over the land, under everything the map draws
+	_ground.show_behind_parent = true
+	_ground.visible = false
+	add_child(_ground)
 	_reach_node = Node2D.new()
 	_reach_node.draw.connect(_draw_reach_node)
 	add_child(_reach_node)
@@ -586,23 +592,55 @@ func _sync_style() -> void:
 	queue_redraw()
 
 
-## The painted ground of the towns (town_paint.gd, baked once and again when a town changes): the land
-## shader mixes it in. `size` is the world size (px) the texture covers.
-static var _town_tex: Texture2D = null
-static var _town_size := Vector2.ONE
+## The painted ground of the towns (town_paint.gd): the tiles' atlas, drawn over the land by one mesh (town_ground.gdshader,
+## through the land's own light), and the landscape trees' shadows (`shade`, whole map) the land shader reads.
+static var _town_shade_tex: Texture2D = null
+static var _town_shade_size := Vector2.ONE
+static var _ground_paint: Node = null
 
 
-func set_town_paint(tex: Texture2D, size: Vector2) -> void:
-	_town_tex = tex
-	_town_size = size
+func set_town_paint(paint: Node, size: Vector2) -> void:
+	_town_shade_tex = paint.shade_texture()
+	_town_shade_size = size
+	_ground_paint = paint
 	if _table != null and _table.material != null:
-		_apply_town_paint(_table.material as ShaderMaterial)
+		_apply_town_shade(_table.material as ShaderMaterial)
+	_sync_ground()
 
 
-static func _apply_town_paint(m: ShaderMaterial) -> void:
-	m.set_shader_parameter("towns", _town_tex)
-	m.set_shader_parameter("towns_px", _town_size)
-	m.set_shader_parameter("towns_on", 1.0 if _town_tex != null else 0.0)
+static func _apply_town_shade(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("shade", _town_shade_tex)
+	m.set_shader_parameter("shade_px", _town_shade_size)
+	m.set_shader_parameter("shade_on", 1.0 if _town_shade_tex != null else 0.0)
+
+
+## The coast field (128 + signed km) and the world px of the field: the tiles clip themselves to the land by it.
+func coast_texture() -> Texture2D:
+	return (_water.material as ShaderMaterial).get_shader_parameter("coast") if _water != null else null
+
+
+func coast_field_px() -> Vector2:
+	return Vector2(GeoFields.fine_width(), GeoFields.fine_height()) * GeoFields.sample_px()
+
+
+## Hand the ground node the atlas and the mesh of the tiles (after every bake: the mesh is remade when the layout changes).
+func _sync_ground() -> void:
+	if _ground == null or _ground_paint == null or _table == null or _table.material == null:
+		return
+	var m := _ground.material as ShaderMaterial
+	var mt := _table.material as ShaderMaterial
+	if m == null:
+		m = ShaderMaterial.new()
+		m.shader = TOWN_GROUND_SHADER
+		for nm in ["ground", "elev", "coast", "field_px", "elev_texel", "sample_m", "ground_px"]:
+			m.set_shader_parameter(nm, mt.get_shader_parameter(nm))
+		MapLook.apply(m)
+		_ground.material = m
+	_apply_town_shade(m)
+	m.set_shader_parameter("atlas", _ground_paint.atlas_texture())
+	m.set_shader_parameter("atlas_px", Vector2(_ground_paint.atlas_size))
+	m.set_shader_parameter("row_tex", _ground_paint.row_texels())
+	_ground.mesh = _ground_paint.mesh
 
 
 ## The road polylines (world px) the towns' tracks join.
@@ -622,9 +660,11 @@ func _draw_table_land() -> void:
 		m.set_shader_parameter("field_px", Vector2(GeoFields.fine_width(), GeoFields.fine_height()) * GeoFields.sample_px())
 		m.set_shader_parameter("elev_texel", Vector2(1.0 / GeoFields.fine_width(), 1.0 / GeoFields.fine_height()))
 		m.set_shader_parameter("sample_m", GeoFields.sample_m())
-		_apply_town_paint(m)
+		m.set_shader_parameter("ground_px", Vector2(CGrid.width(), CGrid.height()) * float(CGrid.cell_px()))
+		_apply_town_shade(m)
 		MapLook.apply(m)
 		_table.material = m
+		_sync_ground()
 	var lsz := Vector2(CGrid.width(), CGrid.height()) * float(CGrid.cell_px())
 	for mesh in land_meshes(lsz):
 		_table.draw_mesh(mesh, null)
@@ -1068,6 +1108,8 @@ func _draw_all() -> void:
 		_terrain_geometry()
 	var tbl := land_view and table_on()
 	if _table != null:
+		if _ground != null:
+			_ground.visible = tbl
 		if _table.visible != tbl:
 			_table.visible = tbl
 			if tbl:

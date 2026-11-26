@@ -4,7 +4,7 @@ extends Node2D
 ## (a child of the campaign screen's `world`, over the map and under the overlay), so pan and zoom cost
 ## nothing: a town's canvas item is drawn again only when its plan changes (growth, walls, a conquest) or the
 ## atlas size flips at a zoom threshold. Pieces and the map trees just outside the cleared ground share one
-## y order per town. The ground under them is painted into the land by town_paint.gd.
+## y order per town. The ground under them is painted by town_paint.gd (tiles of one atlas, drawn by map_view.gd over the land).
 ## Graphics Low: the small atlas and a coarser ground texture.
 
 const FogView := preload("res://game/campaign/fog_view.gd")
@@ -24,7 +24,6 @@ const MapLook := preload("res://game/campaign/map_look.gd")
 const LandTrees := preload("res://game/campaign/landtrees.gd")
 
 const MIN_ZOOM := 0.55
-const LOW_SKIP := ["barrels", "cannon", "stela", "flagpole", "well", "rowboat", "canoe", "crane", "skull_rock", "totem"]
 const BIG_PX_M := 2.0           # screen px a metre from which the big atlas is used
 
 var overlay: Node2D
@@ -178,10 +177,12 @@ func refresh(st: Dictionary, grid: bool) -> void:
 			if _plans.has(r):
 				entries.append([_plans[r], TownPlan.site(r, _grid), r])
 		_paint.set_landscape(Landscape.tree_list if Landscape.models else [], Landscape.speck_list if Landscape.models else [], Landscape.town_trees if Landscape.models else {})
-		_paint.bake(entries, MapView.road_lines())
 		var mv: Node = MapView.instance
 		if mv != null and is_instance_valid(mv):
-			mv.set_town_paint(_paint.texture(), Geo.SIZE)
+			_paint.set_coast(mv.coast_texture(), mv.coast_field_px())
+		_paint.bake(entries, MapView.road_lines())
+		if mv != null and is_instance_valid(mv):
+			mv.set_town_paint(_paint, Geo.SIZE)
 	plan_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 
 
@@ -450,7 +451,7 @@ func _draw_town_body(kid: Node2D, r: int) -> void:
 		var pn := str(ii[1])
 		if stars.has(pos) and (pn == "fort" or pn == "harbour_fort"):
 			continue
-		if low and (pn.begins_with("tree") or pn.begins_with("palm") or pn == "orange" or LOW_SKIP.has(pn) or ((pn.begins_with("house") or pn.begins_with("adobe") or pn == "hut") and (int(pos.x) + int(pos.y)) % 2 == 0)):
+		if low and not TownPlan.drawn_at(pn, pos, true):
 			continue
 		var ck := "%s|%d|%s" % [pn, int(ii[2]), aname]
 		var key: String
