@@ -2864,6 +2864,9 @@ func update_cards(sim) -> void:
 		f.poisoned = sim.poi_on != 0 and sim.u_poisoned[u] > 0
 		if f.poisoned:
 			f.summary += " | %d poisoned" % sim.u_poisoned[u]
+		if sim.smv_used != 0 and (sim.u_pmn[u] & BattleSim.SKM_HELD) != 0 and sim.u_order[u] == BattleSim.O_NONE:
+			# (Skirmishers resume a move, 2026-11-26: it gave its move up after falling back again and again.)
+			f.summary += " | Holding: fell back from the enemy %d times on its way; give it a new order" % BattleSim.SKIRM_MOVE_MAX
 		f.marks = unit_marks.call(u) if unit_marks.is_valid() else []
 		f.marks.reverse()   # (priority order, the most important last: it is the one kept when the card is short)
 		if unit_mark_lines.is_valid() and not f.marks.is_empty():

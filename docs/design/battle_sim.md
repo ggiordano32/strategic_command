@@ -4378,6 +4378,84 @@ weightier word does and its summary "Attack-move: marching / halted to fight / c
   the same route, so it may pass a shooting enemy outside 40 m and never close with it (the melee set piece puts the
   enemy line 30 m off the way, facing it).
 
+### Skirmishers resume a move and keep firing (as built, 2026-11-26)
+
+The owner (2026-11-26): "yes skirmishers resume movement", to "skirmishers resuming a move after falling back, and
+firing as they go". His Santiago de los Caballeros battle: buccaneers sent into the town fell back from the defenders
+and stood there, the move gone. A first build (2026-11-16, never merged) resumed the move and walked mute: in the open
+it cost the buccaneers most of their kiting (wins against rodeleros 58 -> 8 %). Code: `sim/battle_sim.gd`
+`SKIRM_MOVE_*`, `SKM_*`, `_skm_keep`, `_skm_think`, `_skm_shot`, `_skm_coming`, `_skm_spent`, `u_pmx`, `u_pmy`,
+`u_pmf`, `u_pmn`, `u_pmt` (hashed once used: `smv_used`), the hooks in `_missile_think`, `_apply_unit` and
+`_adv_pass`; the card's line in `game/hud.gd`; probe `tests/unit_probe.gd --att-advance` / `--att-amove`, plan
+`tools/balance/plans/skirm_advance.json`; test `tests/skirm_resume_test.gd`.
+
+**The rule** (human sides only: `ai_sides` 0; the AI's skirmishers are as before):
+- *Kept.* A skirmisher on a move (a march, a run, a move into a building: `u_ocg` stays) that falls back from foot or
+  horse keeps the move: goal, facing, run and bound (`u_pmx`, `u_pmy`, `u_pmf`).
+- *Taken up again* once the fall-back is done, no foot or horse threat is within `SKIRM_MOVE_CLEAR` 200 % of the
+  distance it falls back from (60 m from foot, 110 m from horse) and fewer than a quarter of its men fight. Until
+  then it stands and fires at will, as before.
+- *It keeps firing* (`_skm_shot`, every fire think, with fire at will on and shot left; reach is attack-move's
+  `_adv_shot`: what fire at will would shoot, a gun line at its volley range). With foot or horse in reach that comes
+  at it (`_skm_coming`: ordered at it, its front man stepping its way, or its middle 0.5 m/s nearer over the last
+  second) it does not march: it stands and shoots (on the march it halts, `SKM_HALT`) and takes the march up when none
+  is in reach. With missile troops in reach, or foot or horse standing, it goes on by bounds (C4: one team holds and
+  shoots while the other goes on; line troops hop and halt to fire; a unit that may not bound stands). No enemy in
+  reach: it marches as the player ordered.
+- *No loop.* Each fall-back from the kept move is counted (afresh 60 s after the first counted, `SKIRM_MOVE_WIN`);
+  standing after a fall-back it is not counted again. At the end of the `SKIRM_MOVE_MAX` 3rd within that time it
+  gives the move up and holds where it is (`SKM_HELD`); its card's summary says "Holding: fell back from the enemy 3
+  times on its way; give it a new order".
+- *The player stays in charge.* Any order that would end an attack-move (move, attack, halt, withdraw, occupy, pick
+  up, refill, forage, a waypoint) clears the kept move, the count and the hold; run, fire, skirmish, ammunition,
+  stance, deploy and drop keep them. A move the sim gives meanwhile (an attack after a climb, a withdrawal) drops it.
+- *A formed missile unit* (musketeers in line, skirmish off) never falls back, so nothing changes for it.
+
+**Attack-move and skirmish.** Before (code read and the probe's attack-move cells): a fall-back did not end the
+attack-move (the sim sets the move directly); halted to shoot (`ADV_HOLD`) it fell back, stood, and marched on 3 s
+after no enemy was in reach; still marching (`ADV_MARCH`) its next pass halted the fall-back within 5 ticks; with fire
+held it marched straight back after each fall-back with no limit. Now: a human skirmisher's fall-back on an
+attack-move is counted as above, `_adv_pass` leaves the unit alone while it falls back and until the clearance
+(`SKM_BACK`), then the order's own halt-to-shoot and march take over; the 3rd fall-back within 60 s ends the
+attack-move and it holds (the card says so). `tests/advance_probe.gd` RESULT: PASS; the plan's three attack-move
+cells are identical to before (none of their buccaneers fell back).
+
+**State** (per unit; hashed once a skirmisher kept a move or counted a fall-back, `smv_used`, so battles without
+one hash as before; in the snapshot as every script variable): `u_pmx` / `u_pmy` the kept goal (-1 none), `u_pmf`
+facing | run << 10 | bound << 11, `u_pmn` the bits `SKM_BACK` 1 (fell back, waiting for the clearance), `SKM_HALT` 2
+(halted on the march to shoot), `SKM_HELD` 4 (gave up, for the view) and the fall-backs counted in units of
+`SKM_CNT` 8, `u_pmt` the tick of the first counted. Counters `stat_skm_fall`, `stat_skm_resume`, `stat_skm_halt`
+(halts or bounds on the march), `stat_skm_hold`. `tests/sim_hash_trace.gd`: all 12 lines equal to main (no human
+skirmisher in them falls back from a move).
+
+**Candidates measured** (`SKIRM_MOVE_FIRE` 0-2 kept as a switch; base = today's sim before the change; Santiago: the
+town path probe's live garrison, solo / group / run to four goals, 76 unit-orders, "lost" an order whose unit stood
+with its goal moved before arriving, "final" those still standing so at the end; field: the plan, 4 buccaneer units
+ordered to march onto 3 enemy units, side 1 the AI, 240 s, 24 seeds):
+
+| candidate | Santiago lost (final) | buccaneers arrived of 24 | v rodeleros wins / kills | v pikes wins / kills |
+|---|---|---|---|---|
+| base | 3 (3) | 11 | 58 ±18 % / 212 | 29 ±17 % / 264 |
+| 0 walks mute (the 2026-11-16 build) | 2 (0) | 13 | 8 ±12 / 179 | 17 ±15 / 258 |
+| 1 halts for any enemy in reach | 3 (2) | 11 | 67 ±18 / 220 | 42 ±18 / 264 |
+| 2 bounds for any enemy in reach | 2 (0) | 12 | 17 ±15 / 194 | 17 ±15 / 262 |
+| halts for foot or horse, bounds for shooters | 3 (3) | 11 | 67 / 220 | 42 / 264 |
+| ... for foot or horse stepping its way this tick | 2 (1) | 12 | 38 ±18 / 213 | 21 ±16 / 250 |
+| ... for foot or horse with any order | 3 (2) | 11 | 67 / 221 | 42 / 266 |
+| ... coming, or attacking one of ours | 3 (2) | 11 | 67 / 221 | 38 / 267 |
+| ... coming, or within 90 m | 3 (3) | 11 | 62 / 218 | 38 / 264 |
+| **as built: coming (stepping its way or its middle nearing)** | **2 (1)** | **12** | **67 ±18 / 214** | **21 ±16 / 254** |
+
+Against musketeers (not a threat a skirmisher falls back from) every candidate is identical to the base (0 %, 40
+killed). Halting for every enemy in reach kites best in the open but stands for minutes at defenders who never come
+(Santiago's rear_r order: a unit 69 m from a standing garrison never moved on); bounds for everything walks the
+buccaneers into the rodeleros. The rule kept stands only for men coming at it and bounds past the rest; it needs no
+state beyond the kept move.
+
+**Open:** the AI's skirmishers (left out as the first build did; the AI re-orders its own); the town numbers are one
+seed of one town (the probe's); a skirmisher bounding on past a standing melee unit can walk into its charge, the
+3-fall-back hold is then the limit; not played on a device.
+
 ### A man's way back to his unit (as built, 2026-11-21)
 
 The owner: "The soldier that gets pushed out of place by a house or narrow street to the point of not being able to

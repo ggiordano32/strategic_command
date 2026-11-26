@@ -1,0 +1,79 @@
+{
+ "probe": "unit_probe",
+ "seeds": 24,
+ "chunk": 6,
+ "cells": [
+  {
+   "name": "open/adv/bucc-v-rodeleros",
+   "args": [
+    "--scene=open",
+    "--att=buccaneers:4",
+    "--def=rodeleros:3",
+    "--att-advance"
+   ],
+   "focus": "buccaneers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/adv/bucc-v-pikes",
+   "args": [
+    "--scene=open",
+    "--att=buccaneers:4",
+    "--def=w_pikemen:3",
+    "--att-advance"
+   ],
+   "focus": "buccaneers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/adv/bucc-v-musk",
+   "args": [
+    "--scene=open",
+    "--att=buccaneers:4",
+    "--def=musketeers:3",
+    "--att-advance"
+   ],
+   "focus": "buccaneers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/amove/bucc-v-rodeleros",
+   "args": [
+    "--scene=open",
+    "--att=buccaneers:4",
+    "--def=rodeleros:3",
+    "--att-amove"
+   ],
+   "focus": "buccaneers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/amove/bucc-v-pikes",
+   "args": [
+    "--scene=open",
+    "--att=buccaneers:4",
+    "--def=w_pikemen:3",
+    "--att-amove"
+   ],
+   "focus": "buccaneers",
+   "side": 0,
+   "group": ""
+  },
+  {
+   "name": "open/amove/bucc-v-musk",
+   "args": [
+    "--scene=open",
+    "--att=buccaneers:4",
+    "--def=musketeers:3",
+    "--att-amove"
+   ],
+   "focus": "buccaneers",
+   "side": 0,
+   "group": ""
+  }
+ ]
+}

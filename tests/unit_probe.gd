@@ -6,6 +6,9 @@ extends SceneTree
 ##   godot --headless --script res://tests/unit_probe.gd -- --att=grenadiers:2,musketeers:1 --def=musketeers:3
 ##       [--gold=N --att-mix=musketeers:1,w_pikemen:1 --def-mix=...] [--scene=open|palisade|building|siege1]
 ##       [--att-charge (open: side 0 is not AI: each unit runs at the nearest enemy unit, a player's charge)]
+##       [--att-advance (open: side 0 is not AI: its line as it stands is ordered to march, at the walk, onto the middle
+##        of the enemy's, facing that way; a player's advance: skirmishers fall back from the enemy on their way)]
+##       [--att-amove (open: as --att-advance, the march given as an attack-move, ORDER_ADVANCE)]
 ##       [--gap=180 (open: metres between the two front lines)] [--weather=rain,summer] [--seeds=A..B | --seeds=N] [--seed0=S] [--json=PATH] [--list]
 ## key:count = that many UNITS of the row at its normal size (the row's men); `--gold=N` with `--att-mix` /
 ## `--def-mix` (key:weight, in units) buys units for N gold in the mix's proportions (a side given --att and no
@@ -45,6 +48,8 @@ var equip_s := "ladders:3,ram:1"
 var att_charge := false
 var pack_key := "west"
 var camp_trace := 0
+var att_advance := false
+var att_amove := false
 var _b_idx := -1
 
 
@@ -86,6 +91,11 @@ func _initialize() -> void:
 			pack_key = a.get_slice("=", 1)
 		elif a.begins_with("--camp-trace="):
 			camp_trace = int(a.get_slice("=", 1))
+		elif a == "--att-advance":
+			att_advance = true
+		elif a == "--att-amove":
+			att_advance = true
+			att_amove = true
 		elif a.begins_with("--gap="):
 			gap = int(a.get_slice("=", 1))
 		elif a.begins_with("--weather="):
@@ -124,7 +134,7 @@ func _initialize() -> void:
 		r["def"] = def_s if def_s != "" else def_mix
 		r["gold"] = gold
 		r["weather"] = weather
-		r["charge"] = 1 if att_charge else 0
+		r["charge"] = 1 if att_charge else (3 if att_amove else (2 if att_advance else 0))
 		r["seed"] = s
 		if r["winner"] == 0:
 			aw += 1
@@ -339,6 +349,9 @@ func _run(att: Array, dfn: Array, s: int) -> Dictionary:
 	if att_charge and scene == "open":
 		sc["ai_sides"] = [1]
 		sc["time_limit"] = 120
+	if att_advance and scene == "open":
+		sc["ai_sides"] = [1]
+		sc["time_limit"] = 240
 	var sim := BattleSim.new()
 	sim.setup(sc, 53000 + s * 197)
 	if att_charge and scene == "open":
@@ -354,6 +367,37 @@ func _run(att: Array, dfn: Array, s: int) -> Dictionary:
 						bd = d
 						bt = o
 			sim.queue_order(BattleSim.make_attack_order(1, u, bt, 1))
+	if att_advance and scene == "open":
+		var ex := 0
+		var ey := 0
+		var en := 0
+		for o in sim.n_units:
+			if sim.u_side[o] == 1:
+				ex += sim.u_cx[o]
+				ey += sim.u_cy[o]
+				en += 1
+		ex /= maxi(en, 1)
+		ey /= maxi(en, 1)
+		var ox := 0
+		var oy := 0
+		var on := 0
+		for u in sim.n_units:
+			if sim.u_side[u] == 0:
+				ox += sim.u_ax[u]
+				oy += sim.u_ay[u]
+				on += 1
+		ox /= maxi(on, 1)
+		oy /= maxi(on, 1)
+		var fc := FM.atan2_a(ey - oy, ex - ox)
+		for u in sim.n_units:
+			if sim.u_side[u] != 0:
+				continue
+			# (The line as it stands, moved onto the enemy's middle.)
+			var mo := BattleSim.make_move_order(1, u, sim.u_ax[u] + ex - ox, sim.u_ay[u] + ey - oy, fc,
+				BattleSim.files_to_width(sim.u_files[u], sim.u_type[u]), 0)
+			if att_amove:
+				mo["type"] = BattleSim.ORDER_ADVANCE
+			sim.queue_order(mo)
 	var occ_unit := -1
 	if scene == "building":
 		occ_unit = sim.n_units - 1

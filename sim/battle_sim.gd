@@ -199,6 +199,27 @@ static var SKIRM_RESUME_ON := 1  # a skirmisher that falls back from a threat
                                  # takes it up again once the threat is past
 const SKIRM_RESUME_PCT := 150    # ... if its target is within this % of its range
                                  # and not coming for it (then it fires at will)
+# Skirmishers resume a move and keep firing (2026-11-26, the owner: "yes skirmishers resume movement"; first built
+# 2026-11-16 for his Santiago de los Caballeros battle: buccaneers sent into the town fell back from the defenders and
+# stood there, their move gone; docs/design/battle_sim.md "Skirmishers resume a move and keep firing"). A human side's
+# skirmisher whose move (a march, a run, into a building) a fall-back took keeps it (u_pm*) and takes it up again once
+# the fall-back is done and no foot or horse threat is within SKIRM_MOVE_CLEAR % of the distance it falls back from
+# (until then it stands and shoots). On the kept march an enemy it would fire at at will in reach (_skm_shot): foot or
+# horse coming at it and it halts and shoots (takes the march up when none is); missile troops, or foot or horse
+# standing, and it goes by bounds (a team holds and shoots while the other goes on). On an attack-move the order's own
+# halt and march do that; the fall-back waits for the clearance too. The SKIRM_MOVE_MAX-th fall-back within
+# SKIRM_MOVE_WIN of the first counted and it holds where it is (SKM_HELD: its card says why). AI sides: as before.
+static var SKIRM_MOVE_ON := 1
+static var SKIRM_MOVE_FIRE := 3  # the kept march with an enemy in reach (_skm_shot): 0 walks mute (the 2026-11-16
+                                 # build), 1 halts to shoot, 2 goes by bounds, 3 (as built) halts for foot or horse
+                                 # coming at it, else by bounds (0-2 measured, not kept)
+const SKIRM_MOVE_MAX := 3
+const SKIRM_MOVE_WIN := 600
+const SKIRM_MOVE_CLEAR := 200
+const SKM_BACK := 1              # u_pmn bits: fell back from its move (waiting for the clearance) ...
+const SKM_HALT := 2              # ... halted on its march to shoot ...
+const SKM_HELD := 4              # ... gave the move up and holds (for the view) ...
+const SKM_CNT := 8               # ... and the fall-backs counted, in units of this
 const CHASE_DT := 10             # the centres' movement is sampled this often
 const CHASE_AWAY_MIN := M / 2    # ... a target whose centre went this far away
                                  # (from the attacker's anchor) in CHASE_DT
@@ -1588,6 +1609,12 @@ var u_vy := PackedInt32Array()
 var u_chase := PackedInt32Array()    # this tick: pursuing (1 a target moving away, 2 routing; 0 not)
 var u_rft := PackedInt32Array()      # tick of its last re-form on its men (CHASE_REFORM_ON)
 var u_ptarget := PackedInt32Array()  # a skirmisher's attack target kept while it falls back (-1 none; SKIRM_RESUME_ON)
+var smv_used: int = 0                # some skirmisher kept a move through a fall-back (u_pm* hashed; SKIRM_MOVE_ON)
+var u_pmx := PackedInt32Array()      # per unit: the move kept while it is away from it: its goal (-1 none) ...
+var u_pmy := PackedInt32Array()
+var u_pmf := PackedInt32Array()      # ... its facing | run << 10 | bound << 11 ...
+var u_pmn := PackedInt32Array()      # ... SKM_BACK / SKM_HALT / SKM_HELD and the fall-backs counted (SKM_CNT) ...
+var u_pmt := PackedInt32Array()      # ... the tick of the first of them counted
 var u_stuck := PackedInt32Array()    # ticks it has wanted to get on (an order, a climb, men short of their places) and got nowhere
 var u_srx := PackedInt32Array()      # ... its men's middle when it last got on (STUCK_DIST)
 var u_sry := PackedInt32Array()
@@ -2212,6 +2239,10 @@ var stat_reform: int = 0          # orders that re-formed a strung-out unit on i
 var stat_gap_thin: int = 0        # gap readings between thin things that a slantwise look passed out of (_gap_at, GAP_THIN)
 var stat_legs: int = 0            # last legs into a yard walked over the open cells (_leg_fix)
 var stat_skirm_resume: int = 0    # skirmishers that took up their attack order again after falling back (SKIRM_RESUME_ON)
+var stat_skm_fall: int = 0        # skirmishers' fall-backs from a move kept (SKIRM_MOVE_ON) ...
+var stat_skm_resume: int = 0      # ... the moves taken up again ...
+var stat_skm_halt: int = 0        # ... halts on the march to shoot ...
+var stat_skm_hold: int = 0        # ... and moves given up (SKIRM_MOVE_MAX fall-backs: it holds)
 var stat_chase_back: int = 0      # man-ticks a fighting man let his man go, left behind his place (CHASE_BACK_ON)
 ## View only (not state, never read by the sim): ring of recent stone
 ## impacts for the impact marks: x, y, flight direction (Q12), tick.
@@ -2891,6 +2922,11 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	u_advi.fill(-1)
 	adv_used = 0
 	_adv_in = 0
+	smv_used = 0
+	for arr in [u_pmx, u_pmy, u_pmf, u_pmn, u_pmt]:
+		arr.resize(n_units)
+		arr.fill(0)
+	u_pmx.fill(-1)
 	bk_x.resize(BK_N)
 	bk_x.fill(0)
 	bk_y.resize(BK_N)
@@ -12100,6 +12136,11 @@ func _apply_unit(u: int, o: Dictionary, keep_wp := false) -> void:
 	var otyp := int(o["type"])
 	if otyp == ORDER_MOVE or otyp == ORDER_ATTACK or otyp == ORDER_HALT or otyp == ORDER_WITHDRAW:
 		u_ptarget[u] = -1  # (a new order: the skirmisher's pending attack is forgotten)
+	if smv_used != 0 and _adv_in == 0 and otyp != ORDER_RUN and otyp != ORDER_FIRE and otyp != ORDER_SKIRMISH \
+			and otyp != ORDER_AMMO and otyp != ORDER_STANCE and otyp != ORDER_DEPLOY and otyp != ORDER_DROP \
+			and int(o.get("append", 0)) == 0:
+		u_pmx[u] = -1  # (and its kept move, its count and the hold the view told of: the orders that end an attack-move)
+		u_pmn[u] = 0
 	apply_order_rule(self, u, d, o)
 	if rf0.z != 0 and int(d["ax"]) == rf0.x and int(d["ay"]) == rf0.y:
 		u_rft[u] = tick  # (re-formed on its men: no lag regroup for REFORM_QUIET)
@@ -12317,6 +12358,8 @@ func _adv_pass() -> void:
 		if u_state[u] != U_READY or u_alive[u] <= 0:
 			u_adv[u] = 0
 			continue
+		if smv_used != 0 and (u_pmn[u] & SKM_BACK) != 0:
+			continue  # (a skirmisher falling back, or waiting for the clearance after: _skm_think)
 		var o := u_order[u]
 		if st == ADV_MARCH and o != O_MOVE:
 			if o != O_NONE:
@@ -16169,6 +16212,147 @@ func _update_units_stats() -> void:
 		_unit_stats(u)
 
 
+## Skirmisher u of a human side falls back from a threat (SKIRM_MOVE_ON), its order `order`: a move of its own is
+## kept (u_pm*; an attack-move keeps its point in u_adv*), and the fall-back counted (afresh SKIRM_MOVE_WIN after the
+## first counted); one already falling back, or standing after a fall-back, is not counted again.
+func _skm_keep(u: int, order: int) -> void:
+	var pm := u_pmn[u]
+	if (pm & SKM_BACK) != 0:
+		return
+	if u_adv[u] == 0 and u_pmx[u] < 0:
+		if order != O_MOVE:
+			return  # (standing or shooting: no move to keep)
+		u_pmx[u] = u_dx[u]
+		u_pmy[u] = u_dy[u]
+		u_pmf[u] = (u_dface[u] & FM.ANGLE_MASK) | ((u_run[u] & 1) << 10) | ((u_bound[u] & 1) << 11)
+	var nb := pm / SKM_CNT
+	if nb == 0 or tick - u_pmt[u] > SKIRM_MOVE_WIN:
+		nb = 0
+		u_pmt[u] = tick  # (its last fall-backs long ago: counted afresh)
+	u_pmn[u] = (nb + 1) * SKM_CNT | SKM_BACK
+	smv_used = 1
+	stat_skm_fall += 1
+
+
+## Skirmisher u with a move kept or a fall-back counted, every FIRE_THINK ticks (_missile_think), its order `order`;
+## `clear`: no foot or horse threat within SKIRM_MOVE_CLEAR % of its fall-back distance and less than a quarter of its
+## men fighting. Returns its order now.
+func _skm_think(u: int, order: int, clear: bool) -> int:
+	var pm := u_pmn[u]
+	var away := pm & (SKM_BACK | SKM_HALT)
+	if u_adv[u] != 0:
+		# On an attack-move: its fall-back done and the clearance met, the order's own halt and march take over
+		# (_adv_pass waits while SKM_BACK); the SKIRM_MOVE_MAX-th fall-back within the time and it holds.
+		if (pm & SKM_BACK) != 0 and order == O_NONE and clear:
+			if _skm_spent(u):
+				u_adv[u] = 0
+				u_advi[u] = -1
+				u_pmn[u] = SKM_HELD
+				stat_skm_hold += 1
+			else:
+				u_pmn[u] = pm & ~SKM_BACK
+				stat_skm_resume += 1
+		return order
+	if u_pmx[u] < 0:
+		if away != 0:
+			u_pmn[u] = 0  # (its attack-move ended meanwhile: nothing kept)
+		return order
+	if away == 0:
+		if order == O_MOVE:
+			# Marching on its kept move with an enemy it would fire at at will in reach: it halts to shoot, or goes
+			# by bounds (_skm_shot).
+			var how := _skm_shot(u)
+			if how == 1:
+				u_order[u] = O_NONE
+				u_dx[u] = u_ax[u]
+				u_dy[u] = u_ay[u]
+				u_dface[u] = u_face[u]
+				if u_bnd[u] != 0:
+					u_bnd[u] = 0
+				u_settled[u] = 0
+				u_dirty[u] = 1
+				u_pmn[u] = pm | SKM_HALT
+				stat_skm_halt += 1
+				return O_NONE
+			if how == 2 and u_bound[u] == 0:
+				stn_on = 1
+				u_bound[u] = 1
+				u_bnd[u] = 0
+				stat_skm_halt += 1
+			return order
+		u_pmx[u] = -1  # (its move done, or another order the sim gave: nothing kept)
+		u_pmn[u] = 0
+		return order
+	if order == O_MOVE and (away & SKM_BACK) != 0:
+		return order  # (falling back)
+	if order != O_NONE:
+		u_pmx[u] = -1  # (the sim gave it another order: nothing kept)
+		u_pmn[u] = 0
+		return order
+	if not clear:
+		return order  # (it stands and shoots)
+	var how2 := _skm_shot(u)
+	if how2 == 1:
+		return order  # (an enemy in reach it stands to shoot at)
+	if (away & SKM_BACK) != 0 and _skm_spent(u):
+		u_pmx[u] = -1
+		u_pmn[u] = SKM_HELD
+		stat_skm_hold += 1
+		return O_NONE
+	# Its kept move again, from where it stands (the way planned afresh).
+	u_order[u] = O_MOVE
+	u_dx[u] = u_pmx[u]
+	u_dy[u] = u_pmy[u]
+	u_dface[u] = u_pmf[u] & FM.ANGLE_MASK
+	u_run[u] = (u_pmf[u] >> 10) & 1
+	var bd := (u_pmf[u] >> 11) & 1
+	if how2 == 2:
+		bd = 1  # (an enemy in reach it shoots at as it goes)
+	if bd != u_bound[u]:
+		stn_on = 1
+		u_bound[u] = bd
+		u_bnd[u] = 0
+	u_settled[u] = 0
+	u_dirty[u] = 1
+	u_pn[u] = 0
+	u_pmn[u] = pm & ~(SKM_BACK | SKM_HALT)
+	stat_skm_resume += 1
+	return O_MOVE
+
+
+## How skirmisher u keeps firing on its kept move (SKIRM_MOVE_FIRE): 0 no enemy it would fire at at will in reach
+## (_adv_shot: attack-move's reach), its fire held or no shot left: it marches; 1 it stands and shoots; 2 it goes by
+## bounds (C4: a team holds and shoots while the other goes on; line troops hop and halt to fire). As built (3): it
+## stands for foot or horse coming at it (_skm_coming; the men it falls back from), and goes by bounds against
+## missile troops and foot or horse standing (a unit that may: stance_ok, not on a wall; else it stands).
+func _skm_shot(u: int) -> int:
+	if SKIRM_MOVE_FIRE == 0 or u_ammo[u] <= 0 or u_fire[u] == 0:
+		return 0
+	var t := _adv_shot(u)
+	if t < 0:
+		return 0
+	var bnd_ok := stance_ok(u_type[u]) and u_wall[u] == 0
+	if SKIRM_MOVE_FIRE == 1 or not bnd_ok or (SKIRM_MOVE_FIRE == 3 and u_cls[t] != UT.CLS_MISSILE and _skm_coming(t, u)):
+		return 1
+	return 2
+
+
+## Enemy unit t comes at unit u: ordered at it, its front man stepping its way this tick (_closing), or its middle
+## CHASE_AWAY_MIN nearer it over the last CHASE_DT ticks.
+func _skm_coming(t: int, u: int) -> bool:
+	if _closing(t, u):
+		return true
+	var dx := u_cx[u] - u_cx[t]
+	var dy := u_cy[u] - u_cy[t]
+	var d := FM.approx_len(dx, dy)
+	return d > 0 and (u_vx[t] * dx + u_vy[t] * dy) / d >= CHASE_AWAY_MIN
+
+
+## Skirmisher u has fallen back SKIRM_MOVE_MAX times from its move within SKIRM_MOVE_WIN: it gives the move up.
+func _skm_spent(u: int) -> bool:
+	return u_pmn[u] / SKM_CNT >= SKIRM_MOVE_MAX and tick - u_pmt[u] <= SKIRM_MOVE_WIN
+
+
 ## Missile unit behaviour, every FIRE_THINK ticks: skirmish away from close
 ## melee troops, and choose what to shoot.
 func _missile_think(u: int) -> void:
@@ -16179,6 +16363,7 @@ func _missile_think(u: int) -> void:
 	var order := u_order[u]
 	# Skirmish mode: fall back from approaching infantry or cavalry.
 	var threat := -1
+	var wary := false  # (a threat within SKIRM_MOVE_CLEAR % of its distance: a kept move waits)
 	if u_skirm[u] != 0 and order != O_WITHDRAW and u_fighting[u] * 4 < u_alive[u]:
 		var best := 0
 		for o in n_units:
@@ -16190,6 +16375,8 @@ func _missile_think(u: int) -> void:
 			var dy := u_cy[o] - u_cy[u]
 			var lim := SKIRM_CAV if u_cls[o] == UT.CLS_CAV else SKIRM_INF
 			var d := FM.approx_len(dx, dy)
+			if d < lim * SKIRM_MOVE_CLEAR / 100:
+				wary = true
 			if d < lim and (threat < 0 or d < best):
 				threat = o
 				best = d
@@ -16202,6 +16389,8 @@ func _missile_think(u: int) -> void:
 			if FM.approx_len(tx - u_ax[u], ty2 - u_ay[u]) > 4 * M:
 				if SKIRM_RESUME_ON != 0 and order == O_ATTACK and u_target[u] >= 0:
 					u_ptarget[u] = u_target[u]  # (its attack order kept while it falls back)
+				if SKIRM_MOVE_ON != 0 and ai_sides[u_side[u]] == 0:
+					_skm_keep(u, order)
 				u_order[u] = O_MOVE
 				u_target[u] = -1
 				if u_bound[u] != 0:
@@ -16232,6 +16421,8 @@ func _missile_think(u: int) -> void:
 			u_settled[u] = 0
 			order = O_ATTACK
 			stat_skirm_resume += 1
+	if smv_used != 0 and (u_pmn[u] != 0 or u_pmx[u] >= 0):
+		order = _skm_think(u, order, threat < 0 and not wary and u_fighting[u] * 4 < u_alive[u])
 	if u_refill[u] != 0 or u_rprog[u] > 0 or u_forage[u] != 0:
 		u_ftarget[u] = -1  # refilling at a wagon or foraging: no shooting
 		return
@@ -25775,6 +25966,10 @@ func state_hash() -> int:
 	if adv_used != 0:
 		# Attack-move (2026-11-25): only once one was given.
 		for arr in _adv_arrays():
+			ctx.update((arr as PackedInt32Array).to_byte_array())
+	if smv_used != 0:
+		# Skirmishers resume a move (2026-11-26): only once one kept a move or counted a fall-back.
+		for arr in [u_pmx, u_pmy, u_pmf, u_pmn, u_pmt]:
 			ctx.update((arr as PackedInt32Array).to_byte_array())
 	if sup_used != 0:
 		# Suppression (2026-11-06): only once a unit gained some.
