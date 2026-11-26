@@ -188,6 +188,8 @@ static func _load() -> bool:
 		return false
 	_info = src.get_meta("models")
 	_cache.clear()
+	_lod_cache.clear()
+	_lod_tris.clear()
 	return not _info.is_empty()
 
 
@@ -215,6 +217,76 @@ static func mesh(piece: String) -> ArrayMesh:
 	am.surface_set_name(0, piece)
 	_cache[piece] = am
 	return am
+
+
+## The building's lighter forms (2026-11-25, docs/design/art_pipeline.md "The scene's load"): the same vertices, fewer triangles. The
+## wall, roof and ground swatches (SURFACE) are the house's body and stay; the small dressing on them (window frames, sills, trims,
+## rails, beams' ends, pots, goods: the other swatches) goes when its triangle is small. LITE (level 1) leaves out the dressing under
+## LITE_M2 (a third to a half of a house's triangles, about 1 % of its surface): the near tier's shadow caster. FAR (level 2) leaves
+## out the dressing under FAR_M2 and the body's slivers under SLIVER_M2 (about 57 % fewer): what the far tier draws, where a man is a
+## few pixels tall. BODY (level 3) is the walls and roofs alone (no dressing at all): the far tier's shadow caster. Plants, pieces with fewer than LOD_MIN triangles and pieces made of small parts (LOD_KEEP) keep their one form.
+## (the swatch index, row x 8 + column of the atlas, tools/battlekit/export_town.py REGS: plaster to cobble, wood, wood_grey, thatch,
+## earth, floor, coral, render, arch, rock, turf, shingle, slate, halftimber)
+const SURFACE := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 21, 25, 35, 36, 37, 38, 52, 53, 54, 55, 56]
+const LITE_M2 := 0.05
+const FAR_M2 := 0.3
+const SLIVER_M2 := 0.02
+const LOD_MIN := 200
+const LOD_KEEP := [1.0, 0.95, 0.85, 0.3]   # a lighter form keeps at least this share of the piece's surface, or the next form up stands
+static var _lod_cache := {}     # "piece:level" -> ArrayMesh
+static var _lod_tris := {}      # "piece:level" -> its triangles
+
+
+## The piece's form at level 0 (its mesh), 1 (LITE), 2 (FAR) or 3 (BODY); a plant or a small piece is its mesh at every level.
+static func mesh_lod(piece: String, level: int) -> ArrayMesh:
+	var full := mesh(piece)
+	if level <= 0 or full == null or piece.begins_with("pl_") or tris(piece) < LOD_MIN:
+		return full
+	var ck := "%s:%d" % [piece, level]
+	if _lod_cache.has(ck):
+		return _lod_cache[ck]
+	var arr := full.surface_get_arrays(0)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var keep := PackedInt32Array()
+	var dress_m2: float = [0.0, LITE_M2, FAR_M2, INF][level]
+	var body_m2 := 0.0 if level == 1 else SLIVER_M2
+	var all_m2 := 0.0
+	var kept_m2 := 0.0
+	for t in ix.size() / 3:
+		var a := ix[t * 3]
+		var p0 := v[a]
+		var ar := (v[ix[t * 3 + 1]] - p0).cross(v[ix[t * 3 + 2]] - p0).length() * 0.5
+		var c := uv[a]
+		var sw := clampi(int(c.y * 8.0), 0, 7) * 8 + clampi(int(c.x * 8.0), 0, 7)
+		all_m2 += ar
+		if ar >= (body_m2 if sw in SURFACE else dress_m2):
+			kept_m2 += ar
+			keep.append(a)
+			keep.append(ix[t * 3 + 1])
+			keep.append(ix[t * 3 + 2])
+	if kept_m2 < float(LOD_KEEP[level]) * all_m2 or keep.is_empty():
+		# (a piece made of its small parts, a stake palisade, a cart, a pier: the lighter form would lose it; the next form up stands)
+		var up := mesh_lod(piece, level - 1)
+		_lod_cache[ck] = up
+		_lod_tris[ck] = lod_tris(piece, level - 1)
+		return up
+	arr[Mesh.ARRAY_INDEX] = keep
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	am.surface_set_name(0, piece)
+	_lod_cache[ck] = am
+	_lod_tris[ck] = keep.size() / 3
+	return am
+
+
+## The triangles of the piece's form at `level` (mesh_lod).
+static func lod_tris(piece: String, level: int) -> int:
+	var ck := "%s:%d" % [piece, level]
+	if level > 0 and not _lod_tris.has(ck):
+		mesh_lod(piece, level)
+	return int(_lod_tris.get(ck, tris(piece)))
 
 
 ## The piece's bounds in its own frame (m): the foot goes 1.2 m under y 0.

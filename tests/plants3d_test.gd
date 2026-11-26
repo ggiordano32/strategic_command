@@ -4,7 +4,7 @@ extends SceneTree
 ##  - a West wooded map: the models' instances are the tree layer's trees (same count), no card MultiMesh is visible, the species
 ##    are palms, broadleaves and bushes only, none a pine or a Rome tree; a Rome map has no palm
 ##  - scale: uniform in x and z, 0.55 .. 1.6, the height within +- 10 % of it
-##  - a tree keeps its model, yaw and scale over two builds; more than 700 trees (LIGHT_OVER): three tiers by the zoom (far .lo2 over
+##  - a tree keeps its model, yaw and scale over two builds; more than LIGHT_OVER trees (700, 0 since 2026-11-25): three tiers by the zoom (far .lo2 over
 ##    the map, mid .lo and near full forms in chunks), each holding every tree once at the same places, one visible at a time with a
 ##    hysteresis band, the triangles on screen under 250,000 a pass at the worst place of each tier (measured, printed); Cartagena
 ##    (few trees) has no tiers; Graphics Low (session_low, apply_quality) frees the plants and shows the cards (run again with
@@ -266,7 +266,7 @@ func _run() -> void:
 	_check(bad_c == 0, "west field: cover off road, plaza and water (%d bad)" % bad_c)
 	print("west field plants: ", pl.counts, " tris ", pl.tris, " build ms ", pl.build_ms)
 	# ---- the tiers
-	_check(pl._tier_nodes.size() == 3 and pl.tris_near > pl.tris_mid and pl.tris_mid > pl.tris,
+	_check(pl._tier_nodes.size() == 4 and pl.tris_near > pl.tris_mid and pl.tris_mid > pl.tris,   # (the fourth: the far tier whole, 2026-11-25)
 		"west field tiers: a pass %d far, %d mid, %d near triangles over the whole map" % [pl.tris, pl.tris_mid, pl.tris_near])
 	var tier_total := 0
 	for k in pl.counts:
@@ -307,7 +307,8 @@ func _run() -> void:
 		pl.set_zoom(z)
 		var shown := 0
 		for i in 3:
-			if pl._tier_nodes[i].visible:
+			# (the far tier past FAR_WHOLE_M shows as its whole-map node, 2026-11-25)
+			if pl._tier_nodes[i].visible or (i == 0 and pl._tier_nodes[3].visible):
 				shown += 1
 				if i != int(want[z]):
 					vis_ok = false
@@ -324,7 +325,7 @@ func _run() -> void:
 	pl.tier = -1
 	for st in steps:
 		pl.set_zoom(float(st[0]))
-		if pl.tier != int(st[1]) or not pl._tier_nodes[pl.tier].visible:
+		if pl.tier != int(st[1]) or not (pl._tier_nodes[pl.tier].visible or (pl.tier == 0 and pl._tier_nodes[3].visible)):
 			hyst_ok = false
 			print("  hysteresis: cam ", st[0], " gave tier ", pl.tier, " (want ", st[1], ")")
 	_check(hyst_ok, "west field tiers: the hysteresis band holds (no switch within %d %% of T1 %d and T2 %d)" % [int(Plants3D.HYST * 100.0), int(Plants3D.T1), int(Plants3D.T2)])
@@ -392,16 +393,17 @@ func _run() -> void:
 	v = battle.view3d
 	pl = v.plants
 	var nt: int = battle.trees.data3d.size() / 16
-	_check(pl != null and pl.n_trees == nt and not pl.low_forms, "cartagena: %d trees as full forms" % nt)
-	var flat: bool = pl.tier == -1 and pl._tier_nodes.is_empty() and pl._chunks.is_empty()
-	for c in pl.get_children():
-		if not (c is MultiMeshInstance3D):
-			flat = false
-	var flat_keys := true
-	for e in _instances():
-		if str(e[0]).ends_with(".lo") or str(e[0]).ends_with(".lo2"):
-			flat_keys = false
-	_check(flat and flat_keys, "cartagena: no tiers, one MultiMesh a key over the map, full forms")
+	# (since 2026-11-25 a town's few trees draw in the tiers too: the full forms only close up)
+	_check(pl != null and pl.n_trees == nt and pl.tiered, "cartagena: %d trees in tiers by the zoom" % nt)
+	var near_full := true
+	for c in pl._chunks:
+		if int(c[0]) == 2 and int(c[6]) <= 0:
+			near_full = false
+	for nd in (pl._tier_nodes[2] as Node3D).get_children() if pl._tier_nodes.size() > 2 else []:
+		var mk := str((nd as MultiMeshInstance3D).multimesh.mesh.surface_get_name(0))
+		if mk.ends_with(".lo") or mk.ends_with(".lo2"):
+			near_full = false
+	_check(near_full, "cartagena: the near tier draws the full forms")
 	_check(pl.n_yard > 0 and pl.n_yard <= Plants3D.YARD_CAP, "cartagena: yard plants %d (cap %d)" % [pl.n_yard, Plants3D.YARD_CAP])
 	_check(pl.n_maize > 0 and pl.n_maize <= Plants3D.MAIZE_CAP, "cartagena: maize %d (cap %d)" % [pl.n_maize, Plants3D.MAIZE_CAP])
 	var lay: Dictionary = battle.sim.map_info["city"]

@@ -101,12 +101,24 @@ var cam: Camera3D
 var lamp: DirectionalLight3D
 var env: Environment
 var terrain_mi: MeshInstance3D
+var ground_near: Node3D             # the board's tiles in their full form (drawn in place of terrain_mi), or null
+var ground_far: Node3D              # ... in their far form (every second node), or null
+var ground_whole: MeshInstance3D    # the far form in one mesh (past GROUND_T_WHOLE), or null
+const GROUND_T_WHOLE := 180.0
+const GROUND_TILE_N := 48         # cells a tile's side
+var terrain_sh_mi: MeshInstance3D    # the board's shadow caster (coarse, lowered), or null
+const GROUND_T_FAR := 50.0       # cam_size above: the board's far form
+const GROUND_SH_STEP := 4
+const GROUND_SH_DROP := 0.6
 var terrain_mat: ShaderMaterial
 var table_mi: MeshInstance3D
 var slab_mi: MeshInstance3D
 var tree_mmi: MultiMeshInstance3D
 var tree_mat: ShaderMaterial
 var shadows := true
+var view_rect := Rect2()         # the ground in view (m, a square round the camera's target that holds it: the telemetry's counts)
+var splits_auto := true          # the lamp's splits by the zoom (sync_camera); false under the --v3d-splits= testing aid
+const SPLITS_ONE_OVER := 45.0    # cam_size above: one shadow map, not two splits
 ## The world lamp's yaw (BoardView.yaw at the first frame: the battle's opening yaw), latched once; -1000 until then.
 var lamp_yaw := -1000.0
 ## The kit materials' and the trees' own light_dir as built (the kit's walls are lit by it in world space, the trees' sheet
@@ -190,6 +202,8 @@ func setup(p_battle: Node, p_sim, p_ppm: float) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--v3d-side="):
 			side_amt = float(a.get_slice("=", 1))
+		elif a.begins_with("--v3d-splits="):
+			splits_auto = false   # (the testing aid holds the lamp's splits, game/table3d.gd)
 	_build_env()
 	_build_board()
 	_build_table()
@@ -240,9 +254,6 @@ func _node_h(i: int, j: int, st: int) -> float:
 
 
 func _build_board() -> void:
-	var verts := PackedVector3Array()
-	var norms := PackedVector3Array()
-	var idx := PackedInt32Array()
 	var gx := 0
 	var gy := 0
 	var cell := 2.0
@@ -269,41 +280,12 @@ func _build_board() -> void:
 			for i in gx:
 				var w := Vector2(minf(i * cell, field_m.x), minf(j * cell, field_m.y)) * ppm
 				hs[j * gx + i] = BoardView.ground_m(w) if BoardView.oblique else 0.0
-	verts.resize(gx * gy)
-	norms.resize(gx * gy)
 	ground_lo = 1e9
 	ground_hi = -1e9
-	for j in gy:
-		for i in gx:
-			var k := j * gx + i
-			var h := hs[k]
-			ground_lo = minf(ground_lo, h)
-			ground_hi = maxf(ground_hi, h)
-			verts[k] = Vector3(minf(i * cell, field_m.x), h, minf(j * cell, field_m.y))
-			var hl := hs[j * gx + maxi(i - 1, 0)]
-			var hr := hs[j * gx + mini(i + 1, gx - 1)]
-			var hu := hs[maxi(j - 1, 0) * gx + i]
-			var hd := hs[mini(j + 1, gy - 1) * gx + i]
-			norms[k] = Vector3(hl - hr, 2.0 * cell, hu - hd).normalized()
-	idx.resize((gx - 1) * (gy - 1) * 6)
-	var q := 0
-	for j in gy - 1:
-		for i in gx - 1:
-			var a := j * gx + i
-			idx[q] = a
-			idx[q + 1] = a + 1
-			idx[q + 2] = a + gx
-			idx[q + 3] = a + 1
-			idx[q + 4] = a + gx + 1
-			idx[q + 5] = a + gx
-			q += 6
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = verts
-	arr[Mesh.ARRAY_NORMAL] = norms
-	arr[Mesh.ARRAY_INDEX] = idx
-	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	for h in hs:
+		ground_lo = minf(ground_lo, h)
+		ground_hi = maxf(ground_hi, h)
+	var am := _grid_mesh(hs, gx, gy, cell, 1, 0.0, 0, gx - 1, 0, gy - 1)
 	terrain_mat = ShaderMaterial.new()
 	terrain_mat.shader = TERRAIN_SHADER
 	var tl = battle.terrain
@@ -341,7 +323,110 @@ func _build_board() -> void:
 	terrain_mi.material_override = terrain_mat
 	terrain_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	add_child(terrain_mi)
+	if gx > GROUND_TILE_N and gy > GROUND_TILE_N:
+		# (2026-11-25) The board drawn as tiles of GROUND_TILE_N cells (each its own box: what is off the screen is culled), in its full
+		# form or its far one (every second node, past GROUND_T_FAR); terrain_mi keeps the whole mesh, hidden. Its shadow caster is
+		# one coarse mesh (every GROUND_SH_STEP-th node), GROUND_SH_DROP under the ground so it never shades the ground it stands
+		# for: only a rise's shadow on what lies beyond.
+		ground_near = Node3D.new()
+		ground_near.name = "ground_near"
+		add_child(ground_near)
+		ground_far = Node3D.new()
+		ground_far.name = "ground_far"
+		ground_far.visible = false
+		add_child(ground_far)
+		for j0 in range(0, gy - 1, GROUND_TILE_N):
+			for i0 in range(0, gx - 1, GROUND_TILE_N):
+				var i1 := mini(i0 + GROUND_TILE_N, gx - 1)
+				var j1 := mini(j0 + GROUND_TILE_N, gy - 1)
+				for f in 2:
+					var mi := MeshInstance3D.new()
+					mi.mesh = _grid_mesh(hs, gx, gy, cell, 2 if f == 1 else 1, 0.0, i0, i1, j0, j1)
+					mi.material_override = terrain_mat
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					(ground_far if f == 1 else ground_near).add_child(mi)
+		ground_whole = MeshInstance3D.new()   # (the far form in one piece, past GROUND_T_WHOLE: every tile is in view there anyway)
+		ground_whole.mesh = _grid_mesh(hs, gx, gy, cell, 2, 0.0, 0, gx - 1, 0, gy - 1)
+		ground_whole.material_override = terrain_mat
+		ground_whole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ground_whole.visible = false
+		add_child(ground_whole)
+		terrain_sh_mi = MeshInstance3D.new()
+		terrain_sh_mi.mesh = _grid_mesh(hs, gx, gy, cell, GROUND_SH_STEP, GROUND_SH_DROP, 0, gx - 1, 0, gy - 1)
+		terrain_sh_mi.material_override = terrain_mat
+		terrain_sh_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		add_child(terrain_sh_mi)
+		terrain_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		terrain_mi.visible = false
 	_build_slab(hs, gx, gy, cell)
+
+
+## The board's ground as a mesh: the height grid `hs` (gx x gy nodes, `cell` metres apart), nodes i0..i1 x j0..j1 taken every `step`-th
+## node (the last row and column always), `drop` metres lower.
+func _grid_mesh(hs: PackedFloat32Array, gx: int, gy: int, cell: float, step: int, drop: float, i0: int, i1: int, j0: int, j1: int) -> ArrayMesh:
+	var xs := PackedInt32Array()
+	var ys := PackedInt32Array()
+	for i in range(i0, i1 + 1, step):
+		xs.append(i)
+	if xs[xs.size() - 1] != i1:
+		xs.append(i1)
+	for j in range(j0, j1 + 1, step):
+		ys.append(j)
+	if ys[ys.size() - 1] != j1:
+		ys.append(j1)
+	var nx := xs.size()
+	var ny := ys.size()
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var idx := PackedInt32Array()
+	verts.resize(nx * ny)
+	norms.resize(nx * ny)
+	for jj in ny:
+		var j := ys[jj]
+		for ii in nx:
+			var i := xs[ii]
+			var k := jj * nx + ii
+			verts[k] = Vector3(minf(i * cell, field_m.x), hs[j * gx + i] - drop, minf(j * cell, field_m.y))
+			var hl := hs[j * gx + maxi(i - 1, 0)]
+			var hr := hs[j * gx + mini(i + 1, gx - 1)]
+			var hu := hs[maxi(j - 1, 0) * gx + i]
+			var hd := hs[mini(j + 1, gy - 1) * gx + i]
+			norms[k] = Vector3(hl - hr, 2.0 * cell, hu - hd).normalized()
+	idx.resize((nx - 1) * (ny - 1) * 6)
+	var q := 0
+	for j in ny - 1:
+		for i in nx - 1:
+			var a := j * nx + i
+			idx[q] = a
+			idx[q + 1] = a + 1
+			idx[q + 2] = a + nx
+			idx[q + 3] = a + 1
+			idx[q + 4] = a + nx + 1
+			idx[q + 5] = a + nx
+			q += 6
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_INDEX] = idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return am
+
+
+## The board's form for the zoom (sync_camera): the far form past GROUND_T_FAR (with the town's hysteresis).
+func _ground_zoom(cs: float) -> void:
+	if ground_far == null:
+		return
+	var far := ground_far.visible or ground_whole.visible
+	if far and cs < GROUND_T_FAR * (1.0 - TOWN_HYST):
+		far = false
+	elif not far and cs > GROUND_T_FAR * (1.0 + TOWN_HYST):
+		far = true
+	var whole := far and cs > GROUND_T_WHOLE
+	ground_far.visible = far and not whole
+	ground_whole.visible = whole
+	ground_near.visible = not far
 
 
 ## The board's four cut edges: a strip from the ground at the edge down to the slab's foot (game/board_slab3d.gdshader paints the
@@ -746,31 +831,233 @@ func _fill_meshes(km: Dictionary) -> void:
 				continue
 		_mesh_row(rows, ln, lm[3], le, sc, sc, sc, float(k.culture))
 	var mmis: Dictionary = km["mmis"]
+	if not km.has("tiers"):
+		# (the town's pieces in tiers by the zoom: _town_tiers_node; the old kit's meshes stay one MultiMesh a kind)
+		var tn: Array = []
+		for t in 2:
+			var nd := Node3D.new()
+			nd.name = ["town_far", "town_near"][t]
+			nd.visible = false
+			add_child(nd)
+			tn.append(nd)
+		km["tiers"] = tn
+		km["near"] = {}
 	for nm in rows:
 		var buf: PackedFloat32Array = rows[nm]
 		var mi: MultiMeshInstance3D = mmis.get(nm)
+		var town: bool = nm.begins_with(TOWN_KEY)
 		if mi == null:
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.use_custom_data = true
-			mm.mesh = Town3D.mesh(nm.substr(TOWN_KEY.length())) if nm.begins_with(TOWN_KEY) else Kit3D.mesh(nm)
+			mm.mesh = Town3D.mesh_lod(nm.substr(TOWN_KEY.length()), 2) if town else Kit3D.mesh(nm)
 			mm.custom_aabb = AABB(Vector3(-60.0, ground_lo - 20.0, -60.0), Vector3(field_m.x + 120.0, ground_hi - ground_lo + 140.0, field_m.y + 120.0))
 			mi = MultiMeshInstance3D.new()
 			mi.multimesh = mm
-			mi.material_override = km["tmat"] if nm.begins_with(TOWN_KEY) else km["mat"]
+			mi.material_override = km["tmat"] if town else km["mat"]
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			mi.name = ("town3d_" + nm.substr(TOWN_KEY.length())) if nm.begins_with(TOWN_KEY) else ("kit3d_" + nm)
-			add_child(mi)
+			mi.name = ("town3d_" + nm.substr(TOWN_KEY.length())) if town else ("kit3d_" + nm)
+			if town:
+				(km["tiers"][0] as Node3D).add_child(mi)
+			else:
+				add_child(mi)
 			mmis[nm] = mi
 		mi.multimesh.instance_count = buf.size() / 16
 		mi.multimesh.buffer = buf
+		if town:
+			_town_far_caster(km, nm, mi, buf)
+			_town_chunks(km, nm, buf)
 	for nm in mmis:
 		if not rows.has(nm):
 			(mmis[nm] as MultiMeshInstance3D).multimesh.instance_count = 0
+			if str(nm).begins_with(TOWN_KEY):
+				_town_far_caster(km, nm, mmis[nm], PackedFloat32Array())
+				_town_chunks(km, nm, PackedFloat32Array())
 	mesh_instances = 0
 	for e2 in kit_meshes:
 		for nm2 in e2["mmis"]:
 			mesh_instances += (e2["mmis"][nm2] as MultiMeshInstance3D).multimesh.instance_count
+	_town_count()
+	town_tier = -1
+	set_town_zoom(cam_size)
+
+
+# --------------------------------------------------------------------------------------------- the town's tiers (2026-11-25)
+
+## The town's pieces by the zoom (docs/design/art_pipeline.md "The scene's load (as built, 2026-11-25)"): the far tier is one
+## MultiMesh a piece kind over the whole map in its FAR form (Town3D.mesh_lod 2: the small dressing left out), casting its own shadow;
+## the near tiers are the same rows cut into TOWN_CHUNK_M squares of ground (each its own MultiMesh with a tight box, so what is off
+## the screen and out of the lamp's reach is culled) with a shadow-only twin: MID draws the LITE form and casts the FAR one, NEAR draws
+## the full form and casts the LITE one. One tier shows at a time, with TOWN_HYST either side of a threshold (cam_size, metres of ground across the screen's height).
+const TOWN_CHUNK_M := 64.0
+const TOWN_T_NEAR := 45.0        # cam_size at or below: NEAR (the full forms)
+const TOWN_T_FAR := 75.0         # cam_size above: FAR; between: MID
+const TOWN_HYST := 0.08
+const TOWN_BOX_TOP := 60.0
+var town_tier := -1              # 0 far, 1 mid, 2 near; -1 none yet
+var town_tris_far := 0           # triangles one pass draws of the far tier (the whole map)
+var town_tris_full := 0          # ... of the full forms, every chunk
+
+
+## The far tier's shadow: a shadow-only twin of the kind's MultiMesh in the BODY form (Town3D.mesh_lod 3), the drawn one casting none.
+func _town_far_caster(km: Dictionary, nm: String, mi: MultiMeshInstance3D, buf: PackedFloat32Array) -> void:
+	if not km.has("far_sh"):
+		km["far_sh"] = {}
+	var tw: MultiMeshInstance3D = km["far_sh"].get(nm)
+	if tw == null:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = Town3D.mesh_lod(nm.substr(TOWN_KEY.length()), 3)
+		mm.custom_aabb = mi.multimesh.custom_aabb
+		tw = MultiMeshInstance3D.new()
+		tw.multimesh = mm
+		tw.material_override = mi.material_override
+		tw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		tw.name = str(mi.name) + "_sh"
+		(km["tiers"][0] as Node3D).add_child(tw)
+		km["far_sh"][nm] = tw
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tw.multimesh.instance_count = buf.size() / 16
+	if buf.size() > 0:
+		tw.multimesh.buffer = buf
+
+
+## One piece kind's chunks again from its rows (an empty buffer clears them).
+func _town_chunks(km: Dictionary, nm: String, buf: PackedFloat32Array) -> void:
+	var near: Dictionary = km["near"]
+	var piece := nm.substr(TOWN_KEY.length())
+	var n := buf.size() / 16
+	var ncx := maxi(int(ceilf(field_m.x / TOWN_CHUNK_M)) + 1, 1)
+	var ncz := maxi(int(ceilf(field_m.y / TOWN_CHUNK_M)) + 1, 1)
+	var by := {}   # chunk -> PackedFloat32Array
+	for i in n:
+		var o := i * 16
+		var c := clampi(int(buf[o + 11] / TOWN_CHUNK_M), 0, ncz - 1) * ncx + clampi(int(buf[o + 3] / TOWN_CHUNK_M), 0, ncx - 1)
+		var cb: PackedFloat32Array = by.get(c, PackedFloat32Array())
+		cb.append_array(buf.slice(o, o + 16))
+		by[c] = cb
+	var bx := Town3D.box(piece)
+	var reach := maxf(bx.position.length(), bx.end.length())
+	for key in near:
+		var e: Array = near[key]
+		if str(e[0]) == nm and not by.has(int(e[1])):
+			(e[2] as MultiMeshInstance3D).multimesh.instance_count = 0
+			(e[3] as MultiMeshInstance3D).multimesh.instance_count = 0
+	for c in by:
+		var cb: PackedFloat32Array = by[c]
+		var lo := Vector3(1e9, 1e9, 1e9)
+		var hi := Vector3(-1e9, -1e9, -1e9)
+		for i in cb.size() / 16:
+			var o := i * 16
+			var s := maxf(maxf(Vector3(cb[o], cb[o + 4], cb[o + 8]).length(), Vector3(cb[o + 1], cb[o + 5], cb[o + 9]).length()),
+				Vector3(cb[o + 2], cb[o + 6], cb[o + 10]).length())
+			var r := reach * s + 1.0
+			var p := Vector3(cb[o + 3], cb[o + 7], cb[o + 11])
+			lo = lo.min(p - Vector3(r, r + 2.0, r))
+			hi = hi.max(p + Vector3(r, r + 2.0 + maxf(cb[o + 14], 0.0), r))
+		var box := AABB(lo, hi - lo)
+		# (Measured, 2026-11-25: a caster's box that ends under about TOWN_BOX_TOP over the board's highest ground loses its shadow in
+		# the lamp's map, though it holds every vertex; the shadow twin's box is raised to it, the drawn one stays tight.)
+		var sh_box := AABB(lo, Vector3(hi.x, maxf(hi.y, ground_hi + TOWN_BOX_TOP), hi.z) - lo)
+		var key := "%s#%d" % [nm, c]
+		var e: Array = near.get(key, [])
+		if e.is_empty():
+			var pair: Array = []
+			for sh in 2:
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.use_custom_data = true
+				mm.mesh = Town3D.mesh_lod(piece, 1) if sh == 1 else Town3D.mesh(piece)
+				var mi := MultiMeshInstance3D.new()
+				mi.multimesh = mm
+				mi.material_override = km["tmat"]
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if sh == 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.name = "town3d_%s_%d%s" % [piece, c, "_sh" if sh == 1 else ""]
+				(km["tiers"][1] as Node3D).add_child(mi)
+				pair.append(mi)
+			e = [nm, c, pair[0], pair[1]]
+			near[key] = e
+		for j in [2, 3]:
+			var mm2: MultiMesh = (e[j] as MultiMeshInstance3D).multimesh
+			mm2.custom_aabb = box if j == 2 else sh_box
+			mm2.instance_count = cb.size() / 16
+			mm2.buffer = cb
+
+
+## The triangles of the town's tiers (one pass): the far forms over the whole map, the full forms in every chunk.
+func _town_count() -> void:
+	town_tris_far = 0
+	town_tris_full = 0
+	for km in kit_meshes:
+		for nm in km["mmis"]:
+			if str(nm).begins_with(TOWN_KEY):
+				var n: int = (km["mmis"][nm] as MultiMeshInstance3D).multimesh.instance_count
+				var piece := str(nm).substr(TOWN_KEY.length())
+				town_tris_far += n * Town3D.lod_tris(piece, 2)
+				town_tris_full += n * Town3D.tris(piece)
+
+
+## The scene's share of a frame for the telemetry (game/battle.gd's perf row), counted cheaply: the triangles one pass of the town and
+## of the trees draws in the ground in view (the shadow pass draws about as many again), the tiers in force (town 0 far, 1 mid, 2 near;
+## trees the same, -1 untiered; ground 1 its far form) and the lamp's splits.
+func scene_counts() -> Dictionary:
+	return {"town_tris": town_tris(view_rect), "tree_tris": plants.visible_tris(view_rect) if plants != null else 0,
+		"town_lod": town_tier, "tree_lod": int(plants.tier) if plants != null else -1,
+		"ground_lod": 1 if ground_far != null and (ground_far.visible or ground_whole.visible) else 0,
+		"splits": 1 if lamp != null and lamp.directional_shadow_mode == DirectionalLight3D.SHADOW_ORTHOGONAL else 2}
+
+
+## The town's tier for the zoom (sync_camera); a no-op while it holds. MID and NEAR share the chunks: the visible one swaps its mesh.
+func set_town_zoom(cs: float) -> void:
+	var t := town_tier
+	if t < 0:
+		t = 0 if cs > TOWN_T_FAR else (1 if cs > TOWN_T_NEAR else 2)
+	else:
+		if t == 0 and cs < TOWN_T_FAR * (1.0 - TOWN_HYST):
+			t = 1
+		elif t == 2 and cs > TOWN_T_NEAR * (1.0 + TOWN_HYST):
+			t = 1
+		if t == 1:
+			if cs > TOWN_T_FAR * (1.0 + TOWN_HYST):
+				t = 0
+			elif cs < TOWN_T_NEAR * (1.0 - TOWN_HYST):
+				t = 2
+	if t == town_tier:
+		return
+	town_tier = t
+	for km in kit_meshes:
+		if not km.has("tiers"):
+			continue
+		(km["tiers"][0] as Node3D).visible = t == 0
+		(km["tiers"][1] as Node3D).visible = t > 0
+		for key in km["near"]:
+			var e: Array = km["near"][key]
+			var piece := str(e[0]).substr(TOWN_KEY.length())
+			(e[2] as MultiMeshInstance3D).multimesh.mesh = Town3D.mesh(piece) if t == 2 else Town3D.mesh_lod(piece, 1)
+			(e[3] as MultiMeshInstance3D).multimesh.mesh = Town3D.mesh_lod(piece, 1 if t == 2 else 2)
+
+
+## The town's triangles one pass draws in the tier showing (the telemetry's town_tris: the far tier whole, a near tier's chunks that
+## meet the ground the camera sees, `r` in metres).
+func town_tris(r := Rect2()) -> int:
+	if town_tier <= 0:
+		return town_tris_far
+	var n := 0
+	for km in kit_meshes:
+		if not km.has("near"):
+			continue
+		for key in km["near"]:
+			var e: Array = km["near"][key]
+			var mm: MultiMesh = (e[2] as MultiMeshInstance3D).multimesh
+			if mm.instance_count == 0:
+				continue
+			if r.has_area():
+				var bb := mm.custom_aabb
+				if not r.intersects(Rect2(bb.position.x, bb.position.z, bb.size.x, bb.size.z)):
+					continue
+			n += mm.instance_count * Town3D.lod_tris(str(e[0]).substr(TOWN_KEY.length()), 0 if town_tier == 2 else 1)
+	return n
 
 
 const TOWN_KEY := "town:"   # (a row / MultiMesh key of a piece drawn as the new model)
@@ -1109,8 +1396,12 @@ func sync_camera() -> void:
 	var dist := span + (ground_hi - ground_lo) + 60.0
 	cam.transform = Transform3D(b, t3 + b.z * dist)
 	cam.size = cam_size
+	var reach_g := maxf(span, cam_size / maxf(sin(deg_to_rad(BoardView.elev_deg)), 0.1)) * 0.5
+	view_rect = Rect2(t3.x - reach_g, t3.z - reach_g, reach_g * 2.0, reach_g * 2.0)
 	if plants != null:
 		plants.set_zoom(cam_size)   # (the plants' tier follows the zoom; a no-op while it holds)
+	set_town_zoom(cam_size)   # (the town's tier too)
+	_ground_zoom(cam_size)
 	if figures != null:
 		figures.set_zoom(cam_size, vp.y)   # (the figures' tier too)
 	# Near and far hug the ground the camera sees (the screen's half height along the ground's slope in the view, the relief and
@@ -1122,6 +1413,13 @@ func sync_camera() -> void:
 	cam.near = maxf(1.0, dist - reach)
 	cam.far = dist + reach
 	lamp.directional_shadow_max_distance = cam.far
+	if splits_auto:
+		# (2026-11-25) Two splits draw every caster twice; past SPLITS_ONE_OVER one map covers the ground in view at more texels a metre
+		# than the screen has pixels (a 4096 map over 200 m against 450 px), so the second split buys nothing there.
+		var one := cam_size > SPLITS_ONE_OVER
+		var mode := DirectionalLight3D.SHADOW_ORTHOGONAL if one else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		if lamp.directional_shadow_mode != mode:
+			lamp.directional_shadow_mode = mode
 	var kd := lamp.transform.basis.z   # (toward the lamp: it shines along its -z)
 	# The lamp in the camera's frame: the painted key turned by the camera's yaw against the lamp's (0 at the opening yaw).
 	var rel := lamp_yaw - BoardView.yaw if lamp_yaw > -999.0 else 0.0

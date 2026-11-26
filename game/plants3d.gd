@@ -26,15 +26,19 @@ const SHADER := preload("res://game/plant3d.gdshader")
 const SCALE_LO := 0.55
 const SCALE_HI := 1.6
 const HEIGHT_VAR := 0.10          # +- of the height
-const LIGHT_OVER := 700           # more trees than this: every tree is its light form (.lo, about 230 triangles)
+## More trees than this: the tiers below (700 until 2026-11-25; since then every map with trees: a town of 436 trees drew their full forms
+## at every zoom, 400,000 triangles a frame with the shadow, docs/design/art_pipeline.md "The scene's load (as built, 2026-11-25)").
+const LIGHT_OVER := 0
 ## More trees than LIGHT_OVER: the trees, bushes and cover bushes draw in three tiers by the zoom (cam_size, m of ground across the screen's
-## height; the camera is orthogonal, so distance means nothing): FAR the .lo2 forms (about 60 triangles) over the whole map, MID the .lo
+## height; the camera is orthogonal, so distance means nothing): FAR the .lo2 forms (about 60 triangles) in FAR_CHUNK_M squares, MID the .lo
 ## forms (about 230) and NEAR the full forms in square ground chunks of CHUNK_M (each its own MultiMesh with a tight box, so what is off
 ## screen is culled). One tier shows at a time (a parent's `visible`), with HYST either side of a threshold.
 const T1 := 44.0                  # cam_size at or below: NEAR (full forms)
 const T2 := 62.0                  # cam_size above: FAR; between: MID
 const HYST := 0.08
 const CHUNK_M := 32.0
+const FAR_CHUNK_M := 160.0        # the far tier's squares (2026-11-25)
+const FAR_WHOLE_M := 180.0        # cam_size above: the far tier's one MultiMesh over the map in place of its squares
 const COVER_CAP := 1900           # (the tree layer's EXTRA_CAP bounds the buffer itself)
 const UNDER_CAP := 700
 const UNDER_M2 := 50.0            # one fern or tuft a so many square metres of wood
@@ -83,7 +87,8 @@ var yard_pts: Array = []
 var maize_pts: Array = []
 var _rows := {}                   # key -> PackedFloat32Array (16 floats an instance)
 var _mmis := {}
-var _tier_nodes: Array = []       # tier -> Node3D parent (0 far, 1 mid, 2 near)
+var _tier_nodes: Array = []       # tier -> Node3D parent (0 far, 1 mid, 2 near; 3 the far tier's whole-map MultiMeshes)
+var _whole := false               # the far tier shows as its whole-map MultiMeshes (past FAR_WHOLE_M)
 var _chunks: Array = []           # per chunk MultiMesh: [tier, x0, z0, x1, z1, instances, triangles]
 var _small_tris := 0              # the triangles of the untiered MultiMeshes (always drawn)
 var _sim
@@ -525,9 +530,9 @@ func _flush() -> void:
 	_small_tris = 0
 	_chunks.clear()
 	if tiered and _tier_nodes.is_empty():
-		for t in 3:
+		for t in 4:
 			var nd := Node3D.new()
-			nd.name = ["plants_far", "plants_mid", "plants_near"][t]
+			nd.name = ["plants_far", "plants_mid", "plants_near", "plants_far_whole"][t]
 			nd.visible = false
 			add_child(nd)
 			_tier_nodes.append(nd)
@@ -575,35 +580,12 @@ func _new_mmi(key: String, mesh_key: String, aabb: AABB) -> MultiMeshInstance3D:
 ## One tree or bush key into the three tiers: the far forms as one MultiMesh over the map, the mid and full forms in ground chunks. The
 ## instances are sorted once by chunk (the same data in every tier).
 func _flush_tiers(key: String, buf: PackedFloat32Array) -> void:
-	var fm: Vector2 = view.field_m
 	var n := buf.size() / 16
-	var ncx := maxi(int(ceilf(fm.x / CHUNK_M)) + 1, 1)
-	var ncz := maxi(int(ceilf(fm.y / CHUNK_M)) + 1, 1)
-	var cid := PackedInt32Array()
-	cid.resize(n)
-	var cnt := PackedInt32Array()
-	cnt.resize(ncx * ncz + 1)
-	for i in n:
-		var cx := clampi(int(buf[i * 16 + 3] / CHUNK_M), 0, ncx - 1)
-		var cz := clampi(int(buf[i * 16 + 11] / CHUNK_M), 0, ncz - 1)
-		var c := cz * ncx + cx
-		cid[i] = c
-		cnt[c + 1] += 1
-	for c in ncx * ncz:
-		cnt[c + 1] += cnt[c]
-	var fill := cnt.duplicate()
-	var sorted := PackedFloat32Array()
-	sorted.resize(n * 16)
-	for i in n:
-		var d := fill[cid[i]]
-		fill[cid[i]] = d + 1
-		var o := i * 16
-		var q := d * 16
-		for k in 16:
-			sorted[q + k] = buf[o + k]
-	var full_aabb := AABB(Vector3(-40.0, view.ground_lo - 10.0, -40.0), Vector3(fm.x + 80.0, view.ground_hi - view.ground_lo + 40.0, fm.y + 80.0))
 	var forms := [key + ".lo2", key + ".lo", key]
 	var shadow_pad := 1.5
+	var b := Town3D.box(key)
+	var half := maxf(b.size.x, b.size.z) * 0.5
+	var ylo: float = view.ground_lo - 2.0
 	for t in 3:
 		var mk: String = forms[t]
 		var tt: int = n * Town3D.tris(mk)
@@ -613,18 +595,18 @@ func _flush_tiers(key: String, buf: PackedFloat32Array) -> void:
 			tris_mid += tt
 		else:
 			tris_near += tt
+		# (the far tier in FAR_CHUNK_M squares since 2026-11-25: one MultiMesh over the map drew every far tree at every zoom; the mid and
+		# near tiers in CHUNK_M squares; the instances sorted by square, the same data in every tier)
 		if t == 0:
-			# (the sorted copy is the whole map's one MultiMesh: the same places as the chunks)
-			var mi0 := _new_mmi(key, mk, full_aabb)
-			mi0.multimesh.instance_count = n
-			mi0.multimesh.buffer = sorted
-			(_tier_nodes[0] as Node3D).add_child(mi0)
-			_chunks.append([0, -40.0, -40.0, fm.x + 40.0, fm.y + 40.0, n, tt])
-			continue
-		var b := Town3D.box(key)
-		var half := maxf(b.size.x, b.size.z) * 0.5
-		var ylo: float = view.ground_lo - 2.0
-		for c in ncx * ncz:
+			# (and the whole map's one MultiMesh, shown past FAR_WHOLE_M where every square is in view anyway: one draw, not one a square)
+			var mw := _new_mmi(key, mk, AABB(Vector3(-40.0, view.ground_lo - 10.0, -40.0), Vector3(view.field_m.x + 80.0, view.ground_hi - view.ground_lo + 40.0, view.field_m.y + 80.0)))
+			mw.multimesh.instance_count = n
+			mw.multimesh.buffer = buf
+			(_tier_nodes[3] as Node3D).add_child(mw)
+		var sq: Array = _sorted(buf, n, FAR_CHUNK_M if t == 0 else CHUNK_M)
+		var sorted: PackedFloat32Array = sq[0]
+		var cnt: PackedInt32Array = sq[1]
+		for c in cnt.size() - 1:
 			var a := cnt[c]
 			var e := cnt[c + 1]
 			if e == a:
@@ -653,15 +635,45 @@ func _flush_tiers(key: String, buf: PackedFloat32Array) -> void:
 			var mi := _new_mmi(key, mk, AABB(Vector3(x0, ylo, z0), Vector3(x1 - x0, yhi - ylo, z1 - z0)))
 			mi.multimesh.instance_count = e - a
 			mi.multimesh.buffer = sorted.slice(a * 16, e * 16)
-			mi.name = "plants3d_%s_%d" % [key, c]
+			mi.name = "plants3d_%s_%d_%d" % [key, t, c]
 			(_tier_nodes[t] as Node3D).add_child(mi)
 			_chunks.append([t, x0, z0, x1, z1, e - a, (e - a) * Town3D.tris(mk)])
+
+
+## The instances sorted by ground square of `size` metres: [the sorted copy, the squares' starts (one more than the squares)].
+func _sorted(buf: PackedFloat32Array, n: int, size: float) -> Array:
+	var fm: Vector2 = view.field_m
+	var ncx := maxi(int(ceilf(fm.x / size)) + 1, 1)
+	var ncz := maxi(int(ceilf(fm.y / size)) + 1, 1)
+	var cid := PackedInt32Array()
+	cid.resize(n)
+	var cnt := PackedInt32Array()
+	cnt.resize(ncx * ncz + 1)
+	for i in n:
+		var cx := clampi(int(buf[i * 16 + 3] / size), 0, ncx - 1)
+		var cz := clampi(int(buf[i * 16 + 11] / size), 0, ncz - 1)
+		var c := cz * ncx + cx
+		cid[i] = c
+		cnt[c + 1] += 1
+	for c in ncx * ncz:
+		cnt[c + 1] += cnt[c]
+	var fill := cnt.duplicate()
+	var sorted := PackedFloat32Array()
+	sorted.resize(n * 16)
+	for i in n:
+		var d := fill[cid[i]]
+		fill[cid[i]] = d + 1
+		var o := i * 16
+		var q := d * 16
+		for k in 16:
+			sorted[q + k] = buf[o + k]
+	return [sorted, cnt]
 
 
 ## The camera's zoom (view3d.sync_camera: cam_size, m of ground across the screen's height): shows the tier it falls in. Does nothing
 ## when the tier does not change, or when the map is not tiered.
 func set_zoom(cam_size: float) -> void:
-	if not tiered or _tier_nodes.size() < 3:
+	if not tiered or _tier_nodes.size() < 4:
 		return
 	var t := tier
 	if t < 0:
@@ -676,11 +688,14 @@ func set_zoom(cam_size: float) -> void:
 				t = 0
 			elif cam_size < T1 * (1.0 - HYST):
 				t = 2
-	if t == tier:
+	var whole := t == 0 and cam_size > FAR_WHOLE_M
+	if t == tier and whole == _whole:
 		return
 	tier = t
+	_whole = whole
 	for i in 3:
-		(_tier_nodes[i] as Node3D).visible = (i == t)
+		(_tier_nodes[i] as Node3D).visible = (i == t) and not whole
+	(_tier_nodes[3] as Node3D).visible = whole
 
 
 ## The triangles one pass draws of the showing tier in the ground rectangle `r` (m), plus the untiered MultiMeshes (always drawn whole):
@@ -689,6 +704,8 @@ func visible_tris(r: Rect2) -> int:
 	if not tiered:
 		return tris
 	var n := _small_tris
+	if _whole:
+		return n + tris
 	for c in _chunks:
 		if int(c[0]) == tier and r.intersects(Rect2(float(c[1]), float(c[2]), float(c[3]) - float(c[1]), float(c[4]) - float(c[2]))):
 			n += int(c[6])

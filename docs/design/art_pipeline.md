@@ -3488,3 +3488,44 @@ see-through silhouette ("The ghost and the map camera"). Now both have it. View 
   none for the enemy, almost none in the open, none on Low); `tests/figures3d_test.gd` (instances, far MultiMesh, stencil lines, the viewer's side);
   `tests/figures3d_ghost_shot.gd` (cards against figures, house and woods, far and near zoom, and `--scene=probe`); `webcheck -ghost` runs the probe for the cards
   and for the figures.
+## The scene's load (as built, 2026-11-25, view only)
+
+The owner's phone (Adreno 650, Firefox, canvas 1182 x 450, High) ran a custom town battle of 1,445 men at a median 14 fps with about 2.6 million
+primitives and 1,500-2,100 draw calls a frame at every zoom; the figures were not the bulk. `tests/scene_prof.gd` (windowed: a custom West town like the
+phone's, seed 81233, level 2, walls 2, 436 trees; or a West field of 4,218 trees and 896 men at the laptop's 1672 x 812) measures the whole frame (the
+colour and the shadow pass apart, the canvas's draws) at each zoom, then with one part hidden at a time. Nothing in `sim/` or `campaign/` changed.
+
+**What it found** (town, every zoom alike, before): 2.87 M primitives, of which the shadow pass 1.70 M (two splits, and every caster drawn whole into
+both: every MultiMesh carried a box over the whole field, so nothing was ever culled); the town's houses 1.50 M (500 k a pass), the board 505 k (168 k a
+pass: 83,545 vertices, casting into both splits), the trees 401 k (436 full forms: the plants' tiers began at 700 trees), the figures 256 k, the rest
+(dressing, props, the fort, the kit cards, camp and fx) about 130 k. Field: 1.42 M, the trees 671 k (the far tier one MultiMesh over the map, drawn
+whole at every zoom), the board 477 k. Draw calls: the 3D scene 36-250; the canvas (the HUD 320-530, the overlay's markers 380-615) the rest.
+
+**What was cut** (all view only):
+- **The town in tiers by the zoom** (`view3d.gd` `set_town_zoom`, `_town_chunks`, `_town_far_caster`; `town3d.gd` `mesh_lod`): FAR past cam_size 75 m
+  (one MultiMesh a kind over the map in the FAR form: the walls' and roofs' swatches whole, the small dressing on them, window frames, trims, rails,
+  under 0.3 m^2 a triangle left out; its shadow from a shadow-only twin in the BODY form, the walls and roofs alone); MID 45-75 m and NEAR under 45 m
+  (the rows in 64 m squares with tight boxes, so what is off the screen is culled; MID draws the LITE form, NEAR the full one; the shadow from a twin
+  in the FAR / LITE form). A piece made of small parts (a cart, a pier, a stall, a stake palisade at LITE) keeps the next form up (`LOD_KEEP`, the share
+  of its surface a form must keep). The forms are the same vertices with fewer triangles, cut once at load: LITE about 35 % fewer, FAR about 57 %.
+  Found on the way: a caster's box that ends under about 60 m over the board's highest ground loses its shadow in the lamp's map (measured; cause in
+  the engine not found): the shadow twins' boxes are raised to it (`TOWN_BOX_TOP`), the drawn ones stay tight.
+- **The lamp's splits by the zoom**: one shadow map past cam_size 45 m (`SPLITS_ONE_OVER`), two splits closer, as before (a 4096 map over 200 m holds
+  more texels a metre than the screen has pixels). `--v3d-splits=` still holds them.
+- **The board** in 48-cell tiles (culled off screen), its far form (every second node) past 50 m and in one mesh past 180 m; its shadow from one coarse
+  mesh (every fourth node) 0.6 m under the ground, so it never shades the ground it stands for (the old self-shadow's fine diagonal grain on the
+  ground is gone with it). `terrain_mi` keeps the whole mesh, hidden.
+- **The trees**: the plants' tiers for every map with trees (`LIGHT_OVER` 0: a town's few trees drew their full forms at every zoom); the far tier in
+  160 m squares, and its one MultiMesh over the map past 180 m (where every square is in view anyway).
+
+**After** (primitives, whole frame with the figures; town at zoom 0.2 / 0.6 / 1.0 / 1.7): 834 k / 554 k / 615 k / 547 k (was 2,866 k); without the
+figures' 256 k, 577 k / 298 k / 358 k / 290 k. Field: 758 k / 547 k / 470 k / 417 k (was 1,023 k / 1,420 k). Graphics Low town 878 k -> 532 k / 387 k.
+The 3D draws stay 36-250; the 600-call goal is out of the scene's reach: the HUD and the overlay draw 620-930 calls of the canvas. The pictures
+(`~/.cache/sc_perf/shots/{town,field}_{before,final}_z{0.3,1.0,3.0}.png`) differ only in the men's poses, the ground's lost self-shadow grain and, far
+out, the trees' light forms; the house shadows and the near forms are the same. The table: `~/.cache/sc_perf/attribution.md`.
+
+**Telemetry**: every `perf` row gains `town_tris` and `tree_tris` (one pass, the town's and the trees' triangles in the ground in view: the shadow pass
+draws about as many again), `town_lod` (0 far, 1 mid, 2 near), `tree_lod` (the same, -1 untiered), `ground_lod` (1 the far form) and `splits` (1 or 2).
+
+**Open**: the figures' far tier (256 k in the town, every zoom) and the canvas's draw calls (HUD, overlay) are now the bulk; a phone battle to read
+the new fields.

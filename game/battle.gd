@@ -1755,7 +1755,7 @@ func _send_perf_sample() -> void:
 		"fig_tier": int(soldiers.figs.tier) if soldiers != null and soldiers.figs != null else -1,
 		"fig_tris": int(soldiers.figs.tris_drawn()) if soldiers != null and soldiers.figs != null else 0,
 		"fig_px": snappedf(soldiers.figs.man_px(), 0.1) if soldiers != null and soldiers.figs != null else 0.0,
-	})
+	}.merged(view3d.scene_counts() if view3d != null and view3d.has_method("scene_counts") else {}))   # (town_tris, tree_tris, town_lod, tree_lod, ground_lod, splits: game/view3d.gd)
 	_reset_window()
 
 
