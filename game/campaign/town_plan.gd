@@ -3028,15 +3028,46 @@ const SKIN := {
 		"rome_tower": "pu_tower", "rome_gate": "pu_gate", "tower_rome": "pu_tower"},
 	3: {"roman_house": "ce_house", "roman_house_b": "ce_house_b", "roman_house_c": "ce_house_c", "temple": "ce_temple", "shrine": "ce_shrine", "basilica": "ce_hall",
 		"rome_tower": "ce_tower", "rome_gate": "ce_gate", "tower_rome": "ce_tower"},
+	# (the towns pass, piece 9) the West pack's nations: the Spanish set's houses exchanged for the English (4), the
+	# French (5) and the Dutch (6) houses: two low forms and two tall ones each
+	4: {"house_s_wh": "en_house", "house_s_bl": "en_house", "house_s_oc": "en_house_b", "house_s_co": "en_house_b", "adobe_sa": "en_house_b", "adobe_wh": "en_house",
+		"house_m_wh": "en_house_c", "house_m_bl": "en_house_c", "house_m_oc": "en_house_d", "house_m_co": "en_house_d"},
+	5: {"house_s_wh": "fr_house", "house_s_bl": "fr_house", "house_s_oc": "fr_house_b", "house_s_co": "fr_house_b", "adobe_sa": "fr_house", "adobe_wh": "fr_house_b",
+		"house_m_wh": "fr_house_c", "house_m_bl": "fr_house_c", "house_m_oc": "fr_house_d", "house_m_co": "fr_house_d"},
+	6: {"house_s_wh": "nl_house", "house_s_bl": "nl_house", "house_s_oc": "nl_house_b", "house_s_co": "nl_house_b", "adobe_sa": "nl_house_b", "adobe_wh": "nl_house",
+		"house_m_wh": "nl_house_c", "house_m_bl": "nl_house_c", "house_m_oc": "nl_house_d", "house_m_co": "nl_house_d"},
 }
+## The towns pass, piece 9: the West pack's founding nations by faction key, and the manner each one's towns are drawn
+## in. A town's founder is the faction that holds its region when the campaign starts (the faction row's "regions");
+## every other colonial town is the Spanish set, the plan's own.
+const SKIN_NATION := {"england": 4, "france": 5, "dutch": 6}
+static var _founder_pack := ""
+static var _founder := PackedInt32Array()
 
 
-## The manner region r's town is drawn in: 0 (the plan's own names) outside the Rome pack and for the Latin towns.
+## The manner region r's town is drawn in: 0 is the plan's own names. The Rome pack: the founding people's (1 Greek,
+## 2 Punic, 3 the hill peoples; the Latin towns are the plan's own). Any other pack: the founding nation's (SKIN_NATION:
+## 4 English, 5 French, 6 Dutch), whoever holds the town now.
 static func skin_of(r: int) -> int:
-	if CData.pack != "rome" or r < 0 or r >= CData.REGIONS.size():
+	if r < 0 or r >= CData.REGIONS.size():
 		return 0
-	var c := CData.region_culture(r)
-	return c if SKIN.has(c) else 0
+	if CData.pack == "rome":
+		var c := CData.region_culture(r)
+		return c if (c >= 1 and c <= 3 and SKIN.has(c)) else 0
+	if _founder_pack != CData.pack or _founder.size() != CData.REGIONS.size():
+		_founder_pack = CData.pack
+		_founder = PackedInt32Array()
+		_founder.resize(CData.REGIONS.size())
+		_founder.fill(0)
+		for fd in CData.FACTIONS:
+			var m := int(SKIN_NATION.get(str((fd as Dictionary).get("key", "")), 0))
+			if m == 0:
+				continue
+			for key in (fd as Dictionary).get("regions", []):
+				var ri := CData.region_index(str(key))
+				if ri >= 0:
+					_founder[ri] = m
+	return _founder[r]
 
 
 ## The towns pass, piece 7: names exchanged in every town of a pack, whatever its culture (the ancient harbour: the

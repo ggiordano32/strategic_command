@@ -3233,6 +3233,425 @@ piece("ce_gate", ce_town_gate(), 4)
 P8_NAMES = ["gk_tower", "gk_gate", "pu_tower", "pu_gate", "ce_tower", "ce_gate"]
 # (end of the towns pass, piece 8)
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The towns pass, piece 9 (2026-11-26, the main session's models): the nations of the West pack. Every colonial town
+# was the Spanish set (plastered houses under low tiled hips, portales, azoteas, balconies). A town founded by the
+# English, the French or the Dutch is now DRAWN in its founders' manner (TownPlan.SKIN exchanges the Spanish set's
+# house names at draw time; the plan and its footprints are the Spanish set's). The English: timber frames with close
+# studding and a jettied upper floor under steep gables, brick with stone quoins and string courses, great brick
+# chimney stacks (Port Royal's tall brick houses were the talk of the Indies). The French: the Creole house on its
+# raised floor with a gallery on posts under a roof that breaks pitch, colombage under a steep half hipped roof with
+# lucarnes, the double gallery, the pavilion roof. The Dutch: brick fronts with white bands under crow stepped gables,
+# a hoist beam over the loft door, the plastered bell gable of Curacao, the neck gable. Roofs stay "roof_tile" (the
+# owner's colour as a glaze), shutters and loft doors carry the full colour.
+MAT.update({"daub_wh": [0.95, 0.92, 0.84], "timber": [0.25, 0.17, 0.12], "brick_dk": [0.55, 0.29, 0.21], "ijssel": [0.86, 0.72, 0.44],
+            "iron": [0.20, 0.20, 0.22]})
+
+
+def gable_roof(cx, cy, z, sx, sy, rise, W, along="x", over=0.4, verge=0.12, m=RT, timber=None, slice_m=None):
+    """A gabled roof over a body sx x sy whose walls end at z, the ridge along x or y: the eaves `over` proud on the
+    long sides, only a verge at the ends, and the gable walls in W (not the roof's colour) with a tie beam, a king
+    post and two struts when `timber`."""
+    L, S = (sx, sy) if along == "x" else (sy, sx)
+    full = S + 2 * over
+    r = 0 if along == "x" else 90
+    q = [box([cx, cy, z - 0.16], [L + 0.1, full - 0.1, 0.18] if along == "x" else [full - 0.1, L + 0.1, 0.18], "shadow", ol=0),
+         roof([cx, cy, z], [L + 2 * verge, full, rise], m, ridge=1.0, r=r)]
+    wg = full - 0.7
+    rg = rise * wg / full
+    for sg in (-1, 1):
+        e = L / 2 + verge + 0.03
+        px, py = (cx + sg * e, cy) if along == "x" else (cx, cy + sg * e)
+        q.append(roof([px, py, z], [0.08, wg, rg], slice_m or W, ridge=1.0, r=r, ol=0))
+        if timber:
+            e2 = e + 0.05
+            px, py = (cx + sg * e2, cy) if along == "x" else (cx, cy + sg * e2)
+            for (off, w, h, zz) in ((0.0, wg - 0.1, 0.15, 0.02), (0.0, 0.15, rg - 0.22, 0.02), (-wg * 0.24, 0.13, rg * 0.42, 0.02), (wg * 0.24, 0.13, rg * 0.42, 0.02)):
+                if along == "x":
+                    q.append(box([px, py + off, z + zz], [0.06, w, h], timber, ol=0))
+                else:
+                    q.append(box([px + off, py, z + zz], [w, 0.06, h], timber, ol=0))
+    return q
+
+
+def studs(face, a0, a1, wall, z0, z1, n, m="timber", rail=True):
+    """Close studding on a wall face: n posts from a0 to a1 with a sill and a head rail."""
+    q = [panel(face, a0 + (a1 - a0) * i / float(n - 1), wall, z0, 0.13, z1 - z0, m, d=0.07) for i in range(n)]
+    if rail:
+        q += [panel(face, (a0 + a1) / 2.0, wall, z0, abs(a1 - a0) + 0.13, 0.13, m, d=0.07),
+              panel(face, (a0 + a1) / 2.0, wall, z1 - 0.13, abs(a1 - a0) + 0.13, 0.13, m, d=0.07)]
+    return q
+
+
+def chimney(x, y, z0, z1, m="brick", sx=0.75, sy=0.62, cap="stone_lt"):
+    """A chimney stack from z0 to z1 with its oversailing cap and the dark of the flue."""
+    return [box([x, y, z0], [sx, sy, z1 - z0], m), box([x, y, z1 - 0.14], [sx + 0.18, sy + 0.18, 0.16], cap, ol=0),
+            box([x, y, z1], [sx * 0.5, sy * 0.5, 0.16], "shadow", ol=0)]
+
+
+def casement(face, a, wall, z, w=0.9, h=1.1, frame="daub_wh", pane="shadow", shut=None):
+    """A framed window: the frame, the dark of the glass, a mullion; `shut` hangs an open shutter each side in that
+    material."""
+    q = [panel(face, a, wall, z - 0.07, w + 0.22, h + 0.14, frame, d=0.07), panel(face, a, wall, z, w, h, pane, d=0.11),
+         panel(face, a, wall, z, 0.07, h, frame, d=0.13)]
+    if shut:
+        q += [panel(face, a - w / 2 - 0.28, wall, z, 0.36, h, shut, d=0.1), panel(face, a + w / 2 + 0.28, wall, z, 0.36, h, shut, d=0.1)]
+    return q
+
+
+def dormer(x, y, z, face="s", w=0.95, h=0.9, d=1.3, W="lime", m=RT, hip=False):
+    """A dormer standing on a roof slope: its front at y (faces s and n) or at x (e and w), z its sill; the body runs
+    back into the roof."""
+    sg = 1 if face in ("n", "e") else -1
+    if face in ("s", "n"):
+        cy = y - sg * d / 2
+        return [box([x, cy, z], [w, d, h], W), roof([x, cy, z + h], [d + 0.15, w + 0.3, 0.5], m, ridge=0.55 if hip else 1.0, r=90),
+                panel(face, x, y, z + 0.12, w - 0.3, h - 0.24, "shadow", d=0.08)]
+    cx = x - sg * d / 2
+    return [box([cx, y, z], [d, w, h], W), roof([cx, y, z + h], [d + 0.15, w + 0.3, 0.5], m, ridge=0.55 if hip else 1.0),
+            panel(face, y, x, z + 0.12, w - 0.3, h - 0.24, "shadow", d=0.08)]
+
+
+def quoins(face, a, wall, z0, z1, m="stone_lt", n=5):
+    """Corner stones on a wall face at a: alternately long and short."""
+    h = (z1 - z0) / float(n)
+    return [panel(face, a, wall, z0 + h * i, 0.42 if i % 2 == 0 else 0.26, h * 0.62, m, d=0.06) for i in range(n)]
+
+
+# ---- the English
+def en_cottage():
+    """A timber framed house of a storey and a half: close studding on a brick footing, the upper floor jettied over
+    the street, a steep gable, the brick stack built against the west gable."""
+    W, T = "daub_wh", "timber"
+    q = [box([0, 0.15, 0], [5.0, 3.7, 2.5], W), box([0, 0.15, 0], [5.1, 3.8, 0.5], "brick_dk", ol=0)]
+    q += [box([0, -0.1, 2.5], [5.2, 4.2, 0.18], T, ol=0), box([0, -0.1, 2.68], [5.2, 4.2, 1.85], W)]
+    q += gable_roof(0, -0.1, 4.53, 5.2, 4.2, 2.1, W, timber=T, over=0.35)
+    q += studs("s", -2.4, 2.4, -1.7, 0.5, 2.5, 8) + studs("s", -2.5, 2.5, -2.2, 2.68, 4.53, 9)
+    q += studs("e", -1.55, 1.85, 2.5, 0.5, 2.5, 5) + studs("e", -2.1, 1.9, 2.6, 2.68, 4.53, 6)
+    q += studs("n", -2.4, 2.4, 2.0, 0.5, 2.5, 8) + studs("n", -2.5, 2.5, 2.0, 2.68, 4.53, 9)
+    q += studs("w", -1.55, 1.85, -2.5, 0.5, 2.5, 5) + studs("w", -2.1, 1.9, -2.6, 2.68, 4.53, 6)
+    q += [panel("s", -1.3, -1.7, 0.0, 1.0, 2.0, "dark_wood", d=0.14), panel("s", 1.05, -1.7, 1.0, 1.5, 1.05, "shadow", d=0.11),
+          panel("s", 1.05, -1.7, 1.0, 0.08, 1.05, W, d=0.13), panel("s", 0.55, -1.7, 1.0, 0.08, 1.05, W, d=0.13), panel("s", 1.55, -1.7, 1.0, 0.08, 1.05, W, d=0.13)]
+    q += [panel("s", x, -2.2, 3.15, 1.05, 0.95, "shadow", d=0.11) for x in (-1.45, 1.45)] + [panel("s", x, -2.2, 3.15, 0.08, 0.95, W, d=0.13) for x in (-1.45, 1.45)]
+    q += [panel("e", 0.0, 2.6, 3.15, 0.9, 0.9, "shadow", d=0.11), panel("n", 0.0, 2.0, 3.15, 0.9, 0.9, "shadow", d=0.11)]
+    q += [panel("e", 0.15, 2.5, 1.0, 0.9, 1.0, "shadow", d=0.11), panel("n", 1.2, 2.0, 0.0, 0.9, 1.9, "dark_wood", d=0.14), panel("n", -1.3, 2.0, 1.0, 0.9, 1.0, "shadow", d=0.11)]
+    # the stack: broad at the hearth, drawn in above the eaves
+    q += [box([-2.95, 0.15, 0], [0.9, 1.7, 3.0], "brick_dk"), box([-2.95, 0.15, 3.0], [0.8, 1.25, 0.5], "brick_dk", ol=0)] + chimney(-2.95, 0.15, 3.5, 7.5, m="brick_dk", sx=0.72, sy=0.9)
+    return q
+
+
+def en_brick():
+    """A brick house of a storey and a half: stone quoins and a band under the eaves, brick gables with a stack
+    in each, two dormers and a gabled hood over the door."""
+    B = "brick_dk"
+    q = [box([0, 0.2, 0], [5.3, 3.8, 3.0], B), box([0, 0.2, 0], [5.4, 3.9, 0.5], "plinth", ol=0)]
+    q += gable_roof(0, 0.2, 3.0, 5.3, 3.8, 2.15, B, over=0.35)
+    for sx_ in (-1, 1):
+        q += quoins("s", sx_ * 2.44, -1.7, 0.5, 2.8) + quoins("n", sx_ * 2.44, 2.1, 0.5, 2.8)
+    q += [panel("s", 0, -1.7, 2.8, 5.3, 0.17, "stone_lt", d=0.06), panel("n", 0, 2.1, 2.8, 5.3, 0.17, "stone_lt", d=0.06)]
+    q += [panel("s", 0.0, -1.7, 0.0, 1.0, 2.05, "dark_wood", d=0.14), part("wedge", [0.0, -2.05, 2.25], RT, sz=[0.7, 1.7, 0.45], r=-90),
+          box([-0.7, -2.3, 0], [0.12, 0.12, 2.25], "daub_wh", ol=0), box([0.7, -2.3, 0], [0.12, 0.12, 2.25], "daub_wh", ol=0)]
+    q += casement("s", -1.65, -1.7, 1.0) + casement("s", 1.65, -1.7, 1.0) + casement("n", -1.4, 2.1, 1.0) + casement("n", 1.4, 2.1, 1.0)
+    q += casement("e", 0.2, 2.65, 1.0, w=0.8) + casement("w", 0.2, -2.65, 1.0, w=0.8) + casement("e", 0.2, 2.72, 3.5, w=0.7, h=0.9) + casement("w", 0.2, -2.72, 3.5, w=0.7, h=0.9)
+    q += dormer(-1.45, -1.55, 3.25, "s", W="daub_wh") + dormer(1.45, -1.55, 3.25, "s", W="daub_wh") + dormer(0.0, 1.95, 3.25, "n", W="daub_wh")
+    q += chimney(-2.2, 0.2, 4.0, 6.5, m=B, sx=0.7, sy=0.9) + chimney(2.2, 0.2, 4.0, 6.5, m=B, sx=0.7, sy=0.9)
+    return q
+
+
+def en_merchant():
+    """The merchant's house: a brick ground floor with the shop's window and board, two jettied floors of timber
+    frame, twin gables to the street, the great stack behind, a painted sign on its bracket."""
+    B, W, T = "brick_dk", "daub_wh", "timber"
+    q = [box([0, 0.45, 0], [4.8, 3.3, 2.8], B), box([0, 0.45, 0], [4.9, 3.4, 0.5], "plinth", ol=0)]
+    q += [box([0, 0.25, 2.8], [5.0, 3.7, 0.18], T, ol=0), box([0, 0.25, 2.98], [5.0, 3.7, 2.3], W)]
+    q += [box([0, 0.05, 5.28], [5.2, 4.1, 0.18], T, ol=0), box([0, 0.05, 5.46], [5.2, 4.1, 0.75], W)]
+    for x in (-1.3, 1.3):
+        q += gable_roof(x, 0.05, 6.21, 2.6, 4.1, 2.0, W, along="y", over=0.16, verge=0.1, timber=T)
+    q += studs("s", -2.4, 2.4, -1.6, 2.98, 5.28, 9) + studs("s", -2.5, 2.5, -2.0, 5.46, 6.21, 9)
+    q += studs("e", -1.3, 1.8, 2.5, 2.98, 5.28, 5) + studs("w", -1.3, 1.8, -2.5, 2.98, 5.28, 5) + studs("n", -2.4, 2.4, 2.1, 2.98, 5.28, 9)
+    q += studs("e", -1.7, 1.8, 2.6, 5.46, 6.21, 5, rail=False) + studs("w", -1.7, 1.8, -2.6, 5.46, 6.21, 5, rail=False)
+    # the shop: door, the wide window with its let-down board
+    q += [panel("s", -1.5, -1.2, 0.0, 1.0, 2.1, "dark_wood", d=0.14), panel("s", 0.9, -1.2, 0.95, 2.3, 1.25, "shadow", d=0.11),
+          panel("s", 0.9, -1.2, 0.95, 0.08, 1.25, W, d=0.13), box([0.9, -1.5, 0.85], [2.3, 0.45, 0.08], "board", ol=0)]
+    q += [panel("s", x, -1.6, 3.55, 1.1, 1.2, "shadow", d=0.11) for x in (-1.3, 1.3)] + [panel("s", x, -1.6, 3.55, 0.08, 1.2, W, d=0.13) for x in (-1.3, 1.3)]
+    q += [panel("s", x, -2.07, 6.5, 0.7, 0.75, "shadow", d=0.1) for x in (-1.3, 1.3)]
+    q += [panel("e", 0.3, 2.5, 3.55, 0.9, 1.1, "shadow", d=0.11), panel("w", 0.3, -2.5, 3.55, 0.9, 1.1, "shadow", d=0.11), panel("e", 0.5, 2.4, 1.0, 0.9, 1.1, "shadow", d=0.11),
+          panel("n", 0.0, 2.1, 0.0, 0.9, 1.9, "dark_wood", d=0.14)]
+    q += [box([2.25, -2.0, 4.55], [0.08, 0.9, 0.08], "iron", ol=0), box([2.25, -2.3, 3.75], [0.1, 0.7, 0.72], "primary", ol=0)]
+    q += chimney(0.0, 1.75, 5.4, 9.3, m=B, sx=1.2, sy=0.7)
+    return q
+
+
+def en_townhouse():
+    """A brick town house of two full floors under a hipped roof: quoins, a string course, tall framed windows, a
+    hooded door, dormers, a tall stack at each end."""
+    B = "brick_dk"
+    q = [box([0, 0.2, 0], [5.1, 3.8, 5.9], B), box([0, 0.2, 0], [5.2, 3.9, 0.5], "plinth", ol=0)]
+    q += tile_roof(0, 0.2, 5.9, 5.1, 3.8, 2.0, ridge=0.36, over=0.38)
+    q += [box([0, 0.2, 5.62], [5.3, 4.0, 0.2], "stone_lt", ol=0)]
+    for sx_ in (-1, 1):
+        q += quoins("s", sx_ * 2.34, -1.7, 0.5, 5.6, n=9) + quoins("n", sx_ * 2.34, 2.1, 0.5, 5.6, n=9)
+    q += [panel("s", 0, -1.7, 2.9, 5.1, 0.16, "stone_lt", d=0.06), panel("e", 0.2, 2.55, 2.9, 3.8, 0.16, "stone_lt", d=0.06), panel("w", 0.2, -2.55, 2.9, 3.8, 0.16, "stone_lt", d=0.06),
+          panel("n", 0, 2.1, 2.9, 5.1, 0.16, "stone_lt", d=0.06)]
+    q += [panel("s", 0.0, -1.7, 0.0, 1.45, 2.4, "stone_lt", d=0.07), panel("s", 0.0, -1.7, 0.0, 1.0, 2.1, "dark_wood", d=0.14),
+          roof([0.0, -1.86, 2.4], [0.3, 1.7, 0.42], "stone_lt", ridge=1.0, r=90, ol=0)]
+    for x in (-1.6, 1.6):
+        q += casement("s", x, -1.7, 0.95, w=0.85, h=1.35) + casement("s", x, -1.7, 3.6, w=0.85, h=1.45) + casement("n", x, 2.1, 3.6, w=0.85, h=1.45)
+    q += casement("s", 0.0, -1.7, 3.6, w=0.85, h=1.45)
+    for z in (0.95, 3.6):
+        q += casement("e", 0.2, 2.55, z, w=0.85, h=1.35) + casement("w", 0.2, -2.55, z, w=0.85, h=1.35)
+    q += [panel("n", 0.0, 2.1, 0.0, 0.9, 1.95, "dark_wood", d=0.14)]
+    q += dormer(-1.1, -1.5, 6.1, "s", W="daub_wh", h=0.8) + dormer(1.1, -1.5, 6.1, "s", W="daub_wh", h=0.8)
+    q += chimney(-2.0, 0.2, 6.3, 9.1, m=B, sx=0.7, sy=1.0) + chimney(2.0, 0.2, 6.3, 9.1, m=B, sx=0.7, sy=1.0)
+    return q
+
+
+# ---- the French
+def _gallery_posts(xs, y, z0, z1, m="timber", t=0.15):
+    return [box([x, y, z0], [t, t, z1 - z0], m, ol=0) for x in xs]
+
+
+def fr_creole():
+    """The Creole house: a plastered house of posts on a raised brick floor, the gallery on posts round three sides,
+    one roof over both that breaks from a steep hip to a shallow skirt, shutters in the owner's colour."""
+    W, T = "lime", "timber"
+    q = [box([0, 0, 0], [5.8, 4.7, 0.4], "brick_dk"), box([0, 0, 0.4], [5.7, 4.6, 0.08], "board", ol=0)]
+    q += [box([0, 0.35, 0.48], [4.3, 3.1, 2.6], W)]
+    q += studs("s", -2.05, 2.05, -1.2, 0.48, 3.08, 6, rail=False) + studs("e", -1.1, 1.8, 2.15, 0.48, 3.08, 4, rail=False) \
+        + studs("w", -1.1, 1.8, -2.15, 0.48, 3.08, 4, rail=False) + studs("n", -2.05, 2.05, 1.9, 0.48, 3.08, 6, rail=False)
+    q += _gallery_posts((-2.7, -1.62, -0.54, 0.54, 1.62, 2.7), -2.15, 0.48, 2.72) + [box([sx_ * 2.7, y, 0.48], [0.15, 0.15, 2.24], T, ol=0) for sx_ in (-1, 1) for y in (-0.95, 0.25, 1.45)]
+    q += [box([0, -2.15, 2.62], [5.6, 0.12, 0.12], T, ol=0)]
+    # the roof: the skirt over the gallery, the steep hip over the house
+    q += [box([0, 0, 2.6], [6.0, 4.9, 0.14], "shadow", ol=0), part("poly", [0, 0, 0], RT, pts=RECT(3.1, 2.55), z0=2.72, z1=3.08, sc0=1.0, sc1=0.76)]
+    q += [roof([0, 0, 3.08], [3.1 * 2 * 0.76, 2.55 * 2 * 0.76, 2.35], RT, ridge=0.34)]
+    q += [panel("s", x, -1.2, 0.48, 0.85, 2.05, "primary", d=0.12) for x in (-1.35, 0.0, 1.35)] + [panel("s", x, -1.2, 0.48, 0.08, 2.05, "lime", d=0.14) for x in (-1.35, 0.0, 1.35)]
+    q += [panel("e", 0.35, 2.15, 0.48, 0.85, 2.05, "primary", d=0.12), panel("w", 0.35, -2.15, 0.48, 0.85, 2.05, "primary", d=0.12), panel("n", -1.0, 1.9, 0.48, 0.85, 1.9, "dark_wood", d=0.12)]
+    q += [box([0, -2.62, 0], [1.5, 0.55, 0.2], "stone_lt", ol=0), box([0, -2.5, 0.2], [1.5, 0.3, 0.2], "stone_lt", ol=0)]
+    q += chimney(0.0, 0.0, 4.6, 6.15, m="brick", sx=0.7, sy=0.6)
+    return q
+
+
+def fr_colombage():
+    """A house of colombage: posts set close in plaster on a stone sill, a steep half hipped roof with a lucarne,
+    a stone stack at the east end, a lean-to behind."""
+    W, T = "lime", "timber"
+    q = [box([0, 0.0, 0], [5.3, 3.5, 2.8], W), box([0, 0.0, 0], [5.4, 3.6, 0.5], "stone_lt", ol=0)]
+    q += studs("s", -2.5, 2.5, -1.75, 0.5, 2.8, 10) + studs("n", -2.5, 2.5, 1.75, 0.5, 2.8, 10) + studs("e", -1.6, 1.6, 2.65, 0.5, 2.8, 6) + studs("w", -1.6, 1.6, -2.65, 0.5, 2.8, 6)
+    q += tile_roof(0, 0.0, 2.8, 5.3, 3.5, 2.6, ridge=0.7, over=0.42)
+    q += [box([0.3, 2.3, 0], [3.6, 1.1, 1.9], W), part("wedge", [0.3, 2.35, 1.9], RT, sz=[1.3, 3.9, 0.75], r=90)]
+    q += [panel("s", -0.9, -1.75, 0.0, 1.0, 2.0, "primary", d=0.14), panel("s", 1.2, -1.75, 1.0, 1.0, 1.15, "shadow", d=0.11), panel("s", 0.52, -1.75, 1.0, 0.36, 1.15, "primary", d=0.12),
+          panel("s", 1.88, -1.75, 1.0, 0.36, 1.15, "primary", d=0.12), panel("s", -2.0, -1.75, 1.2, 0.6, 0.8, "shadow", d=0.11)]
+    q += [panel("w", 0.0, -2.65, 1.0, 0.9, 1.1, "shadow", d=0.11), panel("w", -0.63, -2.65, 1.0, 0.34, 1.1, "primary", d=0.12), panel("w", 0.63, -2.65, 1.0, 0.34, 1.1, "primary", d=0.12)]
+    q += dormer(0.3, -1.6, 3.2, "s", W=W, h=0.95, hip=True)
+    q += [box([2.95, 0.0, 0], [0.75, 1.3, 3.2], "stone_lt")] + chimney(2.95, 0.0, 3.2, 6.5, m="stone_lt", sx=0.7, sy=0.85, cap="plinth")
+    return q
+
+
+def fr_galleries():
+    """The town house with the double gallery: two plastered floors, a gallery on posts before each with a rail to
+    the upper one, the stair at the west end, one hipped roof over house and galleries, lucarnes, tall shuttered doors."""
+    W, T = "stucco", "timber"
+    q = [box([0, 0.6, 0], [5.0, 3.2, 5.5], W), box([0, 0.6, 0], [5.1, 3.3, 0.5], "brick", ol=0)]
+    q += [box([0, -1.6, 0], [5.3, 1.25, 0.3], "brick", ol=0), box([0, -1.6, 2.72], [5.3, 1.25, 0.14], "board", ol=0), box([0, -2.17, 2.86], [5.3, 0.08, 0.14], T, ol=0),
+          box([0, -2.17, 3.5], [5.3, 0.08, 0.1], T, ol=0)]
+    q += [box([-2.55 + 0.425 * i, -2.17, 2.86], [0.07, 0.07, 0.7], T, ol=0) for i in range(13)]
+    q += _gallery_posts((-2.55, -1.275, 0.0, 1.275, 2.55), -2.17, 0.3, 5.42)
+    q += tile_roof(0, 0.0, 5.5, 5.0, 4.4, 2.3, ridge=0.36, over=0.34)
+    for z in (0.3, 2.86):
+        q += [panel("s", x, -1.0, z, 0.9, 2.1, "primary", d=0.12) for x in (-1.5, 0.0, 1.5)] + [panel("s", x, -1.0, z, 0.08, 2.1, W, d=0.14) for x in (-1.5, 0.0, 1.5)]
+    for z in (0.95, 3.5):
+        q += [panel("e", 0.6, 2.5, z, 0.85, 1.3, "primary", d=0.12), panel("n", -1.4, 2.2, z, 0.85, 1.3, "primary", d=0.12), panel("n", 1.4, 2.2, z, 0.85, 1.3, "primary", d=0.12),
+              panel("w", 1.1, -2.5, z, 0.85, 1.3, "primary", d=0.12)]
+    # the stair at the west end, up to the gallery
+    q += [box([-2.95, -2.0 + 0.36 * i, 0], [0.8, 0.36, 0.34 * (i + 1)], "board", ol=0) for i in range(8)]
+    q += dormer(-1.2, -1.55, 5.75, "s", W=W, h=0.85, hip=True) + dormer(1.2, -1.55, 5.75, "s", W=W, h=0.85, hip=True)
+    q += chimney(1.9, 0.9, 6.2, 8.6, m="brick", sx=0.7, sy=0.7)
+    return q
+
+
+def fr_pavillon():
+    """The master's house: two stuccoed floors with stone corners and a band, an iron balcony over the door, the tall
+    pavilion roof with three lucarnes to the street and one each side, a stone stack at each end."""
+    W = "stucco"
+    q = [box([0, 0.2, 0], [5.0, 3.7, 5.3], W), box([0, 0.2, 0], [5.1, 3.8, 0.5], "stone_lt", ol=0)]
+    q += tile_roof(0, 0.2, 5.3, 5.0, 3.7, 3.2, ridge=0.3, over=0.3)
+    q += [box([0, 0.2, 5.05], [5.2, 3.9, 0.2], "stone_lt", ol=0)]
+    for sx_ in (-1, 1):
+        q += quoins("s", sx_ * 2.3, -1.65, 0.5, 5.05, n=8) + quoins("n", sx_ * 2.3, 2.05, 0.5, 5.05, n=8)
+    q += [panel("s", 0, -1.65, 2.72, 5.0, 0.15, "stone_lt", d=0.06)]
+    q += [panel("s", 0.0, -1.65, 0.0, 1.5, 2.45, "stone_lt", d=0.07), panel("s", 0.0, -1.65, 0.0, 1.1, 2.2, "primary", d=0.14), panel("s", 0.0, -1.65, 0.0, 0.07, 2.2, "stone_lt", d=0.15)]
+    # the balcony: a stone slab on brackets, an iron rail
+    q += [box([0.0, -2.05, 2.75], [2.3, 0.75, 0.12], "stone_lt", ol=0), box([0.0, -2.4, 2.87], [2.3, 0.06, 0.75], "iron", ol=0), box([-1.13, -2.05, 2.87], [0.06, 0.7, 0.75], "iron", ol=0),
+          box([1.13, -2.05, 2.87], [0.06, 0.7, 0.75], "iron", ol=0)]
+    q += [panel("s", 0.0, -1.65, 2.87, 1.0, 1.95, "primary", d=0.12), panel("s", 0.0, -1.65, 2.87, 0.07, 1.95, W, d=0.14)]
+    for x in (-1.65, 1.65):
+        q += casement("s", x, -1.65, 0.95, w=0.8, h=1.45, frame="stone_lt", shut="primary") + casement("s", x, -1.65, 3.3, w=0.8, h=1.45, frame="stone_lt", shut="primary")
+        q += casement("n", x, 2.05, 3.3, w=0.8, h=1.45, frame="stone_lt")
+    for z in (0.95, 3.3):
+        q += casement("e", 0.2, 2.5, z, w=0.8, h=1.45, frame="stone_lt", shut="primary") + casement("w", 0.2, -2.5, z, w=0.8, h=1.45, frame="stone_lt", shut="primary")
+    q += [panel("n", 0.0, 2.05, 0.0, 0.9, 1.95, "dark_wood", d=0.14)]
+    q += dormer(-1.35, -1.55, 5.55, "s", W=W, w=0.85, h=0.95, hip=True) + dormer(0.0, -1.55, 5.55, "s", W=W, w=0.85, h=0.95, hip=True) + dormer(1.35, -1.55, 5.55, "s", W=W, w=0.85, h=0.95, hip=True)
+    q += dormer(2.4, 0.2, 5.55, "e", W=W, w=0.85, h=0.95, hip=True) + dormer(-2.4, 0.2, 5.55, "w", W=W, w=0.85, h=0.95, hip=True) + dormer(0.0, 1.95, 5.55, "n", W=W, w=0.85, h=0.95, hip=True)
+    q += chimney(-1.75, 0.55, 6.3, 9.2, m="stone_lt", sx=0.65, sy=0.8, cap="plinth") + chimney(1.75, 0.55, 6.3, 9.2, m="stone_lt", sx=0.65, sy=0.8, cap="plinth")
+    return q
+
+
+# ---- the Dutch
+def step_gable(cx, y, z, sx, rise, m, n=5, t=0.34, cap="stone_lt", span=None):
+    """A crow stepped gable standing at y above the wall head z of a house sx wide whose ridge runs along y: n steps
+    each under its stone slab, a pinnacle with a gilt ball on the last."""
+    S = span if span else sx + 0.3
+    h = (rise + 0.55) / float(n)
+    q = []
+    w = sx
+    for i in range(n):
+        w = sx if i == 0 else max(0.62, S * (1.0 - i * h / rise) + 0.3)
+        q += [box([cx, y, z + h * i], [w, t, h], m, ol=1 if i == 0 else 0), box([cx, y, z + h * (i + 1) - 0.03], [w + 0.12, t + 0.1, 0.09], cap, ol=0)]
+    zt = z + h * n
+    q += [box([cx, y, zt], [0.3, t, 0.45], m, ol=0), box([cx, y, zt + 0.45], [0.42, t + 0.1, 0.08], cap, ol=0), sph([cx, y, zt + 0.6], [0.13, 0.13, 0.1], "gold", n=5, ol=0)]
+    return q
+
+
+def bands(face, a, wall, w, zs, m="stone_lt", h=0.13):
+    return [panel(face, a, wall, z, w, h, m, d=0.06) for z in zs]
+
+
+def hoist(cx, y, z, face="s", length=0.95):
+    """The hoist beam over a loft door, its block hanging."""
+    sg = -1 if face == "s" else 1
+    return [box([cx, y + sg * length / 2, z], [0.15, length, 0.15], "dark_wood", ol=0), box([cx, y + sg * (length - 0.12), z - 0.3], [0.1, 0.1, 0.3], "iron", ol=0)]
+
+
+def nl_step():
+    """A brick house with its crow stepped gable to the street: white bands across the front, the door and a cross
+    window with shutters half in the owner's colour, the loft door under the hoist beam, a lean-to at the side."""
+    B = "brick"
+    q = [box([-0.5, 0.0, 0], [4.3, 4.5, 3.1], B), box([-0.5, 0.0, 0], [4.4, 4.6, 0.45], "plinth", ol=0)]
+    q += [box([-0.5, 0.0, 2.95], [4.5, 4.3, 0.17], "shadow", ol=0), roof([-0.5, 0.0, 3.1], [4.3, 4.6, 2.6], RT, ridge=1.0, r=90)]
+    q += step_gable(-0.5, -2.25, 3.1, 4.3, 2.6, B) + step_gable(-0.5, 2.25, 3.1, 4.3, 2.6, B)
+    q += bands("s", -0.5, -2.42, 4.3, (1.0, 2.25, 3.05)) + [panel("s", -0.5, -2.42, 3.7, 3.4, 0.12, "stone_lt", d=0.06), panel("s", -0.5, -2.42, 4.75, 1.7, 0.12, "stone_lt", d=0.06)]
+    q += [panel("s", -1.65, -2.42, 0.0, 1.0, 2.1, "primary", d=0.14), panel("s", -1.65, -2.42, 2.1, 1.0, 0.4, "shadow", d=0.12)]
+    q += casement("s", 0.35, -2.42, 0.95, w=1.3, h=1.5, frame="daub_wh") + [panel("s", 0.35, -2.42, 1.62, 1.3, 0.07, "daub_wh", d=0.13),
+                                                                           panel("s", -0.52, -2.42, 0.95, 0.38, 0.67, "primary", d=0.1), panel("s", 1.22, -2.42, 0.95, 0.38, 0.67, "primary", d=0.1)]
+    q += [panel("s", -0.5, -2.42, 3.25, 0.8, 1.05, "primary", d=0.12)] + hoist(-0.5, -2.42, 4.5)
+    q += casement("e", 0.0, 1.65, 1.0, w=0.8, h=1.1, frame="daub_wh") + casement("w", 0.0, -2.65, 1.0, w=0.8, h=1.1, frame="daub_wh") + casement("n", -0.5, 2.42, 1.0, w=1.0, h=1.2, frame="daub_wh")
+    q += [box([2.2, 0.6, 0], [1.3, 3.0, 2.2], B), part("wedge", [2.25, 0.6, 2.2], RT, sz=[1.5, 3.2, 0.7]), panel("s", 2.2, -0.9, 0.0, 0.8, 1.8, "dark_wood", d=0.12)]
+    q += chimney(-0.5, 0.6, 5.2, 6.7, sx=0.6, sy=0.6)
+    return q
+
+
+def bell_gable(cx, y, z, sx, rise, m, t=0.34, trim="lime"):
+    """A bell gable at y above the wall head z: the shoulders drawn in under their scrolls, the waist, the round
+    head, all edged in white."""
+    h = rise + 0.25
+    prof = ((1.0, 0.0, 0.16), (0.8, 0.16, 0.38), (0.58, 0.38, 0.62), (0.44, 0.62, 0.78))
+    q = []
+    for (k, a, b) in prof:
+        q += [box([cx, y, z + h * a], [sx * k, t, h * (b - a)], m, ol=1 if a == 0.0 else 0)]
+    r = sx * 0.22
+    q += [cyl([cx, y, z + h * 0.78], r, t, m, n=12, r=[90, 0, 0]), cyl([cx, y - 0.02, z + h * 0.74], 0.42, t, trim, n=10, r=[90, 0, 0], ol=0),
+          cyl([cx, y - 0.04, z + h * 0.74], 0.26, t, "shadow", n=8, r=[90, 0, 0], ol=0)]
+    # the scrolls on the shoulders and the white edges
+    for sg in (-1, 1):
+        q += [cyl([cx + sg * sx * 0.45, y, z + h * 0.16 + 0.22], 0.3, t + 0.06, trim, n=8, r=[90, 0, 0], ol=0),
+              cyl([cx + sg * sx * 0.34, y, z + h * 0.38 + 0.18], 0.24, t + 0.06, trim, n=8, r=[90, 0, 0], ol=0),
+              box([cx + sg * sx * 0.25, y, z + h * 0.62], [0.12, t + 0.06, h * 0.18], trim, ol=0)]
+    q += [box([cx, y, z + h * 0.78 + r - 0.02], [0.3, t + 0.06, 0.3], trim, ol=0), sph([cx, y, z + h * 0.78 + r + 0.36], [0.13, 0.13, 0.1], "gold", n=5, ol=0)]
+    return q
+
+
+def nl_bell():
+    """The plastered house of the islands: ochre walls edged in white, a bell gable to the street and a plain one
+    behind, tall shuttered windows, a flight of steps to the door."""
+    W = "ochre"
+    q = [box([0, 0.0, 0], [5.0, 4.4, 3.2], W), box([0, 0.0, 0], [5.1, 4.5, 0.5], "lime", ol=0)]
+    q += [box([0, 0.0, 3.05], [5.2, 4.2, 0.17], "shadow", ol=0), roof([0, 0.0, 3.2], [4.2, 5.3, 2.5], RT, ridge=1.0, r=90)]
+    q += bell_gable(0, -2.2, 3.2, 5.0, 2.5, W) + [roof([0, 2.2, 3.2], [0.34, 5.0, 2.36], W, ridge=1.0, r=90), box([0, 2.2, 3.2], [5.0, 0.4, 0.14], "lime", ol=0)]
+    for sx_ in (-1, 1):
+        q += [panel("s", sx_ * 2.36, -2.37, 0.5, 0.3, 2.7, "lime", d=0.07), panel("n", sx_ * 2.36, 2.37, 0.5, 0.3, 2.7, "lime", d=0.07)]
+    q += [panel("s", 0, -2.37, 3.02, 5.0, 0.18, "lime", d=0.08)]
+    q += [panel("s", 0.0, -2.37, 0.5, 1.5, 2.3, "lime", d=0.07), panel("s", 0.0, -2.37, 0.5, 1.05, 2.0, "primary", d=0.14), box([0, -2.75, 0], [1.9, 0.7, 0.25], "stone_lt", ol=0),
+          box([0, -2.6, 0.25], [1.6, 0.4, 0.25], "stone_lt", ol=0)]
+    for x in (-1.6, 1.6):
+        q += casement("s", x, -2.37, 1.0, w=0.8, h=1.5, frame="lime", shut="primary")
+    q += casement("s", 0.0, -2.37, 3.6, w=0.8, h=1.0, frame="lime", shut="primary")
+    q += casement("e", 0.0, 2.5, 1.0, w=0.8, h=1.4, frame="lime", shut="primary") + casement("w", 0.0, -2.5, 1.0, w=0.8, h=1.4, frame="lime", shut="primary")
+    q += casement("n", -1.3, 2.37, 1.0, w=0.8, h=1.4, frame="lime") + [panel("n", 1.2, 2.37, 0.0, 0.9, 2.0, "dark_wood", d=0.14)]
+    return q
+
+
+def nl_merchant():
+    """The merchant's house: four floors of brick under a tall stepped gable, loft doors in the owner's colour one
+    above the other under the hoist beam, a window each side on every floor, white bands."""
+    B = "brick"
+    q = [box([0, 0.0, 0], [4.4, 4.5, 6.2], B), box([0, 0.0, 0], [4.5, 4.6, 0.45], "plinth", ol=0)]
+    q += [box([0, 0.0, 6.05], [4.6, 4.3, 0.17], "shadow", ol=0), roof([0, 0.0, 6.2], [4.3, 4.7, 2.9], RT, ridge=1.0, r=90)]
+    q += step_gable(0, -2.25, 6.2, 4.4, 2.9, B, n=6) + step_gable(0, 2.25, 6.2, 4.4, 2.9, B, n=6)
+    q += bands("s", 0, -2.42, 4.4, (2.55, 2.75, 4.45, 6.1)) + [panel("s", 0, -2.42, 7.3, 2.9, 0.12, "stone_lt", d=0.06)]
+    q += [panel("s", -1.35, -2.42, 0.0, 1.0, 2.1, "dark_wood", d=0.14), panel("s", -1.35, -2.42, 2.1, 1.0, 0.35, "shadow", d=0.12)]
+    q += casement("s", 0.85, -2.42, 0.9, w=1.5, h=1.45, frame="daub_wh") + [panel("s", 0.85, -2.42, 1.55, 1.5, 0.07, "daub_wh", d=0.13)]
+    for z in (2.95, 4.65):
+        q += [panel("s", 0.0, -2.42, z, 0.95, 1.4, "primary", d=0.12)] + casement("s", -1.45, -2.42, z + 0.1, w=0.75, h=1.2, frame="daub_wh") + casement("s", 1.45, -2.42, z + 0.1, w=0.75, h=1.2, frame="daub_wh")
+        q += casement("e", 0.0, 2.2, z + 0.1, w=0.8, h=1.2, frame="daub_wh") + casement("w", 0.0, -2.2, z + 0.1, w=0.8, h=1.2, frame="daub_wh")
+    q += [panel("s", 0.0, -2.42, 6.3, 0.85, 1.15, "primary", d=0.12)] + hoist(0.0, -2.42, 7.75)
+    q += casement("n", 0.0, 2.42, 3.0, w=1.0, h=1.3, frame="daub_wh") + [panel("n", 0.0, 2.42, 0.0, 0.9, 2.0, "dark_wood", d=0.14)]
+    q += chimney(0.0, 0.9, 8.3, 9.9, sx=0.6, sy=0.6)
+    return q
+
+
+def neck_gable(cx, y, z, sx, rise, m, t=0.34, trim="lime"):
+    """A neck gable at y above the wall head z: the tall neck under a little pediment, a white scroll in each
+    shoulder."""
+    h = rise + 0.75
+    q = [box([cx, y, z], [sx, t, h * 0.2], m), box([cx, y, z + h * 0.2], [sx * 0.46, t, h * 0.62], m, ol=0),
+         box([cx, y, z + h * 0.82 - 0.03], [sx * 0.46 + 0.24, t + 0.1, 0.12], trim, ol=0), roof([cx, y, z + h * 0.82 + 0.09], [t + 0.1, sx * 0.46 + 0.24, h * 0.18], trim, ridge=1.0, r=90, ol=0)]
+    for sg in (-1, 1):
+        q += [cyl([cx + sg * sx * 0.34, y, z + h * 0.2 + 0.36], 0.42, t + 0.04, trim, n=10, r=[90, 0, 0], ol=0),
+              cyl([cx + sg * sx * 0.29, y, z + h * 0.2 + 0.95], 0.2, t + 0.04, trim, n=8, r=[90, 0, 0], ol=0)]
+    q += [box([cx, y, z + h * 0.2 - 0.03], [sx + 0.1, t + 0.1, 0.1], trim, ol=0)]
+    return q
+
+
+def nl_pair():
+    """Two narrow houses wall to wall: a brick one under a stepped gable and a taller plastered one under a neck
+    gable, each with its door, its windows and a loft door under a hoist beam."""
+    B, W = "ijssel", "pastel_green"
+    q = [box([-1.35, 0.0, 0], [2.6, 4.5, 5.0], B), box([1.35, 0.0, 0], [2.6, 4.5, 5.7], W), box([0, 0.0, 0], [5.4, 4.6, 0.45], "plinth", ol=0)]
+    q += [roof([-1.35, 0.0, 5.0], [4.3, 2.8, 2.0], RT, ridge=1.0, r=90), roof([1.35, 0.0, 5.7], [4.3, 2.8, 2.0], RT, ridge=1.0, r=90)]
+    q += step_gable(-1.35, -2.25, 5.0, 2.6, 2.0, B, n=4, span=2.8) + step_gable(-1.35, 2.25, 5.0, 2.6, 2.0, B, n=4, span=2.8)
+    q += neck_gable(1.35, -2.25, 5.7, 2.6, 2.0, W) + [roof([1.35, 2.25, 5.7], [0.34, 2.6, 1.9], W, ridge=1.0, r=90)]
+    q += bands("s", -1.35, -2.42, 2.6, (2.6, 4.9), m="daub_wh") + bands("s", 1.35, -2.42, 2.6, (2.8, 5.55), m="lime")
+    for (x, zz, dz) in ((-1.35, (2.95,), 0.0), (1.35, (3.1,), 0.0)):
+        q += [panel("s", x - 0.65, -2.42, 0.0, 0.85, 2.05, "primary" if x > 0 else "dark_wood", d=0.14)]
+        q += casement("s", x + 0.6, -2.42, 0.95, w=0.8, h=1.35, frame="daub_wh")
+        for z in zz:
+            q += casement("s", x - 0.65, -2.42, z, w=0.7, h=1.3, frame="daub_wh") + casement("s", x + 0.65, -2.42, z, w=0.7, h=1.3, frame="daub_wh")
+    q += [panel("s", -1.35, -2.42, 5.1, 0.7, 1.0, "primary", d=0.12)] + hoist(-1.35, -2.42, 6.35, length=0.8)
+    q += [panel("s", 1.35, -2.42, 6.35, 0.6, 0.95, "primary", d=0.12)] + hoist(1.35, -2.42, 7.5, length=0.8)
+    for z in (1.0, 3.1):
+        q += casement("e", 0.0, 2.65, z, w=0.8, h=1.2, frame="daub_wh") + casement("w", 0.0, -2.65, z, w=0.8, h=1.2, frame="daub_wh")
+    q += [panel("n", -1.35, 2.42, 0.0, 0.85, 2.0, "dark_wood", d=0.14), panel("n", 1.35, 2.42, 0.0, 0.85, 2.0, "dark_wood", d=0.14)]
+    q += casement("n", -1.35, 2.42, 3.0, w=0.8, h=1.2, frame="daub_wh") + casement("n", 1.35, 2.42, 3.1, w=0.8, h=1.2, frame="daub_wh")
+    q += chimney(-1.35, 0.8, 6.3, 7.5, sx=0.55, sy=0.55, m="brick") + chimney(1.35, 0.8, 7.0, 8.2, sx=0.55, sy=0.55, m="brick")
+    return q
+
+
+ZEXP.update({"en_house": 1.8, "en_house_b": 1.8, "en_house_c": 1.7, "en_house_d": 1.7, "fr_house": 1.85, "fr_house_b": 1.8, "fr_house_c": 1.7, "fr_house_d": 1.7,
+             "nl_house": 1.8, "nl_house_b": 1.8, "nl_house_c": 1.65, "nl_house_d": 1.7})
+piece("en_house", en_cottage())
+piece("en_house_b", en_brick())
+piece("en_house_c", en_merchant())
+piece("en_house_d", en_townhouse())
+piece("fr_house", fr_creole())
+piece("fr_house_b", fr_colombage())
+piece("fr_house_c", fr_galleries())
+piece("fr_house_d", fr_pavillon())
+piece("nl_house", nl_step())
+piece("nl_house_b", nl_bell())
+piece("nl_house_c", nl_merchant())
+piece("nl_house_d", nl_pair())
+# (end of the towns pass, piece 9)
+
 for _nm, _yaws in PIECES:
     for _k in (range(_yaws) if isinstance(_yaws, int) else _yaws):
         S["p_%s__y%d" % (_nm, _k)] = {"name": "p_%s y%d" % (_nm, _k), "zex": ZEXP.get(_nm, ZEX), "frame": "auto",

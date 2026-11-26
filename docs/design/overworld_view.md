@@ -1190,3 +1190,51 @@ without detail: the same thickness and heights, the same drawn box.
 ring's vertices are plain colour). The citadel's enclosure is the same square in every manner. Samnium draws the hill
 peoples' wall with their thatch.
 
+## The towns pass, piece 9: the nations of the West pack (as built, 2026-11-26, view only)
+
+The ninth set of the main session's models (`tools/structures/gen_spec.py`, the block "The towns pass, piece 9";
+`game/campaign/town_plan.gd`; nothing under `campaign/` or `sim/`, the rules hash does not move). Every colonial town of
+the West pack was the Spanish set: plastered houses under low tiled hips, portales, azoteas and balconies, whether the
+flag over it was Spain's, England's, France's or the Dutch. A town founded by the English, the French or the Dutch is now
+drawn in its founders' manner, whoever holds it (the rule the owner confirmed for the Rome pack on 2026-11-26: a town keeps
+its founders' manner). The founder is the faction that holds the region when the campaign starts: Port Royal, Sevilla la
+Nueva and Belize are English, Leogane and Nouvelle-Orleans French, Port of Spain and Cumana Dutch. Every other colonial
+town stays the plan's own Spanish set; the havens and the native towns are untouched.
+
+- **English** (`en_house`, `en_house_b`, `en_house_c`, `en_house_d`): a timber framed house of a storey and a half, close
+  studding on a brick footing, the upper floor jettied over the street under a steep gable, the brick stack built against
+  the end wall; a brick house with stone quoins, a band under the eaves, a stack in each gable, dormers and a hood over
+  the door; the merchant's house, a brick ground floor with the shop's window and board, two jettied floors of timber
+  frame under twin gables to the street, a painted sign in the owner's colour; a brick town house of two full floors
+  under a hipped roof with quoins, a string course, dormers and a tall stack at each end. The brick is dark so the walls
+  stand apart from England's red roofs.
+- **French** (`fr_house`, `fr_house_b`, `fr_house_c`, `fr_house_d`): the Creole house on its raised brick floor, a
+  gallery on posts round three sides under one roof that breaks from a steep hip to a shallow skirt; a house of colombage
+  (posts set close in plaster on a stone sill) under a steep half hipped roof with a lucarne, a stone stack and a lean-to;
+  the town house with a gallery on posts before each of its two floors, the stair at the end, one hipped roof over both;
+  the master's house, two stuccoed floors with stone corners, an iron balcony over the door and the tall pavilion roof
+  with lucarnes on every side. Shutters and doors are the owner's colour.
+- **Dutch** (`nl_house`, `nl_house_b`, `nl_house_c`, `nl_house_d`): a brick house with its crow stepped gable to the
+  street, white bands across the front, the loft door under a hoist beam, a lean-to at the side; the plastered house of
+  the islands, ochre edged in white under a bell gable with scrolls on its shoulders; the merchant's house, four floors
+  of brick under a tall stepped gable with the loft doors one above the other in the owner's colour; two narrow houses
+  wall to wall, a yellow brick one under a stepped gable and a taller plastered one under a neck gable.
+
+**How it is put together.** The plan does not change: `TownPlan` lays the town out with the Spanish set's names,
+footprints and rules rows. `TownPlan.SKIN` gains the manners 4 (English), 5 (French) and 6 (Dutch), each mapping the ten
+house names of the plan (`house_s_` and `house_m_` in the four wall colours, `adobe_sa`, `adobe_wh`) to two low forms and
+two tall ones. `TownPlan.SKIN_NATION` names the manner of a faction key; `skin_of(r)` in a pack other than Rome builds the
+founders' table once for the pack from the faction rows' `regions` (a story campaign with its own start has its own
+founders) and returns the region's manner; in the Rome pack it is the founding culture as before. `TownLayer` already
+exchanges the name at its two sprite lookups; a manner above 3 has no `TownRing.LOOK`, so the West's walls are untouched.
+Roofs are `roof_tile` (the owner's colour as a glaze): an English town taken by Spain keeps its gables under Spain's
+roofs. New helpers in the kit: `gable_roof` (gable walls in the wall's material, a tie beam, a king post and struts),
+`studs`, `chimney`, `casement`, `dormer`, `quoins`, `step_gable`, `bell_gable`, `neck_gable`, `hoist`. 12 pieces, 96
+sprites an atlas (every house at eight facings); the atlases are 2048 x 2240 (big) and 2048 x 768 (small).
+`tests/town_skin_test.gd` checks that every exchanged name resolves in both atlases at every facing with a sprite of its
+own, that none is much wider than the plan's piece, that the seven towns are drawn in their founders' manner and no
+other town of the West is exchanged, and that switching back to the Rome pack gives its own manners again.
+
+**Open.** The church, the mansion, the warehouses, the forts and the walls are the Spanish set in every nation's town.
+Sevilla la Nueva was a Spanish foundation and is drawn English because England starts with it. The Brethren's havens
+have one manner. A town built up by a new owner does not mix manners.

@@ -5,7 +5,8 @@ extends SceneTree
 ## 2. An exchanged sprite is not much larger than the piece whose plot it stands on (width in metres at each
 ##    facing: at most 1.3 times the plan's piece plus half a metre).
 ## 3. The manner is the founding people's: Athenae Greek, Carthago Punic, Gergovia of the hill peoples, Roma the
-##    plan's own; nothing is exchanged in the West pack.
+##    plan's own. Piece 9: in the West pack it is the founding nation's (the faction that starts with the region):
+##    Port Royal English, Leogane French, Port of Spain Dutch, La Habana and every other town the plan's own.
 ## 5. Piece 8: a manner's curtain (TownRing.LOOK) keeps the ring's thickness and heights and draws inside the same
 ##    box as the kind's own look, with and without detail; a palisade and a ring of no manner are untouched.
 ## 4. Piece 7: the Rome pack's harbour (TownPlan.SKIN_PACK: the storehouse, the ship sheds, the pharos) is exchanged in
@@ -46,7 +47,7 @@ func _initialize() -> void:
 						print("FAIL: no sprite for %s (manner %d, %s atlas, facing %d)" % [sk, cul, sname, yaw])
 						continue
 					seen += 1
-					if str(nm).begins_with("roman_house") and key != "p_%s__y%d" % [sk, yaw]:
+					if (str(nm).begins_with("roman_house") or str(nm).begins_with("house_") or str(nm).begins_with("adobe_")) and key != "p_%s__y%d" % [sk, yaw]:
 						fails += 1
 						print("FAIL: the house %s has no sprite of its own at facing %d (%s atlas)" % [sk, yaw, sname])
 					if own == "":
@@ -118,12 +119,29 @@ func _initialize() -> void:
 	if TownPlan.skin("warehouse", 0) != "warehouse" or TownPlan.skin("lighthouse", 0) != "lighthouse":
 		fails += 1
 		print("FAIL: the West pack's harbour is exchanged")
+	# piece 9: a West town is drawn in its founding nation's manner; every other town is the plan's own
+	var want_w := {"port_royal": 4, "sevilla_jamaica": 4, "belize": 4, "leogane": 5, "new_orleans": 5, "port_of_spain": 6, "cumana": 6,
+		"havana": 0, "cartagena": 0, "port_de_paix": 0, "tayasal": 0}
+	for k in want_w:
+		var got_w := TownPlan.skin_of(CData.region_index(str(k)))
+		if got_w != int(want_w[k]):
+			fails += 1
+			print("FAIL: %s is drawn in manner %d, expected %d" % [k, got_w, int(want_w[k])])
+	var n_w := 0
 	for r in CData.REGIONS.size():
 		if TownPlan.skin_of(r) != 0:
-			fails += 1
-			print("FAIL: a West town (region %d) is exchanged" % r)
-			break
+			n_w += 1
+	if n_w != 7:
+		fails += 1
+		print("FAIL: %d West towns are exchanged, expected the 7 the three nations start with" % n_w)
+	if TownPlan.skin("house_s_wh", 4) != "en_house" or TownPlan.skin("house_m_oc", 5) != "fr_house_d" or TownPlan.skin("adobe_sa", 6) != "nl_house_b" \
+			or TownPlan.skin("house_s_wh", 0) != "house_s_wh" or TownPlan.skin("church", 4) != "church":
+		fails += 1
+		print("FAIL: skin() does not exchange the West's houses as the table says")
 	PackView.use_pack("rome")
+	if TownPlan.skin_of(CData.region_index("attica")) != 1:
+		fails += 1
+		print("FAIL: back in the Rome pack Athenae is not Greek (the founders' table of the West leaked)")
 	print("town_skin_test: %d manners, %d sprite lookups, %d failure(s)" % [TownPlan.SKIN.size(), seen, fails])
 	print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
 	quit(0 if fails == 0 else 1)
