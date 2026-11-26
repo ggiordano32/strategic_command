@@ -9,6 +9,7 @@ const Battle := preload("res://game/battle.gd")
 const BoardView := preload("res://game/board_view.gd")
 const Figures3D := preload("res://game/figures3d.gd")
 const Scenarios := preload("res://sim/scenarios.gd")
+const SoldierLayerRef := preload("res://game/soldier_layer.gd")
 const Terrain := preload("res://sim/terrain.gd")
 const UT := preload("res://sim/unit_types.gd")
 
@@ -62,6 +63,22 @@ func _patch(rect: Rect2i, img: Image) -> Array:
 			if l < dark_lum:
 				d += 1
 	return [s / float(maxi(n, 1)), float(d) / float(maxi(n, 1))]
+
+
+## The team colour share of a patch: the fraction of its pixels whose hue is within 25 degrees of the owner's colour and whose saturation is over 0.35.
+func _share(rect: Rect2i, img: Image, owner_col: Color) -> float:
+	var n := 0
+	var k := 0
+	for y in range(rect.position.y, rect.end.y):
+		for x in range(rect.position.x, rect.end.x):
+			var c := img.get_pixel(x, y)
+			n += 1
+			if c.s > 0.35:
+				var dh := absf(c.h - owner_col.h)
+				dh = minf(dh, 1.0 - dh)
+				if dh * 360.0 <= 25.0:
+					k += 1
+	return float(k) / float(maxi(n, 1))
 
 
 func _run() -> void:
@@ -128,6 +145,10 @@ func _run() -> void:
 	var img_tiny: Image = root.get_texture().get_image()
 	var pf := _patch(rect, img_far)
 	var pt := _patch(rect, img_tiny)
+	var owner_col: Color = SoldierLayerRef.palette_texture().get_image().get_pixel(0, int(v.figures.sl._pal_rows[0]))
+	var sh_f := _share(rect, img_far, owner_col)
+	var sh_t := _share(rect, img_tiny, owner_col)
+	print("SHARE %s mount=%d share_far=%.4f share_tiny=%.4f ratio=%.3f owner=%s" % [key, UT.stat(ty, "mount"), sh_f, sh_t, sh_t / maxf(sh_f, 0.0001), owner_col.to_html(false)])
 	print("SWITCH %s man_px=%.2f rect=%s lum_far=%.4f lum_tiny=%.4f ratio=%.3f dark_far=%.3f dark_tiny=%.3f dark_ratio=%.3f" % [key, v.figures.man_px(), str(rect), pf[0], pt[0], pt[0] / pf[0], pf[1], pt[1], pt[1] / maxf(pf[1], 0.001)])
 	if out != "":
 		Figures3D.force_tiny = -1

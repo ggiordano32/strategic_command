@@ -3590,6 +3590,53 @@ of the upper half's largest surface (hat, helmet, hair; not the face) and as wid
 the front or side plane, `TINY_COVER` 0.8 for overlaps) over its height, not 1.3 sigma. Tone: `tiny_gain` (uniform of the FIG_TINY shader, per key in `TINY_GAINS`, measured by
 `tests/tiny_switch_shot.gd` with `--tiny-gain=` so the formed unit's patch has the far figure's mean luminance at 7.5 px; default `TINY_GAIN`). Still 12 triangles a man.
 
+
+**Every key keeps its side's colour at the last tier (2026-11-26, the rider's coat).** The second pass gave the top band the hat's colour, which for a mounted man left the horse's coat in the middle band
+and no owner colour anywhere (lancers: a brown horse under a black block). Mounted keys are those whose unit row has `mount` 1, 2 or 3 (horse, camel, elephant: `Figures3D.tiny_mounted`). For them
+`tiny_arrays(src, mounted)` finds the saddle (the height under which 8 % of the owner-coloured surface, colour class over 0, lies: `TINY_SADDLE_SHARE`; the horse is a fixed colour), makes the top band the
+rider from there up, and the two lower bands the horse (legs, body) split at half the saddle's height. The rider band takes only the owner-coloured surface: its colour the largest such look, its centre and
+width from that surface alone (silhouette over the coat's own height, 5th to 95th percentile, so the pennant and the lance tip do not thin it; not under the spread of its vertices); the hat is dropped, the
+card still stands to the figure's full height. For foot keys, bands under the head count an owner-coloured surface `TINY_COAT_BIAS` (2) times against another look (the rodeleros' grey cuirass hid the red coat:
+share 0.49 -> 1.58 of the far figure's). The measure: `tests/tiny_switch_shot.gd` prints `SHARE key mount share_far share_tiny ratio` (the fraction of the unit patch within 25 degrees of the owner's hue and
+over 0.35 saturation, last tier over far; floor 0.6 to 1.7 for keys over 0.08); `figures3d_test` checks every mounted key's top band is a faction class and the musketeers (the control) are built as before.
+Tone re-measured for the changed keys (`TINY_GAINS`: lancers 0.7 -> 0.8, camel 0.83 -> 0.66, camel_archer 0.85 -> 0.68, equites 0.78 -> 0.79, elephant 0.37 -> 0.373, mounted_arquebusiers 0.72 -> 1.0,
+rodeleros 0.65 -> 1.0; every key's luminance ratio within 5 %). Camel keys: the owner's primary there is cream (saturation 0.08), so the share measures the camel's tan, not the coat (before 1.59,
+now 0.64 and 0.60). Still 12 triangles a man; no instance buffer change.
+
+| key (mount, far share) | share ratio last tier / far, before -> after | luminance ratio, before -> after |
+|---|---|---|
+| atlatl (0, 0.242) | 0.91 -> 0.91 | 0.997 -> 0.998 |
+| boarding_grenadiers (0, 0.380) | 0.76 -> 0.76 | 0.995 -> 0.997 |
+| buccaneers (0, 0.150) | 0.81 -> 0.81 | 0.999 -> 0.999 |
+| camel (2, 0.211) | 1.59 -> 0.64 | 1.002 -> 1.002 |
+| camel_archer (2, 0.230) | 1.43 -> 0.60 | 1.003 -> 1.003 |
+| canoe_raiders (0, 0.241) | 0.89 -> 0.89 | 0.997 -> 0.997 |
+| colonial_militia (0, 0.183) | 0.70 -> 0.70 | 1.001 -> 1.001 |
+| coureurs (0, 0.107) | 1.13 -> 1.14 | 0.999 -> 0.999 |
+| cutlass (0, 0.395) | 0.73 -> 0.73 | 0.998 -> 0.998 |
+| dragoons (1, 0.294) | 0.63 -> 0.83 | 0.998 -> 1.002 |
+| elephant (3, 0.100) | 0.64 -> 1.19 | 0.999 -> 0.991 |
+| equites (1, 0.234) | 0.87 -> 1.27 | 0.999 -> 0.991 |
+| gastraphetes (0, 0.377) | 0.88 -> 0.88 | 1.000 -> 1.000 |
+| grenadiers (0, 0.429) | 1.05 -> 1.05 | 0.994 -> 0.994 |
+| holcan (0, 0.339) | 1.31 -> 1.31 | 1.002 -> 1.002 |
+| hoplites (0, 0.405) | 1.56 -> 1.57 | 0.992 -> 0.993 |
+| lancers (1, 0.248) | 0.81 -> 1.15 | 0.998 -> 0.983 |
+| marines (0, 0.458) | 0.90 -> 0.90 | 0.996 -> 0.996 |
+| maroons (0, 0.224) | 0.72 -> 0.72 | 0.998 -> 0.997 |
+| mortar (0, 0.077) | 1.19 -> 1.19 | 0.978 -> 0.978 |
+| mounted_arquebusiers (1, 0.224) | 0.76 -> 1.35 | 1.000 -> 0.997 |
+| musketeers (0, 0.461) | 1.01 -> 1.01 | 0.996 -> 0.996 |
+| native_bowmen (0, 0.242) | 0.91 -> 0.91 | 0.997 -> 0.997 |
+| native_warriors (0, 0.489) | 0.76 -> 0.76 | 0.993 -> 0.993 |
+| naval_gun (0, 0.076) | 1.18 -> 1.18 | 0.977 -> 0.977 |
+| pistoleers (1, 0.297) | 0.61 -> 0.82 | 0.999 -> 0.994 |
+| rodeleros (0, 0.302) | 0.49 -> 1.58 | 0.996 -> 0.981 |
+| torch_raiders (0, 0.437) | 1.01 -> 1.01 | 0.999 -> 0.998 |
+| triarii (0, 0.429) | 1.34 -> 1.34 | 0.995 -> 0.995 |
+| w_pikemen (0, 0.249) | 1.57 -> 1.57 | 0.996 -> 0.996 |
+| w_slingers (0, 0.217) | 0.84 -> 0.84 | 0.999 -> 0.999 |
+
 **Overlay** (`overlay.gd`): `frame_redraw()` (called by `Battle._process` in place of `queue_redraw()`) redraws when the signature (sim tick, zoom, canvas transform, viewport, phase,
 selection, pending orders count, match / hover / plate state, bake generation) changed or while something animates (previews, placing, box, occupy, hover, deployment, fires,
 effects, free engines without 3D impacts, flashes and timers, a "lose!" glow, textures baking). The explicit `queue_redraw()` calls stay. Script time in `_draw`

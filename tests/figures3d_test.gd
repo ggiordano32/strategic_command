@@ -622,7 +622,7 @@ func _run() -> void:
 		for p in hverts:
 			fz0 = minf(fz0, p.z)
 			fz1 = maxf(fz1, p.z)
-		var tvv: PackedVector3Array = Figures3D.tiny_arrays(harr)[Mesh.ARRAY_VERTEX]
+		var tvv: PackedVector3Array = Figures3D.tiny_arrays(harr, Figures3D.tiny_mounted(hk))[Mesh.ARRAY_VERTEX]
 		var tz0 := 1e9
 		var tz1 := -1e9
 		for p in tvv:
@@ -633,6 +633,29 @@ func _run() -> void:
 			worst_h = hr
 			worst_hk = hk
 	_check(absf(worst_h - 1.0) <= 0.05, "the last tier stands as tall as the far figure for every key (worst %s: ratio %.3f)" % [worst_hk, worst_h])
+	# every key keeps its side's colour at the last tier (2026-11-26, the rider's coat): a mounted key's top card is the rider in a faction colour class
+	# (CUSTOM0.y over 0), its lower cards the horse's; a foot key (the musketeers, the control) is built as it was (the same arrays with or without the flag)
+	var n_mounted := 0
+	for mk in Figures3D.unit_keys():
+		var minf3: Dictionary = Figures3D.info(mk)
+		var ml: Array = minf3.get("lods", [minf3["near"], minf3["far"]])
+		var marr: Array = Figures3D._pack.surface_get_arrays(int(ml[ml.size() - 1]))
+		var mt: Array = Figures3D.tiny_arrays(marr, Figures3D.tiny_mounted(mk))
+		var mz: PackedVector3Array = mt[Mesh.ARRAY_VERTEX]
+		var mcl: PackedFloat32Array = mt[Mesh.ARRAY_CUSTOM0]
+		if Figures3D.tiny_mounted(mk):
+			n_mounted += 1
+			var zmax := -1e9
+			for p in mz:
+				zmax = maxf(zmax, p.z)
+			var top_cls := 0
+			for i in mz.size():
+				if mz[i].z >= zmax - 0.001:
+					top_cls = maxi(top_cls, int(mcl[i * 4 + 1] + 0.5))
+			_check(top_cls > 0, "%s (mounted): the last tier's top band is the rider's coat (class %d)" % [mk, top_cls])
+		elif mk == "musketeers":
+			_check(not Figures3D.tiny_mounted(mk) and (mt[Mesh.ARRAY_INDEX] as PackedInt32Array).size() == 36, "musketeers (the foot control): not mounted, three bands of two cards")
+	_check(n_mounted >= 6, "the pack has mounted keys (%d)" % n_mounted)
 	# the last tier (2026-11-26): a man under TINY_PX px: 12 triangles of crossed cards, the ghost on the same buffer, the far figure back over it
 	Figures3D.force_tiny = -1
 	v.figures.set_zoom(300.0, 720.0)   # (3.6 px)

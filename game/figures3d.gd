@@ -18,6 +18,7 @@ const SideView := preload("res://game/side_view.gd")
 const BoardView := preload("res://game/board_view.gd")
 const SoldierLayer := preload("res://game/soldier_layer.gd")
 const Quality := preload("res://game/quality.gd")
+const UT := preload("res://sim/unit_types.gd")
 const SHADER := preload("res://game/figures3d.gdshader")
 const STENCIL_LINE := "stencil_mode write, compare_always, 1;"
 const PATH := "res://assets/figures3d/west.res"
@@ -36,12 +37,16 @@ const TINY_DARK := 0.12
 const GHOST_SAME_MESH := false   # (true: the ghost draws the men's own mesh at every tier: no fringe, but the hero / mid mesh twice, +51 % primitives at the near zoom)
 const GHOST_INSET := 0.02   # (m: the far mesh the ghost draws under a nearer tier is drawn this far inside along its normals)
 const TINY_COVER := 0.8
-const TINY_GAINS := {"atlatl": 0.81, "boarding_grenadiers": 0.88, "buccaneers": 0.69, "camel": 0.83, "camel_archer": 0.85, "canoe_raiders": 0.74, "colonial_militia": 0.81, "coureurs": 0.46, "cutlass": 0.89, "dragoons": 0.65, "elephant": 0.37, "equites": 0.78, "gastraphetes": 1.02, "grenadiers": 0.91, "holcan": 1.16, "hoplites": 0.9, "lancers": 0.7, "marines": 0.96, "maroons": 0.42, "mortar": 1.25, "mounted_arquebusiers": 0.72, "musketeers": 1.02, "native_bowmen": 0.77, "native_warriors": 0.58, "naval_gun": 1.23, "pistoleers": 0.63, "rodeleros": 0.65, "torch_raiders": 1.3, "triarii": 0.82, "w_pikemen": 1.07, "w_slingers": 0.69}
+const TINY_GAINS := {"atlatl": 0.81, "boarding_grenadiers": 0.88, "buccaneers": 0.69, "camel": 0.66, "camel_archer": 0.68, "canoe_raiders": 0.74, "colonial_militia": 0.81, "coureurs": 0.46, "cutlass": 0.89, "dragoons": 0.65, "elephant": 0.373, "equites": 0.79, "gastraphetes": 1.02, "grenadiers": 0.91, "holcan": 1.16, "hoplites": 0.9, "lancers": 0.8, "marines": 0.96, "maroons": 0.42, "mortar": 1.25, "mounted_arquebusiers": 1.0, "musketeers": 1.02, "native_bowmen": 0.77, "native_warriors": 0.58, "naval_gun": 1.23, "pistoleers": 0.63, "rodeleros": 1.0, "torch_raiders": 1.3, "triarii": 0.82, "w_pikemen": 1.07, "w_slingers": 0.69}
 const TINY_GAIN := 0.8   # (the median of TINY_GAINS: the keys with no row of their own)
 static var tiny_gain_force := -1.0   # (a calibration run's switch: as --tiny-gain=X, one gain for every key)
 const TINY_SINK := 0.06
 ## The tiny figure's bands: the fractions of the figure's height where the legs end and the head begins.
 const TINY_CUTS := [0.30, 0.77]
+## A mounted key's last tier (tiny_arrays): the saddle is where this share of the owner-coloured surface lies below.
+const TINY_SADDLE_SHARE := 0.08
+## The owner-coloured surface of a band under the head counts this many times against another look in choosing the band's colour (the rodeleros' cuirass over a red coat).
+const TINY_COAT_BIAS := 2.0
 ## The miniature look's outline: this many pixels wide on a 720 px high screen (it scales with the screen).
 const OL_PX := 1.0
 ## A standing man is this tall (m of ground across the screen's height units: the figure is 1.97 m, seen at the 40 degree elevation).
@@ -176,11 +181,17 @@ static func tiny_wanted() -> int:
 	return -1
 
 
+## Whether a key's men ride (the unit table's "mount": a horse, a camel, an elephant; 0 on foot): the last tier's top band is then the rider.
+static func tiny_mounted(key: String) -> bool:
+	var ty := UT.index_of(key)
+	return ty >= 0 and UT.stat(ty, "mount") in [UT.MOUNT_HORSE, UT.MOUNT_CAMEL, UT.MOUNT_ELEPHANT]
+
+
 ## The last tier's mesh out of a far figure's arrays (2026-11-26): the figure cut into three bands by height (legs, body, head), each a crossed pair of
 ## cards (two quads in planes through the band's centre, 12 triangles in all) of the look most of the band's surface has (colour class, colour, paint),
 ## carried by that look's most common slot (a bone), its width the spread of the band's vertices, the bands meeting so the height is the far figure's.
 ## The variety's groups other than the plain one are left out (a beard or a plume is not seen at this size).
-static func tiny_arrays(src: Array) -> Array:
+static func tiny_arrays(src: Array, mounted := false) -> Array:
 	var v: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
 	var ix: PackedInt32Array = src[Mesh.ARRAY_INDEX]
 	var col: PackedColorArray = src[Mesh.ARRAY_COLOR]
@@ -198,9 +209,42 @@ static func tiny_arrays(src: Array) -> Array:
 		top = maxf(top, v[i].z)
 		zlo = minf(zlo, v[i].z)
 	zlo = maxf(zlo, -TINY_SINK)
-	var nb: int = TINY_CUTS.size() + 1
+	var cuts: Array = TINY_CUTS
+	var saddle := 0.0
+	var rider_span := 0.0   # (the coat's height: the owner-coloured surface between its 5th and 95th percentile, the pennant and the lance's tip left out)
+	if mounted:
+		# (a mounted key, 2026-11-26: the top band is the rider, from the saddle up; the saddle is the height under which only 8 % of the surface that takes
+		# the owner's colour lies, the horse's coat and its trappings being fixed colours; the two lower bands, the horse's legs and body, split it in half)
+		var cz_a: Array = []
+		var tot := 0.0
+		for t in range(0, ix.size() - 2, 3):
+			if use[ix[t]] == 0 or use[ix[t + 1]] == 0 or use[ix[t + 2]] == 0 or int(c0[ix[t] * 4 + 1] + 0.5) == 0:
+				continue
+			var ar0 := (v[ix[t + 1]] - v[ix[t]]).cross(v[ix[t + 2]] - v[ix[t]]).length() * 0.5
+			cz_a.append([(v[ix[t]].z + v[ix[t + 1]].z + v[ix[t + 2]].z) / 3.0, ar0])
+			tot += ar0
+		if tot > 0.0:
+			cz_a.sort_custom(func(a, b): return a[0] < b[0])
+			var acc := 0.0
+			for e in cz_a:
+				acc += float(e[1])
+				if acc >= tot * TINY_SADDLE_SHARE:
+					saddle = float(e[0])
+					break
+			acc = 0.0
+			var z95 := saddle
+			for e in cz_a:
+				acc += float(e[1])
+				if acc <= tot * 0.95:
+					z95 = float(e[0])
+			rider_span = maxf(z95 - saddle, 0.2)
+			saddle = clampf((saddle - zlo) / (top - zlo), 0.3, 0.7)
+			cuts = [saddle * 0.5, saddle]
+		else:
+			mounted = false
+	var nb: int = cuts.size() + 1
 	var bounds: Array = [zlo]
-	for c in TINY_CUTS:
+	for c in cuts:
 		bounds.append(zlo + float(c) * (top - zlo))
 	bounds.append(top)
 	var st: Array = []    # per band: [area, sum x, sum y, sum xx, sum yy, area seen from the front (x-z), from the side (y-z)]
@@ -222,6 +266,8 @@ static func tiny_arrays(src: Array) -> Array:
 		var band := 0
 		while band < nb - 1 and cz >= float(bounds[band + 1]):
 			band += 1
+		if mounted and band == nb - 1 and int(c0[a * 4 + 1] + 0.5) == 0:
+			continue   # (the rider band holds the coat, the sleeves, the cloak: not the horse's neck, the hat, the face, the lance)
 		var s: Array = st[band]
 		var cr3 := (v[bb] - v[a]).cross(v[cc] - v[a])
 		s[5] += absf(cr3.y) * 0.5
@@ -271,8 +317,10 @@ static func tiny_arrays(src: Array) -> Array:
 			var best := -1
 			var best_a := -1.0
 			for lk in (looks[b * 2 + h] as Dictionary):
-				if float((looks[b * 2 + h][lk] as Array)[0]) > best_a:
-					best_a = float((looks[b * 2 + h][lk] as Array)[0])
+				# (a surface that takes the owner's colour counts TINY_COAT_BIAS times in the bands under the head: a cuirass must not hide the coat)
+				var lw := float((looks[b * 2 + h][lk] as Array)[0]) * (TINY_COAT_BIAS if (b < nb - 1 and int((looks[b * 2 + h][lk] as Array)[1]) > 0) else 1.0)
+				if lw > best_a:
+					best_a = lw
 					best = lk
 			halves.append(best)
 		if halves[0] < 0:
@@ -304,7 +352,24 @@ static func tiny_arrays(src: Array) -> Array:
 		var span := float(bounds[b + 1]) - float(bounds[b])
 		var hx := clampf(maxf(float(s[5]) * 0.25 * TINY_COVER / span, 0.0), 0.05, 0.45)
 		var hy := clampf(maxf(float(s[6]) * 0.25 * TINY_COVER / span, 0.0), 0.05, 0.45)
-		if b == nb - 1:
+		if b == nb - 1 and mounted:
+			# (the rider: the owner-coloured surface's look, its width the torso's, no hat)
+			var best_r := -1.0
+			var coat: Array = []
+			for h in 2:
+				for lk in (looks[b * 2 + h] as Dictionary):
+					var lr: Array = looks[b * 2 + h][lk]
+					if float(lr[0]) > best_r:
+						best_r = float(lr[0])
+						coat = lr
+			lo_look = coat
+			hi_look = coat
+			hx = clampf(maxf(float(s[5]) * 0.25 * TINY_COVER / rider_span, 0.0), 0.05, 0.45)
+			hy = clampf(maxf(float(s[6]) * 0.25 * TINY_COVER / rider_span, 0.0), 0.05, 0.45)
+			# (not under the spread of the coat's vertices: as wide as a uniform slab with their variance, the sleeves and the cloak counted)
+			hx = clampf(maxf(hx, sqrt(3.0 * maxf(float(s[3]) / float(s[0]) - cx * cx, 0.0))), 0.05, 0.45)
+			hy = clampf(maxf(hy, sqrt(3.0 * maxf(float(s[4]) / float(s[0]) - cy * cy, 0.0))), 0.05, 0.45)
+		elif b == nb - 1:
 			# (the head band: as wide as its brim, and the colour of what covers the head from above, not the face)
 			hx = clampf(maxf(hx, head_hx), 0.06, 0.45)
 			hy = clampf(maxf(hy, head_hy), 0.06, 0.45)
@@ -556,7 +621,7 @@ func _build_key(key: String, rr: PackedInt32Array, aabb: AABB) -> void:
 
 ## The last tier of a key: the far figure's cards (tiny_arrays), a MultiMesh of the same men, the key's material with the faces not culled.
 func _build_tiny(key: String, mat: ShaderMaterial, surf: Array, total: int, aabb: AABB) -> void:
-	var arr := tiny_arrays(_pack.surface_get_arrays(int(surf[surf.size() - 1])))
+	var arr := tiny_arrays(_pack.surface_get_arrays(int(surf[surf.size() - 1])), tiny_mounted(key))
 	if (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).is_empty():
 		return
 	var am := ArrayMesh.new()
