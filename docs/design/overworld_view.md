@@ -980,3 +980,59 @@ merlons. The kit's cannon is a siege piece: guns on a terreplein are drawn at th
 Portobelo, St Augustine, Port Royal and Port-de-Paix. Rome's stone walls show the same drum tower and gatehouse until piece 4
 gives Rome its own (square towers, an arched gate between them, the citadel's keep). Next pieces: 4 Rome's dwellings, temples,
 walls and harbour, 5 the harbour kit, 6 English, French and Dutch house forms.
+
+## The towns pass, piece 4: Rome's towns (as built, 2026-11-26, view only)
+
+The fourth set of the main session's models (`tools/structures/gen_spec.py`, the block "The towns pass, piece 4"; nothing
+under `campaign/`, `CTown.PD` unchanged). Until now a town of the Rome pack was white boxes under steep red pyramids, a box
+with stripes for a temple and a round tower under a cone, and its stone walls had the West's drum towers and a Spanish portal
+with a bell gable for a gate. The set is a town of Italy in the third century before our era:
+
+- **The house** (`roman_house`, the atrium house): a low block closed to the street, its roof four tiled planes falling
+  INWARD to the opening over the atrium (`atrium_roof`: the outer walls carried up as a parapet, four wedges, the dark
+  opening), stucco over a dark red dado, a door between two shops under a tiled pentice on posts, an upper room over the back
+  corner under its own tiles. Two more kinds share its footprint row: **the shop house** (`roman_house_b`: two storeys, shops
+  below, a timber balcony, a low gable) and in a city **the tenement** (`roman_house_c`: shops, two floors of small windows,
+  the lower wall painted dark red, a balcony along the first floor, a hipped roof). `TownPlan._house_name` picks by the
+  house's hash: a village is huts; a town is two atrium houses in three and one shop house; a city (level 2) adds one tenement
+  in four.
+- **The hut** (`hovel`: a village's house and the farmstead of the country): wattle and daub between posts on a stone footing
+  under a deep thatch (the kit's `thatch_t`, the owner's colour as a light glaze), a cloth in the door in the owner's colour, a
+  lean-to of boards, storage jars. A village growing into a town changes from thatch to tile.
+- **The temple** (`temple`, and `shrine` as the same thing small with two columns and an altar with its fire in front;
+  `tuscan_temple(w, d, pod, colh, cols, rows, doors, rise, ...)`): the Tuscan manner. A high podium climbed by a stair between
+  cheeks on the front only (fires burning on the cheeks), a deep porch of widely spaced columns, the cella behind as wide as the
+  porch with three doors, a low wide tiled roof with deep eaves, the gable in the owner's colour with a gilt disc, terracotta
+  figures at the corners and a gilt one on the ridge. The shrine is rendered at four facings now (it was one).
+- **The Capitol** (`capitol`, Rome's landmark): the same temple at its largest, six columns across and three rows deep, the
+  four-horse chariot in gilt on the gable.
+- **The basilica** (`basilica`, a city's hall): a tall nave lit by a clerestory, a colonnade open to the square along its front
+  under a lean-to of tiles, a closed aisle behind, a door in each gable end.
+- **The watchtower** (`tower_rome`, the tower at a city's edge and the citadel's keep): squared stone with the door a storey up,
+  a timber gallery round the upper room, a pyramid of tiles, a fire basket, the standard. The model stands at 45 degrees so two
+  faces show.
+- **The wall's tower and gate** (new names `rome_tower`, `rome_gate`; `TownPlan.WALL_KIT["rome"]`): a square tower of squared
+  stone a storey above the curtain, crenellated, an arched window in every face (the faces are one definition used four
+  times, so it is the same from every side); a gate that is an arched passage through a gatehouse between two such towers, the
+  same on both faces, a gallery of small arches and the owner's round shield over the arch. Heights follow the drawn curtain
+  (`town_ring.gd` SPEC "stone" 4.4 / 5.1 / 5.95 m, "stone_hi" 6.0 / 6.8 / 7.7 m): tower 7.6 + 0.5 + 0.85, gatehouse 7.0 + 0.45 +
+  0.8, gate towers 8.6 + 0.5 + 0.85. A square tower must stand square on its stretch of wall, so the tower is rendered straight
+  and at 45 degrees and `_ancient` gives each tower the facing of its wall (`yaw_along(direction) % 2`; a gate's flanking towers
+  take the gate's). The West keeps `stone_tower` / `stone_gate` (piece 3).
+- **The owner** is on the tiles (the kit's tile glaze), the temples' gables, the door cloths, the shields over the gates and
+  the standards (`vexillum`: a square cloth hung from a crossbar, a gilt fringe and point), not on hats.
+
+View names without a row in the rules data stand on the row of the piece they replace (`TownPlan.pd_of`: `rome_tower` on
+`stone_tower`, `rome_gate` on `stone_gate`, every `roman_house*` on `roman_house`), so the plan lays them out as before and
+`campaign/ctown.gd` is untouched. New materials: `stucco`, `stucco_sh` (a wall in the shade of a porch), `dado`,
+`terracotta`. 55 sprites in each atlas (11 pieces: houses and hut at eight facings, temple, shrine, basilica and Capitol at
+four, the wall tower at two, the gate at four, the watchtower at one); the big atlas is 2048 x 1792, the small 2048 x 640.
+
+Checked: town_fit_test, town_plan_test, town_ground_test PASS, town_tap_test and town_paint_test PASS in a window; pictures
+of Roma, Capua, Beneventum, Tarentum, Carthago and Mediolanum before and after, and Roma and Capua as cities with walls 2 and 3.
+
+Open: every culture of the pack still builds this Italic set (a Greek city wants a Doric temple on its steps, a stoa and
+courtyard houses; a Punic one flat roofs and terraces; a Celtic or Iberian one thatch, round stone huts and a timber gate:
+the next piece, a skin by founding culture at draw time); the landmarks other than the Capitol (the Acropolis, the Byrsa and
+the cothon, Euryalus, Massalia's temple) are the old models; the harbour (warehouses, pier, lighthouse, ship shed) is the
+West's; the palisade of walls 1 is shared with the West; the tiled planes of the big temples are flat colour (no tile rows).

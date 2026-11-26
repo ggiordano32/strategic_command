@@ -21,7 +21,7 @@ const WATER_OK := {
 	"cothon": "Carthago's war harbour basin", "ulua": "San Juan de Ulua stands on its reef in the bay (history)",
 	"stilt_house": "Miskito stilt houses stand in the shallows", "hull": "harbour",
 }
-const WALL_PIECES := ["pal_gate", "pal_post", "stone_gate", "stone_tower", "bast_gate", "bast_point", "baluarte"]
+const WALL_PIECES := ["pal_gate", "pal_post", "stone_gate", "stone_tower", "bast_gate", "bast_point", "baluarte", "rome_gate", "rome_tower"]
 const NOFOOT := ["orange", "palm_a", "palm_b", "tree_b1", "tree_b2", "camp_flag", "flagpole", "well", "stela", "totem", "rack"]
 var only := ""
 var report := false

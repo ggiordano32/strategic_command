@@ -52,9 +52,9 @@ const WALL_KIT := {
 	},
 	"rome": {
 		"pal": {"gate": "pal_gate", "tower": "pal_post"},
-		"stone": {"gate": "stone_gate", "tower": "stone_tower", "gate_tower": "stone_tower", "every": 35.0},
-		"stone_hi": {"gate": "stone_gate", "tower": "stone_tower", "gate_tower": "stone_tower", "every": 22.0,
-			"arx_tower": "stone_tower", "arx_gate": "stone_gate", "keep": "tower_rome"},
+		"stone": {"gate": "rome_gate", "tower": "rome_tower", "gate_tower": "rome_tower", "every": 35.0},
+		"stone_hi": {"gate": "rome_gate", "tower": "rome_tower", "gate_tower": "rome_tower", "every": 22.0,
+			"arx_tower": "rome_tower", "arx_gate": "rome_gate", "keep": "tower_rome"},
 	},
 }
 
@@ -152,6 +152,14 @@ static func pd_of(name: String) -> Array:
 			_pdf[k] = [float(v[0]) / 10.0, float(v[1]) / 10.0, float(v[2]) / 10.0, float(v[3]) / 10.0]
 	if _pdf.has(name):
 		return _pdf[name] as Array
+	# (the towns pass, piece 4) Rome's own wall pieces and house kinds are view names: they stand on the rows the rules
+	# data (CTown.PD) has for the pieces they are drawn in place of.
+	if name == "rome_tower":
+		return _pdf["stone_tower"] as Array
+	if name == "rome_gate":
+		return _pdf["stone_gate"] as Array
+	if name.begins_with("roman_house"):
+		return _pdf["roman_house"] as Array
 	if name.begins_with("house_s"):
 		return _pdf["house_s"] as Array
 	if name.begins_with("house_m"):
@@ -1993,7 +2001,7 @@ static func _country(s: Dictionary) -> void:
 ## stilt houses in the shallows) and the landmark fort history puts on its reef (San Juan de Ulua): never fitted to the shore.
 const WET_OK := ["quay", "pier", "crane", "slipway", "shed", "hullframe", "hull", "rowboat", "canoe", "careened", "lighthouse", "cothon",
 	"ulua", "stilt_house", "ship", "barrels", "cannon", "tent"]
-const WALL_NAMES := ["pal_gate", "pal_post", "stone_gate", "stone_tower", "bast_gate", "bast_point", "baluarte"]
+const WALL_NAMES := ["pal_gate", "pal_post", "stone_gate", "stone_tower", "bast_gate", "bast_point", "baluarte", "rome_gate", "rome_tower"]
 ## Pieces never dropped: the landmarks, the civic centre (church, plaza's fountain), forts.
 const KEEP := ["morro", "fuerza", "san_felipe", "morro_sj", "harbour_fort", "san_marcos", "alcazar", "ulua", "fort_charles", "rock_fort",
 	"byrsa", "euryalus", "acropolis", "greek_temple", "fort", "tower_rome", "skull_rock", "gallows", "chapel", "church", "cathedral",
@@ -2014,7 +2022,7 @@ const MAX_AREA := 0.34       # F7: the pieces' share of the land within two radi
 
 
 static func _is_house(nm: String) -> bool:
-	return nm.begins_with("house_") or nm.begins_with("adobe") or nm == "roman_house" or nm == "hovel" or nm == "hut" or nm == "palapa" \
+	return nm.begins_with("house_") or nm.begins_with("adobe") or nm.begins_with("roman_house") or nm == "hovel" or nm == "hut" or nm == "palapa" \
 		or nm == "maya_house" or nm.begins_with("shack") or nm == "burnt"
 
 
@@ -2227,7 +2235,7 @@ static func _lm_lighthouse(lms: Array, f: Dictionary) -> bool:
 
 
 static func _burnable(nm: String) -> bool:
-	return nm.begins_with("house") or nm.begins_with("adobe") or nm == "roman_house" or nm == "hovel" or nm == "hut" or nm == "palapa" or nm == "maya_house" or nm.begins_with("shack")
+	return nm.begins_with("house") or nm.begins_with("adobe") or nm.begins_with("roman_house") or nm == "hovel" or nm == "hut" or nm == "palapa" or nm == "maya_house" or nm.begins_with("shack")
 
 
 ## Which houses a sack burnt (deterministic from the position; a fresher sack burns more).
@@ -2666,7 +2674,13 @@ static func _house_name(style: String, h: int, lvl: int, s: Dictionary) -> Strin
 				return "adobe_sa" if h % 2 == 0 else "adobe_wh"
 			return ("house_m_" if tall else "house_s_") + col
 		"roman":
-			return "roman_house" if lvl >= 1 else "hovel"
+			# (the towns pass, piece 4) a town's houses: the atrium house, the shop house of two storeys, and in a city the
+			# tenement; a village is huts
+			if lvl < 1:
+				return "hovel"
+			if lvl >= 2 and h % 4 == 0:
+				return "roman_house_c"
+			return "roman_house_b" if h % 3 == 1 else "roman_house"
 		"native":
 			return "palapa" if h % 5 == 0 else "hut"
 		"maya":
@@ -2754,7 +2768,7 @@ static func _walls(s: Dictionary, sc: float, walls: int, style: String, harbour:
 			skip = true   # no room on this stretch (a spit): the ring is open there, no tower stands on it
 		open.append(1 if skip else 0)
 	# the gate stands where the ring has room: a few vertices either side of the main street's end
-	var gchk: String = "stone_gate" if (CData.pack == "rome" and style == "roman" and walls >= 2) else str(((WALL_KIT["rome" if CData.pack == "rome" else "west"] as Dictionary).get(kind, (WALL_KIT["west"] as Dictionary)[kind]) as Dictionary)["gate"])
+	var gchk: String = "rome_gate" if (CData.pack == "rome" and style == "roman" and walls >= 2) else str(((WALL_KIT["rome" if CData.pack == "rome" else "west"] as Dictionary).get(kind, (WALL_KIT["west"] as Dictionary)[kind]) as Dictionary)["gate"])
 	var j0 := 0
 	if _gate_bad(loop, open, 0, gchk):
 		for d in range(1, 9):
@@ -2873,7 +2887,7 @@ static func _ancient(s: Dictionary, walls: int, loop: PackedVector2Array, open: 
 						apart = false
 				if apart:
 					gates.append(j)
-	var towers: Array = []   # [point, name, radius]
+	var towers: Array = []   # [point, name, radius, yaw (0 straight, 1 at 45 degrees)]
 	for g in gates:
 		var gp := loop[int(g)]
 		var tangent := loop[(int(g) + 1) % N] - loop[posmod(int(g) - 1, N)]
@@ -2884,7 +2898,7 @@ static func _ancient(s: Dictionary, walls: int, loop: PackedVector2Array, open: 
 			var fp: Vector2 = fl[0]
 			if open[int(fl[1])] != 0 or depth(fp) < 8.0:
 				continue
-			towers.append([fp, gtname, gtr])
+			towers.append([fp, gtname, gtr, yaw_along(tangent) % 2])
 	# the curtain's towers: at corners first, then every `every` metres from the last
 	var acc := 0.0
 	for j in range(1, N):
@@ -2908,10 +2922,10 @@ static func _ancient(s: Dictionary, walls: int, loop: PackedVector2Array, open: 
 				near = true
 		if near:
 			continue
-		towers.append([loop[j], tname, trad])
+		towers.append([loop[j], tname, trad, yaw_along(d0) % 2])
 		acc = 0.0
 	for t in towers:
-		mine.append([t[0], t[1], 0])
+		mine.append([t[0], t[1], int(t[3])])      # a square tower stands square on its stretch of wall (rendered straight and at 45 degrees)
 		circles.append([t[0], float(t[2])])
 	var runs := TownRing.clip_runs(loop, true, circles, open)
 	if not runs.is_empty():

@@ -2144,6 +2144,338 @@ P3_NAMES = ["stone_tower", "stone_gate", "bast_point", "bast_gate", "baluarte", 
             "morro_sj", "san_marcos", "ulua", "fort_charles", "rock_fort"]
 # (end of the towns pass, piece 3)
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The towns pass, piece 4 (2026-11-26, the main session's models): Rome's towns, in place of boxes under flat red
+# roofs, a box temple and a round tower under a cone. A town of Italy in the third century before our era: houses
+# closed to the street round an atrium (the roof falls inward to its opening, the walls stuccoed over a dark red
+# dado, shops and a tiled pentice on the street), a temple in the Tuscan manner (a high podium climbed from the
+# front only, a deep porch of widely spaced columns, a low wide roof with terracotta figures on it), a basilica with
+# its colonnade on the square, a watchtower with a timber gallery, walls of squared stone with square towers and an
+# arched gate between two of them. The village's house is a thatched hut of wattle and daub. The owner shows on the
+# tiles (the tile glaze of the kit), the gables of the temples, door cloths, shields over the gates and the
+# standards (a cloth hung from a crossbar: a vexillum). Footprints stay inside campaign/ctown.gd PD; the wall
+# pieces meet the drawn curtain of game/campaign/town_ring.gd ("stone" 4.4 / 5.1 / 5.95 m, "stone_hi" 6.0 / 6.8 /
+# 7.7 m before the kit's height exaggeration) and stand above both.
+MAT.update({"stucco": [0.94, 0.85, 0.66], "stucco_sh": [0.66, 0.57, 0.43], "dado": [0.60, 0.27, 0.19],
+            "terracotta": [0.80, 0.46, 0.28]})
+SQ = lambda a: [[-a, -a], [a, -a], [a, a], [-a, a]]
+
+
+def column(x, y, z, h, r=0.34, m="marble", n=8):
+    """A column: its base, the tapering shaft, a square capital; z its foot, h the whole height."""
+    return [cyl([x, y, z], r * 1.3, 0.18, m, n=n, ol=0), cyl([x, y, z + 0.18], r, h - 0.46, m, n=n, rad2=r * 0.82),
+            box([x, y, z + h - 0.28], [r * 2.8, r * 2.8, 0.28], m, ol=0)]
+
+
+def vexillum(x, y, z, h=2.6, s=1.4, m="primary"):
+    """A standard: a square cloth hung from a crossbar on a pole, a gilt fringe and point; the cloth faces south."""
+    zc = z + h - 0.25
+    return [cyl([x, y, z], 0.08, h, "dark_wood", n=4, ol=0), box([x, y, zc], [s + 0.2, 0.09, 0.09], "dark_wood", ol=0),
+            box([x, y - 0.03, zc - s], [s, 0.07, s], m, ol=0), box([x, y - 0.04, zc - s - 0.14], [s, 0.08, 0.14], "gold", ol=0),
+            sph([x, y, z + h], [0.13, 0.13, 0.17], "gold", n=5, ol=0)]
+
+
+def brazier(x, y, z, s=1.0):
+    return [cyl([x, y, z], 0.2 * s, 0.5 * s, "iron", n=6, rad2=0.26 * s, ol=0), cone([x, y, z + 0.5 * s], 0.22 * s, 0.5 * s, "flame", n=5, ol=0)]
+
+
+def clipeus(x, wall, z, side=-1, r=0.6, m="primary"):
+    """A round shield hung on the wall y = wall facing south (side -1) or north (1): the owner's colour, a gilt boss."""
+    y0 = wall + (0.02 if side < 0 else 0.1)
+    y1 = wall + (-0.06 if side < 0 else 0.18)
+    return [cyl([x, y0, z], r, 0.1, m, n=10, r=[90, 0, 0], ol=0), cyl([x, y1, z], r * 0.34, 0.08, "gold", n=8, r=[90, 0, 0], ol=0)]
+
+
+def atrium_roof(cx, cy, z, sx, sy, rise, hole=(1.25, 1.0), W="stucco", m=RT):
+    """The roof of an atrium house: the outer walls carried up as a low parapet under a line of tiles, four tiled
+    planes falling inward to the opening over the atrium (the compluvium), dark below; z the walls' top."""
+    t = 0.26
+    ix, iy = sx - 2 * t, sy - 2 * t
+    hx, hy = hole
+    dx, dy = (ix - hx) / 2, (iy - hy) / 2
+    o = t / 2
+    ring = [(cx - sx / 2 + o, cy - sy / 2 + o), (cx + sx / 2 - o, cy - sy / 2 + o), (cx + sx / 2 - o, cy + sy / 2 - o), (cx - sx / 2 + o, cy + sy / 2 - o)]
+    q = [wall_run(ring, t, t, rise + 0.16, z0=z, m=W, closed=True),
+         wall_run(ring, t + 0.14, t + 0.14, 0.12, z0=z + rise + 0.16, m=m, closed=True, ol=0)]
+    q += [box([cx, cy, z], [ix, iy, 0.12], m, ol=0)]
+    q += [part("wedge", [cx - ix / 2 + dx / 2, cy, z + 0.12], m, sz=[dx, iy, rise]),
+          part("wedge", [cx + ix / 2 - dx / 2, cy, z + 0.12], m, sz=[dx, iy, rise], r=180),
+          part("wedge", [cx, cy + iy / 2 - dy / 2, z + 0.12], m, sz=[dy, ix, rise], r=-90),
+          part("wedge", [cx, cy - iy / 2 + dy / 2, z + 0.12], m, sz=[dy, ix, rise], r=90)]
+    q += [box([cx, cy, z + 0.12], [hx, hy, 0.05], "shadow", ol=0)]
+    return q
+
+
+def domus():
+    """The town house: a low block closed to the street round its atrium, a door between two shops under a tiled
+    pentice on posts, an upper room over the back corner under its own tiles, small high windows."""
+    W = "stucco"
+    sx, sy, H, cy = 5.6, 4.1, 2.5, 0.45
+    wall = cy - sy / 2
+    q = [box([0, cy, 0], [sx, sy, H], W), box([0, cy, 0], [sx + 0.12, sy + 0.12, 0.6], "dado", ol=0)]
+    q += atrium_roof(0, cy, H, sx, sy, 0.6, hole=(1.4, 1.1))
+    ux, uy = sx / 2 - 1.3, cy + sy / 2 - 0.9
+    q += [box([ux, uy, H], [2.6, 1.8, 1.9], W)] + tile_roof(ux, uy, H + 1.9, 2.6, 1.8, 0.6, ridge=1.0, over=0.25)
+    q += [panel("s", ux, uy - 0.9, H + 0.95, 0.6, 0.6, "shadow"), panel("e", uy, ux + 1.3, H + 0.95, 0.6, 0.6, "shadow")]
+    q += door("s", 0.0, wall, w=1.0, h=1.95, frame="stone_lt")
+    for s in (-1, 1):
+        q += [panel("s", s * 1.85, wall, 0.0, 1.4, 1.8, "shadow"), box([s * 1.85, wall - 0.12, 0], [1.4, 0.22, 0.6], "board", ol=0)]
+    q += [box([0, wall - 0.45, 2.02], [sx + 0.2, 0.8, 0.1], "shadow", ol=0), part("wedge", [0, wall - 0.45, 2.1], RT, sz=[0.9, sx + 0.3, 0.5], r=-90)]
+    q += [box([s * (sx / 2 + 0.02), wall - 0.8, 0], [0.14, 0.14, 2.1], "dark_wood", ol=0) for s in (-1, 1)]
+    q += [panel("e", cy - 0.5, sx / 2, 1.55, 0.6, 0.45, "shadow"), panel("w", cy + 0.6, -sx / 2, 1.55, 0.6, 0.45, "shadow"),
+          panel("w", cy - 0.8, -sx / 2, 1.55, 0.6, 0.45, "shadow"), panel("n", -1.3, cy + sy / 2, 1.55, 0.6, 0.45, "shadow")]
+    q += door("n", -0.2, cy + sy / 2, w=0.85, h=1.8, frame="stone_lt")
+    return q
+
+
+def taberna():
+    """A shop house of two storeys: the shops open to the street under a pentice, the dwelling over them behind a
+    timber balcony, a low tiled gable."""
+    W = "stucco"
+    sx, sy, H, cy = 5.2, 3.5, 4.9, 0.55
+    wall = cy - sy / 2
+    q = [box([0, cy, 0], [sx, sy, H], W), box([0, cy, 0], [sx + 0.12, sy + 0.12, 0.6], "dado", ol=0)]
+    q += tile_roof(0, cy, H, sx, sy, 1.0, ridge=1.0, over=0.4)
+    for x in (-1.65, 0.0, 1.65):
+        q += [panel("s", x, wall, 0.0, 1.25, 1.85, "shadow")]
+    q += [box([x, wall - 0.12, 0], [1.25, 0.22, 0.6], "board", ol=0) for x in (-1.65, 1.65)]
+    q += [box([0, wall - 0.45, 2.02], [sx + 0.2, 0.8, 0.1], "shadow", ol=0), part("wedge", [0, wall - 0.45, 2.1], RT, sz=[0.9, sx + 0.3, 0.45], r=-90)]
+    q += [box([s * (sx / 2 + 0.02), wall - 0.8, 0], [0.14, 0.14, 2.1], "dark_wood", ol=0) for s in (-1, 1)]
+    # the balcony of the upper floor and its shuttered openings
+    q += [box([0, wall - 0.42, 2.75], [3.6, 0.8, 0.14], "balcony", ol=0), box([0, wall - 0.8, 2.89], [3.6, 0.1, 0.7], "balcony", ol=0)]
+    q += [panel("s", x, wall, 2.9, 0.8, 1.5, "dark_wood") for x in (-0.9, 0.9)] + [panel("s", s * 2.05, wall, 3.3, 0.55, 0.8, "shadow") for s in (-1, 1)]
+    for f, w2 in (("e", sx / 2), ("w", -sx / 2)):
+        q += [panel(f, cy, w2, 3.3, 0.6, 0.8, "shadow"), panel(f, cy + 0.7, w2, 1.5, 0.5, 0.45, "shadow")]
+    q += [panel("n", x, cy + sy / 2, 3.3, 0.6, 0.8, "shadow") for x in (-1.4, 1.4)] + door("n", 0.3, cy + sy / 2, w=0.85, h=1.8, frame="stone_lt")
+    return q
+
+
+def insula():
+    """A tenement of a city: shops below, two floors of small windows over them, the lower wall painted dark red, a
+    balcony along the first floor, a low hipped roof of tiles."""
+    W = "stucco"
+    sx, sy, H, cy = 5.4, 4.2, 6.3, 0.3
+    wall = cy - sy / 2
+    q = [box([0, cy, 0], [sx, sy, H], W), box([0, cy, 0], [sx + 0.1, sy + 0.1, 2.2], "dado", ol=0)]
+    q += tile_roof(0, cy, H, sx, sy, 1.05, ridge=0.5, over=0.4)
+    q += [panel("s", x, wall - 0.03, 0.0, 1.2, 1.8, "shadow") for x in (-1.75, 0.0, 1.75)]
+    q += [box([0, wall - 0.4, 2.3], [sx + 0.1, 0.75, 0.14], "balcony", ol=0), box([0, wall - 0.75, 2.44], [sx + 0.1, 0.1, 0.65], "balcony", ol=0)]
+    for z in (2.9, 4.7):
+        q += [panel("s", x, wall, z, 0.6, 0.9, "shadow") for x in (-1.9, -0.65, 0.65, 1.9)]
+        q += [panel("n", x, cy + sy / 2, z, 0.6, 0.9, "shadow") for x in (-1.6, 0.0, 1.6)]
+        for f, w2 in (("e", sx / 2), ("w", -sx / 2)):
+            q += [panel(f, cy + y, w2, z, 0.6, 0.9, "shadow") for y in (-1.0, 1.0)]
+    q += [panel("e", cy, sx / 2 + 0.03, 0.0, 1.1, 1.8, "shadow")] + door("n", 0.0, cy + sy / 2 + 0.03, w=0.9, h=1.8, frame="stone_lt")
+    return q
+
+
+def casa():
+    """The countryman's hut and a village's house: wattle and daub between posts on a stone footing under a deep
+    thatch, a cloth in the door, a lean-to of boards at one end, storage jars by the door."""
+    cx, cy, sx, sy, H = 0.3, 0.25, 3.6, 2.9, 2.1
+    wall = cy - sy / 2
+    q = [box([cx, cy, 0], [sx, sy, H], "daub"), box([cx, cy, 0], [sx + 0.12, sy + 0.12, 0.5], "plinth", ol=0)]
+    q += thatch_hip(cx, cy, H, sx, sy, 2.1, ridge=0.5, over=0.5)
+    q += door_cloth(cx - 0.5, wall, 0.9, 1.65)
+    q += [panel("s", cx + 1.0, wall, 1.05, 0.5, 0.5, "shadow"), panel("e", cy + 0.1, cx + sx / 2, 1.05, 0.5, 0.5, "shadow"),
+          panel("n", cx - 0.6, cy + sy / 2, 1.05, 0.5, 0.5, "shadow")]
+    q += [box([cx + x, wall - 0.03, 0.5], [0.12, 0.08, H - 0.5], "dark_wood", ol=0) for x in (-sx / 2 + 0.06, 0.25, sx / 2 - 0.06)]
+    q += [box([cx - sx / 2 - 0.5, cy + 0.2, 0], [1.0, 1.9, 1.3], "board"),
+          part("wedge", [cx - sx / 2 - 0.53, cy + 0.2, 1.3], "thatch_dk", sz=[1.15, 2.1, 0.5], r=180)]
+    q += [cyl([cx + 0.35, wall - 0.4, 0], 0.26, 0.6, "terracotta", n=6, rad2=0.19, ol=0), cyl([cx + 0.85, wall - 0.36, 0], 0.2, 0.45, "terracotta", n=6, rad2=0.15, ol=0)]
+    return q
+
+
+def tuscan_temple(w, d, pod=1.5, colh=4.3, cols=4, rows=2, doors=3, rise=1.45, over=0.6, cr=0.38, y0=0.0, stair=1.0, fires=True, figure=True):
+    """A temple in the Tuscan manner, its front to the south: the podium (w wide, d deep, centred on y0) climbed by
+    a stair between cheeks on the front only, a deep porch of widely spaced columns, the cella behind as wide as
+    the porch, a low wide tiled roof with deep eaves, the gable in the owner's colour over the porch and at the
+    back, terracotta and gilt figures on the roof."""
+    yf, yb = y0 - d / 2, y0 + d / 2
+    q = [box([0, y0, 0], [w, d, pod], "stone_lt"), box([0, y0, 0], [w + 0.2, d + 0.2, 0.28], "stone", ol=0),
+         box([0, y0, pod - 0.16], [w + 0.2, d + 0.2, 0.16], "marble", ol=0)]
+    sw = w * 0.56
+    n = 5
+    for i in range(n):
+        q.append(box([0, yf - (i + 0.5) * stair / n, 0], [sw, stair / n + 0.02, pod * (n - i) / (n + 1)], "marble" if i % 2 == 0 else "plinth", ol=0))
+    ck = (w - sw) / 2
+    for s in (-1, 1):
+        q.append(box([s * (sw / 2 + ck / 2), yf - stair / 2, 0], [ck, stair, pod * 0.72], "stone_lt"))
+        if fires:
+            q += brazier(s * (sw / 2 + ck / 2), yf - stair / 2, pod * 0.72, 1.1)
+    bw = w - 0.8
+    y_front, y_back = yf + 0.5, yb - 0.3
+    porch = (y_back - y_front) * (0.46 if rows > 1 else 0.36)
+    ycf = y_front + porch
+    zt = pod + colh
+    xs = [(-(cols - 1) / 2 + i) * (bw - 2 * cr - 0.1) / (cols - 1) for i in range(cols)]
+    for k in range(rows):
+        yy = y_front + (k * (porch - 0.9) / (rows - 1) if rows > 1 else 0.0)
+        for x in xs:
+            q += column(x, yy, pod, colh, cr)
+    q += [box([0, (y_front + ycf) / 2, pod], [bw, porch + 2 * cr, 0.05], "plinth", ol=0)]
+    q += [box([0, (ycf + y_back) / 2, pod], [bw, y_back - ycf, colh], "stucco"), box([0, (ycf + y_back) / 2, pod], [bw + 0.1, y_back - ycf + 0.1, 0.8], "dado", ol=0),
+          panel("s", 0, ycf, pod, bw, colh, "stucco_sh", d=0.06)]
+    dx = [0.0] if doors == 1 else [(-(doors - 1) / 2 + i) * bw * 0.31 for i in range(doors)]
+    for i, x in enumerate(dx):
+        big = doors == 1 or i == doors // 2
+        dw, dh = (cr * 4.4, colh * 0.72) if big else (cr * 3.4, colh * 0.6)
+        q += [panel("s", x, ycf - 0.04, pod, dw + 0.4, dh + 0.2, "stone_lt", d=0.06), panel("s", x, ycf - 0.06, pod, dw, dh, "dark_wood", d=0.1)]
+    ye = (y_front - cr + y_back) / 2
+    de = y_back - y_front + cr
+    q += [box([0, ye, zt], [bw + 0.3, de + 0.3, 0.5], "marble"), box([0, ye, zt + 0.5], [bw + 0.3 + 2 * over - 0.2, de + 0.3 + 2 * over - 0.2, 0.14], "terracotta", ol=0)]
+    zr = zt + 0.6
+    rw, rd = bw + 0.3, de + 0.3
+    q += tile_roof(0, ye, zr, rw, rd, rise, ridge=1.0, along="y", over=over)
+    tw = (rw + 2 * over) * 0.84
+    for side in (-1, 1):
+        yg = ye + side * (rd / 2 + over)
+        q.append(roof([0, yg + side * 0.03, zr + rise * 0.08], [0.14, tw, rise * 0.84], "primary", ridge=1.0, r=90, ol=0))
+        q.append(box([0, yg - side * 0.2, zr - 0.06], [rw + 2 * over + 0.1, 0.5, 0.2], "marble", ol=0))
+        q += [cyl([0, yg + side * 0.09 + (0.0 if side < 0 else 0.1), zr + rise * 0.36], rise * 0.17, 0.1, "gold", n=10, r=[90, 0, 0], ol=0)]
+        q += [box([s * (rw / 2 + over - 0.25), yg - side * 0.25, zr + 0.1], [0.4, 0.4, 0.55], "terracotta", ol=0) for s in (-1, 1)]
+    if figure:
+        zf = zr + rise - 0.1
+        yg = ye - (rd / 2 + over) + 0.45
+        q += [box([0, yg, zf], [0.9, 0.5, 0.3], "terracotta", ol=0), cyl([0, yg, zf + 0.3], 0.2, 0.9, "gold", n=5, rad2=0.14, ol=0), sph([0, yg, zf + 1.3], [0.17, 0.17, 0.2], "gold", n=5, ol=0)]
+    return q
+
+
+def rome_temple():
+    return tuscan_temple(10.6, 7.9, y0=0.35)
+
+
+def capitolium():
+    """The temple of Jupiter on the Capitol: the Tuscan temple at its largest, six columns across and three rows
+    deep before three cellae, the four-horse chariot in gilt terracotta on the gable."""
+    q = tuscan_temple(17.2, 15.0, pod=2.3, colh=5.8, cols=6, rows=3, doors=3, rise=2.1, over=0.9, cr=0.5, y0=0.95, stair=1.9, figure=False)
+    zf = 2.3 + 5.8 + 0.6 + 2.1 - 0.15
+    yg = 0.95 - 15.0 / 2 + 0.5 - 0.5 + 0.2 + 0.6
+    q += [box([0, yg, zf], [2.6, 0.8, 0.3], "terracotta", ol=0), box([0, yg + 0.1, zf + 0.3], [0.9, 0.6, 0.7], "gold", ol=0),
+          cyl([0, yg + 0.1, zf + 1.0], 0.2, 0.8, "gold", n=5, rad2=0.14, ol=0)]
+    q += [box([x, yg - 0.1, zf + 0.3], [0.3, 0.7, 0.6], "gold", ol=0) for x in (-1.05, -0.62, 0.62, 1.05)]
+    return q
+
+
+def aedicula():
+    """A village's shrine: a small temple, two columns before its door on a low podium, the altar and its fire in front."""
+    q = tuscan_temple(4.0, 4.5, pod=0.8, colh=2.9, cols=2, rows=1, doors=1, rise=0.85, over=0.4, cr=0.3, y0=0.75, stair=0.6, fires=False, figure=False)
+    q += [box([0, -2.8, 0], [1.0, 0.7, 0.75], "stone"), box([0, -2.8, 0.75], [1.14, 0.84, 0.12], "marble", ol=0)] + brazier(0, -2.8, 0.87, 0.8)
+    return q
+
+
+def basilica_hall():
+    """The hall on a forum: a tall nave lit by a clerestory, a colonnade open to the square along its front under a
+    lean-to of tiles, a closed aisle behind; gable ends east and west, a door in each."""
+    W = "stucco"
+    L, nw, nh, ad, ah = 11.4, 3.2, 6.2, 1.5, 3.3
+    q = [box([0, 0, 0], [L, nw, nh], W)] + tile_roof(0, 0, nh, L, nw, 1.25, ridge=1.0, over=0.35)
+    for i in range(6):
+        x = -L / 2 + 1.3 + i * (L - 2.6) / 5
+        q += [panel("s", x, -nw / 2, 4.7, 0.6, 0.85, "shadow"), panel("n", x, nw / 2, 4.7, 0.6, 0.85, "shadow")]
+    # the closed aisle behind
+    q += [box([0, nw / 2 + ad / 2, 0], [L, ad, ah], W), box([0, nw / 2 + ad / 2, 0], [L + 0.1, ad + 0.1, 0.7], "dado", ol=0),
+          part("wedge", [0, nw / 2 + ad / 2 + 0.1, ah], RT, sz=[ad + 0.3, L + 0.5, 0.9], r=90)]
+    q += [panel("n", x, nw / 2 + ad, 1.7, 0.55, 0.7, "shadow") for x in (-3.8, -1.3, 1.3, 3.8)]
+    # the colonnade on the square
+    yc = -nw / 2 - ad + 0.32
+    q += [box([0, -nw / 2 - ad / 2, 0], [L + 0.2, ad + 0.3, 0.3], "stone_lt"), panel("s", 0, -nw / 2, 0.3, L, ah, "stucco_sh", d=0.06)]
+    for i in range(7):
+        q += column(-L / 2 + 0.5 + i * (L - 1.0) / 6, yc, 0.3, ah - 0.3, 0.3)
+    q += [panel("s", x, -nw / 2 - 0.04, 0.3, 1.1, 2.3, "dark_wood", d=0.1) for x in (-3.3, 0.0, 3.3)]
+    q += [box([0, yc, ah], [L + 0.1, 0.55, 0.35], "marble"), box([0, -nw / 2 - ad / 2 - 0.02, ah + 0.25], [L + 0.4, ad + 0.2, 0.12], "shadow", ol=0),
+          part("wedge", [0, -nw / 2 - ad / 2 - 0.1, ah + 0.35], RT, sz=[ad + 0.35, L + 0.5, 0.85], r=-90)]
+    for s, f in ((1, "e"), (-1, "w")):
+        q += [panel(f, 0, s * L / 2, 0.0, 1.5, 2.9, "stone_lt", d=0.06), panel(f, 0, s * (L / 2 + 0.02), 0.0, 1.1, 2.6, "dark_wood", d=0.1),
+              panel(f, 0, s * L / 2, 4.4, 0.9, 1.0, "shadow")]
+    return q
+
+
+def specula_raw():
+    """A watchtower: squared stone, the door a storey up, a timber gallery round the upper room, a pyramid of tiles."""
+    a, H = 1.9, 7.0
+    q = [poly_up(SQ(a), 0, H, "stone_lt", sc0=1.07, sc1=0.95), poly_up(SQ(a), 0, 0.8, "stone", sc0=1.14, sc1=1.08, ol=0)]
+    q += [box([0, 0, z], [2 * a * (1.07 - 0.12 * z / H) + 0.04, 2 * a * (1.07 - 0.12 * z / H) + 0.04, 0.1], "stone", ol=0) for z in (2.5, 4.8)]
+    q += [panel("s", 0, -a * 1.0, 2.7, 0.8, 1.5, "shadow"), panel("e", 0, a * 0.99, 4.0, 0.3, 0.9, "shadow"),
+          panel("w", 0, -a * 0.99, 4.0, 0.3, 0.9, "shadow"), panel("n", 0, a * 0.99, 4.0, 0.3, 0.9, "shadow")]
+    g = 2.65
+    q += [box([0, 0, H], [2 * g, 2 * g, 0.2], "dark_wood")]
+    q += [box([sx * 1.5, sy * (a + 0.35), H - 0.9], [0.14, 0.14, 0.9], "dark_wood", ol=0) for sx in (-1, 1) for sy in (-1, 1)]
+    q += [box([0, s * (g - 0.06), H + 0.2], [2 * g, 0.1, 0.75], "plank", ol=0) for s in (-1, 1)]
+    q += [box([s * (g - 0.06), 0, H + 0.2], [0.1, 2 * g, 0.75], "plank", ol=0) for s in (-1, 1)]
+    q += [box([sx * (g - 0.08), sy * (g - 0.08), H + 0.2], [0.16, 0.16, 2.5], "dark_wood", ol=0) for sx in (-1, 1) for sy in (-1, 1)]
+    u = 1.6
+    q += [box([0, 0, H + 0.2], [2 * u, 2 * u, 2.5], "stucco")]
+    q += [panel("s", 0, -u, H + 0.9, 1.1, 1.3, "shadow"), panel("n", 0, u, H + 0.9, 1.1, 1.3, "shadow"),
+          panel("e", 0, u, H + 0.9, 1.1, 1.3, "shadow"), panel("w", 0, -u, H + 0.9, 1.1, 1.3, "shadow")]
+    q += [box([0, 0, H + 2.56], [2 * g + 0.5, 2 * g + 0.5, 0.16], "shadow", ol=0), cone([0, 0, H + 2.7], (g + 0.35) * 1.414, 1.7, RT, n=4)]
+    q += brazier(g - 0.5, -(g - 0.5), H + 0.2, 0.9)
+    return q
+
+
+DEFS["specula_raw"] = specula_raw()
+
+
+def specula():
+    return [use("specula_raw", [0, 0, 0], 45)] + vexillum(0, 0, 7.0 + 2.7 + 1.6, h=2.3, s=1.3)
+
+
+def rome_wall_tower():
+    """A tower of the town wall: square, of squared stone, a storey above the curtain, crenellated, an arched
+    window in every face, the standard on it."""
+    a, H = 2.1, 7.6
+    q = [box([0, 0, 0], [2 * a, 2 * a, H], "stone_lt"), box([0, 0, 0], [2 * a + 0.3, 2 * a + 0.3, 0.6], "stone", ol=0),
+         box([0, 0, 3.1], [2 * a + 0.06, 2 * a + 0.06, 0.1], "stone", ol=0), box([0, 0, H], [2 * a + 0.5, 2 * a + 0.5, 0.5], "stone")]
+    c = a + 0.25
+    cs = [(-c, -c), (c, -c), (c, c), (-c, c)]
+    for i in range(4):
+        q += merlons(cs[i], cs[(i + 1) % 4], H + 0.5, 0.25, w=0.95, gap=0.6, d=0.5, h=0.85, m="stone", ends=0)
+    DEFS["rome_tower_face"] = arch2(0, -a, 5.0, 0.9, 0.9, -1) + [box([0, -a - 0.02, 1.6], [0.26, 0.1, 1.0], "shadow", ol=0)]
+    q += [use("rome_tower_face", [0, 0, 0], r) for r in (0, 90, 180, 270)]
+    q += vexillum(0, 0, H + 0.5, h=3.0, s=1.4)
+    return q
+
+
+def rome_gate():
+    """A town gate: an arched passage through a gatehouse between two square towers, the same on both faces; a
+    gallery of small arches over the passage, the owner's shield over the arch, standards on the towers."""
+    q = [box([0, 0, 0], [3.8, 3.6, 7.0], "stone_lt"), box([0, 0, 6.2], [3.86, 3.7, 0.12], "stone", ol=0), box([0, 0, 7.0], [3.9, 3.9, 0.45], "stone")]
+    for side, wall in ((-1, -1.8), (1, 1.8)):
+        q += arch2(0, wall, 0, 2.5, 2.7, side)
+        q += [box([sx * 1.45, wall + side * 0.03, 0], [0.34, 0.1, 2.7], "stone", ol=0) for sx in (-1, 1)]
+        q += clipeus(0, wall, 4.85, side, 0.6)
+        q += arch2(-1.2, wall, 4.7, 0.55, 0.6, side) + arch2(1.2, wall, 4.7, 0.55, 0.6, side)
+    q += merlons((-1.9, -1.95), (1.9, -1.95), 7.45, 0.25, w=0.9, gap=0.55, d=0.5, h=0.8, m="stone", ends=0)
+    q += merlons((1.9, 1.95), (-1.9, 1.95), 7.45, 0.25, w=0.9, gap=0.55, d=0.5, h=0.8, m="stone", ends=0)
+    for s in (-1, 1):
+        cx, hw, hd, H = s * 3.1, 1.3, 2.2, 8.6
+        q += [box([cx, 0, 0], [2 * hw, 2 * hd, H], "stone_lt"), box([cx, 0, 0], [2 * hw + 0.2, 2 * hd + 0.2, 0.6], "stone", ol=0),
+              box([cx, 0, 3.1], [2 * hw + 0.06, 2 * hd + 0.06, 0.1], "stone", ol=0), box([cx, 0, H], [2 * hw + 0.3, 2 * hd + 0.3, 0.5], "stone")]
+        cw, cd = hw + 0.15, hd + 0.15
+        cs = [(cx - cw, -cd), (cx + cw, -cd), (cx + cw, cd), (cx - cw, cd)]
+        for i in range(4):
+            q += merlons(cs[i], cs[(i + 1) % 4], H + 0.5, 0.25, w=0.9, gap=0.55, d=0.5, h=0.85, m="stone", ends=0)
+        for side, wall in ((-1, -hd), (1, hd)):
+            q += arch2(cx, wall, 5.6, 0.7, 0.8, side) + [box([cx, wall + side * 0.02, 1.8], [0.24, 0.1, 0.9], "shadow", ol=0)]
+        q += vexillum(cx, 0, H + 0.5, h=2.8, s=1.25)
+    return q
+
+
+repiece("roman_house", domus())
+piece("roman_house_b", taberna())
+piece("roman_house_c", insula())
+repiece("hovel", casa())
+repiece("temple", rome_temple(), Y4)
+repiece("shrine", aedicula(), Y4)
+repiece("basilica", basilica_hall(), Y4)
+repiece("tower_rome", specula(), 1)
+repiece("capitol", capitolium(), Y4)
+piece("rome_tower", rome_wall_tower(), [0, 1])
+piece("rome_gate", rome_gate(), 4)
+ZEXP.update({"roman_house": 1.85, "roman_house_b": 1.8, "roman_house_c": 1.8, "hovel": 1.85})
+P4_NAMES = ["roman_house", "roman_house_b", "roman_house_c", "hovel", "temple", "shrine", "basilica", "capitol", "tower_rome", "rome_tower", "rome_gate"]
+# (end of the towns pass, piece 4)
+
 for _nm, _yaws in PIECES:
     for _k in (range(_yaws) if isinstance(_yaws, int) else _yaws):
         S["p_%s__y%d" % (_nm, _k)] = {"name": "p_%s y%d" % (_nm, _k), "zex": ZEXP.get(_nm, ZEX), "frame": "auto",
