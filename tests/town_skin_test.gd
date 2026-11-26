@@ -6,6 +6,8 @@ extends SceneTree
 ##    facing: at most 1.3 times the plan's piece plus half a metre).
 ## 3. The manner is the founding people's: Athenae Greek, Carthago Punic, Gergovia of the hill peoples, Roma the
 ##    plan's own; nothing is exchanged in the West pack.
+## 4. Piece 7: the Rome pack's harbour (TownPlan.SKIN_PACK: the storehouse, the ship sheds, the pharos) is exchanged in
+##    every town of the pack, has a sprite at every facing the plan's piece has, and is not exchanged in the West pack.
 const CData := preload("res://campaign/cdata.gd")
 const PackView := preload("res://game/campaign/pack_view.gd")
 const TownPlan := preload("res://game/campaign/town_plan.gd")
@@ -42,6 +44,26 @@ func _initialize() -> void:
 					if w > wo * 1.3 + 0.5:
 						fails += 1
 						print("FAIL: %s is %.1f m wide at facing %d, the plan's %s is %.1f m (%s atlas)" % [sk, w, yaw, nm, wo, sname])
+	# the pack's own exchange (piece 7: the ancient harbour) holds in every town of the Rome pack
+	var pk: Dictionary = TownPlan.SKIN_PACK["rome"]
+	for nm in pk:
+		var sk := str(pk[nm])
+		if TownPlan.skin(str(nm), 0) != sk or TownPlan.skin(str(nm), 2) != sk:
+			fails += 1
+			print("FAIL: %s is not exchanged for %s in the Rome pack" % [nm, sk])
+		for sname in ["big", "small"]:
+			var table: Dictionary = MinisAtlas.SETS[sname]
+			for yaw in 8:
+				var key := TownPlan.sprite(table, sk, yaw)
+				var own := TownPlan.sprite(table, str(nm), yaw)
+				if key == "":
+					fails += 1
+					print("FAIL: no sprite for %s (%s atlas, facing %d)" % [sk, sname, yaw])
+					continue
+				seen += 1
+				if own != "" and own.ends_with("__y%d" % yaw) and not key.ends_with("__y%d" % yaw):
+					fails += 1
+					print("FAIL: %s has no sprite of its own at facing %d (%s atlas), the plan's %s has" % [sk, yaw, sname, nm])
 	var want := {"attica": 1, "sicilia_or": 1, "zeugitana": 2, "sardinia": 2, "arverni": 3, "samnium": 3, "latium": 0, "campania": 0}
 	for k in want:
 		var got := TownPlan.skin_of(CData.region_index(str(k)))
@@ -55,6 +77,9 @@ func _initialize() -> void:
 		fails += 1
 		print("FAIL: no region must mean the plan's own names")
 	PackView.use_pack("west")
+	if TownPlan.skin("warehouse", 0) != "warehouse" or TownPlan.skin("lighthouse", 0) != "lighthouse":
+		fails += 1
+		print("FAIL: the West pack's harbour is exchanged")
 	for r in CData.REGIONS.size():
 		if TownPlan.skin_of(r) != 0:
 			fails += 1

@@ -2999,6 +2999,80 @@ repiece("euryalus", euryalus_new(), [0])
 P6_NAMES = ["acropolis", "byrsa", "cothon", "euryalus"]
 # (end of the towns pass, piece 6)
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The towns pass, piece 7 (2026-11-26, the main session's models): the ancient harbour. A harbour of the Rome pack drew
+# the colonial warehouse, the same building again as its shed and the colonial lighthouse. Three pieces drawn in their
+# place in every town of the pack (TownPlan.SKIN_PACK): the storehouse (a long buttressed hall on a raised floor), the
+# ship sheds (two slips under tiled gables, galleys drawn up bow to the water) and the pharos (a square stage, an
+# eight sided stage, a round top with the fire).
+def horreum():
+    """A storehouse of the ancient harbour: a long masonry hall on a raised floor, buttresses along both long walls,
+    slits under the eaves, two wide doors on the quay side each with its loading ramp, a low tiled roof; jars and
+    sacks stacked outside."""
+    L, D, H, cy = 11.4, 5.2, 3.5, 0.5
+    wall = cy - D / 2
+    q = [box([0, cy, 0], [L, D, H], "stucco"), box([0, cy, 0], [L + 0.14, D + 0.14, 0.75], "stone_lt", ol=0)]
+    step = (L - 0.7) / 6
+    for i in range(7):
+        x = -L / 2 + 0.35 + i * step
+        q += [box([x, wall - 0.2, 0], [0.5, 0.42, H - 0.35], "stucco_sh"), box([x, cy + D / 2 + 0.2, 0], [0.5, 0.42, H - 0.35], "stucco_sh")]
+    for i in range(6):
+        x = -L / 2 + 0.35 + (i + 0.5) * step
+        if i in (1, 4):
+            q += [panel("s", x, wall, 0.75, 1.5, 2.25, "stone_lt", d=0.06), panel("s", x, wall, 0.75, 1.2, 2.05, "dark_wood", d=0.12),
+                  part("wedge", [x, wall - 0.85, 0], "stone_lt", sz=[1.7, 1.4, 0.75], r=-90)]
+        else:
+            q += [panel("s", x, wall, H - 0.95, 0.7, 0.3, "shadow"), panel("n", x, cy + D / 2, H - 0.95, 0.7, 0.3, "shadow")]
+    q += [panel("e", cy, L / 2, 0.75, 1.1, 1.9, "dark_wood"), panel("w", cy, -L / 2, H - 0.95, 0.7, 0.3, "shadow")]
+    q += tile_roof(0, cy, H, L, D, 1.25, ridge=1.0, along="x", over=0.35)
+    # the goods on the quay side: jars standing in a row, sacks
+    q += [cyl([-0.9 + 0.5 * i, wall - 0.75, 0], 0.2, 0.75, "terracotta", n=6, rad2=0.1, ol=0) for i in range(4)]
+    q += [box([4.9, wall - 0.7, 0], [0.9, 0.6, 0.4], "sail", ol=0), box([5.0, wall - 0.7, 0.4], [0.6, 0.5, 0.3], "sail", ol=0)]
+    return q
+
+
+def neosoikos():
+    """The ship sheds: two slips side by side under two tiled gables, solid side walls, a row of piers between the
+    slips, columns at the mouths, a galley drawn up in each with her bow and ram to the water."""
+    L, bay, H, cy = 6.6, 3.3, 2.7, 0.3
+    y0 = cy - L / 2
+    half = bay + 0.2
+    q = [box([0, cy, 0], [2 * half + 0.5, L, 0.14], "stone_lt", ol=0)]
+    q += [box([s_ * half, cy, 0], [0.4, L, H], "lime") for s_ in (-1, 1)]
+    q += [box([0, y0 + 0.3 + i * (L - 0.6) / 3, 0], [0.45, 0.45, H], "lime") for i in range(4)]
+    q += [box([0, cy + L / 2 - 0.2, 0], [2 * half, 0.4, H], "lime")]
+    for s_ in (-1, 1):
+        bx = s_ * half / 2
+        q += [box([bx, y0 + 0.5, 0.14], [bay - 0.3, 0.12, H - 0.3], "shadow", ol=0)]
+        q += [part("poly", [bx, cy - 1.4, 0], "hull_dk", pts=hull_poly(6.0, 1.5), z0=0.3, z1=1.15, sc0=0.6, sc1=1.0, r=-90),
+              box([bx, cy - 2.5, 1.15], [0.3, 3.0, 0.08], "primary", ol=0), box([bx, y0 - 1.15, 0.45], [0.22, 0.5, 0.22], "gold", ol=0)]
+        q += tile_roof(bx, cy, H, bay + 0.25, L, 1.05, ridge=1.0, along="y", over=0.25)
+    for x in (-half, 0.0, half):
+        q += doric(x, y0 - 0.12, 0, H, 0.24)
+    return q
+
+
+def pharos():
+    """The lighthouse of an ancient harbour: a square stage tapering upward on its platform, an eight sided stage, a
+    round top with the fire; a stair to the door, slits up the stage, a band in the owner's colour."""
+    q = [box([0, 0, 0], [6.2, 6.2, 0.8], "stone_lt")]
+    q += stair_s(0, -3.5, -2.3, 0.0, 0.8, 1.6, n=3)
+    q += [poly_up(SQ(2.3), 0.8, 7.0, "lime", 1.0, 0.84), box([0, 0, 7.0], [4.3, 4.3, 0.4], "stone_lt", ol=0),
+          box([0, 0, 5.9], [4.02, 4.02, 0.3], "primary", ol=0)]
+    q += [box([sx_ * 1.85, sy_ * 1.85, 7.4], [0.6, 0.6, 0.7], "stone_lt", ol=0) for sx_ in (-1, 1) for sy_ in (-1, 1)]
+    q += [panel("s", 0, -2.3, 0.8, 1.0, 1.9, "shadow", d=0.3), panel("s", 0, -2.1, 3.6, 0.35, 0.9, "shadow", d=0.3), panel("s", 0, -2.0, 5.0, 0.35, 0.7, "shadow", d=0.3)]
+    q += [cyl([0, 0, 7.4], 1.5, 3.8, "lime", n=8, rad2=1.3), cyl([0, 0, 11.2], 1.65, 0.35, "stone_lt", n=8, ol=0)]
+    q += [cyl([0, 0, 11.55], 0.9, 1.7, "lime", n=10), cyl([0, 0, 13.25], 1.15, 0.3, "stone_lt", n=10, ol=0)]
+    q += brazier(0, 0, 13.55, 1.7)
+    return q
+
+
+piece("horreum", horreum())
+piece("neosoikos", neosoikos())
+piece("pharos", pharos(), 1)
+P7_NAMES = ["horreum", "neosoikos", "pharos"]
+# (end of the towns pass, piece 7)
+
 for _nm, _yaws in PIECES:
     for _k in (range(_yaws) if isinstance(_yaws, int) else _yaws):
         S["p_%s__y%d" % (_nm, _k)] = {"name": "p_%s y%d" % (_nm, _k), "zex": ZEXP.get(_nm, ZEX), "frame": "auto",

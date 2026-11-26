@@ -27,8 +27,9 @@ const FortTraces := preload("res://sim/fort_traces.gd")   # (read only: the batt
 ## The decorative moored ships lying along a port's quay (no state behind them) are retired (2026-11-02, the owner:
 ## the "fake" drawn ships are clutter); true brings them back. Real docked fleets (minis_layer) are separate.
 const MOORED_SHIPS := false
-## The harbour's pieces by pack (kit piece names; "" = the pack draws none). The Rome pack points at the same kit pieces for now
-## (stone mole = quay + pier, ship sheds = shed on slipway, lighthouse): new ancient models go in by changing names here only.
+## The harbour's pieces by pack (kit piece names; "" = the pack draws none). The Rome pack lays out the same kit pieces; its
+## ancient models (the storehouse, the ship sheds, the pharos) are exchanged at draw time by SKIN_PACK, so the plan's names,
+## footprints and lists stay one set.
 const HARBOUR_KIT := {
 	"west": {"quay": "quay", "pier": "pier", "warehouse": "warehouse", "slip": "slipway", "shed": "shed", "crane": "crane",
 		"light": "lighthouse", "boat": "rowboat", "hull": ""},
@@ -3035,8 +3036,19 @@ static func skin_of(r: int) -> int:
 	return c if SKIN.has(c) else 0
 
 
-## The sprite name drawn for the plan's piece `name` in manner `cul` (skin_of).
+## The towns pass, piece 7: names exchanged in every town of a pack, whatever its culture (the ancient harbour: the
+## storehouse, the ship sheds and the pharos stand on the plots of the colonial warehouse, shed and lighthouse).
+const SKIN_PACK := {
+	"rome": {"warehouse": "horreum", "shed": "neosoikos", "lighthouse": "pharos"},
+}
+
+
+## The sprite name drawn for the plan's piece `name` in manner `cul` (skin_of): the pack's exchange first, then the
+## founding culture's.
 static func skin(name: String, cul: int) -> String:
+	var pk: Dictionary = SKIN_PACK.get(CData.pack, {})
+	if pk.has(name):
+		return str(pk[name])
 	if cul == 0:
 		return name
 	return str((SKIN[cul] as Dictionary).get(name, name))

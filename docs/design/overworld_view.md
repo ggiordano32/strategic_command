@@ -1128,3 +1128,29 @@ small 2048 x 640, unchanged).
 West's (warehouses, a pier, a crane). The walls are the Roman set for every culture. Rome's own landmark (`capitol`) was
 rebuilt in piece 4; `greek_temple` (Massalia) in piece 5.
 
+## The towns pass, piece 7: the ancient harbour (as built, 2026-11-26, view only)
+
+The seventh set of the main session's models (`tools/structures/gen_spec.py`, the block "The towns pass, piece 7"; nothing
+under `campaign/` or `sim/`, the rules hash does not move). A harbour of the Rome pack drew the colonial warehouse, the same
+building again as its shed, and the colonial lighthouse. Three pieces are drawn on their plots in every town of the pack:
+
+- **The storehouse** (`horreum`, on the plot of `warehouse`): a long masonry hall on a raised floor, buttresses along both
+  long walls, slits under the eaves, two wide doors on the quay side each with its loading ramp, a low tiled roof, jars
+  standing in a row and sacks outside.
+- **The ship sheds** (`neosoikos`, on the plot of `shed`): two slips side by side under two tiled gables, solid side walls, a
+  row of piers between the slips, columns at the mouths, a galley drawn up in each with her bow and bronze ram to the water
+  and a stripe in the owner's colour.
+- **The pharos** (`pharos`, on the plot of `lighthouse`): a square stage tapering upward on its platform, an eight sided
+  stage, a round top with the fire; a stair to the door, slits up the stage, a band in the owner's colour.
+
+**How it is wired.** `TownPlan.SKIN_PACK` holds the names exchanged in every town of a pack whatever its culture
+(`"rome": warehouse, shed, lighthouse`); `TownPlan.skin(name, cul)` applies it before the founding culture's table of piece
+5. `HARBOUR_KIT` keeps the one set of plan names, so footprints, the wet-ground lists and the tests of where things stand
+are unchanged. The quay, the pier, the slipway, the hull on the stocks and the rowing boat are the shared kit's (timber and
+stone that suit both ages). 17 sprites an atlas (the storehouse and the sheds at eight facings, the pharos at one); the
+atlases are 2048 x 2048 (big) and 2048 x 704 (small). `tests/town_skin_test.gd` checks the pack's exchange (in every manner,
+a sprite at every facing the plan's piece has, none in the West pack).
+
+**Open.** The hull on the stocks (`hullframe`) is the West's frame of a round ship, not a galley's. The pier is timber
+everywhere; a stone mole with an arch is not built. The walls are the Roman set for every culture.
+
