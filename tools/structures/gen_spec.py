@@ -2826,6 +2826,179 @@ P5_NAMES = ["greek_temple", "gk_temple", "gk_shrine", "gk_stoa", "gk_house", "gk
             "pu_house", "pu_house_b", "pu_house_c", "ce_temple", "ce_shrine", "ce_hall", "ce_house", "ce_house_b", "ce_house_c"]
 # (end of the towns pass, piece 5)
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The towns pass, piece 6 (2026-11-26, the main session's models): the great places of the Rome pack rebuilt in the
+# manner of piece 5's sets. The Acropolis of Athens (the walled rock, the ramp to the gate building, the great temple
+# with its colonnade to the town, the bronze goddess, the old temple with its porch of maidens), the Byrsa of Carthage
+# (the citadel hill in two terraces, the great stair, the temple of Eshmun at the top), the round war harbour (the ring
+# of ship sheds, the admiral's island and its tower, the channel and the chain towers) and Euryalus above Syracuse (the
+# battery of five towers standing out before their curtain, the keep narrowing behind them to the rear tower).
+def blob(n, rx, ry, jit, seed):
+    """A closed outline: an ellipse with a fixed waver (the same every run)."""
+    out = []
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        j = 1.0 + jit * math.sin(seed * 12.9898 + i * 78.233)
+        out.append([rx * j * math.cos(a), ry * j * math.sin(a)])
+    return out
+
+
+def stair_s(cx, y0, y1, z0, z1, w, n=10, a="stone_lt", b="marble"):
+    """A stair climbing north from (y0, z0) to (y1, z1): n treads as stacked blocks in two alternating stones."""
+    d = (y1 - y0) / n
+    return [box([cx, y0 + d * (i + 0.5), z0], [w, d + 0.02, (z1 - z0) * (i + 1) / n], a if i % 2 == 0 else b, ol=0 if i % 2 else 1) for i in range(n)]
+
+
+def stair_x(x0, x1, cy, z0, z1, w, n=12, a="stone_lt", b="marble"):
+    """A stair climbing from (x0, z0) to (x1, z1) along x: n treads as stacked blocks in two alternating stones."""
+    d = (x1 - x0) / n
+    return [box([x0 + d * (i + 0.5), cy, z0], [abs(d) + 0.02, w, (z1 - z0) * (i + 1) / n], a if i % 2 == 0 else b, ol=0 if i % 2 else 1) for i in range(n)]
+
+
+def crenel_tower(x, y, z, s, h, m="stone_lt", cap="stone", band=None, r=0):
+    """A square tower with a projecting cap and four corner merlons; `band` paints a stripe under the cap."""
+    q = [box([x, y, z], [s, s, h], m, r=r), box([x, y, z + h], [s + 0.5, s + 0.5, 0.55], cap, r=r)]
+    if band:
+        q.append(box([x, y, z + h - 0.9], [s + 0.06, s + 0.06, 0.35], band, r=r, ol=0))
+    c, sn = math.cos(math.radians(r)), math.sin(math.radians(r))
+    e = s / 2 + 0.02
+    for dx, dy in ((-e, -e), (e, -e), (-e, e), (e, e)):
+        q.append(box([x + dx * c - dy * sn, y + dx * sn + dy * c, z + h + 0.55], [0.8, 0.8, 0.75], cap, r=r, ol=0))
+    return q
+
+
+def acropolis_new():
+    """The Acropolis of Athens: the flat topped rock with its walls built up sheer, the stair along the south side to the
+    gate building at the west end, the great temple along the south edge with its long colonnade to the town, the
+    bronze goddess with her gilt spear before it, the old temple with its porch of maidens behind her."""
+    base = blob(16, 15.2, 11.2, 0.07, 51)
+    q = [poly_up(base, -1.0, 7.2, "rock", 1.08, 0.87), poly_up(base, 7.2, 8.5, "stone_lt", 0.87, 0.87), poly_up(base, 8.5, 8.66, "sand", 0.855, 0.855, ol=0)]
+    zt = 8.66
+    # the way up: a stair along the south flank from the east to the landing under the gate at the west end
+    q += stair_x(4.0, -10.6, -11.5, 0.0, 8.5, 2.6, n=13) + [box([-12.0, -10.0, 0.0], [2.8, 5.6, 8.5], "stone_lt")]
+    # the gate building at the west end: the hall, its columned wing to the south
+    gx, gy = -10.4, -0.2
+    q += [box([gx, gy, zt], [3.8, 5.6, 3.3], "marble")] + tile_roof(gx, gy, zt + 3.3, 3.8, 5.6, 1.05, ridge=1.0, along="x", over=0.25)
+    q += [box([gx + 0.2, gy - 4.2, zt], [4.0, 2.6, 2.5], "marble"), panel("s", gx + 0.2, gy - 5.5, zt, 3.2, 2.1, "shadow", d=0.3),
+          box([gx + 0.2, gy - 4.2, zt + 2.5], [4.3, 2.9, 0.3], "marble", ol=0)] + tile_roof(gx + 0.2, gy - 4.2, zt + 2.8, 4.2, 2.8, 0.65, ridge=1.0, along="x", over=0.15)
+    for i in range(4):
+        q += doric(gx - 1.2 + i * 0.95, gy - 5.65, zt, 2.5, 0.2)
+    # the great temple
+    q += [use("pc_parthenon", [3.7, -1.5, zt], 0)]
+    # the old temple behind the goddess, its porch of maidens toward the town
+    ex, ey = -6.0, 4.9
+    q += [box([ex, ey, zt], [5.0, 3.0, 3.1], "marble")] + tile_roof(ex, ey, zt + 3.1, 5.0, 3.0, 0.9, ridge=1.0, along="x", over=0.2)
+    px, py = ex + 0.9, ey - 2.2
+    q += [box([px, py, zt], [2.4, 1.5, 0.6], "marble"), box([px, py, zt + 2.3], [2.6, 1.7, 0.3], "marble")]
+    q += [cyl([px - 0.8 + 0.8 * i, py - 0.5, zt + 0.6], 0.17, 1.7, "stone_lt", n=6, ol=0) for i in range(3)]
+    # the bronze goddess: her pedestal, the figure, the shield, the spear with its gilt point
+    ax, ay = -6.4, -4.3
+    q += [box([ax, ay, zt], [1.6, 1.6, 1.4], "marble"), cyl([ax, ay, zt + 1.4], 0.56, 3.0, "gold", n=6, rad2=0.36), sph([ax, ay, zt + 4.7], [0.36, 0.36, 0.4], "gold", n=5, ol=0),
+          cyl([ax - 0.6, ay - 0.5, zt + 2.6], 0.7, 0.12, "gold", n=8, r=[90, 0, 0], ol=0), cyl([ax + 0.66, ay, zt + 1.4], 0.07, 5.2, "dark_wood", n=4, ol=0),
+          cone([ax + 0.66, ay, zt + 6.6], 0.17, 0.6, "gold", n=4, ol=0)]
+    # an altar with its fire at the east end
+    q += [box([11.4, 0.6, zt], [1.3, 1.1, 0.8], "stone_lt")] + brazier(11.4, 0.6, zt + 0.8, 1.0)
+    return q
+
+
+def byrsa_new():
+    """The Byrsa of Carthage: the citadel hill in two terraces behind limewashed walls with square towers, houses on
+    the lower terrace, the great stair up the south side, and at the top the temple of Eshmun: a chapel under an
+    Egyptian cornice with its two pillars in the owner's colour."""
+    q = [poly_up(circle(16, 16.2, 0.04, 31), -0.6, 0.6, "sand", 1.04, 1.0, ol=0)]
+    z1, z2 = 4.3, 8.3
+    q += [cyl([0, 0, 0], 14.0, z1, "lime", n=16, rad2=13.3), cyl([0, 0, 0], 14.12, 0.8, "wall_ochre", n=16, ol=0),
+          cyl([0, 0, z1], 13.6, 0.7, "lime", n=16), cyl([0, 0, z1], 12.9, 0.4, "sand", n=16, ol=0)]
+    q += [cyl([0, 0, z1 + 0.4], 8.4, z2 - z1 - 0.4, "lime", n=14, rad2=8.0), cyl([0, 0, z2], 8.3, 0.6, "lime", n=14), cyl([0, 0, z2], 7.6, 0.34, "sand", n=14, ol=0)]
+    for a0 in (205, 245, 295, 335, 25, 155):
+        a = math.radians(a0)
+        q += crenel_tower(13.7 * math.cos(a), 13.7 * math.sin(a), 0, 2.8, 6.6, m="lime", cap="lime", band="primary", r=a0)
+    # the houses of the lower terrace: cubes with their terraces, some under an awning
+    for k, a0 in enumerate((180, 215, 240, 300, 325, 0, 150, 30, 120, 60)):
+        a = math.radians(a0)
+        hx, hy, hh = 10.7 * math.cos(a), 10.7 * math.sin(a), 2.3 + 0.5 * (k % 3)
+        q += [box([hx, hy, z1 + 0.4], [2.7, 2.7, hh], "lime", r=a0), box([hx, hy, z1 + 0.4 + hh - 0.5], [2.74, 2.74, 0.18], "primary", r=a0, ol=0),
+              box([hx, hy, z1 + 0.4 + hh], [2.2, 2.2, 0.08], "clay_roof", r=a0, ol=0)]
+        if k % 2 == 0:
+            q += [box([hx, hy, z1 + 0.4 + hh + 1.2], [1.6, 1.4, 0.08], "primary", r=a0)] + \
+                 [box([hx + sx_ * 0.7 * math.cos(a) - sy_ * 0.6 * math.sin(a), hy + sx_ * 0.7 * math.sin(a) + sy_ * 0.6 * math.cos(a), z1 + 0.4 + hh], [0.09, 0.09, 1.2], "dark_wood", ol=0)
+                  for sx_ in (-1, 1) for sy_ in (-1, 1)]
+    # the great stair, with fires at its foot
+    q += stair_s(0, -16.6, -7.6, 0.0, z2 + 0.3, 5.0, n=12)
+    for s_ in (-1, 1):
+        q += [box([s_ * 3.1, -16.0, 0], [0.9, 0.9, 1.5], "lime")] + brazier(s_ * 3.1, -16.0, 1.5, 1.1)
+    # the temple of Eshmun
+    q += [box([0, 0.9, z2 + 0.34], [9.0, 7.0, 0.3], "stone_lt"), box([0, 1.1, z2 + 0.64], [7.6, 6.0, 0.3], "marble", ol=0)]
+    q += naiskos(0, 1.4, z2 + 0.94, w=6.0, d=4.6, h=5.2, pil=6.2)
+    q += [cyl([s_ * 5.6, -3.4, z2 + 0.34], 0.2, 1.6, "tree_g2", n=5, rad2=0.02, ol=0) for s_ in (-1, 1)]
+    return q
+
+
+def cothon_new():
+    """The round war harbour of Carthage: the ring of ship sheds under tiled gables with columns at their mouths, the
+    basin, the admiral's island with its own sheds and the tower from which the trumpet gave the orders, galleys on
+    the water, the channel out to the south between two towers."""
+    q = [cyl([0, 0, 0], 14.5, 1.0, "stone_lt", n=24), cyl([0, 0, 0.92], 11.3, 0.2, "water_dk", n=24, ol=0), box([0, -13.0, 0.93], [3.4, 4.8, 0.2], "water_dk", ol=0)]
+    for k in range(13):
+        a0 = -52 + k * (284 / 12.0)
+        a = math.radians(a0)
+        c, sn = math.cos(a), math.sin(a)
+        q += [box([12.95 * c, 12.95 * sn, 1.0], [3.3, 4.4, 2.2], "lime", r=a0), roof([12.95 * c, 12.95 * sn, 3.2], [3.7, 4.8, 1.2], RT, ridge=1.0, r=a0)]
+        q += [box([11.28 * c, 11.28 * sn, 1.0], [0.14, 3.7, 1.75], "shadow", r=a0, ol=0)]
+        q += [cyl([11.2 * c - t * sn, 11.2 * sn + t * c, 1.0], 0.17, 2.2, "marble", n=6, ol=0) for t in (-1.95, 0.0, 1.95)]
+    # the admiral's island
+    q += [cyl([0, 0, 0.9], 4.5, 1.2, "stone_lt", n=14)]
+    for a0 in (0, 60, 120, 180, 240, 300):
+        a = math.radians(a0)
+        q += [box([3.0 * math.cos(a), 3.0 * math.sin(a), 2.1], [2.3, 2.5, 1.6], "lime", r=a0), roof([3.0 * math.cos(a), 3.0 * math.sin(a), 3.7], [2.6, 2.8, 0.8], RT, ridge=1.0, r=a0)]
+    q += [cyl([0, 0, 2.1], 1.35, 5.4, "lime", n=10, rad2=1.15), cyl([0, 0, 7.5], 1.75, 0.25, "dark_wood", n=10), cyl([0, 0, 7.75], 1.15, 1.3, "lime", n=10),
+          cone([0, 0, 9.05], 1.6, 1.2, "primary", n=10), cyl([0, 0, 10.2], 0.07, 2.0, "dark_wood", n=4, ol=0), box([0.75, 0, 11.3], [1.4, 0.1, 0.8], "primary", ol=0)]
+    q += [box([0, 7.9, 1.8], [1.3, 7.2, 0.22], "plank")] + [box([s_ * 0.6, 4.6 + 1.7 * i, 0.9], [0.14, 0.14, 0.95], "dark_wood", ol=0) for i in range(4) for s_ in (-1, 1)]
+    # galleys on the water, their bows to the island
+    for a0 in (35, 150, 205, 330):
+        a = math.radians(a0)
+        q += [part("poly", [7.9 * math.cos(a), 7.9 * math.sin(a), 0.0], "hull_dk", pts=hull_poly(5.6, 1.5), z0=1.12, z1=1.75, sc0=0.6, sc1=1.0, r=a0 + 180),
+              box([7.9 * math.cos(a), 7.9 * math.sin(a), 1.75], [3.4, 0.5, 0.1], "primary", r=a0, ol=0)]
+    # the channel's towers
+    for s_ in (-1, 1):
+        q += crenel_tower(s_ * 3.0, -13.6, 0, 2.2, 5.4, m="lime", cap="lime", band="primary")
+    return q
+
+
+def euryalus_new():
+    """Euryalus, the fortress at the head of Syracuse's plateau: the battery of five towers that carried the catapults
+    standing out before their curtain, the keep narrowing behind them to the rear tower, a gate tower on the flank,
+    the standard."""
+    q = [rock_slab(17.0, 1.2, -1.0, 41, n=12, jit=0.14, m="rock")]
+    by = -4.6
+    q += [box([0, by, 0.2], [23.6, 1.8, 4.2], "stone_lt"), box([0, by, 4.4], [23.9, 2.2, 0.45], "stone", ol=0)]
+    q += [box([-9.4 + 2.35 * i, by - 0.95, 4.85], [1.1, 0.4, 0.6], "stone", ol=0) for i in range(9) if i % 2 == 1]
+    for i, x in enumerate((-10.4, -5.2, 0.0, 5.2, 10.4)):
+        ty = by - 1.7
+        q += crenel_tower(x, ty, 0.2, 3.6, 7.4)
+        q += [box([x, ty, 0.2], [3.9, 3.9, 1.2], "stone", ol=0), box([x, ty, 4.8], [3.68, 3.68, 0.3], "stone", ol=0),
+              panel("s", x, ty - 1.8, 2.8, 0.45, 1.2, "shadow", d=0.06), panel("s", x, ty - 1.8, 5.6, 0.45, 1.0, "shadow", d=0.06)]
+        if i in (1, 3):
+            q += [box([x, ty, 8.15], [1.7, 0.3, 0.3], "dark_wood", ol=0), box([x, ty, 8.15], [0.2, 0.2, 1.9], "dark_wood", r=[0, 38, 0], ol=0)]
+    keep = [(-11.6, by + 0.8), (-4.6, 8.6), (4.6, 8.6), (11.6, by + 0.8)]
+    q += [poly_up([[-11.0, by + 0.8], [11.0, by + 0.8], [4.2, 8.2], [-4.2, 8.2]], 0.2, 0.6, "sand", 1.0, 1.0, ol=0),
+          wall_run(keep, 1.5, 1.3, 4.0, z0=0.2, m="stone_lt"), wall_run(keep, 1.8, 1.8, 0.45, z0=4.2, m="stone", ol=0)]
+    q += [box([0, 1.6, 0.6], [8.6, 3.0, 2.6], "lime")] + tile_roof(0, 1.6, 3.2, 8.6, 3.0, 0.9, ridge=1.0, along="x", over=0.25)
+    q += crenel_tower(0, 9.4, 0.2, 4.2, 8.6)
+    q += [cone([0, 9.4, 9.35], 2.6, 1.8, RT, n=4, r=45)]
+    q += crenel_tower(12.9, 1.8, 0.2, 3.3, 5.9) + [panel("s", 12.9, 1.8 - 1.65, 0.2, 1.4, 2.3, "shadow", d=0.2)]
+    q += flag(-2.6, 9.4, 8.8, h=4.2, w=2.2, fh=1.3)
+    return q
+
+
+DEFS["pc_parthenon"] = doric_temple(13.4, 6.6, colh=4.3, nl=9, ns=5, rise=1.4, cr=0.37)
+repiece("acropolis", acropolis_new(), [0])
+repiece("byrsa", byrsa_new(), [0])
+repiece("cothon", cothon_new(), [0])
+repiece("euryalus", euryalus_new(), [0])
+P6_NAMES = ["acropolis", "byrsa", "cothon", "euryalus"]
+# (end of the towns pass, piece 6)
+
 for _nm, _yaws in PIECES:
     for _k in (range(_yaws) if isinstance(_yaws, int) else _yaws):
         S["p_%s__y%d" % (_nm, _k)] = {"name": "p_%s y%d" % (_nm, _k), "zex": ZEXP.get(_nm, ZEX), "frame": "auto",

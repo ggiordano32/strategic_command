@@ -1093,3 +1093,38 @@ culture. Samnium is drawn with the hill peoples' thatch because its culture row 
 own is a possible later piece. The manner follows the region's founders and never changes with the owner, which is a choice:
 say if a long occupation should rebuild a town.
 
+## The towns pass, piece 6: the great places of the Rome pack (as built, 2026-11-26, view only)
+
+The sixth set of the main session's models (`tools/structures/gen_spec.py`, the block "The towns pass, piece 6"; nothing
+under `campaign/` or `sim/`, `CTown.PD` and `CTown.LANDMARKS` unchanged, the rules hash does not move). The four landmarks of
+the Rome pack that pieces 4 and 5 left as the old models are rebuilt under their own names (`repiece`, one facing each, the
+same plots):
+
+- **The Acropolis** (`acropolis`, Athens): a flat topped rock, its walls built up sheer in pale stone; a stair of thirteen
+  treads along the south flank from the east to the landing under the gate building at the west end (`stair_x`: stacked
+  blocks in two alternating stones, so the profile reads as steps); the gate building with a columned wing to the town; the
+  great temple along the south edge (`pc_parthenon`: piece 5's `doric_temple` at nine columns by five, its long colonnade to
+  the town, the gables in the owner's colour); the bronze goddess on her pedestal with shield and spear, the spear point
+  gilt; behind her the old temple with its porch of maidens; an altar with its fire at the east end.
+- **The Byrsa** (`byrsa`, Carthage): the citadel hill in two terraces behind limewashed walls on an ochre footing, six
+  square towers with a band in the owner's colour, ten cubic houses on the lower terrace (terraces of clay, awnings in the
+  owner's colour on every second one), the great stair up the south side with fires at its foot (`stair_s`), and at the
+  top on its steps the temple of Eshmun: piece 5's chapel (`naiskos`) at its largest, under an Egyptian cornice, a gilt sun
+  over the door, two free pillars in the owner's colour with gilt heads.
+- **The round war harbour** (`cothon`, Carthage): a ring of thirteen ship sheds under tiled gables, three columns at each
+  mouth, open to the south where the channel leaves between two towers; the basin; the admiral's island with six sheds of
+  its own and the tower from which orders were given (a gallery, a cap in the owner's colour, a flag); a footbridge to the
+  ring; four galleys on the water with a stripe in the owner's colour.
+- **Euryalus** (`euryalus`, Syracuse): the battery of five towers that carried the catapults standing out before their
+  curtain (a darker footing and string course, two slits a tower, catapult frames on the second and fourth), the keep
+  narrowing behind them to the rear tower under a pyramid of tiles with the flag, a barracks in the court, a gate tower on
+  the east flank. The three ditches cut in the rock are not shown: strips on the rock's top did not read at this size.
+
+Helpers added: `blob(n, rx, ry, jit, seed)` (an ellipse with a fixed waver, for a rock that is not round), `stair_s` and
+`stair_x`, `crenel_tower(x, y, z, s, h, m, cap, band, r)`. 4 sprites an atlas, in their old places' sizes (big 2048 x 1920,
+small 2048 x 640, unchanged).
+
+**Open.** One facing each, as before (a landmark does not turn with its town). The harbour of a Rome pack town is still the
+West's (warehouses, a pier, a crane). The walls are the Roman set for every culture. Rome's own landmark (`capitol`) was
+rebuilt in piece 4; `greek_temple` (Massalia) in piece 5.
+
