@@ -1636,7 +1636,14 @@ func _probe_men(on: bool) -> void:
 
 
 func _ghost_probe() -> void:
-	if OS.has_feature("web"):
+	var r: Dictionary = await ghost_probe_measure(true)
+	print("GHOST_PROBE units=%d worst_frac=%.3f changed=%d control_changed=%d men_px=%d drift=%d" % [r["units"], r["worst"], r["changed"], r["control"], r["men_px"], r["drift"]])
+
+
+## The probe's comparison as numbers: units, worst share, changed, control, men_px, and drift (the pixels that differ between two
+## ghost-hidden frames taken four frames apart: animation or noise, not the ghost). `zoom` is the probe's close zoom.
+func ghost_probe_measure(first := false, zoom := 4.0) -> Dictionary:
+	if first and OS.has_feature("web"):
 		var at = JavaScriptBridge.eval("(function(){var c=document.getElementById('canvas');var g=c&&c.getContext('webgl2');" +
 			"if(!g)return 'no webgl2';var a=g.getContextAttributes();return 'stencil='+a.stencil+' depth='+a.depth+' bits='+g.getParameter(g.STENCIL_BITS);})()", true)
 		print("GHOST_PROBE context ", at)
@@ -1644,7 +1651,7 @@ func _ghost_probe() -> void:
 	for u in sim.n_units:   # close on the first own unit: at the opening zoom a man is a pixel or two
 		if sim.u_alive[u] >= 10 and (sim.u_side[u] & 1) == (battle.soldiers.viewer_side & 1) and sim.u_cls[u] != 5:
 			battle.hud.visible = false
-			battle._zoom_at(battle.get_viewport_rect().size * 0.5, 4.0 / battle.camera.zoom.x)
+			battle._zoom_at(battle.get_viewport_rect().size * 0.5, zoom / battle.camera.zoom.x)
 			battle._cam_to(Vector2(sim.u_cx[u], sim.u_cy[u]) / 1024.0 * ppm)
 			break
 	for i in 12:
@@ -1654,6 +1661,9 @@ func _ghost_probe() -> void:
 	for i in 4:
 		await RenderingServer.frame_post_draw
 	var off := vp.get_texture().get_image()
+	for i in 4:
+		await RenderingServer.frame_post_draw
+	var off2 := vp.get_texture().get_image()
 	_probe_ghost(true)
 	for i in 4:
 		await RenderingServer.frame_post_draw
@@ -1675,6 +1685,7 @@ func _ghost_probe() -> void:
 	var total_changed := 0
 	var ctl_changed := 0
 	var men_px := 0
+	var drift := 0
 	for u in sim.n_units:
 		if sim.u_alive[u] < 10 or (sim.u_side[u] & 1) != (battle.soldiers.viewer_side & 1) or sim.u_cls[u] == 5:
 			continue
@@ -1695,6 +1706,9 @@ func _ghost_probe() -> void:
 				var a := on.get_pixel(x, y)
 				var b := off.get_pixel(x, y)
 				n += 1
+				var d2 := off2.get_pixel(x, y)
+				if absf(d2.r - b.r) + absf(d2.g - b.g) + absf(d2.b - b.b) > 0.02:
+					drift += 1
 				var cm := c_off.get_pixel(x, y)
 				if absf(cm.r - b.r) + absf(cm.g - b.g) + absf(cm.b - b.b) > 0.02:
 					men_px += 1
@@ -1706,7 +1720,7 @@ func _ghost_probe() -> void:
 					ch += 1
 		total_changed += ch
 		worst = maxf(worst, float(ch) / float(n))
-	print("GHOST_PROBE units=%d worst_frac=%.3f changed=%d control_changed=%d men_px=%d" % [units, worst, total_changed, ctl_changed, men_px])
+	return {"units": units, "worst": worst, "changed": total_changed, "control": ctl_changed, "men_px": men_px, "drift": drift}
 
 
 ## The compatible shaders from now on (the coarse lift grid in every vertex stage; the board keeps its mesh this battle).

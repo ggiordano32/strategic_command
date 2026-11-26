@@ -3573,6 +3573,23 @@ px the unit still reads the same. The ghost draws the same MultiMesh and buffer 
 same (no ghost, mid figure nearest); `?soldiers=cpu` / no vertex texture: the figures are not drawn at all (cards), unchanged. `--figures-tiny=0|1`, `force_tiny` in tests;
 telemetry `fig_tier` is 3 at the last tier. Primitives (whole frame, town): zoom 0.2 851 k -> 365 k, 0.4 807 k -> 321 k; field 746 k -> 449 k, 576 k -> 279 k; 0.6 (9 px) and up unchanged.
 
+**The ghost fringe, fixed (2026-11-26, second pass).** The browser check (`checkGhost`, figures) read 0.073 (21 of 338 men pixels) on the live build: tinted fringes on our own men in
+the open. Separated natively with `View3D.ghost_probe_measure` (the probe's comparison as numbers, now with `drift`: the pixels that differ between two ghost-hidden frames four frames
+apart): drift is 0 at every size tried, so it is not the pose clock (b; the paused sim holds `now`); the changed pixels were the ghost's own: it drew the FAR figure's mesh with both
+faces while the men's pass drew a nearer tier, so the back faces and the far mesh's edges stood past the stencil the men write (a). Fix: the ghost's shader now culls back faces like the
+men's pass (two-sided only for the last tier's cards, which the men's pass draws two-sided: `ghost_shader(two_sided)`), its frame blend follows the men's, and under a nearer tier its far mesh is drawn
+`GHOST_INSET` 2 cm inside along its normals (`ghost_inset`, vertex stage). Chosen over the ghost drawing the men's own mesh at every tier (`GHOST_SAME_MESH`, kept as a switch): that is fringe-free
+but doubles the hero / mid mesh, +51 % whole-frame primitives at the near zoom (town 1.53 M -> 2.31 M), over the 15 % allowed; the inset costs nothing (primitives identical to before at every zoom). Native probe
+shares before -> after (1560x720, worst share of a patch; hero / mid / far / last): 0.014 / 0.014 / 0.017 / 0.000 -> 0.007 / 0.007 / 0.007 / 0.000 (780x360 last tier 0.017); the native build never reproduced the browser's 0.073, so the
+margin, not a before / after at 0.073, is the evidence. `tests/ghost_fringe_test.gd` (window; the probe at the hero, mid, far and last tier, worst share under 0.02, control over 20 pixels).
+The ghost still shows the one or two pixel row where a man's foot is under the ground (the depth test the ghost does not have; at the last tier forced at zoom 4, 0.017).
+
+**The last tier's second pass (2026-11-26).** Height: the cards stand over the far figure's whole bounding height (every vertex, the foot at most `TINY_SINK` 6 cm under the ground; a band with no
+surface is stood over by its neighbour): the worst key was 0.67 (mortar), now 0.96 or better (`tests/tiny_height_probe.gd`; `figures3d_test` checks every key within 5 %). Head band: the colour
+of the upper half's largest surface (hat, helmet, hair; not the face) and as wide as the farthest vertex of that half (a brim). Width: each card is the band's silhouette area (the surface projected on
+the front or side plane, `TINY_COVER` 0.8 for overlaps) over its height, not 1.3 sigma. Tone: `tiny_gain` (uniform of the FIG_TINY shader, per key in `TINY_GAINS`, measured by
+`tests/tiny_switch_shot.gd` with `--tiny-gain=` so the formed unit's patch has the far figure's mean luminance at 7.5 px; default `TINY_GAIN`). Still 12 triangles a man.
+
 **Overlay** (`overlay.gd`): `frame_redraw()` (called by `Battle._process` in place of `queue_redraw()`) redraws when the signature (sim tick, zoom, canvas transform, viewport, phase,
 selection, pending orders count, match / hover / plate state, bake generation) changed or while something animates (previews, placing, box, occupy, hover, deployment, fires,
 effects, free engines without 3D impacts, flashes and timers, a "lose!" glow, textures baking). The explicit `queue_redraw()` calls stay. Script time in `_draw`

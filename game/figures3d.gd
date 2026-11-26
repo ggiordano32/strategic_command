@@ -32,6 +32,14 @@ const HYST := 0.08
 const TINY_PX := 7.5
 ## The cards' colours are this much darker than the far figure's mean (a far figure's hat, line and legs are dark, a card is one flat tone).
 const TINY_DARK := 0.12
+## The last tier's cards' width: the band's silhouette area over its height, times this; its shade gain (the far figure's shaded sides and ink, the mean of both), and how far under the ground a foot may reach.
+const GHOST_SAME_MESH := false   # (true: the ghost draws the men's own mesh at every tier: no fringe, but the hero / mid mesh twice, +51 % primitives at the near zoom)
+const GHOST_INSET := 0.02   # (m: the far mesh the ghost draws under a nearer tier is drawn this far inside along its normals)
+const TINY_COVER := 0.8
+const TINY_GAINS := {"atlatl": 0.81, "boarding_grenadiers": 0.88, "buccaneers": 0.69, "camel": 0.83, "camel_archer": 0.85, "canoe_raiders": 0.74, "colonial_militia": 0.81, "coureurs": 0.46, "cutlass": 0.89, "dragoons": 0.65, "elephant": 0.37, "equites": 0.78, "gastraphetes": 1.02, "grenadiers": 0.91, "holcan": 1.16, "hoplites": 0.9, "lancers": 0.7, "marines": 0.96, "maroons": 0.42, "mortar": 1.25, "mounted_arquebusiers": 0.72, "musketeers": 1.02, "native_bowmen": 0.77, "native_warriors": 0.58, "naval_gun": 1.23, "pistoleers": 0.63, "rodeleros": 0.65, "torch_raiders": 1.3, "triarii": 0.82, "w_pikemen": 1.07, "w_slingers": 0.69}
+const TINY_GAIN := 0.8   # (the median of TINY_GAINS: the keys with no row of their own)
+static var tiny_gain_force := -1.0   # (a calibration run's switch: as --tiny-gain=X, one gain for every key)
+const TINY_SINK := 0.06
 ## The tiny figure's bands: the fractions of the figure's height where the legs end and the head begins.
 const TINY_CUTS := [0.30, 0.77]
 ## The miniature look's outline: this many pixels wide on a 720 px high screen (it scales with the screen).
@@ -51,6 +59,7 @@ static var force_mini := -1       # (a test's switch: as --figures-look=mini (1)
 static var _ol_shader: Shader
 static var _tiny_shader: Shader
 static var _ghost_shader: Shader
+static var _ghost_shader_2s: Shader
 static var _pack: ArrayMesh
 static var _meta := {}
 
@@ -140,8 +149,18 @@ static func outline_shader() -> Shader:
 static func tiny_shader() -> Shader:
 	if _tiny_shader == null:
 		_tiny_shader = Shader.new()
-		_tiny_shader.code = SHADER.code.replace("cull_back, world_vertex_coords;", "cull_disabled, world_vertex_coords;")
+		_tiny_shader.code = SHADER.code.replace("cull_back, world_vertex_coords;", "cull_disabled, world_vertex_coords;\n#define FIG_TINY")
 	return _tiny_shader
+
+
+## The last tier's shade gain of a key (TINY_GAINS: measured per key by tests/tiny_switch_shot.gd so the patch's mean luminance is the far figure's).
+static func tiny_gain_of(key: String) -> float:
+	if tiny_gain_force >= 0.0:
+		return tiny_gain_force
+	for a in SoldierLayer._launch_args():
+		if str(a).begins_with("--tiny-gain="):
+			return float(str(a).get_slice("=", 1))
+	return float(TINY_GAINS.get(key, TINY_GAIN))
 
 
 ## `--figures-tiny=0` / `1` (or `force_tiny`): the last tier never / always (while the far figure shows); -1 by the man's height.
@@ -169,22 +188,26 @@ static func tiny_arrays(src: Array) -> Array:
 	var use := PackedByteArray()
 	use.resize(v.size())
 	var top := 0.0
+	var zlo := 0.0
 	for i in v.size():
 		var w := int(c0[i * 4 + 3] + 0.5)
 		var grp := (w >> 2) & 7
 		if w < 64 and (grp == 0 or grp == 4):
 			use[i] = 1
-			top = maxf(top, v[i].z)
+		# (the height is the far figure's bounding height, every vertex: a plume, a weapon's tip, an engine's barrel; its foot at most 6 cm under the ground)
+		top = maxf(top, v[i].z)
+		zlo = minf(zlo, v[i].z)
+	zlo = maxf(zlo, -TINY_SINK)
 	var nb: int = TINY_CUTS.size() + 1
-	var bounds: Array = [0.0]
+	var bounds: Array = [zlo]
 	for c in TINY_CUTS:
-		bounds.append(float(c) * top)
+		bounds.append(zlo + float(c) * (top - zlo))
 	bounds.append(top)
-	var st: Array = []    # per band: [area, sum x, sum y, sum xx, sum yy]
+	var st: Array = []    # per band: [area, sum x, sum y, sum xx, sum yy, area seen from the front (x-z), from the side (y-z)]
 	var looks: Array = []     # per band: look key -> [area, class, colour, paint word]
 	var slots: Array = []     # per band: look key * 128 + slot -> area
 	for b in nb:
-		st.append([0.0, 0.0, 0.0, 0.0, 0.0])
+		st.append([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 	for b in nb * 2:
 		looks.append({})
 		slots.append({})
@@ -200,6 +223,9 @@ static func tiny_arrays(src: Array) -> Array:
 		while band < nb - 1 and cz >= float(bounds[band + 1]):
 			band += 1
 		var s: Array = st[band]
+		var cr3 := (v[bb] - v[a]).cross(v[cc] - v[a])
+		s[5] += absf(cr3.y) * 0.5
+		s[6] += absf(cr3.x) * 0.5
 		for k in [a, bb, cc]:
 			var q := ar / 3.0
 			s[0] += q
@@ -218,6 +244,18 @@ static func tiny_arrays(src: Array) -> Array:
 		var sk := lk * 128 + int(c0[a * 4] + 0.5)
 		var bs: Dictionary = slots[hb]
 		bs[sk] = float(bs.get(sk, 0.0)) + ar
+	# the head band's reach: the farthest a vertex of its upper half stands from the band's centre (a hat's brim is wider than the head)
+	var head_hx := 0.0
+	var head_hy := 0.0
+	var hs: Array = st[nb - 1]
+	if float(hs[0]) > 0.0:
+		var hcx: float = hs[1] / hs[0]
+		var hcy: float = hs[2] / hs[0]
+		var zmid: float = (float(bounds[nb - 1]) + top) * 0.5
+		for i in v.size():
+			if use[i] == 1 and v[i].z >= zmid:
+				head_hx = maxf(head_hx, absf(v[i].x - hcx))
+				head_hy = maxf(head_hy, absf(v[i].y - hcy))
 	var pv := PackedVector3Array()
 	var pn := PackedVector3Array()
 	var pc := PackedColorArray()
@@ -261,10 +299,26 @@ static func tiny_arrays(src: Array) -> Array:
 				slot = int(sk) % 128
 		var cx: float = s[1] / s[0]
 		var cy: float = s[2] / s[0]
-		var hx := clampf(1.3 * sqrt(maxf(float(s[3]) / float(s[0]) - cx * cx, 0.0)), 0.06, 0.45)
-		var hy := clampf(1.3 * sqrt(maxf(float(s[4]) / float(s[0]) - cy * cy, 0.0)), 0.06, 0.45)
+		# the cards' width: the band's silhouette seen from the front and the side (the surface projected, front and back faces counted once; parts that
+		# overlap, an arm before the body, counted once more than they show: TINY_COVER), over the band's height; not under the spread of its vertices
+		var span := float(bounds[b + 1]) - float(bounds[b])
+		var hx := clampf(maxf(float(s[5]) * 0.25 * TINY_COVER / span, 0.0), 0.05, 0.45)
+		var hy := clampf(maxf(float(s[6]) * 0.25 * TINY_COVER / span, 0.0), 0.05, 0.45)
+		if b == nb - 1:
+			# (the head band: as wide as its brim, and the colour of what covers the head from above, not the face)
+			hx = clampf(maxf(hx, head_hx), 0.06, 0.45)
+			hy = clampf(maxf(hy, head_hy), 0.06, 0.45)
+			lo_look = hi_look
 		var z0 := float(bounds[b])
 		var z1 := float(bounds[b + 1])
+		if b + 1 < nb and float((st[b + 1] as Array)[0]) <= 0.0:
+			z1 = float(bounds[b + 2])   # (the next band has no surface: this one stands to its top)
+		var lower_empty := true
+		for lb in b:
+			if float((st[lb] as Array)[0]) > 0.0:
+				lower_empty = false
+		if lower_empty:
+			z0 = float(bounds[0])   # (nothing under this band: it stands from the foot)
 		for card in 2:
 			var base := pv.size()
 			var side := Vector3(0.0, 1.0, 0.0) if card == 0 else Vector3(1.0, 0.0, 0.0)
@@ -305,10 +359,16 @@ static func tiny_arrays(src: Array) -> Array:
 ## The ghost's shader (2026-11-25; docs/design/art_pipeline.md "The figures' ghost"): this file's code again, unshaded and transparent, no depth test,
 ## drawing only where the figures' pass left the stencil unset (the cards' ghost's test), and writing the stencil itself so the pieces of one man and
 ## the men on one another do not blend twice.
-static func ghost_shader() -> Shader:
+static func ghost_shader(two_sided := false) -> Shader:
+	if two_sided:
+		if _ghost_shader_2s == null:
+			_ghost_shader_2s = Shader.new()
+			_ghost_shader_2s.code = ghost_shader().code.replace("render_mode unshaded, cull_back,", "render_mode unshaded, cull_disabled,")
+		return _ghost_shader_2s
 	if _ghost_shader == null:
 		_ghost_shader = Shader.new()
-		_ghost_shader.code = SHADER.code.replace("render_mode diffuse_lambert, specular_disabled, cull_back, world_vertex_coords;", "render_mode unshaded, cull_disabled, world_vertex_coords, blend_mix, depth_test_disabled, depth_draw_never;\n#define FIG_GHOST").replace(STENCIL_LINE, "stencil_mode read, write, compare_not_equal, 1;")
+		# (faces culled as the men's pass does, so the ghost's silhouette is the men's: with both faces drawn the back faces of thin parts showed past it)
+		_ghost_shader.code = SHADER.code.replace("render_mode diffuse_lambert, specular_disabled, cull_back, world_vertex_coords;", "render_mode unshaded, cull_back, world_vertex_coords, blend_mix, depth_test_disabled, depth_draw_never;\n#define FIG_GHOST").replace(STENCIL_LINE, "stencil_mode read, write, compare_not_equal, 1;")
 	return _ghost_shader
 
 
@@ -509,6 +569,7 @@ func _build_tiny(key: String, mat: ShaderMaterial, surf: Array, total: int, aabb
 	var tm := mat.duplicate() as ShaderMaterial
 	tm.shader = tiny_shader()
 	tm.set_shader_parameter("fig_blend", 0.0)
+	tm.set_shader_parameter("tiny_gain", tiny_gain_of(key))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.material_override = tm
@@ -651,6 +712,8 @@ func _show_tier(key: String) -> void:
 	# no frame blend where a man is too small to show it: the far figure, and the mid one on Graphics Low (the blend doubles the bone fetches)
 	var blend := 0.0 if (tier >= tiers - 1 or (q >= 1 and (q == row.size() - 1 or Quality.is_low()))) else 1.0
 	(mats[key] as ShaderMaterial).set_shader_parameter("fig_blend", blend)
+	if ghost_mats.has(key):
+		(ghost_mats[key] as ShaderMaterial).set_shader_parameter("fig_blend", blend)   # (the ghost's pose is the men's: the same frames)
 	if ols.has(key):
 		(ols[key] as ShaderMaterial).set_shader_parameter("fig_blend", blend)
 	if ols.has(key):
@@ -660,15 +723,22 @@ func _show_tier(key: String) -> void:
 		_fill_ghost(key, row, q)
 
 
-## The ghost draws the far figure at every zoom: when another detail shows, the far MultiMesh gets the rows too (one more buffer copy).
+## The ghost draws the very MultiMesh the men's pass draws at the tier showing (2026-11-26: its silhouette then lies inside the men's, which write
+## the stencil; the far figure's mesh under a nearer tier's poked out past it at the edges: tinted fringes on our own men). No buffer copy.
 func _fill_ghost(key: String, row: Array, q: int) -> void:
 	if not ghosts.has(key):
 		return
-	# (the last tier's cards are the ghost's too, one buffer; else the far figure's MultiMesh, filled when another detail shows)
-	var gm: MultiMesh = _drawn_mm(key, row, row.size() - 1)
-	(ghosts[key] as MultiMeshInstance3D).multimesh = gm
-	if gm != _drawn_mm(key, row, q):
-		gm.buffer = _last[key]
+	# (the far figure's MultiMesh under another detail: the buffer copied; the last tier's cards are the ghost's too, one buffer)
+	var gmm: MultiMesh = _drawn_mm(key, row, row.size() - 1) if not GHOST_SAME_MESH else _drawn_mm(key, row, q)
+	(ghosts[key] as MultiMeshInstance3D).multimesh = gmm
+	if gmm != _drawn_mm(key, row, q):
+		gmm.buffer = _last[key]
+	var two := tiny and tinies.has(key) and q == row.size() - 1   # (the last tier's cards are drawn on both faces, so the ghost's)
+	var gm := ghost_mats[key] as ShaderMaterial
+	var want := ghost_shader(two)
+	if gm.shader != want:
+		gm.shader = want
+	gm.set_shader_parameter("ghost_inset", 0.0 if (two or GHOST_SAME_MESH) else GHOST_INSET)
 
 
 ## The MultiMesh a key draws at detail `q`: the last tier's while it shows (and `q` is the far detail).

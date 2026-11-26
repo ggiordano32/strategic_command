@@ -550,7 +550,7 @@ func _run() -> void:
 	var gk := Figures3D.ghost_shader().code
 	_check(v.figures.ghosts.size() == v.figures.mmis.size() and v.figures.ghosts.has("musketeers"), "the figures' ghost: an instance for each figure set (%d)" % v.figures.ghosts.size())
 	var gi := v.figures.ghosts["musketeers"] as MultiMeshInstance3D
-	_check(gi.multimesh == (v.figures.mmis["musketeers"].back() as MultiMeshInstance3D).multimesh and gi.multimesh.instance_count == 12, "... it draws the far figure's MultiMesh (the 12 men), at every zoom")
+	_check(gi.multimesh == (v.figures.mmis["musketeers"].back() as MultiMeshInstance3D).multimesh and gi.multimesh.instance_count == 12, "... it draws the far figure's MultiMesh (the 12 men), at every zoom (a little inside the men's: ghost_inset)")
 	_check("stencil_mode write, compare_always, 1;" in Figures3D.SHADER.code and "stencil_mode read, write, compare_not_equal, 1;" in gk and "unshaded" in gk and "depth_test_disabled" in gk, "... the figures write stencil 1, the ghost draws where it is not 1 (and writes it: no double blend)")
 	_check(not "stencil_mode" in Figures3D.outline_shader().code, "... the outline pass writes no stencil")
 	_check(float((v.figures.ghost_mats["musketeers"] as ShaderMaterial).get_shader_parameter("own_side")) == float(b.player_side & 1), "... it draws the viewer's side only")
@@ -610,6 +610,30 @@ func _run() -> void:
 	_check(v.figures.far and (v.figures.mmis["musketeers"][2] as MultiMeshInstance3D).visible and not (v.figures.mmis["musketeers"][0] as MultiMeshInstance3D).visible, "far zoom: the far figure")
 	_check(v.figures.tris_drawn() == _tris_want(v, 2), "far: %d triangles drawn" % v.figures.tris_drawn())
 	_check(float((v.figures.mats["musketeers"] as ShaderMaterial).get_shader_parameter("fig_blend")) == 0.0, "far: the frame blend is off (fig_blend 0)")
+	# the last tier's height (2026-11-26, the second pass): within 5 % of the far figure's bounding height for every key of the pack
+	var worst_h := 9.0
+	var worst_hk := ""
+	for hk in Figures3D.unit_keys():
+		var hinf: Dictionary = Figures3D.info(hk)
+		var hl: Array = hinf.get("lods", [hinf["near"], hinf["far"]])
+		var harr: Array = Figures3D._pack.surface_get_arrays(int(hl[hl.size() - 1]))
+		var hverts: PackedVector3Array = harr[Mesh.ARRAY_VERTEX]
+		var fz0 := 1e9
+		var fz1 := -1e9
+		for p in hverts:
+			fz0 = minf(fz0, p.z)
+			fz1 = maxf(fz1, p.z)
+		var tvv: PackedVector3Array = Figures3D.tiny_arrays(harr)[Mesh.ARRAY_VERTEX]
+		var tz0 := 1e9
+		var tz1 := -1e9
+		for p in tvv:
+			tz0 = minf(tz0, p.z)
+			tz1 = maxf(tz1, p.z)
+		var hr := (tz1 - tz0) / maxf(fz1 - fz0, 0.001) if tvv.size() > 0 else 0.0
+		if absf(hr - 1.0) > absf(worst_h - 1.0) or worst_h > 8.0:
+			worst_h = hr
+			worst_hk = hk
+	_check(absf(worst_h - 1.0) <= 0.05, "the last tier stands as tall as the far figure for every key (worst %s: ratio %.3f)" % [worst_hk, worst_h])
 	# the last tier (2026-11-26): a man under TINY_PX px: 12 triangles of crossed cards, the ghost on the same buffer, the far figure back over it
 	Figures3D.force_tiny = -1
 	v.figures.set_zoom(300.0, 720.0)   # (3.6 px)

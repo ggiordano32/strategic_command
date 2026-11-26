@@ -33,7 +33,9 @@ uniform float fig_var = 1.0;    // 1: each man his own hair, skin, beard, plume,
 uniform float fig_blend = 1.0;  // 0: the card's whole frames; 1: blend the two frames an action cycles between
 uniform float fig_guard = 0.0;  // 1: a melee guard holds attack frame 0 between strikes (the pack unit stands with the weapon upright at rest), not the rest action
 uniform float alpha = 1.0;
+uniform float tiny_gain = 1.0;   // the last tier (FIG_TINY): the shade of the far figure's lit and shadowed sides and its ink, per key
 uniform float own_side = -1.0;  // the ghost pass (FIG_GHOST): the viewer's side, the only men it draws
+uniform float ghost_inset = 0.0; // ... how far its hull is drawn inside the figure's (m)
 uniform float ghost_k = 0.35;   // ... its strength (game/view3d.gd GHOST_K, faded by the zoom)
 uniform float px_per_unit = 0.01;
 uniform float ppm = 10.0;
@@ -384,6 +386,9 @@ void vertex() {
 #ifdef FIG_OUTLINE
 		VERTEX += normalize(w_nrm) * fig_ol * (vthin ? 0.25 : 1.0);
 #endif
+#ifdef FIG_GHOST
+		VERTEX -= normalize(w_nrm) * ghost_inset;   // (the far mesh under a nearer tier: its silhouette drawn a little inside the men's)
+#endif
 		NORMAL = w_nrm;
 		v_h = g.y;
 		// the card's tints (soldiers3d.gdshaderinc): routing, dying, under fire, selected, the kneel's shade
@@ -450,6 +455,9 @@ void fragment() {
 		hi = 0.55 * smoothstep(0.5, 0.82, N.y) + 0.5 * smoothstep(0.55, 0.9, edge) * up;
 	}
 	col *= lf * shade * line * low * fig_gain;
+#ifdef FIG_TINY
+	col *= tiny_gain;
+#endif
 	col = mix(col, col * 1.25 + vec3(0.05), clamp(hi, 0.0, 1.0));
 	col = mix(col, vec3(1.0), 0.16 * v_metal * smoothstep(0.55, 0.9, diff));   // (the paint's varnish on the metal, a lift, no lobe)
 	float lum = dot(col, vec3(0.3, 0.59, 0.11));
