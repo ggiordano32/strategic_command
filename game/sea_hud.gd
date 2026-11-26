@@ -335,7 +335,7 @@ func _build_sea_chips() -> void:
 		if c.get_parent() != null:
 			c.get_parent().remove_child(c)
 		(c as Control).visible = false
-	for b in [halt_button, run_button, withdraw_button]:
+	for b in [halt_button, advance_button, run_button, withdraw_button]:
 		(b as Control).visible = false
 	var defs := [
 		["sail", "Sail", "ship", "Sail", "Full sail, battle sail or heave to. The wind only changes the speed: 55 % dead upwind, 75 % at 45 degrees, 100 % from the beam aft. A ship sails straight to her goal on any heading.", "Full", true],

@@ -16,6 +16,7 @@ signal menu_pressed
 signal menu_button_pressed
 signal run_pressed
 signal halt_pressed
+signal advance_pressed
 signal fire_pressed
 signal skirmish_pressed
 signal occupy_pressed
@@ -203,6 +204,7 @@ static func snap_speed(q: int) -> int:
 	return best
 var run_button: AbilityChip
 var halt_button: Button
+var advance_button: AbilityChip   # (2026-11-25) Attack-move: lit, the next ground order is one (BattleSim.ORDER_ADVANCE)
 var fire_button: AbilityChip
 var skirm_button: AbilityChip
 var stance_button: AbilityChip
@@ -263,6 +265,7 @@ var carry_note: Label
 ## Set by the battle before set_selection: only wall engines are selected
 ## (they take no orders).
 var engine_only := false
+var advance_ok := true    # (battle.gd: the selection can be given an attack-move: the battle phase, a unit that moves)
 var _sim
 var _player_side := 0
 var _root: Control
@@ -534,6 +537,9 @@ func build(sim, player_side: int, interactive: bool) -> void:
 	halt_button = _button("Halt", Vector2(54, BTN_H), "cancel")
 	Kit.tip(halt_button, "Halt", "Stop where they stand and drop their orders.")
 	halt_button.pressed.connect(func(): halt_pressed.emit())
+	advance_button = _chip("advance", "Attack-move", "advance", "Attack-move", "Lit: the next tap on the ground or line you drag sends the selection there fighting what it meets on the way: shooters halt and fire at an enemy in range, others charge an enemy within 40 m (horse 70 m); they march on once the way is clear. A tap on an enemy attacks it as usual. Goes off after that order, or press again (A).", "", true)
+	advance_button.name = "advance"
+	advance_button.pressed.connect(func(): advance_pressed.emit())
 	run_button = _chip("run", "Run", "run", "Run", "Run or walk: the selection's pace.", "off")
 	_multi(run_button, func(): run_pressed.emit())
 	withdraw_button = _button("Withdraw", Vector2(0, BTN_H), "withdraw")
@@ -632,7 +638,7 @@ func build(sim, player_side: int, interactive: bool) -> void:
 	for gn in range(1, GROUP_MAX + 1):
 		_chip_order.append(group_chips[gn])
 	_chip_order.append(group_plus)
-	for b in [halt_button, run_button]:
+	for b in [halt_button, advance_button, run_button]:
 		actions.add_child(b)
 	chips_box = HBoxContainer.new()
 	chips_box.name = "chips"
@@ -659,7 +665,7 @@ func build(sim, player_side: int, interactive: bool) -> void:
 	cap_up = ClusterCaptions.new()
 	chips_up.add_child(cap_up)
 	chips_up.sort_children.connect(_place_clusters)
-	for b in [halt_button, run_button, withdraw_button, group_box]:
+	for b in [halt_button, advance_button, run_button, withdraw_button, group_box]:
 		(b as Control).size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	group_box.custom_minimum_size.y = BTN_H
 	for n in [engine_note, carry_note]:
@@ -1535,6 +1541,7 @@ func set_selection(units: Array[int], run: int, fire: int, skirm: int, deploy: i
 			f.queue_redraw()
 	actions_box.visible = (not units.is_empty() or not _cg.is_empty()) and not engine_only
 	halt_button.visible = not units.is_empty()
+	advance_button.visible = not units.is_empty() and advance_ok
 	withdraw_button.visible = not units.is_empty()
 	if chips_up != null and not actions_box.visible:
 		chips_up.visible = false
@@ -1776,7 +1783,7 @@ func _fit_now() -> void:
 		if (n as Label).visible:
 			avail -= (n as Label).get_combined_minimum_size().x + GAP
 	var fixed: Array = []
-	for b in [halt_button, run_button, withdraw_button]:
+	for b in [halt_button, advance_button, run_button, withdraw_button]:
 		if (b as Control).visible:
 			fixed.append(b)
 	# The chips that apply, in order: armed first, then common, then the rest (each group in the fixed order).
@@ -2368,14 +2375,16 @@ func _multi(c: AbilityChip, act: Callable) -> void:
 ## {cluster, key, name, icon (Texture2D or null), title, tip, states (Array of words)}; all read from the chips' own tips.
 func legend_entries() -> Array:
 	var out: Array = []
-	for b in [halt_button, run_button, withdraw_button]:
+	for b in [halt_button, advance_button, run_button, withdraw_button]:
 		var t: Array = Kit.tip_of(b)
 		var states: Array = []
 		if b == run_button:
 			t = [run_button.tip_title, run_button.tip_body]
 			states = ["On", "Off"]
-		out.append({"cluster": "Always on the bar", "key": "run" if b == run_button else ("halt" if b == halt_button else "withdraw"),
-			"name": "Run" if b == run_button else str((b as Button).text),
+		elif b == advance_button:
+			t = [advance_button.tip_title, advance_button.tip_body]
+		out.append({"cluster": "Always on the bar", "key": "run" if b == run_button else ("halt" if b == halt_button else ("advance" if b == advance_button else "withdraw")),
+			"name": "Run" if b == run_button else ("Attack-move" if b == advance_button else str((b as Button).text)),
 			"icon": (b as Button).icon, "title": str(t[0]) if t.size() > 0 else "", "tip": str(t[1]) if t.size() > 1 else "", "states": states})
 	for cl in CLUSTERS:
 		if cl == "Groups":
@@ -2809,6 +2818,12 @@ func update_cards(sim) -> void:
 		f.supp = sus
 		if sus != 0 and car == "":
 			word = "Pinned" if sus == BattleSim.SUP_PIN else "Suppressed"
+		var adv: int = sim.u_adv[u] if "u_adv" in sim and u < sim.u_adv.size() and sim.u_state[u] == BattleSim.U_READY else 0
+		if adv != 0:
+			# (2026-11-25) On an attack-move: named on the card when nothing weightier is, and in the summary.
+			summary += " | Attack-move: " + ("halted to fight" if adv == BattleSim.ADV_HOLD else ("charging" if adv == BattleSim.ADV_CHARGE else "marching"))
+			if word == "":
+				word = "Attack-move"
 		f.state_text = word
 		f.summary = summary + " " + mstate
 		if f.vet > 0:

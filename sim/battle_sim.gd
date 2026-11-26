@@ -88,7 +88,8 @@ const ORDER_PURSUE := 26        # side (a human side, after the decision: the pu
 const ORDER_END := 27           # side (a human side, after the decision: the battle ends at once)
 const ORDER_ABILITY := 28       # unit, ability (UT.AB_*), state (UT.AB_AUTO / AB_HOLD / AB_NOW), target (Use now; roles step 2)
 const ORDER_LAND := 29          # unit (a ship's hull): its landing party goes ashore by water (2026-11-05)
-const ORDER_LAST := 29
+const ORDER_ADVANCE := 30       # unit, x, y, facing, width, run: attack-move (a move that engages what it meets, 2026-11-25)
+const ORDER_LAST := 30
 
 # Battle phase (scenario "deploy_time" > 0 starts in PHASE_DEPLOY, see the
 # "deployment phase" section at the end of this file).
@@ -1862,6 +1863,42 @@ var u_ctt := PackedInt32Array()
 var u_ccu := PackedInt32Array()
 var u_ccn := PackedInt32Array()
 var ct_used: int = 0
+# Attack-move (ORDER_ADVANCE, 2026-11-25; docs/design/battle_sim.md "Attack-move"): a move that engages what it
+# meets. The order is applied as an ORDER_MOVE; _adv_pass (every ADV_EVERY ticks, units in index order) halts a
+# ranged unit with an enemy it would fire at at will (it then stands and shoots as a halted unit), sends a melee unit
+# (or a ranged one out of ammunition) at the nearest enemy within ADV_REACH / ADV_REACH_MTD it can walk to, and takes
+# up the march again by a fresh route once no enemy has been in reach for ADV_RESUME (a charge also when it has gone
+# ADV_LEASH from where it left its route). Any other order to the unit ends it (_apply_unit). The per-unit state is
+# hashed once an attack-move was given (adv_used); in the snapshot as every script variable.
+const ADV_EVERY := 5             # ticks between reach checks
+const ADV_REACH := 40 * M        # a melee unit on foot engages the nearest enemy within this (nearest men) ...
+const ADV_REACH_MTD := 70 * M    # ... mounted this
+const ADV_WALK_PCT := 150        # ... that it can walk to within this % of the straight distance (the street graph's way)
+const ADV_RESUME := 30           # ticks with no enemy in reach before it marches on (3 s)
+const ADV_LEASH := 80 * M        # a charging unit this far from where it left its route breaks off and marches on
+const ADV_ARRIVE := 15 * M       # standing within this of its march's end: arrived (the order is done)
+const ADV_MARCH := 1             # u_adv: marching to the point ...
+const ADV_HOLD := 2              # ... halted (shooting, or waiting ADV_RESUME to march on) ...
+const ADV_CHARGE := 3            # ... charging an enemy
+var u_adv := PackedInt32Array()    # per unit: 0 no attack-move, else ADV_MARCH / ADV_HOLD / ADV_CHARGE
+var u_advx := PackedInt32Array()   # the order's point x, y, facing, width as given ...
+var u_advy := PackedInt32Array()
+var u_advf := PackedInt32Array()
+var u_advw := PackedInt32Array()
+var u_advr := PackedInt32Array()   # ... run (bit 0) and bound (bit 1)
+var u_advdx := PackedInt32Array()  # where its march's move ends (the order rules' snapped point)
+var u_advdy := PackedInt32Array()
+var u_advs := PackedInt32Array()   # the tick an enemy was last in reach
+var u_advlx := PackedInt32Array()  # where it left its route for a charge (the leash's centre)
+var u_advly := PackedInt32Array()
+var u_advi := PackedInt32Array()   # the enemy it broke off from at the leash (not engaged again on this order), -1 none
+var adv_used: int = 0
+var _adv_in: int = 0               # (1 while _adv_pass applies its own order: the attack-move is kept)
+var stat_adv_halt: int = 0         # attack-move: halts to shoot, charges, marches taken up again, leash break-offs, arrivals
+var stat_adv_charge: int = 0
+var stat_adv_resume: int = 0
+var stat_adv_leash: int = 0
+var stat_adv_done: int = 0
 # Cover, piece 6 (CS_TURNS_ON): per slot 1 when _cover_places laid it on a tall cover's spot (an edge, a lee or a row
 # behind one; 0 a low wall's spot or row, or none); per man the tick he last changed slots at the edge (0 never).
 # Hashed once an exchange was made (xch_used); in the snapshot as every script variable.
@@ -2828,6 +2865,32 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	s_xt.resize(n)
 	s_xt.fill(0)
 	xch_used = 0
+	u_adv.resize(n_units)
+	u_adv.fill(0)
+	u_advx.resize(n_units)
+	u_advx.fill(0)
+	u_advy.resize(n_units)
+	u_advy.fill(0)
+	u_advf.resize(n_units)
+	u_advf.fill(0)
+	u_advw.resize(n_units)
+	u_advw.fill(0)
+	u_advr.resize(n_units)
+	u_advr.fill(0)
+	u_advdx.resize(n_units)
+	u_advdx.fill(0)
+	u_advdy.resize(n_units)
+	u_advdy.fill(0)
+	u_advs.resize(n_units)
+	u_advs.fill(0)
+	u_advlx.resize(n_units)
+	u_advlx.fill(0)
+	u_advly.resize(n_units)
+	u_advly.fill(0)
+	u_advi.resize(n_units)
+	u_advi.fill(-1)
+	adv_used = 0
+	_adv_in = 0
 	bk_x.resize(BK_N)
 	bk_x.fill(0)
 	bk_y.resize(BK_N)
@@ -3269,6 +3332,11 @@ func _unit_arrays() -> Array:
 ## Cover, piece 3: the record of who shoots at a unit at cover spots (hashed once ct_used).
 func _ct_arrays() -> Array:
 	return [u_ctu, u_ctn, u_ctl, u_ctt, u_ccu, u_ccn]
+
+
+## Attack-move's per-unit state (hashed once adv_used).
+func _adv_arrays() -> Array:
+	return [u_adv, u_advx, u_advy, u_advf, u_advw, u_advr, u_advdx, u_advdy, u_advs, u_advlx, u_advly, u_advi]
 
 
 ## Per-unit arrays of woods and settlement maps (hashed only on those maps,
@@ -11908,6 +11976,7 @@ func queue_order(order: Dictionary) -> void:
 	var o := {}
 	for k in order:
 		o[k] = int(order[k])
+	o.erase("advo")  # (the attack-move's own mark, set only by adv_as_move)
 	if not o.has("player"):
 		o["player"] = 0
 	if not o.has("seq"):
@@ -12007,6 +12076,8 @@ func _apply_orders(max_player: int = 1 << 30) -> void:
 ## One unit's part of order o (_apply_orders; _wp_pass with keep_wp: the
 ## next waypoint, the rest of the queue kept).
 func _apply_unit(u: int, o: Dictionary, keep_wp := false) -> void:
+	if int(o["type"]) == ORDER_ADVANCE:
+		o = adv_as_move(o)  # (attack-move: applied as a move, its state set below)
 	if int(o["type"]) == ORDER_ATTACK and int(o.get("append", 0)) != 0 and not keep_wp:
 		var da := order_fields(self, u)
 		if wp_appends(self, u, da, o):
@@ -12055,6 +12126,8 @@ func _apply_unit(u: int, o: Dictionary, keep_wp := false) -> void:
 	u_pick[u] = int(d["pick"])
 	u_akind[u] = int(d["akind"])
 	u_forage[u] = int(d["forage"])
+	if _adv_in == 0 and u < u_adv.size():
+		_adv_order(u, o, int(d.get("adv", 0)))
 	if cm_on != 0:
 		_butt_order(u, o)
 	if int(d["occ"]) != u_ocg[u]:
@@ -12120,7 +12193,8 @@ static func order_fields(sim, u: int) -> Dictionary:
 		"deploy": sim.u_deploy[u], "refill": sim.u_refill[u], "gtarget": sim.u_gtarget[u],
 		"pick": sim.u_pick[u], "akind": sim.u_akind[u], "forage": sim.u_forage[u],
 		"stance": sim.u_stance[u], "bound": sim.u_bound[u],
-		"occ": sim.u_ocg[u] if u < sim.u_ocg.size() else 0, "wp": wp_queue(sim, u)}
+		"occ": sim.u_ocg[u] if u < sim.u_ocg.size() else 0, "wp": wp_queue(sim, u),
+		"adv": sim.u_adv[u] if u < sim.u_adv.size() else 0}
 
 
 ## Unit u's waypoint queue (a copy): WP_K values a waypoint (x, y, facing,
@@ -12190,6 +12264,256 @@ func _wp_pass() -> void:
 		_apply_unit(u, o, true)
 
 
+# ---------------------------------------------------------- attack-move ---
+
+## An attack-move order as the move it is applied as ("advo" 1 marks it; never a waypoint).
+static func adv_as_move(o: Dictionary) -> Dictionary:
+	var m := o.duplicate()
+	m["type"] = ORDER_MOVE
+	m.erase("append")
+	m["advo"] = 1
+	return m
+
+
+## After an order's fields were written to unit u (_apply_unit; not _adv_pass's own): `na` the order rules' attack-move
+## state. An attack-move order sets it going (its point kept for the marches on); a run order changes its pace; any
+## order that ended it clears it.
+func _adv_order(u: int, o: Dictionary, na: int) -> void:
+	if int(o.get("advo", 0)) != 0:
+		if na == 0:
+			u_adv[u] = 0
+			return
+		adv_used = 1  # (attack-move state hashed from here on)
+		u_adv[u] = ADV_MARCH
+		u_advx[u] = clampi(int(o.get("x", 0)), 0, field_w)
+		u_advy[u] = clampi(int(o.get("y", 0)), 0, field_h)
+		u_advf[u] = int(o.get("facing", 0)) & FM.ANGLE_MASK
+		u_advw[u] = int(o.get("width", 0))
+		u_advr[u] = (1 if u_run[u] != 0 else 0) | (2 if u_bound[u] != 0 else 0)
+		u_advdx[u] = u_dx[u]
+		u_advdy[u] = u_dy[u]
+		u_advs[u] = tick
+		u_advi[u] = -1
+		return
+	if u_adv[u] == 0:
+		return
+	if na == 0:
+		u_adv[u] = 0
+	elif int(o["type"]) == ORDER_RUN:
+		u_advr[u] = (u_advr[u] & ~1) | (1 if u_run[u] != 0 else 0)
+
+
+## Attack-move, every ADV_EVERY ticks (after the tick's orders and waypoints), units in index order: what reaches a
+## unit on attack-move and what it does about it (docs/design/battle_sim.md "Attack-move").
+func _adv_pass() -> void:
+	if phase != PHASE_BATTLE or tick % ADV_EVERY != 0:
+		return
+	for u in n_units:
+		var st := u_adv[u]
+		if st == 0:
+			continue
+		if u_state[u] != U_READY or u_alive[u] <= 0:
+			u_adv[u] = 0
+			continue
+		var o := u_order[u]
+		if st == ADV_MARCH and o != O_MOVE:
+			if o != O_NONE:
+				u_adv[u] = 0  # (the sim gave it another order)
+				continue
+			if FM.approx_len(u_ax[u] - u_advdx[u], u_ay[u] - u_advdy[u]) <= ADV_ARRIVE:
+				u_adv[u] = 0  # arrived: an ordinary standing unit
+				u_advi[u] = -1
+				stat_adv_done += 1
+				continue
+			_adv_march(u)  # (stopped short: a skirmisher's fall-back done)
+			continue
+		var mode := _adv_mode(u)
+		if st == ADV_CHARGE:
+			var la := FM.approx_len(u_cx[u] - u_advlx[u], u_cy[u] - u_advly[u])
+			var tg := u_target[u] if o == O_ATTACK else -1
+			if la > ADV_LEASH:
+				# Too far from its route: it breaks off and marches on (that enemy left alone on this order).
+				u_advi[u] = tg if tg >= 0 else u_advi[u]
+				stat_adv_leash += 1
+				_adv_march(u)
+				continue
+			if tg >= 0 and u_state[tg] == U_READY and u_alive[tg] > 0:
+				u_advs[u] = tick
+				continue
+			var t2 := _adv_foe(u) if mode == 2 else -1
+			if t2 >= 0 and _adv_charge(u, t2):
+				u_advs[u] = tick
+				continue
+			if o != O_NONE:
+				_adv_halt(u)  # (its enemy broken or gone: it stands, no pursuit)
+			u_adv[u] = ADV_HOLD
+			continue
+		var t := -1
+		if mode == 1:
+			t = _adv_shot(u)
+		elif mode == 2:
+			t = _adv_foe(u)
+		if st == ADV_MARCH:
+			if t < 0:
+				continue
+			if mode == 1:
+				_adv_halt(u)
+				u_adv[u] = ADV_HOLD
+				u_advs[u] = tick
+				stat_adv_halt += 1
+			else:
+				u_advlx[u] = u_cx[u]
+				u_advly[u] = u_cy[u]
+				if _adv_charge(u, t):
+					u_advs[u] = tick
+			continue
+		# ADV_HOLD: standing (shooting, or waiting to march on).
+		if t >= 0:
+			if mode == 2:
+				u_advlx[u] = u_cx[u]
+				u_advly[u] = u_cy[u]
+				if _adv_charge(u, t):
+					u_advs[u] = tick
+					continue
+			else:
+				u_advs[u] = tick
+				continue
+		if o == O_NONE and tick - u_advs[u] >= ADV_RESUME:
+			_adv_march(u)
+
+
+## How unit u on attack-move engages: 1 it shoots (a missile weapon, ammunition, fire at will), 2 it closes (no
+## missile weapon, or none left), 0 it does not (fire at will off; artillery, tower engines, ships, carriers).
+func _adv_mode(u: int) -> int:
+	var ty := u_type[u]
+	if u_cls[u] == UT.CLS_ART or UT.stat(ty, "fixed") != 0 or (shp_on != 0 and is_ship(u)) or u_carry[u] >= 0:
+		return 0
+	if t_m_range[ty] > 0 and t_m_ammo[ty] > 0 and u_ammo[u] > 0:
+		return 1 if u_fire[u] != 0 else 0
+	return 2
+
+
+## The enemy unit u would shoot at at will from where it is now (_missile_think's choice and line tests, a gun line's
+## volley range: _gun_unit; routing units left out), -1 none.
+func _adv_shot(u: int) -> int:
+	var ty := u_type[u]
+	var gab := -1
+	if (t_abil[ty] & (1 << UT.AB_GRENADE)) != 0:
+		gab = (u_abs[u] >> (UT.AB_GRENADE * 2)) & 3
+		if gab == UT.AB_HOLD:
+			return -1
+	var ft := _faw_near(u, mrange(u), gab, true)
+	if ft >= 0 and t_m_arc[ty] == 0 and not _clear_line(u, ft):
+		return -1
+	if ft >= 0 and not lof_units(u, ft):
+		return -1
+	if ft >= 0 and t_m_gun[ty] != 0 and _unit_dist(u, ft) > t_m_volley[ty] and not _closing(ft, u):
+		return -1  # (fire at will holds a gun line's volley there: _gun_unit)
+	return ft
+
+
+## The nearest enemy unit (between the nearest men) within ADV_REACH (mounted ADV_REACH_MTD) that unit u sees, can
+## walk to (ADV_WALK_PCT) and may be ordered at; not routing, not the one it broke off from; -1 none.
+func _adv_foe(u: int) -> int:
+	var r := ADV_REACH_MTD if UT.stat(u_otype[u], "mount") != UT.MOUNT_FOOT else ADV_REACH
+	var cand := PackedInt64Array()
+	for o in n_units:
+		if u_side[o] == u_side[u] or u_state[o] != U_READY or u_alive[o] <= 0 or o == u_advi[u]:
+			continue
+		if _unseen(o) or (shp_on != 0 and is_ship(o)) or _box_gap(u, o) > r:
+			continue
+		var d := _men_gap(u, o)
+		if d <= r:
+			cand.append(d * 65536 + o)
+	cand.sort()
+	for k in cand:
+		var o := int(k & 0xFFFF)
+		if _adv_walk(u, o) and _adv_attack_ok(u, o):
+			return o
+	return -1
+
+
+## The least distance between a man of unit a and a man of unit b.
+func _men_gap(a: int, b: int) -> int:
+	var best := 1 << 30
+	var ba := u_slot_base[a]
+	var bb := u_slot_base[b]
+	var nb := u_alive[b]
+	for s in u_alive[a]:
+		var i := slot_soldier[ba + s]
+		var x := pos_x[i]
+		var y := pos_y[i]
+		for k in nb:
+			var j := slot_soldier[bb + k]
+			var d := FM.approx_len(pos_x[j] - x, pos_y[j] - y)
+			if d < best:
+				best = d
+	return best
+
+
+## Unit u can walk to unit t's middle within ADV_WALK_PCT of the straight way (route_to: the streets; open ground:
+## straight).
+func _adv_walk(u: int, t: int) -> bool:
+	if obs_on == 0:
+		return true
+	var x0 := u_cx[u]
+	var y0 := u_cy[u]
+	var rt := route_to(x0, y0, u_cx[t], u_cy[t], _ground_mask(u))
+	if rt.is_empty():
+		return false
+	var straight := maxi(FM.approx_len(u_cx[t] - x0, u_cy[t] - y0), 10 * M)
+	var lw := 0
+	for k in rt.size() / 2:
+		lw += FM.approx_len(rt[k * 2] - x0, rt[k * 2 + 1] - y0)
+		x0 = rt[k * 2]
+		y0 = rt[k * 2 + 1]
+	return lw * 100 <= straight * ADV_WALK_PCT
+
+
+## An attack order at t would send unit u at it (the order rules, on a copy of its fields).
+func _adv_attack_ok(u: int, t: int) -> bool:
+	var d := order_fields(self, u)
+	apply_order_rule(self, u, d, {"tick": tick, "type": ORDER_ATTACK, "unit": u, "target": t, "run": 0})
+	return int(d["target"]) == t
+
+
+## Attack-move's own orders to unit u (the order rules as a player's order; the attack-move kept).
+func _adv_apply(u: int, o: Dictionary) -> void:
+	o["tick"] = tick
+	o["unit"] = u
+	o["player"] = 0
+	o["seq"] = 0
+	_adv_in = 1
+	_apply_unit(u, o)
+	_adv_in = 0
+
+
+func _adv_halt(u: int) -> void:
+	_adv_apply(u, {"type": ORDER_HALT})
+
+
+## Unit u charges enemy t (as ordered to attack it, at the order's pace); false when the rules refused it.
+func _adv_charge(u: int, t: int) -> bool:
+	_adv_apply(u, {"type": ORDER_ATTACK, "target": t, "run": u_advr[u] & 1})
+	if u_target[u] != t:
+		return false
+	u_adv[u] = ADV_CHARGE
+	u_advi[u] = -1
+	stat_adv_charge += 1
+	return true
+
+
+## Unit u takes up its march to the order's point from where it stands (a fresh route).
+func _adv_march(u: int) -> void:
+	_adv_apply(u, {"type": ORDER_MOVE, "x": u_advx[u], "y": u_advy[u], "facing": u_advf[u], "width": u_advw[u],
+		"run": u_advr[u] & 1, "bound": (u_advr[u] >> 1) & 1})
+	u_adv[u] = ADV_MARCH
+	u_advdx[u] = u_dx[u] if u_order[u] == O_MOVE else u_ax[u]
+	u_advdy[u] = u_dy[u] if u_order[u] == O_MOVE else u_ay[u]
+	u_advs[u] = tick
+	stat_adv_resume += 1
+
+
 ## Units an order applies to (in index order): its unit, or every ready unit
 ## of the side for an army-wide withdrawal. Shared with OrderPreview.
 static func order_units(sim, o: Dictionary) -> Array[int]:
@@ -12215,6 +12539,8 @@ static func order_units(sim, o: Dictionary) -> Array[int]:
 ## applies orders through this, and OrderPreview predicts not-yet-applied
 ## orders through the same function, so the two can never disagree.
 static func apply_order_rule(sim, u: int, d: Dictionary, o: Dictionary) -> void:
+	if int(o["type"]) == ORDER_ADVANCE:
+		o = adv_as_move(o)
 	var typ := int(o["type"])
 	var wq: PackedInt32Array = d["wp"] if d.has("wp") else PackedInt32Array()
 	if wp_appends(sim, u, d, o):
@@ -12238,6 +12564,12 @@ static func apply_order_rule(sim, u: int, d: Dictionary, o: Dictionary) -> void:
 			d["wp"] = nq
 		return
 	_order_rule(sim, u, d, o)
+	if int(o.get("advo", 0)) != 0:
+		# Attack-move: on while it is a march in the battle (a short move done at once, or one the rules refused: none).
+		d["adv"] = ADV_MARCH if sim.phase == PHASE_BATTLE and int(d["order"]) == O_MOVE else 0
+	elif typ != ORDER_RUN and typ != ORDER_FIRE and typ != ORDER_SKIRMISH and typ != ORDER_AMMO \
+			and typ != ORDER_STANCE and typ != ORDER_DEPLOY and typ != ORDER_DROP:
+		d["adv"] = 0  # (any other order to the unit ends its attack-move)
 	if not wq.is_empty() and typ != ORDER_RUN and typ != ORDER_FIRE and typ != ORDER_SKIRMISH \
 			and typ != ORDER_AMMO and typ != ORDER_STANCE:
 		d["wp"] = PackedInt32Array()  # any other order: the waypoints are dropped
@@ -12257,6 +12589,8 @@ static func wp_appends(sim, _u: int, d: Dictionary, o: Dictionary) -> bool:
 			return false
 	elif typ != ORDER_MOVE:
 		return false
+	if int(d.get("adv", 0)) != 0:
+		return false  # (on an attack-move: a waypoint is a plain move, which ends it)
 	var wq: PackedInt32Array = d["wp"] if d.has("wp") else PackedInt32Array()
 	return int(d["order"]) == O_MOVE or not wq.is_empty()
 
@@ -13429,6 +13763,8 @@ func step() -> void:
 		_art_reline_pass()  # (batteries at a held building with no line: to a spot with one)
 	if wp_on != 0:
 		_wp_pass()
+	if adv_used != 0:
+		_adv_pass()
 	if ch_on != 0:
 		_update_chars()
 	if vis_on != 0:
@@ -15947,30 +16283,7 @@ func _missile_think(u: int) -> void:
 					and (gab != UT.AB_AUTO or _gren_ok(u, cur)):
 				u_ftarget[u] = cur if t_m_arc[ty] != 0 or (_clear_line(u, cur) and lof_units(u, cur)) else -1
 				return
-			var best := 0
-			var best_engaged := true
-			var flat_lof := (ter_on != 0 or map_on != 0) and t_m_arc[ty] == 0
-			var hgt := ter_on != 0 or obs_on != 0 or fwh_on != 0
-			for o in n_units:
-				if u_side[o] == u_side[u] or u_state[o] >= U_DESTROYED:
-					continue
-				if _unseen(o):
-					continue  # (a hidden man, a unit nobody sees)
-				if gab == UT.AB_AUTO and not _gren_ok(u, o):
-					continue  # (grenades on Auto: a formed block or a held building only)
-				var d := _unit_dist(u, o)
-				if d > rng and (not hgt or d > range_vs(u, o)):
-					continue
-				if d <= rng and d > rng * ARC_OVER_WALL_PCT / 100 and lob_over_wall(u, o) and d > range_vs(u, o):
-					continue  # (too far to lob over the wall)
-				var engaged := u_fighting[o] > 0
-				if ft < 0 or (best_engaged and not engaged) or (engaged == best_engaged and d < best):
-					# Thrown flat: skip enemies behind a crest.
-					if flat_lof and not lof_units(u, o):
-						continue
-					ft = o
-					best = d
-					best_engaged = engaged
+			ft = _faw_near(u, rng, gab, false)
 		if ft >= 0 and t_m_arc[ty] == 0 and not _clear_line(u, ft):
 			ft = -1
 		if ft >= 0 and not lof_units(u, ft):
@@ -15994,6 +16307,40 @@ func _missile_think(u: int) -> void:
 			u_gtarget[u] = gg  # (a shut gate in reach: thrown at it, _gate_volleys)
 			stat_gren_gate += 1
 	u_ftarget[u] = ft
+
+
+## Fire at will's choice among the enemies (_missile_think): the nearest in range that is seen, preferring units not
+## locked in melee (flat throws: not behind a crest); `ready_only`: routing units left out (attack-move's reach).
+func _faw_near(u: int, rng: int, gab: int, ready_only: bool) -> int:
+	var ty := u_type[u]
+	var ft := -1
+	var best := 0
+	var best_engaged := true
+	var flat_lof := (ter_on != 0 or map_on != 0) and t_m_arc[ty] == 0
+	var hgt := ter_on != 0 or obs_on != 0 or fwh_on != 0
+	for o in n_units:
+		if u_side[o] == u_side[u] or u_state[o] >= U_DESTROYED:
+			continue
+		if ready_only and (u_state[o] != U_READY or u_alive[o] <= 0):
+			continue
+		if _unseen(o):
+			continue  # (a hidden man, a unit nobody sees)
+		if gab == UT.AB_AUTO and not _gren_ok(u, o):
+			continue  # (grenades on Auto: a formed block or a held building only)
+		var d := _unit_dist(u, o)
+		if d > rng and (not hgt or d > range_vs(u, o)):
+			continue
+		if d <= rng and d > rng * ARC_OVER_WALL_PCT / 100 and lob_over_wall(u, o) and d > range_vs(u, o):
+			continue  # (too far to lob over the wall)
+		var engaged := u_fighting[o] > 0
+		if ft < 0 or (best_engaged and not engaged) or (engaged == best_engaged and d < best):
+			# Thrown flat: skip enemies behind a crest.
+			if flat_lof and not lof_units(u, o):
+				continue
+			ft = o
+			best = d
+			best_engaged = engaged
+	return ft
 
 
 ## Unit t within missile unit u's range (`rng` on a flat map; on hilly
@@ -25423,6 +25770,10 @@ func state_hash() -> int:
 		# Cover, piece 6 (2026-11-22): only once two men changed slots at an edge.
 		ctx.update(sl_cvk)
 		ctx.update(s_xt.to_byte_array())
+	if adv_used != 0:
+		# Attack-move (2026-11-25): only once one was given.
+		for arr in _adv_arrays():
+			ctx.update((arr as PackedInt32Array).to_byte_array())
 	if sup_used != 0:
 		# Suppression (2026-11-06): only once a unit gained some.
 		for arr in [u_sup, u_sus, u_sut, u_suc, u_sct, u_sfb, u_suh, u_spv, u_sst]:

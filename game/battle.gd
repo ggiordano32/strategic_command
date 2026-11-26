@@ -106,6 +106,7 @@ static var show_all_orders := false
 
 var scenario_id := "skirmish"
 var bounds_mode := false  # view-side: move orders go by bounds
+var advance_mode := false  # (2026-11-25) view-side, one shot: the next ground order is an attack-move (ORDER_ADVANCE)
 var seed_value := 1
 ## Terrain kind for scenarios with generated terrain (Terrain.K_*), or -1
 ## for the scenario's own (random from the seed for the playable battles).
@@ -713,6 +714,7 @@ func _ld_connect() -> void:
 	hud.bounds_pressed.connect(_toggle_bounds)
 	hud.occupy_pressed.connect(_toggle_occupy)
 	hud.waypoints_pressed.connect(_toggle_waypoints)
+	hud.advance_pressed.connect(_toggle_advance)
 	hud.paths_toggled.connect(_on_paths_toggled)
 	hud.map_toggled.connect(_map_set)
 	hud.map_button.visible = view3d != null
@@ -1848,6 +1850,15 @@ func _queue(order: Dictionary) -> void:
 	if bounds_mode and int(order["type"]) == BattleSim.ORDER_MOVE and BattleSim.stance_ok(sim.u_type[int(order["unit"])]):
 		order = order.duplicate()
 		order["bound"] = 1
+	if advance_mode and not _undoing and sim.phase == BattleSim.PHASE_BATTLE:
+		# Attack-move lit: this gesture's moves go as attack-moves (a waypoint stays a move); an attack on an enemy is
+		# the normal attack. Either way the button goes off once the gesture's orders are queued.
+		var atyp := int(order["type"])
+		if atyp == BattleSim.ORDER_MOVE and int(order.get("append", 0)) == 0:
+			order = order.duplicate()
+			order["type"] = BattleSim.ORDER_ADVANCE
+		if atyp == BattleSim.ORDER_MOVE or atyp == BattleSim.ORDER_ATTACK:
+			_advance_off.call_deferred()
 	if sim.phase == BattleSim.PHASE_DEPLOY:
 		# Deployment: moves become placements (the same gestures: tap, line,
 		# group), everything else that would set the army going waits.
@@ -1931,7 +1942,7 @@ func _show_tip(text: String, _key: String) -> void:
 const UNDO_TYPES := [BattleSim.ORDER_MOVE, BattleSim.ORDER_ATTACK, BattleSim.ORDER_HALT, BattleSim.ORDER_RUN,
 	BattleSim.ORDER_FIRE, BattleSim.ORDER_SKIRMISH, BattleSim.ORDER_WITHDRAW, BattleSim.ORDER_WITHDRAW_ALL,
 	BattleSim.ORDER_DEPLOY, BattleSim.ORDER_REFILL, BattleSim.ORDER_STANCE, BattleSim.ORDER_AMMO,
-	BattleSim.ORDER_FORAGE, BattleSim.ORDER_OCCUPY, BattleSim.ORDER_PICKUP]
+	BattleSim.ORDER_FORAGE, BattleSim.ORDER_OCCUPY, BattleSim.ORDER_PICKUP, BattleSim.ORDER_ADVANCE]
 const UNDO_KEYS := ["order", "face", "files", "dx", "dy", "dface", "target", "run", "fire", "skirm",
 	"deploy", "refill", "akind", "forage", "stance", "bound", "gtarget"]
 var _undo_stack: Array = []   # batches: {"frame": int, "recs": [record, ...]}
@@ -2102,7 +2113,8 @@ const ORDER_NAMES := {BattleSim.ORDER_MOVE: "move", BattleSim.ORDER_ATTACK: "att
 	BattleSim.ORDER_READY: "ready", BattleSim.ORDER_AMMO: "ammo", BattleSim.ORDER_FORAGE: "forage",
 	BattleSim.ORDER_KILL: "kill", BattleSim.ORDER_RELEASE: "release", BattleSim.ORDER_WORKS: "works",
 	BattleSim.ORDER_SABOTAGE: "sabotage", BattleSim.ORDER_ATTEMPT: "attempt", BattleSim.ORDER_PARLEY: "parley",
-	BattleSim.ORDER_OCCUPY: "occupy", BattleSim.ORDER_ABILITY: "ability", BattleSim.ORDER_LAND: "land"}
+	BattleSim.ORDER_OCCUPY: "occupy", BattleSim.ORDER_ABILITY: "ability", BattleSim.ORDER_LAND: "land",
+	BattleSim.ORDER_ADVANCE: "advance"}
 
 
 ## Select only unit u (-1: clear the selection).
@@ -2226,6 +2238,9 @@ func _refresh_actions() -> void:
 		if UT.stat(sim.u_type[u], "fixed") == 0 or UT.stat(sim.u_type[u], "ship") != 0:
 			only_fixed = false  # (a ship takes orders: fire, attack, Land)
 	hud.engine_only = only_fixed
+	if selection.is_empty() or sim.phase != BattleSim.PHASE_BATTLE:
+		advance_mode = false
+	hud.advance_ok = not only_fixed and sim.phase == BattleSim.PHASE_BATTLE
 	hud.set_abilities(_ability_info())
 	if not selection.is_empty() and sim.phase == BattleSim.PHASE_BATTLE and interactive:
 		Tips.show("first_chip")
@@ -2234,6 +2249,7 @@ func _refresh_actions() -> void:
 	hud.occupy_button.set_pressed_no_signal(occupy_mode and occupy == 0)
 	hud.waypoints_button.visible = not selection.is_empty() and not only_fixed and sim.phase == BattleSim.PHASE_BATTLE
 	hud.waypoints_button.set_pressed_no_signal(waypoint_mode)
+	hud.advance_button.set_pressed_no_signal(advance_mode)
 	if occupy_mode and OccView.eligible(sim, selection).is_empty():
 		_occupy_cancel(false)
 	_sync_occupy_overlay()
@@ -3231,6 +3247,25 @@ func _wp_remove(u: int, idx: int) -> void:
 		_wp_reissue(u, nq, false)
 	_count("wp_remove")
 	overlay.flash("Waypoint %d removed" % (idx + 1), at_px)
+
+
+## (2026-11-25) The Attack-move button / key Z: lit, the next ground order (a tap, the formation drag, a group move)
+## is an attack-move; an attack on an enemy clears it too; a second press puts it out.
+func _toggle_advance() -> void:
+	if not interactive or sim == null or sim.phase != BattleSim.PHASE_BATTLE or selection.is_empty():
+		return
+	advance_mode = not advance_mode
+	_count("advance_on" if advance_mode else "advance_off")
+	if advance_mode and selected >= 0:
+		overlay.flash("Attack-move: tap where to go", Vector2(sim.u_cx[selected], sim.u_cy[selected]) / M * PX_PER_M)
+	_refresh_actions()
+
+
+func _advance_off() -> void:
+	if not advance_mode:
+		return
+	advance_mode = false
+	_refresh_actions()
 
 
 func _toggle_bounds() -> void:
@@ -4977,6 +5012,8 @@ func _on_key(e: InputEventKey) -> void:
 			_toggle_run()
 		"halt":
 			_halt()
+		"attack_move":
+			_toggle_advance()
 		"fire":
 			_toggle_fire()
 		"skirmish":
@@ -5703,7 +5740,8 @@ func _coop_pending() -> Array:
 	for o in coop.outbox:
 		var t := int(o.get("type", 0))
 		if (t >= BattleSim.ORDER_MOVE and t <= BattleSim.ORDER_REFILL or t == BattleSim.ORDER_PLACE \
-				or t == BattleSim.ORDER_AMMO or t == BattleSim.ORDER_FORAGE or t == BattleSim.ORDER_STANCE) and t != BattleSim.ORDER_WITHDRAW_ALL:
+				or t == BattleSim.ORDER_AMMO or t == BattleSim.ORDER_FORAGE or t == BattleSim.ORDER_STANCE \
+				or t == BattleSim.ORDER_ADVANCE) and t != BattleSim.ORDER_WITHDRAW_ALL:
 			var d: Dictionary = o.duplicate()
 			d["tick"] = sim.tick
 			out.append(d)

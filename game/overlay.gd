@@ -108,6 +108,7 @@ const COL_FIRE := Color(1.0, 0.75, 0.25, 0.8)
 const COL_ARC := Color(1.0, 0.85, 0.4, 0.5)
 const FX_TICKS := 15.0   # stone impact marks last this many ticks
 const COL_WITHDRAW := Color(0.85, 0.85, 1.0, 0.8)
+const COL_ADV := Color(1.0, 0.42, 0.3, 0.92)   # an attack-move's way and point (the attack colour; a move's is green)
 const COL_BLOCKED := Color(1.0, 0.25, 0.2, 0.9)
 const COL_UPHILL := Color(1.0, 0.62, 0.35)
 const COL_DOWNHILL := Color(0.6, 1.0, 0.6)
@@ -2154,20 +2155,32 @@ func _draw_selected(u: int, lw: float, r: float, primary: bool) -> void:
 				# Where it forms up below (its normal block).
 				_draw_footprint(u, to_px(_v(u, "dx"), _v(u, "dy")), _v(u, "dface"), _v(u, "files"),
 					sim.u_alive[u], Color(0.6, 1.0, 0.6, 0.9), Color(0.6, 1.0, 0.6, 0.14), lw)
+	var adv: int = _v(u, "adv")
+	if adv != 0 and order != BattleSim.O_MOVE and sim.u_adv[u] != 0:
+		# Attack-move, halted to shoot or charging: its point, where it marches on to.
+		var ap := to_px(sim.u_advx[u], sim.u_advy[u])
+		_dash_outlined(a, ap, Color(COL_ADV, 0.6), lw, 8.0 / zoom)
+		_draw_adv_mark(ap, r, lw)
+		if primary:
+			_dstr(ap + Vector2(r, -r * 1.5), "ATTACK-MOVE: CHARGING" if adv == BattleSim.ADV_CHARGE else "ATTACK-MOVE: HALTED",
+				HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size(13.0), COL_ADV)
 	if order == BattleSim.O_MOVE:
+		var mcol := COL_ADV if adv != 0 else Color(0.6, 1.0, 0.6, 0.9)
 		var d := to_px(_v(u, "dx"), _v(u, "dy"))
 		var dang: float = _v(u, "dface") * TAU / 1024.0
 		var dfwd := Vector2(cos(dang), sin(dang))
 		var dright := Vector2(-dfwd.y, dfwd.x)
 		var srt: Dictionary = orders.order_route(u) if orders != null else {}
 		if not srt.is_empty() and not srt["blocked"] and (srt["pts"] as PackedInt32Array).size() > 4:
-			_draw_route(srt["pts"], Color(0.6, 1.0, 0.6, 0.9), lw, false)
+			_draw_route(srt["pts"], mcol, lw, false)
 		else:
-			_dash_outlined(a, d, Color(0.6, 1.0, 0.6, 0.85), lw, 8.0 / zoom)
+			_dash_outlined(a, d, Color(mcol, 0.85), lw, 8.0 / zoom)
 		_draw_woods_along(_v(u, "ax"), _v(u, "ay"), _v(u, "dx"), _v(u, "dy"), lw)
 		draw_line(d - dright * hw, d + dright * hw, Color(0, 0, 0, 0.4), lw * 3.0)
-		draw_line(d - dright * hw, d + dright * hw, Color(0.6, 1.0, 0.6, 0.9), lw * 1.5)
-		draw_line(d, d + dfwd * px_per_m * 3.0, Color(0.6, 1.0, 0.6, 0.9), lw)
+		draw_line(d - dright * hw, d + dright * hw, mcol, lw * 1.5)
+		draw_line(d, d + dfwd * px_per_m * 3.0, mcol, lw)
+		if adv != 0:
+			_draw_adv_mark(d, r, lw)
 		if primary:
 			_draw_slope_hint(sim.u_h[u], sim.height_at(_v(u, "dx"), _v(u, "dy")),
 				_v(u, "dx") - sim.u_cx[u], _v(u, "dy") - sim.u_cy[u], d + Vector2(r, r * 1.2),
@@ -3135,6 +3148,18 @@ func _draw_footprint(u: int, front: Vector2, face: int, files: int, alive: int, 
 	draw_line(front, front + fwd * px_per_m * 2.5, edge, w)
 
 
+## An attack-move's point: crossed swords in the attack colour, outlined (r: the marker's radius).
+func _draw_adv_mark(p: Vector2, r: float, lw: float) -> void:
+	var k := r * 1.3
+	for pass_k in 2:
+		var col := Color(0, 0, 0, 0.55) if pass_k == 0 else COL_ADV
+		var wk := lw * (3.2 if pass_k == 0 else 1.6)
+		for sg in [-1.0, 1.0]:
+			draw_line(p + Vector2(-k * sg, k), p + Vector2(k * sg, -k), col, wk)
+			var hx: float = -0.62 * k * sg
+			draw_line(p + Vector2(hx - 0.28 * k, 0.62 * k - 0.28 * k * sg), p + Vector2(hx + 0.28 * k, 0.62 * k + 0.28 * k * sg), col, wk)
+
+
 ## Every friendly unit's order at once (toggle in the HUD). Thin and faint so
 ## 20 units stay readable on a phone; selected units are skipped here and
 ## drawn on top by the normal selection code.
@@ -3152,8 +3177,9 @@ func _draw_all_orders() -> void:
 		var order: int = _v(u, "order")
 		if order == BattleSim.O_MOVE:
 			var dest := to_px(_v(u, "dx"), _v(u, "dy"))
-			_dl(to_px(sim.u_cx[u], sim.u_cy[u]), dest, Color(col_move, 0.3), w)
-			_draw_footprint(u, dest, _v(u, "dface"), _fv(u), alive, col_move, fill_move, w)
+			var amc := Color(COL_ADV, 0.55) if _v(u, "adv") != 0 else col_move
+			_dl(to_px(sim.u_cx[u], sim.u_cy[u]), dest, Color(amc, 0.3), w)
+			_draw_footprint(u, dest, _v(u, "dface"), _fv(u), alive, amc, fill_move if _v(u, "adv") == 0 else Color(amc, 0.08), w)
 		elif order == BattleSim.O_ATTACK and _v(u, "target") >= 0:
 			var t: int = _v(u, "target")
 			if not (sim.u_ammo[u] > 0 and _draw_blocked(u, t, w)):

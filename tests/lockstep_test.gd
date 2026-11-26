@@ -9,7 +9,7 @@ extends SceneTree
 ## 2. Lockstep: two peers (players 0 and 1, the enemy under the battle AI)
 ##    exchange messages through a simulated relay (server sequence numbers,
 ##    a different random latency per peer, FIFO per peer) and issue
-##    scripted random orders with different local timing: orders for their
+##    scripted random orders (moves and attack-moves) with different local timing: orders for their
 ##    own units and for the other's (refused alike), gifts and gifts back,
 ##    pause and speed votes with acceptances and refusals, an army
 ##    withdrawal of one player. The lockstep hash must be equal on every
@@ -1219,8 +1219,10 @@ func _script(p: Peer, step: int, enemy: Array) -> void:
 			return
 		var x: int = sim.u_ax[u] + (p.rng.randi() % 41 - 20) * 1024
 		var y: int = sim.u_ay[u] - (p.rng.randi() % 30) * 1024
-		p.issue({"type": BattleSim.ORDER_MOVE, "unit": u, "x": x, "y": y, "facing": 768,
-			"width": 30 * 1024, "run": p.rng.randi() % 2})
+		# (Every other step an attack-move, ORDER_ADVANCE 2026-11-25: its halts, charges and marches on are sim
+		# state, hashed and in the snapshots the rejoins restore.)
+		p.issue({"type": BattleSim.ORDER_ADVANCE if step % 2 == 0 else BattleSim.ORDER_MOVE, "unit": u, "x": x, "y": y,
+			"facing": 768, "width": 30 * 1024, "run": p.rng.randi() % 2})
 	elif r < 9 and not enemy.is_empty():
 		var u2: int = p.rng.randi() % sim.n_units
 		if sim.u_side[u2] == 0:

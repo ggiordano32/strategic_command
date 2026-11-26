@@ -87,6 +87,8 @@ static var BINDINGS: Array = [
 		"touch": "Run button", "mouse": "Run button", "keys": [KEY_R]},
 	{"id": "halt", "s": "battle", "label": "Halt",
 		"touch": "Halt button", "mouse": "Halt button", "keys": [KEY_H]},
+	{"id": "attack_move", "s": "battle", "label": "Attack-move: the next move goes fighting what it meets",
+		"touch": "Attack-move button, then tap the ground or drag the line", "mouse": "Attack-move button, then click or drag", "keys": [KEY_Z]},
 	{"id": "fire", "s": "battle", "label": "Fire at will / hold fire",
 		"touch": "Fire button", "mouse": "Fire button", "keys": [KEY_F]},
 	{"id": "skirmish", "s": "battle", "label": "Skirmish mode",

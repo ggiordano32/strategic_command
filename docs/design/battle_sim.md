@@ -4273,6 +4273,108 @@ bench_4000_city 5.54 -> 5.53 ms a tick (worst 15.6 -> 15.8), bench_4000_polis 8.
   line, covered); its enemy lost 12 -> 6 in 10 minutes while the unit shot more (4 balls landed on it against 17):
   the probe's sampling, not traced.
 
+### Attack-move (as built, 2026-11-25)
+
+The owner, on fighting in towns: "... The units should be able to flow through the streets before shaping up at their
+formation ... Then we need to add an attack move too", and to the reading "a new order type: attack-move (advance to
+a point, engaging what it meets)": "Yup that sounds correct". In a town fight he gave 108 attack and 67 move orders in
+three minutes: a move marches past or into enemies without fighting until contact, an attack names one enemy unit.
+This piece is the order alone (the town module's stage 3 in the plan below, built ahead of stages 1-2 on the present
+movement); the AI does not use it. Code: `sim/battle_sim.gd` `ORDER_ADVANCE`, `ADV_*`, `adv_as_move`, `_adv_order`,
+`_adv_pass`, `_adv_mode`, `_adv_shot`, `_adv_foe`, `_men_gap`, `_adv_walk`, `_adv_attack_ok`, `_adv_charge`,
+`_adv_march`, `_faw_near` (fire at will's choice, taken out of `_missile_think` unchanged); view `game/battle.gd`
+(`advance_mode`, `_toggle_advance`, `_queue`), `game/hud.gd` (`advance_button`), `game/overlay.gd` (`COL_ADV`,
+`_draw_adv_mark`), `game/ui_icons.gd` ("advance"), `game/controls.gd` (`attack_move`, key Z).
+
+**The order.** `ORDER_ADVANCE` 30 (unit, x, y, facing, width, run: a move's arguments; `ORDER_LAST` 30). It goes
+through lockstep, replays, undo and the order telemetry ("advance") as a move does. The sim applies it as an
+`ORDER_MOVE` (the same rules, snaps and route; never a waypoint: "append" is dropped) and keeps its point, facing,
+width, pace and bounds for the marches on. The order preview predicts it through the same rules (`order_fields` has
+"adv").
+
+**The contract.**
+1. *No enemy in reach: it is a move.* The same route at the same pace to the same place, formed the same way. With no
+   enemy ever in reach the men's places are tick for tick a plain move's (the probe's `none`).
+2. *Reach* (`_adv_pass`, every `ADV_EVERY` 5 ticks, units in index order). A unit with a missile weapon, ammunition
+   and fire at will on: the enemy unit its fire at will would choose now (`_faw_near`: range, seen, a crest; then
+   `_clear_line` and `lof_units` as `_missile_think`), and for a gun line also its volley rule (`_gun_unit` holds the
+   volley beyond `m_volley_r` unless the target comes on: a musket line halted at its 120 m range never fired, so its
+   reach is the 84 m it fires at). Any other unit (melee troops; missile troops out of ammunition): the nearest enemy
+   unit, between the nearest men (`_men_gap`), within `ADV_REACH` 40 m on foot or `ADV_REACH_MTD` 70 m mounted, that
+   it can walk to within `ADV_WALK_PCT` 150 % of the straight way between the middles (`route_to` over the street graph;
+   open ground: straight) and that the attack rules would send it at (`_adv_attack_ok` on a copy). Never a routing or
+   unseen unit (`_unseen`), a ship, or the one it broke off from at the leash.
+3. *Engage.* A shooting unit halts as an `ORDER_HALT` there (its stance applies: in Take cover the existing cover code
+   puts its men at spots round where it stopped) and stands and fires by its normal rules. A melee unit is given an
+   `ORDER_ATTACK` at the nearest enemy in reach at the order's pace (the charge is the attack's own).
+4. *Resume.* When no enemy has been in reach for `ADV_RESUME` 3 s (dead, routed, gone out of sight or range), it is
+   given the move to its point again from where it stands (a fresh route). A charging unit whose target broke or died
+   charges the next enemy in reach, else halts (no pursuit) and waits the 3 s. A charging unit more than `ADV_LEASH`
+   80 m from where it left its route breaks off and marches on; that enemy is left alone for the rest of the order.
+5. *Arrival ends it.* Its march's move done and its anchor within `ADV_ARRIVE` 15 m of the move's end: the order is
+   done and it is an ordinary standing unit. (A march stopped short by the sim, a skirmisher's fall-back, is taken up
+   again.)
+6. *The player stays in charge.* Any other order to the unit (move, attack, halt, withdraw, occupy, pick up, refill,
+   forage, a waypoint) ends it at once; run, fire at will, skirmish, stance, ammunition, deploy and drop keep it (a run
+   order changes the pace of its later marches). An order the sim itself gives (an attack after a climb, a
+   withdrawal) ends it too. Ability orders do not go through the unit's order and keep it.
+7. The AI does not give it. A unit never given it has no new state and nothing changes: `tests/sim_hash_trace.gd` all 12
+   lines equal to main.
+
+**Decisions the code forced** (beyond the brief):
+- *Fire at will off:* a unit with a missile weapon and ammunition but fire at will held neither halts nor charges: the
+  order is then a plain move (the player held its fire on purpose). It closes like melee troops only once it has no
+  ammunition. Artillery, tower engines, ships and men carrying siege gear never engage on it (a plain move).
+- *A gun line's reach is its volley range* (above), not its full range.
+- *The leash's enemy is left alone* for the rest of the order (else the unit marching on along the same way re-engages
+  the enemy that runs ahead of it, every 5 ticks).
+- *An attack-move with a waypoint:* the attack-move is never queued as a waypoint, and a waypoint given to a unit on an
+  attack-move is a plain move that replaces it.
+- *Melee reach between the middles for the walk test:* the route is measured from the unit's middle to the enemy's
+  (the straight way at least 10 m), the 40 m between the nearest men.
+
+**State** (`_adv_arrays`, per unit; hashed once an attack-move was applied, `adv_used`, so streams where nobody gave one
+hash as before; in the snapshot as every script variable): `u_adv` (0 none, `ADV_MARCH` 1, `ADV_HOLD` 2, `ADV_CHARGE`
+3), the order's point `u_advx` / `u_advy`, facing `u_advf`, width `u_advw`, run and bound `u_advr`, where its march's
+move ends `u_advdx` / `u_advdy`, the tick an enemy was last in reach `u_advs`, where it left its route for a charge
+`u_advlx` / `u_advly`, the enemy it broke off from `u_advi`. `_adv_in` is 1 only inside the pass (0 between ticks).
+Counters `stat_adv_halt`, `stat_adv_charge`, `stat_adv_resume`, `stat_adv_leash`, `stat_adv_done`.
+
+**The view.** A command-bar button "Attack-move" (icon "advance": an arrow and crossed swords) fixed beside Halt and
+Run, the same touch height, in the fit's fixed row (its compact width shrinks the chips' share; at 412 and 915 px wide
+the bar fits, More takes the rest); key Z (the one free letter: W A S D keep panning). One shot: lit until the
+next ground order (a tap, the formation drag, a group move or the placed ghost: their moves go as `ORDER_ADVANCE`), a
+tap on an enemy (the normal attack) or a second press; off when the selection empties. A unit on an attack-move draws
+its way, its point's line and footprint in `COL_ADV` (the attack colour) with crossed swords at the point; halted or
+charging, a dashed line to its point and "ATTACK-MOVE: HALTED" / "CHARGING"; its card says "Attack-move" when no
+weightier word does and its summary "Attack-move: marching / halted to fight / charging".
+
+**The probe** (`tests/advance_probe.gd`, headless, 8 seeds, no AI; every contract point PASS):
+
+| case | set piece | measured (8 seeds) | the plain move beside it |
+|---|---|---|---|
+| open_shot | 60 musketeers 250 m forward; 30 musketeers standing 160 m ahead, 30 m off the way | in reach (84 m) at 130.6-131.0 s, halted 0.1-0.5 s later; 586-767 shots before arrival; lost 17-36, killed 25-30 (2 lines broke); arrived 432-499 s | no shot; lost 33-45, killed 0; arrived 241 s |
+| open_melee, Rome heavy | 60 heavy foot; 30 archers 120 m ahead, 30 m off the way, facing it | charge at 71.6 s at 39 m between the nearest men; the archers broke; marched on at 113.6-115.6 s; lost 1-6, the archers all gone; arrived 314-352 s | - |
+| open_melee, West pikes (information) | 60 pikemen; 12 musketeers the same way | charge at 84.1 s at 39 m; broke under the fire on 7 of 8 seeds (lost 33-40, killed 0-3); seed 2 broke them, marched on, arrived | - |
+| none | musketeers and pikemen, no enemy in reach | every man's place and facing equal to the move's every tick (2,109 and 2,388 ticks, to 10 s past arrival); the order done on arrival | - |
+| leash | pikemen walking; 24 buccaneers (fire held) 30 m ahead run off ahead and aside | charge at 0.1 s; broke off at 75.6 s, 80 m from where it left its way; marched on; arrived 291.6 s | - |
+| town | 24 buccaneers (Take cover) along the West open town's main street past a cross street's corner held by 12 musketeers facing them, who withdraw 60 s after the halt | halted at 23.1 s at 92 m, at cover spots the same tick; 27-29 shots; marched on 2.6-3.0 s after the last musketeer left reach; arrived 236-244 s; lost 0-1 | walked into the corner: lost 9-14 (92 in all against 2), 5 of 8 never arrived (broke) |
+| replace | open_shot, once halted (131.1 s) | a fire-at-will order keeps it; a move or a halt the next tick ends it (`u_adv` 0, the new order's move or stand) and it stays ended 6 s on | - |
+
+**Open, for later pieces:**
+- *The AI using it* (stage 4 of the town module).
+- *A column in a street halting to fire:* a unit halts where it stands; in a street its column's front men see the
+  enemy and the rest stand behind them (Take cover spreads them to spots near the halt; Line keeps the column).
+- *A firefight at the edge of range in a town can last minutes:* buccaneers in cover at 92 m from 12 musketeers (who
+  hold their volley beyond 84 m) killed about 1 man in 10 minutes; the order waits as long as an enemy stays in reach.
+  The probe's town corner is cleared by withdrawing its defenders.
+- *Pikes against shot:* West pikemen on an attack-move charge a musket line at 40 m but break under its fire before
+  they reach it on 7 of 8 seeds (a fact of the pike's row, shown in the probe for information).
+- *Cover spots on the halt* come from the existing cover code; with Line they stand formed where they halted.
+- *The plain move's route avoids a shooting enemy's front* (the "paths clear of the enemy" rule): an attack-move takes
+  the same route, so it may pass a shooting enemy outside 40 m and never close with it (the melee set piece puts the
+  enemy line 30 m off the way, facing it).
+
 ### A man's way back to his unit (as built, 2026-11-21)
 
 The owner: "The soldier that gets pushed out of place by a house or narrow street to the point of not being able to

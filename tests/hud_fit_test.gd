@@ -1110,10 +1110,12 @@ func _states(by_role: Dictionary) -> void:
 	_check(gren >= 0 and pist >= 0 and car >= 0, "units with grenades (%d), pistols (%d) and the caracole (%d) are in the field" % [gren, pist, car])
 	await _pick([gren])
 	var gc: AbilityChip = h.ab_chips[UT.AB_GRENADE]
-	_check(gc.visible and gc.state_word == "Auto" and gc.text == "Grenades: Auto", "Grenades shows Auto (%s)" % gc.text)
+	# (2026-11-25: with the Attack-move button on the bar's fixed row the 1280 px bar may be compact: the text is the
+	# state word then.)
+	_check(gc.visible and gc.state_word == "Auto" and gc.text == ("Auto" if gc.compact_mode else "Grenades: Auto"), "Grenades shows Auto (%s)" % gc.text)
 	_check(not h.ab_chips[UT.AB_CARACOLE].visible or (b.sim.t_abil[b.sim.u_type[gren]] & (1 << UT.AB_CARACOLE)) != 0, "no Caracole chip for a unit without it")
 	await _choose(gc, UT.AB_HOLD)
-	_check(gc.state_word == "Hold" and gc.text == "Grenades: Hold", "the Hold row: Hold (%s)" % gc.text)
+	_check(gc.state_word == "Hold" and gc.text == ("Hold" if gc.compact_mode else "Grenades: Hold"), "the Hold row: Hold (%s)" % gc.text)
 	var strip: Array = b._card_states(gren)
 	_check(str(strip).contains("grenade!"), "the card strip shows the grenade on Hold (%s)" % str(strip))
 	b._set_paused(false)

@@ -389,6 +389,8 @@ selecting or ordering anything.
 - Keys: Space / P pause, + / - speed, 1-4 and Ctrl+A group selects, R run,
   H halt, F fire, K skirmish, Shift+D deploy, Y refill, O orders overlay,
   W A S D / arrows pan, Page Up / Down zoom, B book, F3 readout, F11 fullscreen.
+- Attack-move (2026-11-25, battle_sim.md "Attack-move (as built, 2026-11-25)"): Z lights the Attack-move button
+  (fixed on the bar beside Halt and Run); W A S D pan as before.
 - Mouse (Total War: Rome scheme, 2026-10-13; real mouse only, touch unchanged):
   left click a unit selects it (Shift / Ctrl adds or removes), left click on
   empty ground deselects, left drag draws a selection box (Shift adds);
