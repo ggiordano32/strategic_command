@@ -3450,3 +3450,30 @@ painted cards are the way back. View only: nothing under `sim/`, `campaign/` or 
 - **Tests**: the scripts that check the cards are pinned with `Figures3D.force_off = true` (anim_pilot_test, anim_parade_shot, anim_pilot_shot, anim_charge_shot,
   duel_shot, side_set_shot); webcheck's main run puts `&soldiers=cards` on the 3D-battle URLs that check the card paths, and its `-figures` check also loads a URL
   with no `soldiers=` parameter.
+
+## The figures' ghost (as built, 2026-11-25)
+
+The 3D figures (`game/figures3d.gd`) had no ghost pass: a man drawn as a figure behind a house or a tree vanished, where a card is shown through it as a
+see-through silhouette ("The ghost and the map camera"). Now both have it. View only: nothing under `sim/`, `campaign/` or `game/net/`, no hash moved.
+
+- **Technique** (the cards' own): the figures' shader writes stencil 1 in the main pass (`stencil_mode write, compare_always, 1;`; the outline pass's copy of
+  the code drops it); the ghost draws only where the stencil is not 1, i.e. where the depth test hid the man. The ghost shader is `figures3d.gdshader` again,
+  built in code (`Figures3D.ghost_shader()`, as the outline's) with `FIG_GHOST` defined: unshaded, blended, no depth test, no depth write, `stencil_mode read,
+  write, compare_not_equal, 1` (it writes the stencil too, so the parts of one figure and the men on one another do not blend twice; the cards' ghost
+  does not). Only the viewer's living men (`own_side`, state under 4), the faction's primary colour lifted 18 % to white, alpha `ghost_k`.
+- **Cost**: the ghost draws the FAR figure (about 120 triangles) at every zoom, as a second instance on the far MultiMesh of each key (the same resource: no
+  second buffer); when another detail shows, the far MultiMesh gets the rows too (`_fill_ghost`, one more buffer copy a tick). Poses are the far figure's from
+  the same rows, so frame and facing match the figure in front; the far figure has no frame blend, so a hero or mid figure between two frames differs a little.
+- **Switches** (the cards'): Graphics Low, no viewer side (`sl.viewer_side < 0`) and `--ghost=0` / `?ghost=0` build none; `View3D._drop_ghost()` drops both;
+  the strength is the cards' (`GHOST_K` faded by the zoom: `View3D.sync_camera` -> `set_ghost_k`). The cards' compatible-lift gate (the coarse grid) does not
+  apply: the figures write the stencil on any lift path. `--demo-ghost=deg` (the placed group) shows both. The probe (`--ghost-probe`) toggles both ghosts and
+  hides both men's passes for its positive control.
+- **Known**: the far figure is a little wider than the hero or mid one drawn over it: a few edge pixels of ghost tint round men in the open (the probe's worst
+  patch 0.014 of its pixels, the test's chest pixels 1 in 12); the ghost of a crowd is lighter than the cards' (a figure is thinner than its card).
+- **Measured** (`tests/figures3d_bench.gd`, 1,300 musketeers, 1182 x 450, RTX 3070, GPU times near the timer's noise): z 2 (mid figures) ghost off 344 draws
+  801,678 primitives 7.28 ms mean 1.43 ms GPU; on 345 draws 957,918 primitives 6.86 ms 1.19 ms. z 1 (far): off 354 draws 253,598 prims 5.51 ms 0.99 ms; on 355
+  draws 409,838 prims 6.76 ms 1.45 ms. One extra draw per key; primitives + 156,240 (1,129 men x 138); a phone is not measured.
+- **Tests**: `tests/v3d_test.gd` part 11 runs the ghost checks for the cards (`Figures3D.force_off`) and for the figures (house: ghost pixels in the faction's colour,
+  none for the enemy, almost none in the open, none on Low); `tests/figures3d_test.gd` (instances, far MultiMesh, stencil lines, the viewer's side);
+  `tests/figures3d_ghost_shot.gd` (cards against figures, house and woods, far and near zoom, and `--scene=probe`); `webcheck -ghost` runs the probe for the cards
+  and for the figures.

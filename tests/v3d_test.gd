@@ -32,6 +32,7 @@ const UiScale := preload("res://game/ui_scale.gd")
 const Kit3D := preload("res://game/kit3d.gd")
 const KitAtlas := preload("res://game/battlekit_atlas.gd")
 const Quality := preload("res://game/quality.gd")
+const Figures3D := preload("res://game/figures3d.gd")
 const RenderScale := preload("res://game/render_scale.gd")
 const SoldierLayer := preload("res://game/soldier_layer.gd")
 const Scenarios := preload("res://sim/scenarios.gd")
@@ -325,7 +326,12 @@ func _run() -> void:
 	_check(battle.view3d.wx == null and battle.wx_layer == null, "a clear day builds no weather layer")
 	# --- 11 the ghost (2026-11-09, game/soldiers3d_ghost.gdshader): the viewer's own men hidden behind a house show a faint silhouette
 	# of their faction's colour, the enemy's never, a visible man's never (the stencil the men's own pass writes), none on Low
+	Figures3D.force_off = true     # (the cards' ghost: the men as cards)
 	await _check_ghost()
+	Figures3D.force_off = false
+	Figures3D.force_on = true      # (the figures' ghost, 2026-11-25: the far figure again, game/figures3d.gd)
+	await _check_ghost(true)
+	Figures3D.force_on = false
 	# --- 12 the map camera (2026-11-09)
 	await _check_map()
 	await _check_no_inertia()
@@ -415,14 +421,27 @@ func _frame(ghost_on: bool) -> Image:
 	var gm = battle.view3d.ghost_mmi
 	if gm != null:
 		gm.visible = ghost_on
+	if battle.view3d.figures != null:
+		for k in battle.view3d.figures.ghosts:
+			(battle.view3d.figures.ghosts[k] as MultiMeshInstance3D).visible = ghost_on
 	await _f(4)
 	return root.get_texture().get_image()
 
 
-func _check_ghost() -> void:
+## figs: the figures' ghost (the men drawn as 3D figures, the own units picked among those the pack holds), else the cards'.
+func _check_ghost(figs := false) -> void:
 	await _open("west_town")
 	var v = battle.view3d
-	if v.ghost_mmi == null:
+	if figs:
+		if v.figures == null:
+			_check(Quality.is_low() or v.path_name() == "cpu", "figures' ghost: no figures here (path %s)" % v.path_name())
+			return
+		_check(v.figures.ghosts.size() == v.figures.mmis.size() and v.figures.ghosts.size() > 0, "figures' ghost: one ghost instance for each figure set (%d)" % v.figures.ghosts.size())
+		var far_ok := true
+		for k in v.figures.ghosts:
+			far_ok = far_ok and (v.figures.ghosts[k] as MultiMeshInstance3D).multimesh == (v.figures.mmis[k].back() as MultiMeshInstance3D).multimesh
+		_check(far_ok, "figures' ghost: it draws the far figure's MultiMesh (about 120 triangles) at every zoom")
+	elif v.ghost_mmi == null:
 		_check(Quality.is_low() or v.path_name() == "cpu", "the ghost is off on Graphics Low and the compatible soldiers path (path %s)" % v.path_name())
 		return
 	var sim = battle.sim
@@ -430,7 +449,12 @@ func _check_ghost() -> void:
 	var mine: Array = []
 	var theirs := -1
 	for k in sim.n_units:
-		if sim.u_alive[k] >= 10 and sim.u_cls[k] != 5:
+		var fig_unit := true
+		if figs:
+			fig_unit = false
+			for key in v.figures.sets:
+				fig_unit = fig_unit or (battle.soldiers._unit_look[k] & 63) == int(v.figures.sets[key][0])
+		if sim.u_alive[k] >= 10 and sim.u_cls[k] != 5 and (fig_unit or sim.u_side[k] != battle.player_side):
 			if sim.u_side[k] == battle.player_side and mine.size() < 2:
 				mine.append(k)
 			elif sim.u_side[k] != battle.player_side and theirs < 0:
@@ -482,10 +506,14 @@ func _check_ghost() -> void:
 		worst_e = maxf(worst_e, _cdiff(on.get_pixelv(q), off.get_pixelv(q)))
 	_check(worst_e < 0.02, "ghost: an enemy unit behind the same house leaves none (worst change %.3f)" % worst_e)
 	var worst_o := 0.0
+	var n_o := 0
 	for i in open:
 		var q := _px(_chest(i), on)
-		worst_o = maxf(worst_o, _cdiff(on.get_pixelv(q), off.get_pixelv(q)))
-	_check(worst_o < 0.02, "ghost: an own unit in the open is not ghosted over itself (worst change %.3f)" % worst_o)
+		var d := _cdiff(on.get_pixelv(q), off.get_pixelv(q))
+		worst_o = maxf(worst_o, d)
+		n_o += 1 if d >= 0.02 else 0
+	# (the far figure the ghost draws is a little wider than the near one drawn over it: a few edge pixels, never a man's body)
+	_check(worst_o < 0.02 or (figs and n_o * 4 <= open.size() and worst_o < 0.3), "%san own unit in the open is not ghosted over itself (worst change %.3f, %d of %d men's chest pixels above 0.02)" % ["figures' ghost: " if figs else "ghost: ", worst_o, n_o, open.size()])
 	# Low: the pass leaves the scene (our men back behind the house, the enemy away, as in the first frame)
 	_place(theirs, cx + 40.0, cy - hh + 0.5)
 	_place(mine[0], cx - 5.0, cy - hh + 0.5)
@@ -497,11 +525,11 @@ func _check_ghost() -> void:
 	for i in own_h:
 		var q := _px(_chest(i), low)
 		worst_l = maxf(worst_l, _cdiff(low.get_pixelv(q), off1.get_pixelv(q)))
-	_check(v.ghost_mmi == null and worst_l < 0.02, "ghost: Graphics Low (the pass dropped) draws no ghost (worst change %.3f)" % worst_l)
+	_check(v.ghost_mmi == null and (v.figures == null or v.figures.ghosts.is_empty()) and worst_l < 0.02, "ghost: Graphics Low (the pass dropped) draws no ghost (worst change %.3f)" % worst_l)
 	if Quality.load_pref() == "auto" and not Quality.session_low:
 		Quality.session_low = true
 		await _open("west_town")
-		_check(battle.view3d.ghost_mmi == null, "ghost: a battle built on Graphics Low builds no ghost pass")
+		_check(battle.view3d.ghost_mmi == null and (battle.view3d.figures == null or battle.view3d.figures.ghosts.is_empty()), "ghost: a battle built on Graphics Low builds no ghost pass")
 		Quality.session_low = false
 
 

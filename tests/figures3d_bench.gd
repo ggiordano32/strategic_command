@@ -99,7 +99,7 @@ func _run() -> void:
 		alive += int(b.sim.u_alive[u])
 	var fg = b.view3d.figures
 	var res := {"men": alive, "z": zoom, "w": size.x, "h": size.y, "avg_ms": snappedf(tot / s.size(), 0.01), "p95_ms": snappedf(s[int(s.size() * 0.95)], 0.01),
-		"gpu_ms": snappedf(gpu / maxf(ng, 1), 0.01), "draws": draws, "prims": prims, "fig": fg != null, "far": fg != null and fg.far, "verts": fg.verts_drawn() if fg != null else 0, "tris": fg.tris_drawn() if fg != null else 0,
+		"gpu_ms": snappedf(gpu / maxf(ng, 1), 0.01), "draws": draws, "prims": prims, "fig": fg != null, "ghosts": fg.ghosts.size() if fg != null else 0, "far": fg != null and fg.far, "verts": fg.verts_drawn() if fg != null else 0, "tris": fg.tris_drawn() if fg != null else 0,
 		"fill_us": (fill / maxi(nfill, 1)) if nfill > 0 else 0, "man_px": snappedf(fg.man_px(), 0.1) if fg != null else zoom * 15.0,
 		"upload_us": b.soldiers.upload_us}
 	print("FIG_BENCH ", JSON.stringify(res))

@@ -1127,8 +1127,11 @@ func sync_camera() -> void:
 	var rel := lamp_yaw - BoardView.yaw if lamp_yaw > -999.0 else 0.0
 	var sk := _turn2(Vector2(PAINT_KEY.x, PAINT_KEY.y), rel)
 	var side := side_amt * (sk.x - PAINT_KEY.x) / Vector2(PAINT_KEY.x, PAINT_KEY.y).length() * 0.5
+	var gk := GHOST_K * lerpf(1.0, GHOST_FAR_K, smoothstep(GHOST_NEAR_M, GHOST_FAR_M, cam_size))
 	if ghost_mat != null:
-		ghost_mat.set_shader_parameter("ghost_k", GHOST_K * lerpf(1.0, GHOST_FAR_K, smoothstep(GHOST_NEAR_M, GHOST_FAR_M, cam_size)))
+		ghost_mat.set_shader_parameter("ghost_k", gk)
+	if figures != null:
+		figures.set_ghost_k(gk)   # (the figures' ghost: the same strength)
 	if tree_mat != null:
 		var t2 := _turn2(Vector2(_tree_ld.x, _tree_ld.y), rel)
 		tree_mat.set_shader_parameter("light_dir", Vector3(t2.x, t2.y, _tree_ld.z))
@@ -1311,7 +1314,7 @@ func _probe() -> void:
 		if SoldierLayer.forced_path() == "":
 			SoldierLayer.save_pref("cpu")
 		_probe_frames = 0
-	elif ghost_mmi != null and "--ghost-probe" in SoldierLayer._launch_args():
+	elif (ghost_mmi != null or (figures != null and not figures.ghosts.is_empty())) and "--ghost-probe" in SoldierLayer._launch_args():
 		_ghost_probe.call_deferred()
 
 
@@ -1319,6 +1322,21 @@ func _probe() -> void:
 ## framebuffer? Prints the context's stencil attributes (web), then pauses and compares the frame with the ghost pass shown and
 ## hidden around each own unit on screen that is in the open (the men's pass wrote stencil 1 under them, so the ghost must
 ## leave them alone): "GHOST_PROBE units=N worst_frac=F ..." (F = share of the patch's pixels that changed by more than 0.12; control_changed = the same count with the men's pass hidden, where the ghost must show).
+## (the probe's switches: the cards' ghost and the figures' ghost together; the men's pass: the cards and the figures)
+func _probe_ghost(on: bool) -> void:
+	if ghost_mmi != null:
+		ghost_mmi.visible = on
+	if figures != null:
+		for k in figures.ghosts:
+			(figures.ghosts[k] as MultiMeshInstance3D).visible = on
+
+
+func _probe_men(on: bool) -> void:
+	men_mmi.visible = on
+	if figures != null:
+		figures.set_men_visible(on)
+
+
 func _ghost_probe() -> void:
 	if OS.has_feature("web"):
 		var at = JavaScriptBridge.eval("(function(){var c=document.getElementById('canvas');var g=c&&c.getContext('webgl2');" +
@@ -1334,25 +1352,25 @@ func _ghost_probe() -> void:
 	for i in 12:
 		await RenderingServer.frame_post_draw
 	var vp := get_viewport()
-	ghost_mmi.visible = false
+	_probe_ghost(false)
 	for i in 4:
 		await RenderingServer.frame_post_draw
 	var off := vp.get_texture().get_image()
-	ghost_mmi.visible = true
+	_probe_ghost(true)
 	for i in 4:
 		await RenderingServer.frame_post_draw
 	var on := vp.get_texture().get_image()
 	# The positive control: with the men's pass hidden nothing writes stencil, so the ghost must show where the men stand.
-	men_mmi.visible = false
-	ghost_mmi.visible = false
+	_probe_men(false)
+	_probe_ghost(false)
 	for i in 4:
 		await RenderingServer.frame_post_draw
 	var c_off := vp.get_texture().get_image()
-	ghost_mmi.visible = true
+	_probe_ghost(true)
 	for i in 4:
 		await RenderingServer.frame_post_draw
 	var c_on := vp.get_texture().get_image()
-	men_mmi.visible = true
+	_probe_men(true)
 	var sz := off.get_size()
 	var units := 0
 	var worst := 0.0
@@ -1506,6 +1524,8 @@ func _anim_drop() -> void:
 
 ## The ghost off (Graphics Low, the compatible soldiers path): its instance leaves the scene, the men's stencil write stays (cheap).
 func _drop_ghost() -> void:
+	if figures != null:
+		figures.drop_ghost()
 	if ghost_mmi != null:
 		ghost_mmi.queue_free()
 		card_mats.erase(ghost_mat)

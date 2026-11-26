@@ -11,6 +11,7 @@ shader_type spatial;
 // on: this model has every action), the ground the card's (the fine lift field), the light the town models' (town3d.gdshader: the same
 // ambient, key, saturation, contrast, weather and the lamp's shadow), the palette the card's (pal_tex).
 render_mode diffuse_lambert, specular_disabled, cull_back, world_vertex_coords;
+stencil_mode write, compare_always, 1;   // (the ghost pass reads it: a man the depth test hid leaves it unset; game/figures3d.gd ghost_shader)
 #define V3D
 #include "res://game/board_view.gdshaderinc"
 #include "res://game/weather.gdshaderinc"
@@ -32,6 +33,8 @@ uniform float fig_var = 1.0;    // 1: each man his own hair, skin, beard, plume,
 uniform float fig_blend = 1.0;  // 0: the card's whole frames; 1: blend the two frames an action cycles between
 uniform float fig_guard = 0.0;  // 1: a melee guard holds attack frame 0 between strikes (the pack unit stands with the weapon upright at rest), not the rest action
 uniform float alpha = 1.0;
+uniform float own_side = -1.0;  // the ghost pass (FIG_GHOST): the viewer's side, the only men it draws
+uniform float ghost_k = 0.35;   // ... its strength (game/view3d.gd GHOST_K, faded by the zoom)
 uniform float px_per_unit = 0.01;
 uniform float ppm = 10.0;
 uniform float now = 0.0;
@@ -164,7 +167,12 @@ void vertex() {
 	float deadfade = (st == 4 && sinkc > 0) ? float(sinkc) / 32.0 : 1.0;
 	float gy = ob_lift_px(pw) / (ppm * OB_SIN_REF) + ext_m - (1.0 - deadfade) * 0.4;
 	vec3 feet = vec3(pw.x / ppm, gy, pw.y / ppm);
-	if (st == 5 || (float(set) != fig_sets.x && float(set) != fig_sets.y)) {
+#ifdef FIG_GHOST
+	bool gskip = mod(fl, 2.0) != own_side || st >= 4;   // (the ghost: the viewer's living men only, as the cards' ghost)
+#else
+	bool gskip = false;
+#endif
+	if (st == 5 || gskip || (float(set) != fig_sets.x && float(set) != fig_sets.y)) {
 		VERTEX = vec3(0.0, -10000.0, 0.0);
 	} else {
 		vec2 vel = cur - prv;
@@ -403,7 +411,11 @@ void fragment() {
 	ALBEDO = vec3(0.0);
 	EMISSION = vec3((v_pick.x + 0.5) / 16.0, (v_pick.y + 0.5) / 16.0, 1.0);
 #else
-#ifdef FIG_OUTLINE
+#ifdef FIG_GHOST
+	// the cards' ghost's look (soldiers3d.gdshaderinc GHOST): the faction's primary colour, lifted a little, flat, at ghost_k
+	ALBEDO = mix(texelFetch(pal_tex, ivec2(0, int(v_pal + 0.5)), 0).rgb, vec3(1.0), 0.18);
+	ALPHA = ghost_k;
+#elif defined(FIG_OUTLINE)
 	// the dark line round the figure: the hull's back faces, pushed out along the normals
 	ALBEDO = vec3(0.1, 0.07, 0.055);
 #else
@@ -449,8 +461,10 @@ void fragment() {
 }
 
 // The lamp adds only its shadows (as the town models: lit 1.0, in shadow 0.71) and the muzzle flash's point light its share.
+#ifndef FIG_GHOST
 void light() {
 	float att = mix(1.0, ATTENUATION, smoothstep(0.0, 0.25, dot(NORMAL, LIGHT)));
 	float reach = LIGHT_IS_DIRECTIONAL ? 1.0 : smoothstep(0.0, 0.04, ATTENUATION);
 	DIFFUSE_LIGHT += LIGHT_COLOR / PI * (0.45 + 0.29 * att) * reach;
 }
+#endif

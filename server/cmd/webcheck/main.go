@@ -623,38 +623,43 @@ func checkOblique(ctx context.Context, c *console, phone chromedp.Action[chromed
 // and hidden around each own unit in the open of the skirmish: "GHOST_PROBE units=N worst_frac=F changed=C control_changed=K" (F: share of a unit's
 // patch that the ghost changed; 0 when the stencil works). ?soldiers=gpu forces the vertex texture path (swiftshader may fall to
 // the compatible path, where the ghost is dropped and the probe prints nothing).
-// &soldiers=cards (2026-11-22, the figures are the default): the ghost is the cards' pass; the figures have none yet, so the probe's
-// positive control (the men's pass hidden, the ghost drawn) is checked on the cards.
+// Run twice (2026-11-25): &soldiers=cards, the cards' ghost, and with no soldiers= choice, the figures' ghost (game/figures3d.gd, the far
+// figure drawn again by the ghost shader); the probe's positive control (the men's pass hidden, the ghost drawn) is checked on both.
 func checkGhost(ctx context.Context, c *console, phone chromedp.Action[chromedp.Void], url, shots string, check func(bool, string)) {
-	for _, g := range []string{"1", "0"} {
-		c.reset()
-		t0 := time.Now()
-		if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?scenario=skirmish&speed=3&battle-view=3d&soldiers=gpu&soldiers=cards&quality=high&ghost="+g+"&ghost-probe")); err != nil {
-			check(false, "ghost="+g+": navigate: "+err.Error())
-			return
-		}
-		pr := c.wait(regexp.MustCompile(`V3D_PROBE drawn=(\d+) men=(\d+) path=(\S+)`), 240*time.Second)
-		check(pr != nil && pr[3] == "v3d-gpu" && atoi(pr[1]) >= 50, fmt.Sprintf("ghost=%s: the GPU soldier path draws: %v", g, pr))
-		if g == "0" {
-			time.Sleep(3 * time.Second)
-			check(c.find(regexp.MustCompile(`GHOST_PROBE`)) == nil, "ghost=0: no ghost pass, no probe")
-		} else {
-			ctxl := c.wait(regexp.MustCompile(`GHOST_PROBE context (.*)`), 60*time.Second)
-			fmt.Printf("  web context: %v\n", idx(ctxl, 1))
-			m := c.wait(regexp.MustCompile(`GHOST_PROBE units=(\d+) worst_frac=([\d.]+) changed=(\d+) control_changed=(\d+)(?: men_px=(\d+))?`), 180*time.Second)
-			check(m != nil && atoi(m[1]) >= 1, fmt.Sprintf("the ghost probe saw own units in the open: %v (%.1f s)", m, time.Since(t0).Seconds()))
-			var f float64
-			if m != nil {
-				fmt.Sscanf(m[2], "%f", &f)
+	// The cards' ghost (&soldiers=cards) and the figures' (2026-11-25, the default: no soldiers= choice but the path).
+	for _, run := range []struct{ who, q string }{{"cards", "&soldiers=gpu&soldiers=cards"}, {"figures", "&soldiers=gpu"}} {
+		for _, g := range []string{"1", "0"} {
+			c.reset()
+			t0 := time.Now()
+			g := g
+			who := run.who + " "
+			if err := chromedp.Do(ctx, phone, chromedp.Navigate(url+"/?scenario=skirmish&speed=3&battle-view=3d"+run.q+"&quality=high&ghost="+g+"&ghost-probe")); err != nil {
+				check(false, who+"ghost="+g+": navigate: "+err.Error())
+				return
 			}
-			check(m != nil && f < 0.05, fmt.Sprintf("the ghost leaves our men in the open alone (worst share of a patch changed %v, %v pixels)", idx(m, 2), idx(m, 3)))
-			check(m != nil && atoi(m[4]) >= 20, fmt.Sprintf("positive control: with the men's pass hidden the ghost does draw: %v pixels changed", idx(m, 4)))
-		}
-		if shots != "" {
-			if png, err := chromedp.Run(ctx, chromedp.CaptureScreenshot()); err == nil {
-				p := filepath.Join(shots, "web_ghost_"+g+".png")
-				os.WriteFile(p, png, 0o644)
-				fmt.Println("  screenshot", p)
+			pr := c.wait(regexp.MustCompile(`V3D_PROBE drawn=(\d+) men=(\d+) path=(\S+)`), 240*time.Second)
+			check(pr != nil && pr[3] == "v3d-gpu" && atoi(pr[1]) >= 50, fmt.Sprintf(who+"ghost=%s: the GPU soldier path draws: %v", g, pr))
+			if g == "0" {
+				time.Sleep(3 * time.Second)
+				check(c.find(regexp.MustCompile(`GHOST_PROBE`)) == nil, who+"ghost=0: no ghost pass, no probe")
+			} else {
+				ctxl := c.wait(regexp.MustCompile(`GHOST_PROBE context (.*)`), 60*time.Second)
+				fmt.Printf("  web context: %v\n", idx(ctxl, 1))
+				m := c.wait(regexp.MustCompile(`GHOST_PROBE units=(\d+) worst_frac=([\d.]+) changed=(\d+) control_changed=(\d+)(?: men_px=(\d+))?`), 180*time.Second)
+				check(m != nil && atoi(m[1]) >= 1, fmt.Sprintf(who+"the ghost probe saw own units in the open: %v (%.1f s)", m, time.Since(t0).Seconds()))
+				var f float64
+				if m != nil {
+					fmt.Sscanf(m[2], "%f", &f)
+				}
+				check(m != nil && f < 0.05, fmt.Sprintf(who+"the ghost leaves our men in the open alone (worst share of a patch changed %v, %v pixels)", idx(m, 2), idx(m, 3)))
+				check(m != nil && atoi(m[4]) >= 20, fmt.Sprintf(who+"positive control: with the men's pass hidden the ghost does draw: %v pixels changed", idx(m, 4)))
+			}
+			if shots != "" {
+				if png, err := chromedp.Run(ctx, chromedp.CaptureScreenshot()); err == nil {
+					p := filepath.Join(shots, "web_ghost_"+run.who+"_"+g+".png")
+					os.WriteFile(p, png, 0o644)
+					fmt.Println("  screenshot", p)
+				}
 			}
 		}
 	}

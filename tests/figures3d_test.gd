@@ -533,6 +533,14 @@ func _run() -> void:
 	_check(v.figures.men == all_want and mm.instance_count == want and want == 12, "the musketeers are %d MultiMesh instances (%d soldiers; %d figures in all)" % [mm.instance_count, want, v.figures.men])
 	_check(_hidden_ok(v), "the base and twin set of every pack unit in the battle are hidden in the men's pass and the ghost's (and no other)")
 	_check(_hide_bit(v.men_mat.get_shader_parameter("fig_hide"), 16), "the cards of the musketeers' sets are hidden in the men's pass")
+	# the figures' ghost (2026-11-25): one extra instance a key on the far figure's MultiMesh, read-and-write stencil test against the figures' write
+	var gk := Figures3D.ghost_shader().code
+	_check(v.figures.ghosts.size() == v.figures.mmis.size() and v.figures.ghosts.has("musketeers"), "the figures' ghost: an instance for each figure set (%d)" % v.figures.ghosts.size())
+	var gi := v.figures.ghosts["musketeers"] as MultiMeshInstance3D
+	_check(gi.multimesh == (v.figures.mmis["musketeers"].back() as MultiMeshInstance3D).multimesh and gi.multimesh.instance_count == 12, "... it draws the far figure's MultiMesh (the 12 men), at every zoom")
+	_check("stencil_mode write, compare_always, 1;" in Figures3D.SHADER.code and "stencil_mode read, write, compare_not_equal, 1;" in gk and "unshaded" in gk and "depth_test_disabled" in gk, "... the figures write stencil 1, the ghost draws where it is not 1 (and writes it: no double blend)")
+	_check(not "stencil_mode" in Figures3D.outline_shader().code, "... the outline pass writes no stencil")
+	_check(float((v.figures.ghost_mats["musketeers"] as ShaderMaterial).get_shader_parameter("own_side")) == float(b.player_side & 1), "... it draws the viewer's side only")
 	_look(2)
 	for k in v.figures.mmis:
 		for mi in v.figures.mmis[k]:

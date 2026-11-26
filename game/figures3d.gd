@@ -19,6 +19,7 @@ const BoardView := preload("res://game/board_view.gd")
 const SoldierLayer := preload("res://game/soldier_layer.gd")
 const Quality := preload("res://game/quality.gd")
 const SHADER := preload("res://game/figures3d.gdshader")
+const STENCIL_LINE := "stencil_mode write, compare_always, 1;"
 const PATH := "res://assets/figures3d/west.res"
 
 ## A man's height on screen (px) under which the far figure draws, and the band either side that holds the tier (no flicker).
@@ -40,6 +41,7 @@ static var force_on := false      # (a test's switch: as --soldiers=model)
 static var force_tier := -1       # (a test's switch: as --figures-tier=N)
 static var force_mini := -1       # (a test's switch: as --figures-look=mini (1) or none (0))
 static var _ol_shader: Shader
+static var _ghost_shader: Shader
 static var _pack: ArrayMesh
 static var _meta := {}
 
@@ -50,6 +52,8 @@ var mmis: Dictionary = {}         # unit key -> [MultiMeshInstance3D of each det
 var runs: Dictionary = {}         # unit key -> PackedInt32Array [first man, count, ...]
 var counts: Dictionary = {}       # unit key -> instances
 var ols: Dictionary = {}          # unit key -> the outline's ShaderMaterial (the miniature look; the next pass of the key's material at the mid and far details)
+var ghosts: Dictionary = {}       # unit key -> the ghost's MultiMeshInstance3D (the far figure's MultiMesh again, the ghost pass; none without the cards' ghost)
+var ghost_mats: Dictionary = {}   # unit key -> the ghost's ShaderMaterial
 var engine_keys: Dictionary = {}  # unit key -> true: its figures are an engine's (artillery: the instances come after the men)
 var sets: Dictionary = {}         # unit key -> [base set id, melee set id]
 var tier := 0                     # the detail showing (0 the nearest)
@@ -60,6 +64,7 @@ var far: bool:                    # the farthest tier showing
 var men := 0                      # instances in all (one tier draws them)
 var fill_us := 0                  # microseconds the last update took (benchmarks)
 var shadow_on := false
+var ghost_k := 0.35               # the ghost's strength (View3D.GHOST_K, faded by the zoom)
 var _last := {}                   # unit key -> the buffer of the last tick (assigned again when the tier changes)
 var _cam_size := 100.0
 var _vp_h := 720.0
@@ -115,8 +120,18 @@ static func look_mini() -> bool:
 static func outline_shader() -> Shader:
 	if _ol_shader == null:
 		_ol_shader = Shader.new()
-		_ol_shader.code = SHADER.code.replace("cull_back, world_vertex_coords;", "cull_front, world_vertex_coords;\n#define FIG_OUTLINE")
+		_ol_shader.code = SHADER.code.replace("cull_back, world_vertex_coords;", "cull_front, world_vertex_coords;\n#define FIG_OUTLINE").replace(STENCIL_LINE, "")
 	return _ol_shader
+
+
+## The ghost's shader (2026-11-25; docs/design/art_pipeline.md "The figures' ghost"): this file's code again, unshaded and transparent, no depth test,
+## drawing only where the figures' pass left the stencil unset (the cards' ghost's test), and writing the stencil itself so the pieces of one man and
+## the men on one another do not blend twice.
+static func ghost_shader() -> Shader:
+	if _ghost_shader == null:
+		_ghost_shader = Shader.new()
+		_ghost_shader.code = SHADER.code.replace("render_mode diffuse_lambert, specular_disabled, cull_back, world_vertex_coords;", "render_mode unshaded, cull_back, world_vertex_coords, blend_mix, depth_test_disabled, depth_draw_never;\n#define FIG_GHOST").replace(STENCIL_LINE, "stencil_mode read, write, compare_not_equal, 1;")
+	return _ghost_shader
 
 
 ## The outline's width now (m): OL_PX pixels of a 720 px high screen.
@@ -292,9 +307,64 @@ func _build_key(key: String, rr: PackedInt32Array, aabb: AABB) -> void:
 		add_child(mi)
 		pair.append(mi)
 	mmis[key] = pair
+	if ghost_wanted():
+		_build_ghost(key, mat, (pair[pair.size() - 1] as MultiMeshInstance3D).multimesh)
 	men += total
 	view.mesh_mats.append(mat)
 	view.tick_mats.append(mat)
+
+
+## The cards' ghost's gates (View3D: Graphics High, a viewer's side, no `--ghost=0`); the cards' compatible-path gate (the coarse lift grid)
+## does not apply: the figures' own pass writes the stencil, on any lift path.
+func ghost_wanted() -> bool:
+	return not Quality.is_low() and sl.viewer_side >= 0 and not ("--ghost=0" in SoldierLayer._launch_args())
+
+
+## The ghost of a key: the far figure's MultiMesh drawn again by the ghost shader (the far detail at every zoom: a silhouette needs no more),
+## the viewer's living men only. 
+func _build_ghost(key: String, mat: ShaderMaterial, mm: MultiMesh) -> void:
+	var gm := mat.duplicate() as ShaderMaterial
+	gm.shader = ghost_shader()
+	gm.set_shader_parameter("own_side", float(sl.viewer_side & 1))
+	gm.set_shader_parameter("ghost_k", ghost_k)
+	gm.set_shader_parameter("fig_blend", 0.0)
+	var gi := MultiMeshInstance3D.new()
+	gi.multimesh = mm
+	gi.material_override = gm
+	gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gi.name = "fig3d_%s_ghost" % key
+	add_child(gi)
+	ghosts[key] = gi
+	ghost_mats[key] = gm
+	view.mesh_mats.append(gm)
+	view.tick_mats.append(gm)
+
+
+## The figures' men's pass shown or hidden (the ghost's probe, game/view3d.gd _ghost_probe: the ghost alone where nothing writes stencil).
+func set_men_visible(on: bool) -> void:
+	for key in mmis:
+		if on:
+			_show_tier(key)
+		else:
+			for mi in mmis[key]:
+				(mi as MultiMeshInstance3D).visible = false
+
+
+## The ghost's strength now (View3D.sync_camera, as the cards').
+func set_ghost_k(k: float) -> void:
+	ghost_k = k
+	for key in ghost_mats:
+		(ghost_mats[key] as ShaderMaterial).set_shader_parameter("ghost_k", k)
+
+
+## The ghost off (the cards' ghost dropped: Graphics Low, the compatible path).
+func drop_ghost() -> void:
+	for key in ghosts:
+		(ghosts[key] as MultiMeshInstance3D).queue_free()
+		view.mesh_mats.erase(ghost_mats[key])
+		view.tick_mats.erase(ghost_mats[key])
+	ghosts.clear()
+	ghost_mats.clear()
 
 
 ## The cards of these sets (every model unit's base and twin) are hidden in the men's pass (and the ghost's); engines pass the same
@@ -372,6 +442,13 @@ func _show_tier(key: String) -> void:
 		(mats[key] as ShaderMaterial).next_pass = ols[key] if q >= 1 or row.size() == 1 else null   # (no line round the hero figure)
 	if _last.has(key):
 		(row[q] as MultiMeshInstance3D).multimesh.buffer = _last[key]
+		_fill_ghost(key, row, q)
+
+
+## The ghost draws the far figure at every zoom: when another detail shows, the far MultiMesh gets the rows too (one more buffer copy).
+func _fill_ghost(key: String, row: Array, q: int) -> void:
+	if ghosts.has(key) and q != row.size() - 1:
+		(row[row.size() - 1] as MultiMeshInstance3D).multimesh.buffer = _last[key]
 
 
 ## The rows of the models' units out of the soldier layer's buffer (12 floats a man), once a tick; each unit's MultiMesh of the tier showing.
@@ -386,7 +463,10 @@ func update(buf: PackedFloat32Array) -> void:
 			for q in range(0, rr.size(), 2):
 				out.append_array(buf.slice(rr[q] * 12, (rr[q] + rr[q + 1]) * 12))
 		_last[key] = out
-		((mmis[key] as Array)[_eff(key, tier)] as MultiMeshInstance3D).multimesh.buffer = out
+		var row: Array = mmis[key]
+		var q := _eff(key, tier)
+		(row[q] as MultiMeshInstance3D).multimesh.buffer = out
+		_fill_ghost(key, row, q)
 	fill_us = Time.get_ticks_usec() - t0
 
 
@@ -458,6 +538,7 @@ func drop() -> void:
 	for key in mats:
 		view.mesh_mats.erase(mats[key])
 		view.tick_mats.erase(mats[key])
+	drop_ghost()
 	for key in ols:
 		view.mesh_mats.erase(ols[key])
 		view.tick_mats.erase(ols[key])
