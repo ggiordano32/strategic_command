@@ -90,6 +90,7 @@ static func foam_strip_texture() -> ImageTexture:
 			var n1 := tab[((x >> 2) % 16) * 16 + ((y >> 2) % 16)]
 			var n2 := tab[(((x * 5) >> 1) % 32) * 16 + ((y * 3) % 16)] * 0.6 + tab[(x * 7 + y * 13 + 5) % 1024] * 0.4
 			var a := smoothstep(0.30, 0.62, n1 * 0.55 + n2 * 0.45 + edge * 0.55 - 0.18)
+			a *= smoothstep(0.0, 0.5, edge)   # (the ribbon's two sides fade to nothing: before, the bubbles reached the very edge and a wake read as a hard-edged pale strip)
 			img.set_pixel(x, y, Color(1, 1, 1, a))
 	return ImageTexture.create_from_image(img)
 

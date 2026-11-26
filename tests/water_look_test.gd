@@ -48,6 +48,16 @@ func _initialize() -> void:
 	_check(W.choose("rome", 2, W.RIVER) == "r_river", "a Rome river: green-brown")
 	_check(W.choose("rome", 2, W.SEA, "", "", true) == "steel", "snow cover: steel grey-green on either pack")
 	_check(W.choose("nowhere", 0, W.SEA) == "r_med" and W.get_pal("zzz") == W.PAL["r_med"], "an unknown place falls back to the Mediterranean")
+	# second pass (2026-11-26): a river is a dark, cool channel, not a dirt road; the Mediterranean and the island sea are less bright
+	for k in ["w_river", "r_river"]:
+		var rp: Dictionary = W.PAL[k]
+		var rm: Vector3 = rp["mid"]
+		var rc: Vector3 = rp["clear"]
+		_check(rm.y > rm.x and _lum(rm) < 0.3 and _lum(rp["deep"]) < 0.2 and float(rp["refl"]) >= 0.9, "%s: the channel is cool (green over red), dark, and throws the sky back" % k)
+		_check(rc.y >= rc.x and rc.y > rc.z, "%s: even the margin's clear tone is greener than a dirt road's" % k)
+	_check(_lum(W.PAL["w_island"]["clear"]) < 0.62 and _lum(W.PAL["r_med"]["clear"]) < _lum(W.PAL["w_island"]["clear"]) and _lum(W.PAL["r_rocky"]["clear"]) < _lum(W.PAL["r_med"]["clear"]),
+		"the clear tones: island sea toned down, the Mediterranean below it, the rocky coasts darker still")
+	_check(float(W.PAL["r_med"]["clar"]) < float(W.PAL["w_island"]["clar"]), "the Mediterranean's pale band is narrower than the islands'")
 	var st := W.sea_stops(W.PAL["w_island"])
 	var ok := true
 	var prev := 2.0
@@ -66,5 +76,7 @@ func _initialize() -> void:
 		var src := FileAccess.get_file_as_string(f)
 		_check(src.contains("uniform vec4 wl_par") and src.contains("uniform vec3 wl_sky") and src.contains("uniform float wl_ovc"), "%s declares the place's uniforms" % f.get_file())
 	_check(FileAccess.get_file_as_string("res://game/terrain_body.gdshaderinc").contains("uniform vec3 wl_bed"), "the ground shader has the bed and the three tones")
+	var tb := FileAccess.get_file_as_string("res://game/terrain_body.gdshaderinc")
+	_check(tb.contains("rivprof") and tb.contains("sv.a * 240.0") and tb.contains("rif"), "the ground shader has the river's depth profile, the 240 m shore ramp and the ford's riffles")
 	print("RESULT: ", "PASS" if _ok else "FAIL")
 	quit(0 if _ok else 1)

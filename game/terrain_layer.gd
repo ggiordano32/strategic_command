@@ -33,6 +33,7 @@ const TerrainNodes := preload("res://game/terrain_nodes.gd")
 const Ground2 := preload("res://game/ground2.gd")
 const Weather := preload("res://game/weather.gd")
 const WaterLook := preload("res://game/water_look.gd")
+const RIVER_PROFILE_M := 8.0   # a river is shallow at its banks and deepest this far in (the rivmap's alpha)
 const CData := preload("res://campaign/cdata.gd")
 const FieldSdf := preload("res://game/field_sdf.gd")
 const NODE_M := 2.0                       # texture node spacing (metres)
@@ -453,13 +454,28 @@ func _soften_trodden(bytes: PackedByteArray, vw: int, vh: int) -> void:
 var water_key := ""   # the water palette chosen for this map (game/water_look.gd)
 
 
-## The sea's distance from the shore into the seamap's alpha (metres / 80 as a byte, 0 on land): a chamfer distance over the 4 m cells,
-## taken from the cell's centre (the first water cell reads 2 m: half a cell from the cell edge the sim's shore lies on).
-func _sea_distance(sb: PackedByteArray, vw: int, vh: int) -> void:
+## The sea's distance from the shore into the seamap's alpha (metres / 240 as a byte, 0 on land; second pass 2026-11-26: it was
+## metres / 80, so the open sea never left the pale tones): a chamfer distance over the 4 m cells, taken from the cell's centre (the
+## first water cell reads 2 m: half a cell from the cell edge the sim's shore lies on). A quay or a sea wall (land that is urban, road
+## or plaza beside the water: ships moor there, the water is already deep) counts as QUAY_M metres from a beach, so the ramp starts
+## at the mid tone there instead of the pale band.
+const QUAY_M := 100.0
+const SEA_DIST_M := 240.0
+
+
+func _sea_distance(sb: PackedByteArray, vw: int, vh: int, veg: PackedByteArray) -> void:
 	var d := PackedFloat32Array()
 	d.resize(vw * vh)
 	for k in vw * vh:
 		d[k] = 1.0e6 if sb[k * 4] != 0 else 0.0
+	for j in vh:
+		for i in vw:
+			var k := j * vw + i
+			if sb[k * 4] != 0 or (veg[k] & (MapGen.V_URBAN | MapGen.V_ROAD | MapGen.V_PLAZA)) == 0:
+				continue
+			if (i > 0 and sb[(k - 1) * 4] != 0) or (i < vw - 1 and sb[(k + 1) * 4] != 0) \
+					or (j > 0 and sb[(k - vw) * 4] != 0) or (j < vh - 1 and sb[(k + vw) * 4] != 0):
+				d[k] = QUAY_M
 	for j in vh:
 		for i in vw:
 			var k := j * vw + i
@@ -493,7 +509,7 @@ func _sea_distance(sb: PackedByteArray, vw: int, vh: int) -> void:
 	for k in vw * vh:
 		var m_dist := d[k] - 2.0 if d[k] > 0.0 else 0.0
 		# (the board's edge counts as open water: the sea goes on past the map)
-		sb[k * 4 + 3] = clampi(int(m_dist / 80.0 * 255.0 + 0.5), 0, 255)
+		sb[k * 4 + 3] = clampi(int(m_dist / SEA_DIST_M * 255.0 + 0.5), 0, 255)
 
 
 ## Ground features texture from the sim's 4 m vegetation grid.
@@ -580,13 +596,14 @@ func _build_veg() -> void:
 	# drawn as plain ground: restored with the landforms.)
 	m.set_shader_parameter("sea_on", any)
 	if any:
-		_sea_distance(sb, vw, vh)
+		_sea_distance(sb, vw, vh, veg)
 		var simg := Image.create_from_data(vw, vh, false, Image.FORMAT_RGBA8, sb)
 		m.set_shader_parameter("seamap", ImageTexture.create_from_image(simg))
 	# A river crossing: the water and the ford's shallows, 1 m texels, each
 	# a soft coverage of the river's own line (MapGen.river_cy; the sim's
 	# 2 m cells lie within a metre of the drawn bank).
 	m.set_shader_parameter("riv_on", sim.riv_on != 0)
+	m.set_shader_parameter("wl_flow", Vector2(1.0, 0.0) if sim.riv_on != 0 else Vector2.ZERO)   # (the river runs along the map's x)
 	if sim.riv_on != 0:
 		var g: Dictionary = sim.riv
 		var rl: Dictionary = sim.map_info["river"]
@@ -597,7 +614,7 @@ func _build_veg() -> void:
 		var fx1 := float(int(rl["x1"]))
 		var ford_k := int(rl["kind"]) == 0
 		var rb := PackedByteArray()
-		rb.resize(fw_m * fh_m * 3)
+		rb.resize(fw_m * fh_m * 4)
 		for i in fw_m:
 			var cy := MapGen.river_cy(g, i) / 100.0
 			var xm := i + 0.5
@@ -607,12 +624,15 @@ func _build_veg() -> void:
 			for j in range(j0, j1):
 				var d := absf(j + 0.5 - cy) - hw  # metres outside the water (negative inside)
 				var cov := clampf(0.5 - d / 2.0, 0.0, 1.0)
-				var k := (j * fw_m + i) * 3
+				var k := (j * fw_m + i) * 4
 				rb[k] = int(cov * (1.0 - band) * 255.0)
 				rb[k + 1] = int(cov * band * 255.0)
+				if d < 0.0:
+					# A: metres inside the bank over RIVER_PROFILE_M, the shallow margins and the deeper middle (the shader's depth profile)
+					rb[k + 3] = int(clampf(-d / RIVER_PROFILE_M, 0.0, 1.0) * 255.0)
 				if d > 0.0:
 					rb[k + 2] = int(clampf(1.0 - d / 4.0, 0.0, 1.0) * 255.0)
-		var rimg := Image.create_from_data(fw_m, fh_m, false, Image.FORMAT_RGB8, rb)
+		var rimg := Image.create_from_data(fw_m, fh_m, false, Image.FORMAT_RGBA8, rb)
 		m.set_shader_parameter("rivmap", ImageTexture.create_from_image(rimg))
 		m.set_shader_parameter("riv_size_px", Vector2(fw_m, fh_m) * px_per_m)
 		m.set_shader_parameter("ford_col", Vector3(0.40 + base.r * 0.25, 0.48 + base.g * 0.2, 0.46 + base.b * 0.15))
