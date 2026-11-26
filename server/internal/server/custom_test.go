@@ -144,8 +144,8 @@ func TestCustomCreate(t *testing.T) {
 			t.Fatalf("large setup %d: %d %v", n, st, out)
 		}
 	}
-	// Rate limit (the campaign creation limiter).
-	e.srv.createLimit = NewLimiter(e.clock, 6, time.Hour, 6)
+	// Rate limit (custom rooms have their own limiter, see audit_test.go).
+	e.srv.customLimit = NewLimiter(e.clock, 6, time.Hour, 6)
 	for i := 0; i < 6; i++ {
 		e.must2(e.call("POST", "/api/custom", "", map[string]any{"setup": testSetup}))
 	}

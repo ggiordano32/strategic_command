@@ -5,6 +5,11 @@
 #   sudo cp server/deploy/scserver.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now scserver
 #   journalctl -u scserver -f
+# The data and log folders are the two SC_DATA_DIR / SC_LOG_DIR lines below (and the same two paths in
+# ReadWritePaths): put them anywhere, e.g. /home/<you>/.local/share/scserver, then `sudo chown -R scserver:scserver <folder>`.
+# With ProtectHome=yes a folder under /home is unreachable: use `ProtectHome=tmpfs` plus `BindPaths=<folder>` or keep the
+# folders under /var/lib. A dedicated user (not DynamicUser) is used so the folders keep a fixed owner and backups can read them.
+# Put the invite key (16 or more random characters) in /etc/scserver.env as SC_INVITE_KEY=... (mode 600), not in this file.
 [Unit]
 Description=Strategic Command game server
 After=network-online.target
@@ -18,7 +23,9 @@ Environment=SC_ADDR=:8060
 Environment=SC_DATA_DIR=/var/lib/scserver
 Environment=SC_WEB_DIR=/srv/strategic-command/web
 Environment=SC_LOG_DIR=/var/lib/scserver/playtest_logs
-# Environment=SC_INVITE_KEY=change-me
+# 429 answers are logged at debug level; raise to info only to debug limits.
+Environment=SC_LOG_LEVEL=info
+EnvironmentFile=-/etc/scserver.env
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=30
@@ -26,7 +33,18 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryMax=512M
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=2000
 ReadWritePaths=/var/lib/scserver
+ReadOnlyPaths=/srv/strategic-command
 
 [Install]
 WantedBy=multi-user.target

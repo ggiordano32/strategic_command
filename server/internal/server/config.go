@@ -26,6 +26,12 @@ type Config struct {
 	LeaseDuration  time.Duration
 	RoomGrace      time.Duration // an empty live room is kept this long for reconnects
 	CustomTTL      time.Duration // an empty custom battle lobby is kept this long
+	// Telemetry limits: bytes accepted per UTC day in total and per client
+	// address (0 = default 200 MB / 50 MB, negative = no limit) and days of
+	// log files kept (0 = default 180, negative = keep all).
+	TeleDayBytes, TeleIPDayBytes int64
+	TeleKeepDays                 int
+	NoTelemetry                  bool // POST /telemetry answers ok and stores nothing (the desktop host)
 }
 
 // DefaultTrusted is the default trusted-proxy list: loopback and private
@@ -84,3 +90,11 @@ func ParseOrigins(s string) []string {
 	}
 	return out
 }
+
+// Defaults for the telemetry limits (two honest players write about 2 MB on
+// their heaviest day).
+const (
+	DefTeleDayBytes   = 200 << 20
+	DefTeleIPDayBytes = 50 << 20
+	DefTeleKeepDays   = 180
+)

@@ -566,9 +566,15 @@ func (r *Room) handle(m *member, raw []byte, req roomMsg) {
 		}
 		r.stream(map[string]any{"t": "in", "p": m.f, "n": req.N, "k": *req.K, "o": orders})
 	case "hash":
+		if !r.started || r.parts[m.f] == nil {
+			return
+		}
 		r.checkHash(m.f, req.Fr, clip(req.H, 16))
 		r.broadcast(jsonb(map[string]any{"t": "hash", "p": m.f, "fr": req.Fr, "h": clip(req.H, 16)}), m.f)
 	case "res":
+		if !r.started || r.parts[m.f] == nil {
+			return
+		}
 		r.broadcast(jsonb(map[string]any{"t": "res", "p": m.f, "fr": req.Fr, "h": clip(req.H, 16)}), m.f)
 	case "ready":
 		p := r.parts[m.f]
@@ -757,12 +763,18 @@ func (r *Room) checkHash(f int, fr int64, h string) {
 	if hs == nil {
 		hs = map[int]string{}
 		r.hashes[fr] = hs
-		if len(r.hashes) > roomHashKeep {
+		// Prune by count: drop the smallest frames until roomHashKeep remain
+		// (the frames keep rising in a real battle; a hostile member's
+		// falling frames cannot grow the map).
+		for len(r.hashes) > roomHashKeep {
+			first := true
+			var lo int64
 			for k := range r.hashes {
-				if k < fr-roomHashKeep {
-					delete(r.hashes, k)
+				if first || k < lo {
+					lo, first = k, false
 				}
 			}
+			delete(r.hashes, lo)
 		}
 	}
 	hs[f] = h

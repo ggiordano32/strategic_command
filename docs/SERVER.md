@@ -113,10 +113,14 @@ Configuration: flags, or the environment variable in brackets (flags win).
 | `-allowed-origins` | `SC_ALLOWED_ORIGINS` | empty (own origin only) | comma list of web origins (`scheme://host[:port]`) allowed to call the API cross-origin, or `*` for any (section 13) |
 | `-game-url` | `SC_GAME_URL` | empty | shown on the root page when no web build is served |
 | `-test-mode` | `SC_TEST_MODE` | `false` | `/api/test/clock`, any webhook URL: tests only |
+| `-telemetry-day-bytes` | `SC_TELEMETRY_DAY_BYTES` | `209715200` (200 MB) | telemetry bytes accepted per UTC day in total; over it `/telemetry` answers 507 `{"ok":false,...}`; negative = no limit |
+| `-telemetry-ip-day-bytes` | `SC_TELEMETRY_IP_DAY_BYTES` | `52428800` (50 MB) | the same per client address |
+| `-telemetry-keep-days` | `SC_TELEMETRY_KEEP_DAYS` | `-1` (keep all) | set a number of days to have telemetry files (`YYYY-MM-DD.jsonl`) older than that deleted by the background loop (hourly); the default keeps every file, since the logs are the playtest record (`0` = 180) |
+| `-telemetry` | `SC_TELEMETRY` | `true` | `false`: `/telemetry` answers ok and stores nothing (the desktop host runs so) |
 | `-backup-now` | | | write one backup and exit |
 
 Logs are JSON lines on stderr (`slog`): every API request (method, path,
-status, bytes, ms, client IP), campaign events, notifier results.
+status, bytes, ms, client IP; refused requests, 429, only at `debug`), campaign events, notifier results.
 `GET /healthz` answers `{"ok":true,...}` with the notifier's counters when the
 database answers. SIGINT / SIGTERM: long-polls and WebSockets are woken,
 in-flight requests finish (20 s), the notifier drains (5 s), the database
@@ -204,7 +208,7 @@ notifications show them from 1.
 | `POST /api/c/{id}/battles/{bid}/choice` | `{choice: wait\|command\|ask}` | `{ok}` |
 | `POST /api/c/{id}/ping` | `{battle_id?}` | `{ok, sent}` |
 | `GET /api/c/{id}/session` | | `{rev, data}` |
-| `POST /api/c/{id}/session` | `{data, rev?}` | `{ok, rev}` |
+| `POST /api/c/{id}/session` | `{data, rev?}` | `{ok, rev}`; `data` over 512 KB: 413 `too_large` |
 | `POST /api/c/{id}/settings` | `{webhook_url?, discord_user?, turn_timeout_h?}` | `{ok, webhook (masked)}` |
 | `POST /api/c/{id}/test-notify` | | `{ok, queued}` |
 | `POST /api/c/{id}/link` | | `{code, expires_at}` (device code, 30 min, single use) |
@@ -423,7 +427,14 @@ Online dialog.
   (max 512 KB, 2,000 records, 64 KB per record), one JSON line per record in
   `<log dir>/YYYY-MM-DD.jsonl` with `recv` (UTC, ms) and `ip` first (the
   socket peer, or `<first X-Forwarded-For> via <peer>`); `GET` returns the
-  status object. Rate limited per IP (5/s, burst 30).
+  status object. Rate limited per IP (5/s, burst 30). Daily byte budgets
+  (UTC day; a restart resets them): 200 MB for the endpoint, 50 MB per IP; over
+  either: 507 `{"ok":false,"error":"telemetry budget for today is used up"}`
+  with `Retry-After: 3600`. The client (`game/telemetry.gd`) keeps a failed
+  batch, waits 30 s doubling to 10 min, and after a 507 posts nothing for an
+  hour. No file is deleted unless `-telemetry-keep-days` is set. The page's query is logged with
+  the values of `invite`, `token`, `join`, `link`, `code`, `server` and any
+  name containing `key` replaced by `*`.
 - **`client_log` (device diagnosis, 2026-11-09).** `tools/web_diag.js` (copied
   to `build/web/diag.js` by `tools/export_web.sh`, loaded by the export's
   `head_include` before the engine) wraps `console.error`, GL-flavoured
@@ -462,8 +473,13 @@ Online dialog.
   working once both seats are taken, or after 14 days. **Device codes**: 8
   characters, 30 minutes, single use.
 - **Invite key** (`SC_INVITE_KEY`): if set, creating a campaign needs it, so
-  strangers cannot fill the disk. Creating is also limited to 6 per hour per
-  IP. Recommended once the domain is shared beyond the two players.
+  strangers cannot fill the disk. Use **16 or more random characters**
+  (`openssl rand -base64 18`); a word can be guessed. Creating a campaign is
+  limited to 6 per hour per IP, a custom room to 30 per hour (separate
+  limits). 10 wrong invite keys from one address in 15 minutes lock that
+  address out of creating campaigns and custom rooms (429 `rate_limited`,
+  `Retry-After: 900`), **even with the right key**, until a token returns:
+  one every 90 seconds, so about 15 minutes for a full lock-out. Recommended once the domain is shared beyond the two players.
   Players enter it once per device: the client remembers the last key that
   worked (`invite` in `user://online/accounts.json`) and prefills it. On
   phones and tablets a tap on the field opens the browser's text box (paste
@@ -566,6 +582,27 @@ strategiccommand.ggior32.dev {
 
 Nothing else is needed for long-polling or WebSockets with Caddy.
 If Caddy is not on a private address, set `SC_TRUSTED_PROXY` to its address.
+
+**Backup and restore** (the data is `campaigns.db`; run from the repository
+root, or give the same `-data` the server uses):
+
+```sh
+# backup now (a consistent copy; the server may keep running); prints the file's path
+build/server/scserver -backup-now -data ./data
+# restore: stop the server first, then
+cp data/backups/sc-YYYYMMDD-HHMMSS.db data/campaigns.db && rm -f data/campaigns.db-wal data/campaigns.db-shm
+```
+
+Copy `data/backups/` off the machine (another computer, a cloud folder) now and
+then: backups beside the database do not survive the disk. Where the data and
+its copies live is the owner's decision at the move to the new machine.
+
+**Running as a service**: `server/deploy/scserver.service` (systemd; a
+dedicated user, `ProtectSystem=strict`, `ProtectHome`, `NoNewPrivileges`,
+`PrivateTmp`, `PrivateDevices`, restart on failure, 512 MB memory cap, log
+rate limit). The data and log folders are the `SC_DATA_DIR` / `SC_LOG_DIR`
+lines in the unit plus its `ReadWritePaths`; the invite key goes in
+`/etc/scserver.env` (`SC_INVITE_KEY=...`, mode 600). Not installed by the repo.
 
 **Moving the data** (from this machine to the Proxmox host): stop the server
 (or take a consistent copy with `scserver -backup-now -data ./data`), copy
@@ -784,7 +821,7 @@ kept, compared in constant time; one token per seat (no device codes).
 
 | Call | Errors |
 |---|---|
-| `POST /api/custom` | 403 `invite_required` (as campaign creation), 429 `rate_limited` (the campaign creation limiter: 6 an hour per IP), 400 `bad_request` (setup missing or not a JSON object), 413 `too_large` (setup over 64 KB raw), 503 `busy` (1,000 custom rooms open) |
+| `POST /api/custom` | 403 `invite_required` (as campaign creation), 429 `rate_limited` (custom rooms have their own limiter: 30 an hour per IP; also a locked-out address, see the invite key), 400 `bad_request` (setup missing or not a JSON object), 413 `too_large` (setup over 64 KB raw), 503 `busy` (1,000 custom rooms open) |
 | `POST /api/custom/join` | 404 `bad_code` (no such room, or closed / expired; counts against the code-guess limiter, 10 per 15 min per IP), 409 `seat_taken` (seat 1 already claimed), 409 `started` (started without Player 2), 429 `rate_limited` |
 | `GET /api/custom/{code}/ws` | bad token, unknown or closed code: closed with policy violation (counts against the code-guess limiter) |
 

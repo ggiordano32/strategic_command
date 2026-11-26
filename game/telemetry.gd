@@ -8,8 +8,10 @@ extends Node
 ##
 ## Records are queued and sent in batches every FLUSH_SEC with HTTPRequest
 ## (one request in flight at most). When the page is hidden or closed, the
-## queue is sent with navigator.sendBeacon. Failures are silent; after a few
-## consecutive failures telemetry switches itself off for the page load.
+## queue is sent with navigator.sendBeacon. Failures are silent: a failed batch
+## goes back to the front of the queue (the cap drops the oldest rows) and posting
+## waits 30 s, doubling to 10 minutes, reset by a success; the server's 507 (its
+## day's budget used up) stops posting for an hour. Never a tight retry loop.
 ##
 ## Every record: {"session", "seq", "kind", "t" (ms since page load), ...}.
 
@@ -17,7 +19,10 @@ signal page_hiding  ## emitted just before the page-hide beacon is sent
 
 const FLUSH_SEC := 5.0
 const MAX_QUEUE := 600
-const MAX_FAILURES := 3
+const BACKOFF_FIRST := 30.0     # seconds to wait after a failed post
+const BACKOFF_MAX := 600.0
+const BUDGET_HOLD := 3600.0     # after a 507
+const SCRUB_KEYS := ["invite", "token", "join", "link", "code", "server"]
 
 var enabled := false
 var session_id := ""
@@ -28,7 +33,10 @@ var _seq := 0
 var _queue: Array = []
 var _http: HTTPRequest
 var _in_flight := false
-var _failures := 0
+var _batch: Array = []          # the rows of the request in flight (back in the queue if it fails)
+var _clock := 0.0               # seconds since the autoload started (the back-off's time)
+var _hold_until := 0.0          # no post before this _clock
+var _backoff := BACKOFF_FIRST
 var _flush_timer := 0.0
 var _js_tele: JavaScriptObject = null
 var _js_hide_cb: JavaScriptObject = null
@@ -149,6 +157,7 @@ func _ready() -> void:
 				var parsed = JSON.parse_string(info)
 				if parsed is Dictionary:
 					js_info = parsed
+					js_info["url_query"] = scrub_query(str(js_info.get("url_query", "")))
 			_url = str(js_info.get("origin", "")) + "/telemetry"
 			enabled = _url.begins_with("http")
 	else:
@@ -190,6 +199,22 @@ func _send_session_start(js_info: Dictionary) -> void:
 	event("session_start", d)
 
 
+## The page's query string with the values of secrets replaced by "*" (the names stay): `invite`, `token`, `join`, `link`,
+## `code`, `server` and any parameter whose name contains "key".
+static func scrub_query(q: String) -> String:
+	if q == "":
+		return q
+	var parts: PackedStringArray = []
+	for kv in q.trim_prefix("?").split("&"):
+		var k := kv.get_slice("=", 0)
+		var kl := k.uri_decode().to_lower()
+		if kv.contains("=") and (kl in SCRUB_KEYS or kl.contains("key")):
+			parts.append(k + "=*")
+		else:
+			parts.append(kv)
+	return "?" + "&".join(parts)
+
+
 ## Queue one record. Cheap: no I/O happens here.
 func event(kind: String, data: Dictionary = {}) -> void:
 	if not enabled:
@@ -206,6 +231,7 @@ func _process(delta: float) -> void:
 	if not enabled:
 		return
 	_age += delta
+	_clock += delta
 	if not _log5_sent and _age >= 5.0:
 		_log5_sent = true
 		client_log("session_start_5s")
@@ -231,35 +257,50 @@ func _drain_js() -> void:
 			event(kind, e)
 
 
-## Send everything queued (skipped while a request is in flight).
+## Send everything queued (skipped while a request is in flight or a back-off runs).
 func flush() -> void:
-	if not enabled or _in_flight:
+	if not enabled or _in_flight or _clock < _hold_until:
 		return
 	_drain_js()
 	if _queue.is_empty():
 		return
-	var body := JSON.stringify({"records": _queue})
+	_batch = _queue
 	_queue = []
+	var body := JSON.stringify({"records": _batch})
 	var err := _http.request(_url, PackedStringArray(["Content-Type: application/json"]),
 		HTTPClient.METHOD_POST, body)
 	if err == OK:
 		_in_flight = true
 	else:
-		_note_failure()
+		_post_done(0, 0)
 
 
 func _on_request_completed(result: int, code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
 	_in_flight = false
-	if result != HTTPRequest.RESULT_SUCCESS or code < 200 or code >= 300:
-		_note_failure()
-	else:
-		_failures = 0
+	_post_done(result, code)
 
 
-func _note_failure() -> void:
-	_failures += 1
-	if _failures >= MAX_FAILURES:
-		enabled = false  # endpoint missing or unreachable: stop quietly
+## The end of a post (result: HTTPRequest result, code: HTTP status; 0 for none). A success clears the batch and the back-off.
+## 507 (budget used up today): hold for an hour. A 400 / 413 (the server will never take this batch): drop it. Anything else:
+## the batch goes back to the front of the queue and posting waits, doubling.
+func _post_done(result: int, code: int) -> void:
+	if result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300:
+		_batch = []
+		_backoff = BACKOFF_FIRST
+		_hold_until = 0.0
+		return
+	if code == 400 or code == 413:
+		_batch = []
+		return
+	_queue = _batch + _queue
+	_batch = []
+	while _queue.size() > MAX_QUEUE:
+		_queue.pop_front()
+	if code == 507:
+		_hold_until = _clock + BUDGET_HOLD
+		return
+	_hold_until = _clock + _backoff
+	_backoff = minf(_backoff * 2.0, BACKOFF_MAX)
 
 
 ## Called from JS on visibilitychange(hidden) / pagehide. The main loop may
@@ -271,7 +312,7 @@ func _on_page_hide(_args) -> void:
 	client_log("pagehide")
 	event("page_hide_flush", {})
 	_drain_js()
-	if _queue.is_empty():
+	if _queue.is_empty() or _clock < _hold_until:
 		return
 	var body := JSON.stringify({"records": _queue})
 	_queue = []

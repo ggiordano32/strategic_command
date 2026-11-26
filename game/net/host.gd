@@ -223,10 +223,14 @@ func start(p: int, invite: String = "") -> Dictionary:
 	port = p
 	DirAccess.make_dir_recursive_absolute(data_dir())
 	var args := PackedStringArray(["-addr", ":%d" % p, "-data", data_dir().path_join("data"),
-		"-log-dir", data_dir().path_join("logs"), "-web=", "-allowed-origins=*"])
-	if invite.strip_edges() != "":
-		args.append_array(["-invite-key", invite.strip_edges()])
+		"-log-dir", data_dir().path_join("logs"), "-web=", "-allowed-origins=*", "-telemetry=false"])
+	# The invite key goes in the child's environment (SC_INVITE_KEY), not on its command line, where other users' `ps` shows it.
+	var key := invite.strip_edges()
+	if key != "":
+		OS.set_environment("SC_INVITE_KEY", key)
 	pid = OS.create_process(exe, args)
+	if key != "":
+		OS.unset_environment("SC_INVITE_KEY")
 	if pid <= 0:
 		pid = 0
 		_set_status("The server could not be started.")

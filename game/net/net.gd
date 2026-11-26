@@ -66,6 +66,7 @@ func _ready() -> void:
 			launch["link"] = norm_code(a.get_slice("=", 1))
 		elif a.begins_with("--launch-server="):
 			launch["server"] = Api.normalise_url(a.get_slice("=", 1))  # testing aid: like ?server= on the web
+			launch["server_trusted"] = true  # ... but applied without asking
 		elif a.begins_with("--nettest="):
 			launch["nettest"] = a.get_slice("=", 1)  # testing aid (net_selftest.gd)
 
@@ -253,6 +254,7 @@ func _apply_server(url: String) -> Dictionary:
 	if why != "":
 		return {"ok": false, "text": why}
 	if u != api.base_url:
+		accounts.switch_server(api.base_url, u)  # the invite key and Discord id stay with their server
 		api.base_url = u
 		available = false
 		info = {}
@@ -264,6 +266,38 @@ func _apply_server(url: String) -> Dictionary:
 			accounts.set_value("server", u)
 	_origin_probed = true
 	return {"ok": true, "text": ""}
+
+
+## A server named by the launch (?server= or --launch-server=): a link only asks (launch["server_pending"], answered by
+## accept_pending_server / decline_pending_server); the testing aid and the page's own origin apply at once.
+func _launch_server_step() -> void:
+	if launch.has("server") and str(launch["server"]) != "" and launch["server"] != api.base_url:
+		if launch.has("server_trusted") or launch["server"] == _page_origin():
+			launch["server_result"] = _apply_server(str(launch["server"]))
+		else:
+			launch["server_pending"] = str(launch["server"])  # main.gd shows the confirm card
+
+
+## The server the device used before the last switch ("" if none or it is the current one): the way back.
+func server_prev() -> String:
+	var p := str(accounts.data.get("server_prev", ""))
+	return p if p != "" and p != api.base_url else ""
+
+
+## A ?server= link's server, once the player has said yes (the confirm card). -> as set_server.
+func accept_pending_server() -> Dictionary:
+	var u := str(launch.get("server_pending", ""))
+	launch.erase("server_pending")
+	launch.erase("server")
+	if u == "":
+		return {"ok": false, "text": ""}
+	return await set_server(u)
+
+
+## The player said no: the link's server is dropped, nothing changes.
+func decline_pending_server() -> void:
+	launch.erase("server_pending")
+	launch.erase("server")
 
 
 ## Fetch /api/info (server reachable? invite key needed? newer web build?).
@@ -283,8 +317,7 @@ func check_server() -> bool:
 			var pr: Dictionary = await api.call_api("GET", "/api/info", null, "", {"timeout": 6, "retries": 0, "base": o})
 			if pr["ok"] and pr["data"] is Dictionary and str(pr["data"].get("server", "")) == "strategic-command":
 				api.base_url = Api.pick_base_url("", "", o, true)
-		if launch.has("server") and str(launch["server"]) != "" and launch["server"] != api.base_url:
-			launch["server_result"] = _apply_server(str(launch["server"]))
+		_launch_server_step()
 		_resolving = false
 	if not has_server():
 		available = false

@@ -72,12 +72,10 @@ func (s *Server) createCustom(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
-	if s.cfg.InviteKey != "" && subtle.ConstantTimeCompare([]byte(req.Invite), []byte(s.cfg.InviteKey)) != 1 {
-		s.codeFail.Take("invite:" + ipOf(r))
-		fail(w, http.StatusForbidden, "invite_required", "this server needs an invite key to create battles")
+	if !s.inviteOK(w, r, req.Invite, "this server needs an invite key to create battles") {
 		return
 	}
-	if !s.createLimit.Allow(ipOf(r)) {
+	if !s.customLimit.Allow(ipOf(r)) {
 		fail(w, http.StatusTooManyRequests, "rate_limited", "too many rooms created from this address")
 		return
 	}

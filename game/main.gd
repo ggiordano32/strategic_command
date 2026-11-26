@@ -372,6 +372,8 @@ func _check_server() -> void:
 		return
 	_server_state("checking", "checking...")
 	var ok: bool = await net.check_server()
+	if net.launch.has("server_pending"):
+		_server_switch_offer()
 	if ok:
 		var d: Dictionary = net.describe_info(net.info)
 		if bool(d["mismatch"]):
@@ -872,6 +874,34 @@ func _first_launch_offer(force: bool = false) -> void:
 			_new_campaign_page(false, "west", true, true))
 	layer.add_child(card)
 	card.position = Vector2((get_viewport_rect().size.x - w) * 0.5, get_viewport_rect().size.y - 150.0)
+
+
+## A ?server= link names another server than this device uses: ask before switching (the invite key and Discord id stay per server;
+## Game server > "Back to ..." returns). Touch and desktop: one card with two buttons.
+func _server_switch_offer() -> void:
+	var net := _net()
+	var to := str(net.launch.get("server_pending", ""))
+	if to == "" or get_node_or_null("server_switch_layer") != null:
+		return
+	var layer := CanvasLayer.new()
+	layer.name = "server_switch_layer"
+	layer.layer = 90
+	add_child(layer)
+	var card := TutorCard.new()
+	card.name = "server_switch_card"
+	var w := minf(380.0, get_viewport_rect().size.x - 32.0)
+	card.setup("Use another server?", "This link wants to use the game server %s. You are on %s.\n\nSwitch only if you trust whoever sent it: that server will see your invite key for it and your Discord id if you give them. You can go back under Game server." % [to, net.server_url()], "", w - 24.0)
+	card.add_button("yes", "Use " + to)
+	card.add_button("no", "Stay on " + net.server_url())
+	card.pressed.connect(func(key: String):
+		layer.queue_free()
+		if key == "yes":
+			await net.accept_pending_server()
+		else:
+			net.decline_pending_server()
+		_check_server())
+	layer.add_child(card)
+	card.position = Vector2((get_viewport_rect().size.x - w) * 0.5, get_viewport_rect().size.y * 0.3)
 
 
 func _story_card() -> Button:

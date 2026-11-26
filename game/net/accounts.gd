@@ -8,6 +8,8 @@ extends RefCounted
 ## {"device": random id, "invite": invite key last used,
 ##  "discord_user": the player's Discord id (optional),
 ##  "server": the game server chosen on this device (absent: the default),
+##  "invites" / "discords": {server url: value}, the invite key and Discord id of the servers this device left (`invite` and
+##  `discord_user` are always the current server's), "server_prev": the server it left last (the way back),
 ##  "campaigns": {id: {id, f, token, name, added_at, server}}}
 ## A seat token is only ever sent to the server the campaign was made on
 ## (`server`; entries without one belong to the default server).
@@ -83,6 +85,21 @@ func list_for(server: String, official: String) -> Array:
 		if str(e.get("server", official)) == server:
 			out.append(e)
 	return out
+
+
+## Leave server `old` for `new`: file the invite key and Discord id under `old` and bring back the ones of `new` (empty if none),
+## so one server never gets the other's invite key. Remembers `old` as the way back.
+func switch_server(old: String, new: String) -> void:
+	if not (data.get("invites") is Dictionary):
+		data["invites"] = {}
+	if not (data.get("discords") is Dictionary):
+		data["discords"] = {}
+	data["invites"][old] = str(data.get("invite", ""))
+	data["discords"][old] = str(data.get("discord_user", ""))
+	data["invite"] = str(data["invites"].get(new, ""))
+	data["discord_user"] = str(data["discords"].get(new, ""))
+	data["server_prev"] = old
+	save()
 
 
 func set_value(k: String, v) -> void:

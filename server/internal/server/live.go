@@ -338,6 +338,10 @@ func (s *Server) putSession(w http.ResponseWriter, r *http.Request, seat Seat) {
 		s.failErr(w, err)
 		return
 	}
+	if len(req.Data) > maxSessionRaw {
+		fail(w, http.StatusRequestEntityTooLarge, "too_large", "the session is too large")
+		return
+	}
 	if len(req.Data) == 0 {
 		req.Data = json.RawMessage("null")
 	}

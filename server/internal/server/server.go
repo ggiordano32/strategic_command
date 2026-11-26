@@ -77,6 +77,7 @@ type Server struct {
 	ipLimit     *Limiter
 	tokLimit    *Limiter
 	createLimit *Limiter
+	customLimit *Limiter
 	codeFail    *Limiter
 	teleLimit   *Limiter
 
@@ -115,15 +116,27 @@ func New(cfg Config, log *slog.Logger, clock Clock) (*Server, error) {
 		ipLimit:     NewLimiter(clock, 20, time.Second, 60),
 		tokLimit:    NewLimiter(clock, 10, time.Second, 40),
 		createLimit: NewLimiter(clock, 6, time.Hour, 6),
+		customLimit: NewLimiter(clock, 30, time.Hour, 30),
 		codeFail:    NewLimiter(clock, 10, 15*time.Minute, 10),
 		teleLimit:   NewLimiter(clock, 5, time.Second, 30),
 		seen:        map[int64]time.Time{},
 		ctx:         ctx, cancel: cancel,
 	}
 	s.web = NewWeb(cfg.WebDir, filepath.Join(cfg.DataDir, "webcache"), cfg.CompressWeb, cfg.BrotliMax, log)
-	s.tele = NewTelemetry(cfg.LogDir, clock)
+	s.tele = NewTelemetry(cfg.LogDir, clock, limitOrDefault(cfg.TeleDayBytes, DefTeleDayBytes), limitOrDefault(cfg.TeleIPDayBytes, DefTeleIPDayBytes))
 	s.routes()
 	return s, nil
+}
+
+// limitOrDefault: 0 = the default, negative = no limit (0 inside).
+func limitOrDefault(v, def int64) int64 {
+	if v < 0 {
+		return 0
+	}
+	if v == 0 {
+		return def
+	}
+	return v
 }
 
 // Notifier exposes the notifier (tests tune its timing).
@@ -295,6 +308,9 @@ func (s *Server) access(r *http.Request, sw *statusWriter, ip string, start time
 		return
 	}
 	lvl := slog.LevelInfo
+	if sw.status == http.StatusTooManyRequests {
+		lvl = slog.LevelDebug
+	}
 	if !strings.HasPrefix(r.URL.Path, "/api/") && sw.status < 400 {
 		lvl = slog.LevelDebug
 	}
@@ -687,6 +703,7 @@ func (s *Server) background() {
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
 	nextBackup := time.Now().Add(2 * time.Minute)
+	var nextPrune time.Time
 	for {
 		select {
 		case <-s.ctx.Done():
@@ -694,8 +711,18 @@ func (s *Server) background() {
 		case <-tick.C:
 		}
 		s.scanDeadlines(s.ctx)
-		for _, l := range []*Limiter{s.ipLimit, s.tokLimit, s.createLimit, s.codeFail, s.teleLimit} {
+		for _, l := range []*Limiter{s.ipLimit, s.tokLimit, s.createLimit, s.customLimit, s.codeFail, s.teleLimit} {
 			l.Sweep()
+		}
+		if time.Now().After(nextPrune) {
+			nextPrune = time.Now().Add(time.Hour)
+			keep := s.cfg.TeleKeepDays
+			if keep == 0 {
+				keep = DefTeleKeepDays
+			}
+			if n := s.tele.Prune(keep); n > 0 {
+				s.log.Info("old telemetry files deleted", "files", n, "keep_days", keep)
+			}
 		}
 		now := ms(s.clock.Now())
 		s.db.Exec("DELETE FROM link_codes WHERE expires < ?", now)

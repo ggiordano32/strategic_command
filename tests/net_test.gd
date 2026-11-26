@@ -26,6 +26,7 @@ func _initialize() -> void:
 	await _host()
 	_upnp_text()
 	_accounts()
+	_telemetry()
 	print("net_test: %s" % ("PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails > 0 else 0)
 
@@ -123,6 +124,36 @@ func _net() -> void:
 	_eq("saved address cleared", n.accounts.data.has("server"), false)
 	_eq("legacy seat is official", n.local_campaigns().size(), 1)
 	_eq("legacy id", str(n.local_campaigns()[0]["id"]), "old")
+	# A ?server= link only asks; yes switches, with the invite key and Discord id kept per server.
+	n.accounts.data["invite"] = "official-key"
+	n.accounts.data["discord_user"] = "111"
+	n.launch = {"server": "https://other.example"}
+	n._launch_server_step()
+	_eq("link: not switched", n.server_url(), DEFAULT)
+	_eq("link: pending", n.launch.get("server_pending"), "https://other.example")
+	_eq("link: nothing saved", n.accounts.data.has("server"), false)
+	n.decline_pending_server()
+	_eq("no: still default", n.server_url(), DEFAULT)
+	_eq("no: forgotten", n.launch.has("server_pending"), false)
+	n.launch = {"server": "https://other.example"}
+	n._launch_server_step()
+	n.api.base_url = DEFAULT  # (accept_pending_server asks the network for /api/info afterwards: apply by hand)
+	n._apply_server(str(n.launch["server_pending"]))
+	_eq("yes: switched", n.server_url(), "https://other.example")
+	_eq("yes: the other server gets no invite key", n.accounts.data["invite"], "")
+	_eq("yes: nor the Discord id", n.accounts.data["discord_user"], "")
+	_eq("yes: the way back", n.server_prev(), DEFAULT)
+	n.accounts.data["invite"] = "other-key"
+	n._apply_server(DEFAULT)
+	_eq("back: own invite key", n.accounts.data["invite"], "official-key")
+	_eq("back: own Discord id", n.accounts.data["discord_user"], "111")
+	n.launch = {"server": DEFAULT}
+	n._launch_server_step()
+	_eq("link to the current server: no question", n.launch.has("server_pending"), false)
+	n.launch = {"server": "https://other.example", "server_trusted": true}
+	n._launch_server_step()
+	_eq("testing aid applies at once", n.server_url(), "https://other.example")
+	n._apply_server(DEFAULT)
 	n.queue_free()
 	DirAccess.remove_absolute("user://net_test/accounts.json")
 
@@ -149,3 +180,48 @@ func _accounts() -> void:
 	_eq("filter custom", a.list_for("http://h:1", DEFAULT).size(), 1)
 	_eq("filter default", a.list_for(DEFAULT, DEFAULT).size(), 1)
 	DirAccess.remove_absolute("user://net_test/acc2.json")
+
+
+const Tele := preload("res://game/telemetry.gd")
+
+
+func _telemetry() -> void:
+	_eq("scrub: names kept, secrets starred",
+		Tele.scrub_query("?a=1&invite=sesame&token=T&join=ABC-DEF&link=X&code=Y&server=https%3A%2F%2Fx&api_KEY=z&Keyboard=1&nettest=a"),
+		"?a=1&invite=*&token=*&join=*&link=*&code=*&server=*&api_KEY=*&Keyboard=*&nettest=a")
+	_eq("scrub: empty", Tele.scrub_query(""), "")
+	_eq("scrub: no value", Tele.scrub_query("?invite&x=1"), "?invite&x=1")
+	var t = Tele.new()
+	t._batch = [{"seq": 1}, {"seq": 2}]
+	t._queue = [{"seq": 3}]
+	t._post_done(0, 0)
+	_eq("failed batch kept in order", t._queue.map(func(r): return r["seq"]), [1, 2, 3])
+	_eq("first wait 30 s", t._hold_until, 30.0)
+	t._clock = 31.0
+	t._batch = t._queue
+	t._queue = []
+	t._post_done(0, 503)
+	_eq("then 60 s", t._hold_until, 31.0 + 60.0)
+	for i in 10:
+		t._clock = t._hold_until
+		t._post_done(0, 0)
+	_eq("ceiling 10 min", t._hold_until - t._clock, 600.0)
+	t._batch = [{"seq": 9}]
+	t._post_done(HTTPRequest.RESULT_SUCCESS, 200)
+	_eq("success resets", [t._hold_until, t._backoff, t._batch.size()], [0.0, 30.0, 0])
+	t._clock = 100.0
+	t._batch = [{"seq": 10}]
+	t._queue = []
+	t._post_done(HTTPRequest.RESULT_SUCCESS, 507)
+	_eq("507: an hour", t._hold_until, 3700.0)
+	_eq("507: batch kept", t._queue.size(), 1)
+	t._batch = [{"seq": 11}]
+	t._post_done(HTTPRequest.RESULT_SUCCESS, 413)
+	_eq("413: batch dropped", t._queue.size(), 1)
+	t._queue = []
+	for i in 700:
+		t._queue.append({"seq": i})
+	t._batch = [{"seq": -1}]
+	t._post_done(0, 0)
+	_eq("cap keeps the newest", [t._queue.size(), t._queue[0]["seq"]], [600, 100])
+	t.free()

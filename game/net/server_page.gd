@@ -11,6 +11,7 @@ const Api := preload("res://game/net/api.gd")
 const Host := preload("res://game/net/host.gd")
 
 var net: Node
+var _prev_btn: Button
 var _current: Label
 var _state: Label
 var _dot: Kit.Dot
@@ -108,6 +109,10 @@ func setup(p_net: Node) -> void:
 	o.name = "server_default"
 	Kit.nav_style(o)
 	br.add_child(o)
+	_prev_btn = Kit.button("", _use_prev, 0, 16)
+	_prev_btn.name = "server_prev"
+	Kit.nav_style(_prev_btn)
+	br.add_child(_prev_btn)
 	var chg := Kit.button("Change", _toggle_edit, 0, 16)
 	chg.name = "server_change"
 	Kit.nav_style(chg)
@@ -145,6 +150,10 @@ func refresh() -> void:
 	if is_inside_tree():
 		custom_minimum_size.x = minf(640.0, get_viewport_rect().size.x - 32.0)   # (a phone: the screen's width)
 	_current.text = net.server_url()
+	if _prev_btn != null:
+		var pv: String = net.server_prev()
+		_prev_btn.visible = pv != ""
+		_prev_btn.text = "Back to " + pv.trim_prefix("https://").trim_prefix("http://")
 	_tag.visible = net.is_default()
 	var col := Kit.COL_DIM
 	if net.available:
@@ -191,6 +200,10 @@ func _test() -> void:
 
 func _use() -> void:
 	await _switch(_edit.text)
+
+
+func _use_prev() -> void:
+	await _switch(net.server_prev())
 
 
 func _use_default() -> void:

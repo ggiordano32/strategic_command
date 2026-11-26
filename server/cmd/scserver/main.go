@@ -56,6 +56,10 @@ func main() {
 	logLevel := flag.String("log-level", env("SC_LOG_LEVEL", "info"), "debug, info, warn, error (SC_LOG_LEVEL)")
 	origins := flag.String("allowed-origins", env("SC_ALLOWED_ORIGINS", ""), "origins allowed to call the API cross-origin, comma list of scheme://host[:port] or * (SC_ALLOWED_ORIGINS); default: own origin only")
 	gameURL := flag.String("game-url", env("SC_GAME_URL", ""), "where the game is played, shown on the root page when no web build is served (SC_GAME_URL)")
+	teleDay := flag.String("telemetry-day-bytes", env("SC_TELEMETRY_DAY_BYTES", "209715200"), "telemetry bytes accepted per UTC day in total, 0 = default 200 MB, negative = no limit (SC_TELEMETRY_DAY_BYTES)")
+	teleIP := flag.String("telemetry-ip-day-bytes", env("SC_TELEMETRY_IP_DAY_BYTES", "52428800"), "telemetry bytes accepted per UTC day from one address, 0 = default 50 MB, negative = no limit (SC_TELEMETRY_IP_DAY_BYTES)")
+	teleKeep := flag.Int("telemetry-keep-days", mustInt(env("SC_TELEMETRY_KEEP_DAYS", "-1")), "days of telemetry files kept; negative = keep all (the default: the logs are the playtest record), 0 = 180 (SC_TELEMETRY_KEEP_DAYS)")
+	teleOn := flag.Bool("telemetry", envBool("SC_TELEMETRY", true), "accept playtest telemetry; false: POST /telemetry answers ok and stores nothing (SC_TELEMETRY)")
 	backupNow := flag.Bool("backup-now", false, "write one backup and exit")
 	flag.Parse()
 
@@ -71,7 +75,8 @@ func main() {
 	cfg := server.Config{Addr: *addr, DataDir: *data, WebDir: *web, LogDir: *logs, InviteKey: *invite,
 		TrustedProxy: tp, BackupEvery: *backupEvery, BackupKeep: *backupKeep, TestMode: *testMode,
 		CompressWeb: *compress, BrotliMax: *brMax, LeaseDuration: *lease, RoomGrace: *roomGrace,
-		CustomTTL: *customTTL, GameURL: *gameURL, AllowedOrigins: server.ParseOrigins(*origins)}
+		CustomTTL: *customTTL, GameURL: *gameURL, AllowedOrigins: server.ParseOrigins(*origins),
+		TeleDayBytes: mustInt64(*teleDay), TeleIPDayBytes: mustInt64(*teleIP), TeleKeepDays: *teleKeep, NoTelemetry: !*teleOn}
 	srv, err := server.New(cfg, log, nil)
 	if err != nil {
 		log.Error("startup failed", "err", err)
@@ -143,6 +148,15 @@ func mustDur(s string) time.Duration {
 
 func mustInt(s string) int {
 	n, err := strconv.Atoi(s)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bad number:", s)
+		os.Exit(2)
+	}
+	return n
+}
+
+func mustInt64(s string) int64 {
+	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bad number:", s)
 		os.Exit(2)

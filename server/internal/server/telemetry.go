@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Telemetry is the playtest log endpoint, behaving like tools/serve_web.py
@@ -23,9 +24,15 @@ type Telemetry struct {
 	dir   string
 	clock Clock
 	mu    sync.Mutex
-	stats struct {
-		Records, Posts, Rejected int
-		Started                  string
+	// Daily byte budgets (UTC day): whole endpoint and per client address.
+	// 0 = no limit.
+	dayBytes, ipBytes int64
+	budgetDay         string
+	usedTotal         int64
+	usedIP            map[string]int64
+	stats             struct {
+		Records, Posts, Rejected, OverBudget int
+		Started                              string
 	}
 }
 
@@ -35,8 +42,8 @@ const (
 	teleMaxRecord  = 64 * 1024
 )
 
-func NewTelemetry(dir string, clock Clock) *Telemetry {
-	t := &Telemetry{dir: dir, clock: clock}
+func NewTelemetry(dir string, clock Clock, dayBytes, ipBytes int64) *Telemetry {
+	t := &Telemetry{dir: dir, clock: clock, dayBytes: dayBytes, ipBytes: ipBytes, usedIP: map[string]int64{}}
 	t.stats.Started = clock.Now().UTC().Format("2006-01-02T15:04:05+00:00")
 	return t
 }
@@ -62,7 +69,66 @@ func (t *Telemetry) reject(w http.ResponseWriter, code int, msg string) {
 	reply(w, code, map[string]any{"ok": false, "error": msg})
 }
 
-func (t *Telemetry) Post(w http.ResponseWriter, r *http.Request) {
+// rollDay resets the budgets when the UTC day changes (t.mu held).
+func (t *Telemetry) rollDay() {
+	d := t.clock.Now().UTC().Format("2006-01-02")
+	if d != t.budgetDay {
+		t.budgetDay = d
+		t.usedTotal = 0
+		t.usedIP = map[string]int64{}
+	}
+}
+
+// overBudget reports whether the endpoint or this client has used up today's
+// budget for `add` more bytes (t.mu not held).
+func (t *Telemetry) overBudget(key string, add int64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.rollDay()
+	return (t.dayBytes > 0 && t.usedTotal+add > t.dayBytes) || (t.ipBytes > 0 && t.usedIP[key]+add > t.ipBytes)
+}
+
+func (t *Telemetry) budgetFull(w http.ResponseWriter) {
+	t.mu.Lock()
+	t.stats.OverBudget++
+	t.mu.Unlock()
+	w.Header().Set("Retry-After", "3600")
+	t.reject(w, http.StatusInsufficientStorage, "telemetry budget for today is used up")
+}
+
+// Prune deletes the daily files older than keepDays (0 = keep all) and
+// returns how many it removed.
+func (t *Telemetry) Prune(keepDays int) int {
+	if keepDays <= 0 {
+		return 0
+	}
+	ents, err := os.ReadDir(t.dir)
+	if err != nil {
+		return 0
+	}
+	cut := t.clock.Now().UTC().AddDate(0, 0, -keepDays).Format("2006-01-02")
+	n := 0
+	for _, e := range ents {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".jsonl") || len(name) != len("2006-01-02.jsonl") {
+			continue
+		}
+		day := strings.TrimSuffix(name, ".jsonl")
+		if _, err := time.Parse("2006-01-02", day); err != nil {
+			continue
+		}
+		if day < cut && os.Remove(filepath.Join(t.dir, name)) == nil {
+			n++
+		}
+	}
+	return n
+}
+
+func (t *Telemetry) Post(w http.ResponseWriter, r *http.Request, key string) {
+	if t.overBudget(key, 0) || t.overBudget(key, 1) {
+		t.budgetFull(w)
+		return
+	}
 	if r.ContentLength > teleMaxBody {
 		t.reject(w, http.StatusRequestEntityTooLarge, "body too large or bad length")
 		return
@@ -125,11 +191,22 @@ func (t *Telemetry) Post(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(lines) > 0 {
+		var size int64
+		for _, l := range lines {
+			size += int64(len(l)) + 1
+		}
+		if t.overBudget(key, size) {
+			t.budgetFull(w)
+			return
+		}
 		t.mu.Lock()
 		err := t.write(lines)
 		if err == nil {
 			t.stats.Records += len(lines)
 			t.stats.Posts++
+			t.rollDay()
+			t.usedTotal += size
+			t.usedIP[key] += size
 		}
 		t.mu.Unlock()
 		if err != nil {

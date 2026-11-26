@@ -258,9 +258,7 @@ func (s *Server) createCampaign(w http.ResponseWriter, r *http.Request) {
 		s.failErr(w, err)
 		return
 	}
-	if s.cfg.InviteKey != "" && subtle.ConstantTimeCompare([]byte(req.Invite), []byte(s.cfg.InviteKey)) != 1 {
-		s.codeFail.Take("invite:" + ipOf(r))
-		fail(w, http.StatusForbidden, "invite_required", "this server needs an invite key to create campaigns")
+	if !s.inviteOK(w, r, req.Invite, "this server needs an invite key to create campaigns") {
 		return
 	}
 	if !s.createLimit.Allow(ipOf(r)) {
@@ -374,6 +372,27 @@ func (s *Server) createCampaign(w http.ResponseWriter, r *http.Request) {
 }
 
 // --------------------------------------------------------------- join ---
+
+// inviteOK checks the invite key if the server has one. A client address
+// with 10 wrong keys in 15 minutes is refused (429) even with the right key
+// until the window passes (a token comes back every 90 s, so up to 15 min).
+func (s *Server) inviteOK(w http.ResponseWriter, r *http.Request, given, msg string) bool {
+	if s.cfg.InviteKey == "" {
+		return true
+	}
+	key := "invite:" + ipOf(r)
+	if !s.codeFail.Has(key) {
+		w.Header().Set("Retry-After", "900")
+		fail(w, http.StatusTooManyRequests, "rate_limited", "too many wrong invite keys; wait 15 minutes")
+		return false
+	}
+	if subtle.ConstantTimeCompare([]byte(given), []byte(s.cfg.InviteKey)) != 1 {
+		s.codeFail.Take(key)
+		fail(w, http.StatusForbidden, "invite_required", msg)
+		return false
+	}
+	return true
+}
 
 func (s *Server) codeGuard(w http.ResponseWriter, r *http.Request) bool {
 	if !s.codeFail.Has("code:" + ipOf(r)) {
@@ -897,5 +916,9 @@ func (s *Server) telemetryPost(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusTooManyRequests, "rate_limited", "too many telemetry posts")
 		return
 	}
-	s.tele.Post(w, r)
+	if s.cfg.NoTelemetry {
+		reply(w, 200, map[string]any{"ok": true, "stored": 0})
+		return
+	}
+	s.tele.Post(w, r, ipOf(r))
 }
