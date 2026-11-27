@@ -9,7 +9,7 @@
 uniform float now = 0.0;
 uniform float px_per_unit = 0.01;
 uniform float ppm = 10.0;
-// metres of the camera's plane per logical screen pixel (view3d.gd sync_camera): caps the musket ball's width at BALL_CAP_PX
+// metres of the camera's plane per logical screen pixel (view3d.gd sync_camera): caps the musket ball's and the sling bullet's width at BALL_CAP_PX
 uniform float m_per_px = 1.0;
 const float BALL_CAP_PX = 4.0;
 uniform vec3 cam_r = vec3(1.0, 0.0, 0.0);
@@ -62,7 +62,10 @@ void vertex() {
 		if (kind == 1) { size = vec2(1.6, 0.16); }
 		else if (kind == 2) { size = vec2(2.0, 0.24); }
 		else if (kind == 3) { size = vec2(0.9, 0.9); }
-		else if (kind == 4) { size = vec2(0.45, 0.3); }
+		else if (kind == 4) {
+			float w4 = min(0.3, BALL_CAP_PX * m_per_px);   // sling bullets: the same cap, the card's 3 : 2 shape kept
+			size = vec2(1.5 * w4, w4);
+		}
 		else if (kind == 5) {
 			float w = min(0.3, BALL_CAP_PX * m_per_px);
 			size = vec2(3.0, w);
