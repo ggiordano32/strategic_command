@@ -261,6 +261,13 @@ func _pack(pack: String) -> void:
 	var row_above := 0
 	var inland := 0
 	var fell0 := 0   # ... of which the first banner's own place (slot 0, always used) is off land
+	var nb_before := 0   # stacks with a banner (not the first) within AVOID_R of another town's mark, before / after the rule
+	var nb_after := 0
+	var nb_left: Array = []
+	var col_moved: Array = []   # inland columns that changed because they ran onto a neighbour
+	var fb_after := 0
+	var moved_stacks: Array = []
+	var off_after: Array = []
 	for r in CData.region_count():
 		var s := _fresh(base)
 		var f := CState.owner(s, r)
@@ -303,6 +310,36 @@ func _pack(pack: String) -> void:
 			var newf: PackedVector2Array = nfb[0]
 			var fbi: PackedInt32Array = nfb[1]
 			var t2i: PackedInt32Array = nfb[2]
+			var avoid: PackedVector2Array = ov.avoid_of(r)
+			var nfa := Overlay.stack_feet_fb(first, n, avoid)
+			var newa: PackedVector2Array = nfa[0]
+			var cnt_b := false
+			var cnt_a := false
+			for k in range(1, n):
+				if Overlay.on_neighbour(newf[k], avoid):
+					cnt_b = true
+				if Overlay.on_neighbour(newa[k], avoid):
+					cnt_a = true
+					# (a banner on a neighbour is only tier 3 (in t2) or the fall-back column: never tier 1 or 2)
+					_chk((k in (nfa[2] as PackedInt32Array)) or (k in (nfa[1] as PackedInt32Array)), "%s %s n%d: banner %d on a neighbour in tier 1 or 2" % [pack, CData.REGIONS[r]["key"], n, k])
+			_chk(newa[0] == newf[0], "%s %s n%d: the first place moved by the rule" % [pack, CData.REGIONS[r]["key"], n])
+			_chk(newa.size() == n and (feet[ids[0]] as Vector2) == newa[0], "%s %s n%d: army_feet is not stack_feet with the avoid list" % [pack, CData.REGIONS[r]["key"], n])
+			if newa != newf:
+				moved_stacks.append("%s n%d" % [CData.REGIONS[r]["key"], n])
+			if cnt_b:
+				nb_before += 1
+			if cnt_a:
+				nb_after += 1
+				nb_left.append("%s n%d" % [CData.REGIONS[r]["key"], n])
+			fb_after += (nfa[1] as PackedInt32Array).size()
+			for q0 in newa:
+				if not Overlay.foot_on_land(q0):
+					off_after.append("%s n%d" % [CData.REGIONS[r]["key"], n])
+					break
+			if newa != newf and n == 1:
+				_chk(false, "n=1 moved by the rule")
+			if newa != newf and _col_land(first, 6):
+				col_moved.append("%s n%d" % [CData.REGIONS[r]["key"], n])
 			if t2i.size() > 0:
 				tier2_names.append("%s n%d" % [CData.REGIONS[r]["key"], n])
 			# (h) no banner on land stands on another landmass than the first banner's
@@ -363,6 +400,8 @@ func _pack(pack: String) -> void:
 				for k in n:
 					if (feet[ids[k]] as Vector2) != first + Vector2(0, k * Overlay.SLOT_Y):
 						same = false
+				if not same and (newa != newf):
+					same = true   # (moved by the neighbour rule: listed below)
 				_chk(same, "%s r%d n%d: old column on land but feet moved" % [pack, r, n])
 				if same:
 					old_same += 1
@@ -375,6 +414,12 @@ func _pack(pack: String) -> void:
 					print("  town fall-back: ", CData.REGIONS[r]["key"], " n=", n)
 	print("towns: stacks %d (regions without owner skipped: %d); old column on land %d, exactly old %d; fell back to a foot on water %d (first banner itself off land: %d)" % [stacks, nodata, old_n, old_same, fell, fell0])
 	_chk(old_n == old_same, "towns old feet")
+	print("bannoff: stacks with a banner (not the first) within %d px of a neighbour's mark: before %d, after %d (of %d); left: %s" % [int(Overlay.AVOID_R), nb_before, nb_after, stacks, str(nb_left)])
+	print("bannoff: stacks with a foot off land after: %d %s; fall-back banners after: %d (before %d); inland columns changed: %d %s" % [off_after.size(), str(off_after), fb_after, fb_total, col_moved.size(), str(col_moved)])
+	print("bannoff: stacks moved by the rule (%d): %s" % [moved_stacks.size(), str(moved_stacks)])
+	_chk(off_after.size() <= off_names.size(), "%s: stacks off land not worse with the avoid rule" % pack)
+	_chk(fb_after <= fb_total, "%s: fall-back banners not worse with the avoid rule" % pack)
+	_chk(nb_after <= nb_before, "%s: neighbour banners not worse" % pack)
 	print("towns: stacks with a foot off land: first pass %d, second pass %d, now %d" % [fb_old, fb_sec, off_names.size()])
 	print("  now: ", str(off_names))
 	print("towns whose first place moved (%d): %s" % [moved_first.size(), str(moved_first)])

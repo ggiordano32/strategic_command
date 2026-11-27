@@ -61,6 +61,7 @@ const ARMY_GAP := 4.0
 ## besieger pushed off a taken spot, tents) is its size at REF_ZOOM: no overlap at zoom 0.8 and up (a little at 0.4 to 0.8).
 const BANNER_FOOT := Vector2(-9.0, 8.0)
 const REF_ZOOM := 0.8
+const AVOID_R := 34.0   # a stack's banner whose foot is this near another town's mark (map px) stands on that neighbour
 const SLOT_X := 42.0
 const SLOT_Y := 36.0
 const ROUNDEL_UP := 47.7      # a painted ship's count roundel: this high above the ship's foot and this far right, in the ship's px (Minis.ship_px)
@@ -606,8 +607,10 @@ static func land_near(p: Vector2) -> Vector2:
 ## town's model, late); column +2; the row above (-1,-1) (0,-1) (-2,-1) (1,-1) (it covers the name, last). The search starts at
 ## the top of the list after each banner, so a stack is one clump. (2) If no slot fits, the banner takes the next slot down
 ## column 0 below the lowest taken (the fall-back; the test counts it). An inland town is the straight column from `first`.
-static func stack_feet(first: Vector2, n: int) -> PackedVector2Array:
-	return stack_feet_fb(first, n)[0]
+## `avoid` (bannoff): the places of the other towns' marks (map px); in tiers 1 and 2 a slot whose foot is within AVOID_R of one
+## is skipped, and a tier 3 after them takes today's tier 2 slot on a neighbour. Slot (0,0) is never moved; empty `avoid` is as before.
+static func stack_feet(first: Vector2, n: int, avoid: PackedVector2Array = PackedVector2Array()) -> PackedVector2Array:
+	return stack_feet_fb(first, n, avoid)[0]
 
 
 ## True if the straight line from a to b is on land for its whole length: a sample every 6 map px between the ends (the ends excluded).
@@ -630,8 +633,16 @@ static func land_id_at(p: Vector2) -> int:
 	return int(CData.REGIONS[r]["land"]) if r >= 0 else -1
 
 
+## True if the foot q is within AVOID_R of a point of `avoid` (the places of the other towns' marks).
+static func on_neighbour(q: Vector2, avoid: PackedVector2Array) -> bool:
+	for a in avoid:
+		if q.distance_to(a) < AVOID_R:
+			return true
+	return false
+
+
 ## `stack_feet` with the banners that took tier 2 and the fall-back: [feet, fall-back indices, tier 2 indices] (the indices PackedInt32Arrays).
-static func stack_feet_fb(first: Vector2, n: int) -> Array:
+static func stack_feet_fb(first: Vector2, n: int, avoid: PackedVector2Array = PackedVector2Array()) -> Array:
 	var fb := PackedInt32Array()
 	var t2 := PackedInt32Array()
 	var out := PackedVector2Array()
@@ -657,24 +668,26 @@ static func stack_feet_fb(first: Vector2, n: int) -> Array:
 	var land0 := land_id_at(p0)
 	while out.size() < n:
 		var found := false
-		for tier in [1, 2]:
+		for tier in [1, 2, 3]:
 			for s in list:
 				if s in taken:
 					continue
 				var q := p0 + Vector2(s.x * SLOT_X, s.y * SLOT_Y)
 				if not foot_on_land(q):
 					continue
+				if tier < 3 and on_neighbour(q, avoid):
+					continue
 				var near := false
 				for t in taken:
 					if absi(t.x - s.x) <= 1 and absi(t.y - s.y) <= 1:
-						if tier == 2 or line_on_land(p0 + Vector2(t.x * SLOT_X, t.y * SLOT_Y), q):
+						if tier >= 2 or line_on_land(p0 + Vector2(t.x * SLOT_X, t.y * SLOT_Y), q):
 							near = true
 							break
 				if not near:
 					continue
-				if tier == 2 and (land0 < 0 or land_id_at(q) != land0):
+				if tier >= 2 and (land0 < 0 or land_id_at(q) != land0):
 					continue
-				if tier == 2:
+				if tier >= 2:
 					t2.append(out.size())
 				taken.append(s)
 				out.append(q)
@@ -781,7 +794,34 @@ func _stack_feet_of(r: int) -> PackedVector2Array:
 			n += 1
 	if n == 0:
 		return PackedVector2Array()
-	return stack_feet(_garrison_centre(r) + BANNER_FOOT, n)
+	return stack_feet(_garrison_centre(r) + BANNER_FOOT, n, avoid_of(r))
+
+
+var _marks_key: Array = []
+var _marks_pts := PackedVector2Array()   # every town's model centre and first banner's foot (map px), two a town
+var _marks_own := PackedInt32Array()     # the town of each point
+
+
+## The places of the other towns' marks for town r's stack (map px): built once, kept while the epoch, the pack and the plans stay.
+func avoid_of(r: int) -> PackedVector2Array:
+	if not neighbour_rule:
+		return PackedVector2Array()
+	var key := [_epoch, Minis.plans_on, CData.region_count(), site_point(0)]
+	if _marks_key != key:
+		_marks_key = key
+		_marks_pts = PackedVector2Array()
+		_marks_own = PackedInt32Array()
+		for t in CData.region_count():
+			var c := _garrison_centre(t)
+			_marks_pts.append(c)
+			_marks_own.append(t)
+			_marks_pts.append(c + BANNER_FOOT)
+			_marks_own.append(t)
+	var out := PackedVector2Array()
+	for i in _marks_pts.size():
+		if _marks_own[i] != r:
+			out.append(_marks_pts[i])
+	return out
 
 
 ## The box (map px) of banners standing at `feet` (the room they take, a banner at REF_ZOOM's size).
@@ -1042,7 +1082,7 @@ func _army_feet6() -> Dictionary:
 				c = _ring_nudge(c, n, int(g[3]), str(key), placed)
 			var feet: PackedVector2Array
 			if pass_kind == 1:
-				feet = stack_feet(c + BANNER_FOOT, n)
+				feet = stack_feet(c + BANNER_FOOT, n, avoid_of(int(g[3])))
 			else:
 				feet = row_feet(c + BANNER_FOOT, n, SLOT_X, false, true, placed)
 			placed.append(feet_rect(feet))
@@ -1344,6 +1384,11 @@ func _paths_body() -> void:
 			_path6(drag, pos)
 
 
+## (bannoff) false: the old behaviour, a stack's banners ignore other towns (avoid_of is empty) and a name ignores other towns' marker dots
+## (slot_shots --old, for the before pictures).
+static var neighbour_rule := true
+
+
 ## (Names clear of their marks) false: the names stand where the old code put them (a test's switch: tests/name_clear_test.gd).
 var names_clear := true
 
@@ -1413,6 +1458,38 @@ func marks_by_town() -> Dictionary:
 	return out
 
 
+var _sym_key: Array = []
+var _sym_cache: Array = []
+
+
+## Every town's marker dot as the overlay draws it now: [box (screen px), town]: the circle of its marker. A town drawn as a painted
+## model gives no box (the model's rectangle is far larger than what is painted: names would be pushed off for nothing).
+## Built once per redraw (the positions' key).
+func symbol_boxes() -> Array:
+	var key := [_epoch, xform, zoom, Minis.on_sites, Minis.plans_on, MapView.far_lod]
+	if _sym_key != key:
+		_sym_key = key
+		_sym_cache = []
+		for r in CData.region_count():
+			if FogView.never(r):
+				continue
+			var p := to_screen(site_point(r))
+			var rad: float = _site_rad(r)
+			var far_sym := MapView.far_lod and (not Minis.on_sites or zoom < Minis.SITE_MIN_ZOOM)
+			if not (Minis.on_sites and not far_sym and not Minis.weak(zoom, r)):
+				_sym_cache.append([Rect2(p.x - rad, p.y - rad, rad * 2.0, rad * 2.0), r])
+	return _sym_cache
+
+
+## The boxes of every town's marker dot but town r's own (a painted model gives none).
+func symbols_but(r: int) -> Array:
+	var out: Array = []
+	for sy in symbol_boxes():
+		if int(sy[1]) != r:
+			out.append(sy[0])
+	return out
+
+
 ## A name's text box at the baseline origin tp (the box the dodge between names uses).
 static func name_box(tp: Vector2, tw: float, fs: int) -> Rect2:
 	return Rect2(tp.x - 2.0, tp.y - fs, tw + 4.0, fs + 3.0)
@@ -1424,36 +1501,45 @@ static func name_box(tp: Vector2, tw: float, fs: int) -> Rect2:
 ## normal place meets a mark of its own town: straight up, above the highest mark it meets (own or not), two moves and at most
 ## 90 px in all, the new place clear of every mark and of the names. Rule 2: below its town: the top of the text 4 px under floor_y,
 ## moved to 4 px under the lowest mark it meets (two moves, at most 90 px below floor_y), when that place is clear of every mark and of the names. Rule 3: the
-## normal place (the dodge between names runs after).
-static func name_clear(tp: Vector2, tw: float, fs: int, own: Array, all: Array, placed: Array, floor_y: float) -> Array:
-	if not _meets_any(name_box(tp, tw, fs).grow(2.0), all):
+## normal place (the dodge between names runs after). `syms` (bannoff): the boxes of the OTHER towns' marker dots (not painted models): a name that meets one and no
+## banner or ship of another town takes rule 1 first; in every rule "clear" includes them.
+static func name_clear(tp: Vector2, tw: float, fs: int, own: Array, all: Array, placed: Array, floor_y: float, syms: Array = []) -> Array:
+	var b0 := name_box(tp, tw, fs).grow(2.0)
+	var on_sym := _meets_any(b0, syms)
+	if not on_sym and not _meets_any(b0, all):
 		return [tp, 0]
-	if _meets_any(name_box(tp, tw, fs).grow(2.0), own):
+	var other_mark := false   # (meets a banner or ship of another town)
+	for m in all:
+		if b0.intersects(m as Rect2) and not (m in own):
+			other_mark = true
+			break
+	var blk: Array = all + syms
+	if _meets_any(b0, own) or (on_sym and not other_mark):
 		var t := tp
 		for _i in 2:
 			var b := name_box(t, tw, fs).grow(2.0)
 			var top := 1e9
-			for m in all:
+			for m in blk:
 				if b.intersects(m as Rect2):
 					top = minf(top, (m as Rect2).position.y)
 			if top >= 1e8:
 				break
 			t.y = top - 4.0 - 5.0   # (the grown box ends 3 + 2 px under the baseline origin)
 		var ub := name_box(t, tw, fs)
-		if tp.y - t.y <= 90.0 and not _meets_any(ub.grow(2.0), all) and not _meets_any(ub, placed):
+		if tp.y - t.y <= 90.0 and not _meets_any(ub.grow(2.0), blk) and not _meets_any(ub, placed):
 			return [t, 1]
 	var u := Vector2(tp.x, floor_y + 4.0 + fs)
 	for _i in 2:
 		var bg := name_box(u, tw, fs).grow(2.0)
 		var low := -1e9
-		for m in all:
+		for m in blk:
 			if bg.intersects(m as Rect2):
 				low = maxf(low, (m as Rect2).end.y)
 		if low < -1e8:
 			break
 		u.y = low + 4.0 + 2.0 + fs
 	var bb := name_box(u, tw, fs)
-	if u.y - fs - floor_y <= 90.0 + 0.01 and not _meets_any(bb.grow(2.0), all) and not _meets_any(bb, placed):
+	if u.y - fs - floor_y <= 90.0 + 0.01 and not _meets_any(bb.grow(2.0), blk) and not _meets_any(bb, placed):
 		return [u, 2]
 	return [tp, 3]
 
@@ -1509,8 +1595,9 @@ func name_places() -> Dictionary:
 		var tw := text_w(nm, fs, disp)
 		var tp := p + Vector2(-tw * 0.5, -rad - 5.0 - Minis.label_lift_of(zoom, r))
 		var rule := 0
-		if not all.is_empty() and _meets_any(name_box(tp, tw, fs).grow(2.0), all):
-			var nc := name_clear(tp, tw, fs, own.get(r, []), all, placed, _town_floor(r, p, rad))
+		var syms: Array = symbols_but(r) if (names_clear and neighbour_rule) else []
+		if (not all.is_empty() or not syms.is_empty()) and (_meets_any(name_box(tp, tw, fs).grow(2.0), all) or _meets_any(name_box(tp, tw, fs).grow(2.0), syms)):
+			var nc := name_clear(tp, tw, fs, own.get(r, []), all, placed, _town_floor(r, p, rad), syms)
 			tp = nc[0]
 			rule = int(nc[1])
 		var lr := name_box(tp, tw, fs)

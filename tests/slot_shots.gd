@@ -1,6 +1,6 @@
 extends SceneTree
 ## Before / after pictures of the banner and ship places beside a town (the "slots" patch review). A windowed tool:
-##   godot --path . --resolution 1600x900 -s tests/slot_shots.gd -- --shots=DIR --tag=before|after [--only=a,b] [--wait=1.0] [--zoom=0.85] [--names-off] [--crop=640x480]
+##   godot --path . --resolution 1600x900 -s tests/slot_shots.gd -- --shots=DIR --tag=before|after [--only=a,b] [--wait=1.0] [--zoom=0.85] [--names-off] [--old] [--crop=640x480]
 ## One 640 x 480 crop per case round the town as DIR/<case>_<tag>.png and one printed line per case: the feet (map px) of
 ## every banner and ship marker the overlay really draws at, each with land, water or other from the grid.
 const CampaignScreen := preload("res://game/campaign/campaign_screen.gd")
@@ -24,6 +24,7 @@ var wait_s := 1.0
 var zoom_v := ZOOM   # --zoom=<z>
 var crop_w := 640
 var crop_h := 480
+var why := false   # --why: print what name_clear saw for every name in view
 var names_off := false   # --names-off: the names where the old code put them
 
 ## [case, pack, region key, armies, fleets, plans, siege (besiegers), open coast row]
@@ -42,6 +43,9 @@ const CASES := [
 	["rome_carthage_3_fleets", "rome", "zeugitana", 3, 2, true, 0, false],
 	["santa_marta_2", "west", "santa_marta", 2, 0, true, 0, false],
 	["leogane_2", "west", "leogane", 2, 0, true, 0, false],
+	["rome_campania_3", "rome", "campania", 3, 0, true, 0, false],
+	["rome_epirus_3", "rome", "epirus", 3, 0, true, 0, false],
+	["rome_achaea_3", "rome", "achaea", 3, 0, true, 0, false],
 ]
 
 
@@ -60,6 +64,10 @@ func _initialize() -> void:
 			var wh := a.substr(7).split("x")
 			crop_w = int(wh[0])
 			crop_h = int(wh[1])
+		elif a == "--old":   # main's behaviour: no avoid list for the banners, no marker-dot test for the names
+			MapOverlay.neighbour_rule = false
+		elif a == "--why":
+			why = true
 		elif a == "--names-off":
 			names_off = true
 
@@ -243,6 +251,8 @@ func _case(cd: Array) -> void:
 		var p2: Vector2 = ff[id]
 		line += "\n    ship %d foot (%.0f, %.0f) %s  d_town %.0f" % [id, p2.x, p2.y, _kind(p2), p2.distance_to(town)]
 	line += "\n    town at (%.0f, %.0f)" % [town.x, town.y]
+	if why:
+		_why(cs.overlay, nm)
 	var img := root.get_texture().get_image()
 	var sp: Vector2 = (cs.offset + ctr * cs.zoom) * (float(img.get_width()) / cs._vp().x)   # (the view clamps at the map's edge: the town may stand off the middle)
 	var x0 := clampi(int(sp.x) - crop_w / 2, 0, img.get_width() - crop_w)
@@ -252,6 +262,52 @@ func _case(cd: Array) -> void:
 	line += "\n    crop origin (%d, %d), town on screen at (%.0f, %.0f)" % [x0, y0, sp.x - x0, sp.y - y0]
 	print(line)
 	crop.save_png("%s/%s_%s.png" % [shots_dir, nm, tag])
+
+
+func _kind_of_symbol(ov, r: int) -> String:
+	var far_sym: bool = MapView.far_lod and (not Minis.on_sites or ov.zoom < Minis.SITE_MIN_ZOOM)
+	return "model" if (Minis.on_sites and not far_sym and not Minis.weak(ov.zoom, r)) else "circle"
+
+
+func _bs(b: Rect2) -> String:
+	return "%.1f,%.1f,%.1f,%.1f" % [b.position.x, b.position.y, b.size.x, b.size.y]
+
+
+## --why: per name in view, the place, the normal place and every box the name's box at the normal place (grown 2 px) meets.
+func _why(ov, nm: String) -> void:
+	var vp: Rect2 = Rect2(Vector2.ZERO, cs._vp())
+	var key := func(r: int) -> String: return str(CData.REGIONS[r]["key"])
+	var out := "WHY case %s zoom %.2f\n" % [nm, ov.zoom]
+	for sy in ov.symbol_boxes():
+		if vp.intersects(sy[0] as Rect2):
+			out += "SYMBOL %s %s box %s\n" % [key.call(int(sy[1])), _kind_of_symbol(ov, int(sy[1])), _bs(sy[0])]
+	var final: Dictionary = ov.name_places()
+	var was: bool = ov.names_clear
+	ov.names_clear = false
+	var normal: Dictionary = ov.name_places()
+	ov.names_clear = was
+	var marks: Array = ov.marks_all()
+	var bsz: Vector2 = MapOverlay.banner_box(Vector2.ZERO, ov.mark_sm()).size
+	for r in final:
+		var fb: Rect2 = final[r]["box"]
+		if not vp.intersects(fb):
+			continue
+		var tpn: Vector2 = normal[r]["tp"]
+		out += "NAME %s rule %d place %.1f,%.1f normal %.1f,%.1f\n" % [key.call(r), int(final[r]["rule"]), (final[r]["tp"] as Vector2).x, (final[r]["tp"] as Vector2).y, tpn.x, tpn.y]
+		var nb: Rect2 = MapOverlay.name_box(tpn, float((normal[r]["box"] as Rect2).size.x - 4.0), int(final[r]["fs"])).grow(2.0)
+		for m in marks:
+			if nb.intersects(m[0] as Rect2):
+				var kind := "banner" if ((m[0] as Rect2).size - bsz).length() < 0.01 else "ship"
+				out += "  meets %s of %s box %s\n" % [kind, key.call(int(m[1])) if int(m[1]) >= 0 else "none", _bs(m[0])]
+		for sy in ov.symbols_but(r):
+			pass
+		for sy2 in ov.symbol_boxes():
+			if int(sy2[1]) != r and nb.intersects(sy2[0] as Rect2):
+				out += "  meets symbol-%s of %s box %s\n" % [_kind_of_symbol(ov, int(sy2[1])), key.call(int(sy2[1])), _bs(sy2[0])]
+		for o in final:
+			if int(o) < int(r) and nb.intersects(final[o]["box"] as Rect2):
+				out += "  meets name of %s box %s\n" % [key.call(int(o)), _bs(final[o]["box"])]
+	print(out)
 
 
 func _main() -> void:

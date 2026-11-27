@@ -18,7 +18,7 @@ const FogView := preload("res://game/campaign/fog_view.gd")
 const Minis := preload("res://game/campaign/minis_layer.gd")
 const Overlay := preload("res://game/campaign/map_overlay.gd")
 
-const ZOOMS := [1.0, 1.6, 2.4]
+const ZOOMS := [0.85, 1.0, 1.6, 2.0, 2.4]   # (0.85 and 2.0 added with the symbol test: the zooms of the pictures)
 ## [armies, fleets]
 const CASES := [[0, 1], [0, 2], [0, 3], [1, 0], [2, 0], [3, 0], [4, 0], [3, 2]]
 
@@ -55,6 +55,11 @@ func _fleet(s: Dictionary, f: int, c: int, dock_r: int) -> void:
 	else:
 		fl.erase("in")
 	(s["fleets"] as Array).append(fl)
+
+
+## True if the name's box (grown by g px) meets one of the symbol boxes.
+func _on_symbol(pl: Dictionary, syms: Array, g: float) -> bool:
+	return Overlay._meets_any((pl["box"] as Rect2).grow(g), syms)
 
 
 ## The names (of any town) whose box meets a mark in `all` ([box, owner]): {region: [meets an own mark, meets another's mark]}.
@@ -104,11 +109,16 @@ func _initialize() -> void:
 	var tot_on := [0, 0, 0]
 	var rule3 := {}   # "pack town" -> true: the towns whose name stands at rule 3 somewhere
 	var bad: Array = []
+	var bad_extra: Array = []   # the same at the two zooms added with the symbol test (0.85, 2.0): reported, not asserted
 	var cases := 0
 	var own_rule := {}   # "zoom z" -> [rule 0, 1, 2, 3] of the name of the town with the marks
 	var all_rule := {}   # "zoom z" -> [rule 0, 1, 2, 3] of every name
 	var dock_rule := {}  # "zoom z" -> [rule 0, 1, 2, 3] of the towns with docked fleets (1 fleet), own name
 	var maxrise := 0.0
+	var sym_off := {}   # "zoom z" -> [names on another town's marker dot with the rule off, on]
+	var sym_left: Array = []   # names still on another town's marker dot with the rule on ("pack town zoom")
+	var sym_bad := 0   # names at rule 0, 1 or 2 whose box grown by 2 px meets another town's marker dot
+	print("note: headless, no town plans: every town is a marker and a name stands at its marker, so this count does not see a name lifted over a painted town (the windowed pictures and slot_shots --why do)")
 	for pack in ["west", "rome"]:
 		print("== ", pack)
 		PackView.use_pack(pack)
@@ -144,6 +154,22 @@ func _initialize() -> void:
 					_chk(all0.size() == all1.size(), "%s: the marks do not depend on the switch" % key)
 					var p1: Dictionary = ov.name_places()
 					var h1 := _hits(p1, all1)
+					if not sym_off.has(zk):
+						sym_off[zk] = [0, 0]
+					ov.names_clear = false
+					var p0s: Dictionary = ov.name_places()
+					ov.names_clear = true
+					for o in p0s:
+						if _on_symbol(p0s[o], ov.symbols_but(o), 0.0):
+							sym_off[zk][0] += 1
+					for o in p1:
+						if _on_symbol(p1[o], ov.symbols_but(o), 0.0):
+							sym_off[zk][1] += 1
+							var nmk := "%s %s %s" % [pack, CData.REGIONS[o]["key"], zk]
+							if not sym_left.has(nmk):
+								sym_left.append(nmk)
+						if int((p1[o] as Dictionary)["rule"]) < 3 and _on_symbol(p1[o], ov.symbols_but(o), 2.0):
+							sym_bad += 1
 					for o in h0:
 						off_pack[0] += 1
 						off_pack[1] += 1 if h0[o][0] else 0
@@ -152,7 +178,9 @@ func _initialize() -> void:
 						on_pack[0] += 1
 						on_pack[1] += 1 if h1[o][0] else 0
 						on_pack[2] += 1 if h1[o][1] else 0
-						if int((p1[o] as Dictionary)["rule"]) != 3:
+						if int((p1[o] as Dictionary)["rule"]) != 3 and not (z in [1.0, 1.6, 2.4]):
+							bad_extra.append("%s %s armies %d fleets %d %s rule %d" % [pack, CData.REGIONS[o]["key"], int(cs[0]), int(cs[1]), zk, int((p1[o] as Dictionary)["rule"])])
+						elif int((p1[o] as Dictionary)["rule"]) != 3:
 							bad.append("%s %s armies %d fleets %d %s rule %d" % [pack, CData.REGIONS[o]["key"], int(cs[0]), int(cs[1]), zk, int((p1[o] as Dictionary)["rule"])])
 						else:
 							rule3["%s %s" % [pack, CData.REGIONS[o]["key"]]] = true
@@ -183,10 +211,16 @@ func _initialize() -> void:
 	print("TOTAL covered names (any / own / another's): rule off ", tot_off, ", on ", tot_on)
 	for zk in all_rule:
 		print("  ", zk, ": every name rule 0/1/2/3 = ", all_rule[zk], "; the marked town's name = ", own_rule[zk], "; docked-fleet towns (rule 0/1/2/3) = ", dock_rule[zk])
+	for zk in sym_off:
+		print("  ", zk, ": names on another town's marker dot, rule off ", sym_off[zk][0], ", on ", sym_off[zk][1])
+	print("names still on another town's marker dot with the rule on (%d): %s" % [sym_left.size(), str(sym_left)])
+	print("names at rule 0, 1 or 2 meeting another town's marker dot: ", sym_bad)
+	_chk(sym_bad == 0, "with the rule on no name at rule 0, 1 or 2 meets another town's marker dot (%d)" % sym_bad)
 	print("rule 3 towns: ", rule3.keys())
 	print("max rise (px) of a rule 1 name: ", maxrise)
 	if not bad.is_empty():
 		print("covered with the rule on, not at rule 3 (first 12 of %d): " % bad.size(), bad.slice(0, 12))
+	print("covered with the rule on at the added zooms, not at rule 3 (%d): %s" % [bad_extra.size(), str(bad_extra.slice(0, 12))])
 	_chk(bad.is_empty(), "with the rule on, a covered name only where the rule is 3 (%d others)" % bad.size())
 	_chk(int(tot_on[0]) < int(tot_off[0]), "the rule clears covered names")
 	# named cases: [pack, town, armies, fleets, name town] clear of every mark at every zoom (rule off: reported)
