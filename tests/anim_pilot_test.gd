@@ -189,7 +189,7 @@ func _shot() -> Image:
 
 ## cfg: "gpu" (the default: the set on at High on the GPU path), "cpu" (the compatible path: the set dropped), "cpu_on"
 ## (--anim-pilot=1 on the compatible path), "gpu_off" (--anim-pilot=0); "flat", "flat_cpu", "flat_cpu_on": the same on a field of terrain
-## kind flat (sim.ter_on 0, BoardView.fine false: the men on the grid shaders at once), where the texture path still has the set.
+## kind flat (sim.ter_on 0): on the texture path BoardView.fine is true (a flat fine field, every height 0) and the men are on the texture shaders like any field's.
 func _setup(cfg_in: String) -> void:
 	var flat := cfg_in.begins_with("flat")
 	var cfg := "gpu" if cfg_in == "flat" else cfg_in.trim_prefix("flat_")
@@ -219,15 +219,13 @@ func _setup(cfg_in: String) -> void:
 	b.soldiers.upload()
 	b._fit_camera()
 	b._zoom_at(b.get_viewport_rect().size * 0.5, 5.0 / b.camera.zoom.x)
-	if flat:
-		_check(b.sim.ter_on == 0 and not BoardView.fine, "%s: the premise: a flat field (ter_on %d, fine %s)" % [cfg_in, b.sim.ter_on, str(BoardView.fine)])
 	if cfg == "cpu" or cfg == "cpu_on":
 		b.view3d._use_compatible()
 	var want_on := cfg == "gpu" or cfg == "cpu_on"
-	var want_cpu := cfg.begins_with("cpu") or flat
+	var want_cpu := cfg.begins_with("cpu")
 	if flat:
-		var sh_want = b.view3d.MEN_SHADER_CPU_ANIM if want_on else b.view3d.MEN_SHADER_CPU
-		_check(SpriteOb.anim == want_on and b.view3d.path_name() == "cpu" and b.view3d.men_mat.shader == sh_want, "%s: the set %s and the men on the compatible shader %s" % [cfg_in, "on" if SpriteOb.anim else "off", str(b.view3d.men_mat.shader.resource_path)])
+		var sh_want = b.view3d.MEN_SHADER_ANIM if cfg == "gpu" else (b.view3d.MEN_SHADER_CPU_ANIM if want_on else b.view3d.MEN_SHADER_CPU)
+		_check(b.sim.ter_on == 0 and BoardView.fine == (cfg == "gpu") and b.view3d.men_mat.shader == sh_want, "%s: the premise and the shader: a flat field (ter_on %d), fine %s (want %s), the men on %s" % [cfg_in, b.sim.ter_on, str(BoardView.fine), str(cfg == "gpu"), str(b.view3d.men_mat.shader.resource_path)])
 	_check(b.view3d.path_name() == ("cpu" if want_cpu else "gpu") and SpriteOb.anim == want_on, "%s: path %s, the animation set %s (fine %s, low %s, forced path '%s')" % [cfg, b.view3d.path_name(), "on" if SpriteOb.anim else "off", str(BoardView.fine), str(Quality.is_low()), SoldierLayer.forced_path()])
 	var key := str(b.view3d.men_mat.shader.resource_path)
 	if not _dbg.has(key):
@@ -502,7 +500,7 @@ func _run() -> void:
 	_check(same, "the gpu path and the cpu path (forced on) pick the same actions and frames in every state")
 	var off: Dictionary = await _pass("gpu_off")
 	_expect_old(off, "gpu --anim-pilot=0")
-	# a flat field (terrain kind flat): the set is on at High on the texture path although the men are on the grid shaders
+	# a flat field (terrain kind flat): the set is on at High on the texture path, the fine field built (flat, all heights 0)
 	var flat: Dictionary = await _pass("flat")
 	var tex_ok := not BoardView.vtf_off
 	_expect_on(flat, "flat field")

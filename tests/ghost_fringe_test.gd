@@ -7,6 +7,9 @@ extends SceneTree
 const Battle := preload("res://game/battle.gd")
 const BoardView := preload("res://game/board_view.gd")
 const Figures3D := preload("res://game/figures3d.gd")
+const Scenarios := preload("res://sim/scenarios.gd")
+const Terrain := preload("res://sim/terrain.gd")
+const UT := preload("res://sim/unit_types.gd")
 
 var b
 var _ok := true
@@ -52,8 +55,31 @@ func _run() -> void:
 		_check(int(r["units"]) >= 1, "%s: the probe saw an own unit" % cfg[0])
 		_check(float(r["worst"]) < 0.02, "%s: the ghost leaves our men alone (worst share %.3f)" % [cfg[0], r["worst"]])
 		_check(int(r["control"]) >= 20, "%s: positive control, the ghost draws with the men's pass hidden (%d)" % [cfg[0], r["control"]])
+	await _flat_field()
 	print("RESULT: ", "PASS" if _ok else "FAIL")
 	quit(0 if _ok else 1)
+
+
+## A field without terrain (kind flat, sim.ter_on 0) at High with the texture path asked for builds the fine field (flat, all heights 0), so the
+## viewer's ghost pass exists as on any field; with the compatible path forced (View3D._use_compatible) the pass is dropped.
+## (Node check only: the picture check above needs the skirmish's cover.)
+func _flat_field() -> void:
+	b.queue_free()
+	await _f(3)
+	var ty := UT.index_of("musketeers")
+	var units: Array = [Scenarios.unit(0, ty, 12, 24, 24, Scenarios.FACE_DOWN, 6), Scenarios.unit(1, ty, 12, 24, 40, Scenarios.FACE_UP, 6)]
+	b = Battle.new()
+	b.custom_scenario = {"width_m": 80, "height_m": 60, "ai_sides": [], "units": units, "orders": [], "terrain": {"kind": Terrain.K_FLAT, "relief_m": 1}}
+	b.seed_value = 7
+	b.dive = false
+	root.add_child(b)
+	await _f(40)
+	var v = b.view3d
+	_check(b.sim.ter_on == 0 and BoardView.fine, "flat field: ter_on %d, the fine field built (fine %s)" % [b.sim.ter_on, str(BoardView.fine)])
+	_check(v.ghost_mmi != null and v.ghost_mat.shader in [v.GHOST_SHADER, v.GHOST_SHADER_ANIM], "flat field: the view has a ghost pass on the texture path")
+	v._use_compatible()
+	await _f(3)
+	_check(v.ghost_mmi == null and not BoardView.fine, "flat field, compatible path forced: no ghost pass (fine %s)" % str(BoardView.fine))
 
 
 func _check(c: bool, what: String) -> void:

@@ -172,6 +172,10 @@ static func begin(sim, p_px_per_m: float) -> void:
 		grid_max = lift_max
 		grid_min = lift_min
 		_build_fine(sim, k_lift)
+	elif sim.ter_nx > 1 and sim.ter_ny > 1 and sim.ter_h.size() == sim.ter_nx * sim.ter_ny:
+		# A field without terrain still has the sim's (all zero) height grid: the fine field is built from it all the same, so
+		# a flat field takes the texture path like every other field (the ghost pass, the grid-free shaders). No lift, no bands.
+		_build_fine(sim, k_lift)
 	_uni = PackedVector4Array()
 	_uni.resize(GRID_VEC4)
 	for q in GRID_VEC4:
@@ -208,7 +212,7 @@ static func _build_fine(sim, k_lift: float) -> void:
 	for v in hn:
 		lo = minf(lo, v)
 	var hb := TerrainNodes.commonest(hn, lo)   # the terrain's commonest height, the foam bands' origin
-	steps = BattleLook.is_diorama() and "--no-steps" not in OS.get_cmdline_user_args()
+	steps = sim.ter_on != 0 and BattleLook.is_diorama() and "--no-steps" not in OS.get_cmdline_user_args()   # (a flat field has no bands)
 	q_band = BAND_M * px_per_m * OBLIQUE_SIN * exag
 	q_off = (base_m - hb) / BAND_M
 	for j in fine_ny:
