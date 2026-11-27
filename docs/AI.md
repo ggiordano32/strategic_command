@@ -3419,6 +3419,13 @@ runs 60 s of AI against AI and checks that units move and both sides survive. Th
 built: they need sim code (a sea AI order for the boarding run in `sim/sea_sim.gd`'s AI, or a land play on the countermarch's `AB_ROLL`), hashed state
 and a measure, so they are left as written above.
 
+Note 2026-11-27 (the battles queue's item on the sea AI's boarding): the boarding rush is not built before the balancing stage. Since 2026-11-16 the sea AI
+boards as a pack (docs/design/sea.md "Sea battles: boarding together, the dead zone and the free broadside": pooled boarding, the boarding pack and its wait,
+low craft straight in), which is the rush in substance. What that round left open is a matchup, not a behaviour: 4 brigantines and a sloop against 2 galleons
+won 0 to 1 of 72 under the AI and 0 under three scripted approaches, with every lever tried (the galleons' broadsides strip the crews on the way in, then the
+galleons board the hurt ships); it belongs to the balance of sea battles and is taken up there. The caracole is a land ability the battle AI already uses
+(`R_CARACOLE`); as a play of its own it stays unbuilt. The main session's decision, told to the owner the same day.
+
 ### 44.4 The learned chooser (not yet)
 
 Once plays exist, a tiny model has a sensible job: which play, when, from a
