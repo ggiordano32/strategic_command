@@ -233,9 +233,6 @@ const AT_HAND_FAR := 20 * 1024    # an attacking unit fighting while its target 
 const AT_HAND_NEAR := 4 * 1024    # ... takes on the enemy this near its box instead (_at_hand)
 const WD_T := 200                 # the stuck watchdog: ticks stuck (u_stuck) before an order is planned again (_watchdog)
 const ORDER_HALT := 3
-const SKIRM_INF_R := 30 * 1024    # (BattleSim.SKIRM_INF: skirmishers fall back from foot this close ...)
-const SKIRM_CAV_R := 55 * 1024    # (... and from horse: BattleSim.SKIRM_CAV)
-const SKIRM_HYST := 10 * 1024     # the AI leaves a skirmisher to the sim's fall-back while a threat is within those + this (_skirm_back)
 const UNSEEN_T := 60              # a West skirmisher whose attack target went out of sight keeps at it this long (ticks), then picks again (_bound_storm)
 
 # Army phases (ai_phase) on settlement maps.
@@ -2447,25 +2444,10 @@ static func _watchdog(sim, u: int, period: int) -> bool:
 	return true
 
 
-## Missile unit u skirmishing (u_skirm) with a foot or horse enemy within
-## the sim's skirmish distance (BattleSim SKIRM_INF / SKIRM_CAV, centroid to
-## centroid, as _missile_think measures) + SKIRM_HYST: the sim falls it
-## back; the AI gives it no order meanwhile (it sent it back to its post every second
-## and the sim fell it back again, its anchor and facing swinging: fight
-## jitter pass, 2026-10-16).
+## Missile unit u is being fallen back by the sim's skirmish rule: the AI gives it no order meanwhile (BattleAI.skirm_back,
+## moved there for the field's missile screen, docs/AI.md 95; the fight jitter pass, 2026-10-16).
 static func _skirm_back(sim, u: int) -> bool:
-	if sim.u_skirm[u] == 0 or sim.u_cls[u] != UT.CLS_MISSILE or sim.u_order[u] == O_WITHDRAW \
-			or sim.u_fighting[u] * 4 >= sim.u_alive[u] or (sim.sg_on != 0 and sim.u_carry[u] >= 0):
-		return false
-	for o in sim.n_units:
-		if sim.u_side[o] == sim.u_side[u] or sim.u_state[o] != U_READY:
-			continue
-		if sim.u_cls[o] == UT.CLS_MISSILE and not (sim.t_m_gun[sim.u_type[o]] != 0 and sim.u_order[o] == O_ATTACK and sim.u_target[o] == u):
-			continue
-		var lim: int = (SKIRM_CAV_R if sim.u_cls[o] == UT.CLS_CAV else SKIRM_INF_R) + SKIRM_HYST
-		if FM.approx_len(sim.u_cx[o] - sim.u_cx[u], sim.u_cy[o] - sim.u_cy[u]) < lim:
-			return true
-	return false
+	return BattleAI.skirm_back(sim, u)
 
 
 ## Unit u is fighting a ready enemy it was ordered at.

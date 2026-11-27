@@ -4321,8 +4321,10 @@ width, pace and bounds for the marches on. The order preview predicts it through
    forage, a waypoint) ends it at once; run, fire at will, skirmish, stance, ammunition, deploy and drop keep it (a run
    order changes the pace of its later marches). An order the sim itself gives (an attack after a climb, a
    withdrawal) ends it too. Ability orders do not go through the unit's order and keep it.
-7. The AI does not give it. A unit never given it has no new state and nothing changes: `tests/sim_hash_trace.gd` all 12
-   lines equal to main.
+7. The AI gives it to one march only: the field line's missile screen to its slot in the advance (docs/AI.md 95,
+   2026-11-27; `BattleAI._advance`, knob `ADV_SCREEN`, scenario "ai_adv"). A unit never given it has no new state and
+   nothing changes: `tests/sim_hash_trace.gd` lines equal to main where no AI screen marches (see docs/AI.md 95 for
+   the lines that moved).
 
 **Decisions the code forced** (beyond the brief):
 - *Fire at will off:* a unit with a missile weapon and ammunition but fire at will held neither halts nor charges: the
@@ -4365,7 +4367,8 @@ weightier word does and its summary "Attack-move: marching / halted to fight / c
 | replace | open_shot, once halted (131.1 s) | a fire-at-will order keeps it; a move or a halt the next tick ends it (`u_adv` 0, the new order's move or stand) and it stays ended 6 s on | - |
 
 **Open, for later pieces:**
-- *The AI using it* (stage 4 of the town module).
+- *The AI using it* (stage 4 of the town module): the field's missile screen marches on it (docs/AI.md 95,
+  2026-11-27); the town storm's marches (siege_ai `_storm`, `_go_run`, `_breach_go`) do not yet.
 - *A column in a street halting to fire:* a unit halts where it stands; in a street its column's front men see the
   enemy and the rest stand behind them (Take cover spreads them to spots near the halt; Line keeps the column).
 - *A firefight at the edge of range in a town can last minutes:* buccaneers in cover at 92 m from 12 musketeers (who
@@ -4389,7 +4392,9 @@ it cost the buccaneers most of their kiting (wins against rodeleros 58 -> 8 %). 
 `_adv_pass`; the card's line in `game/hud.gd`; probe `tests/unit_probe.gd --att-advance` / `--att-amove`, plan
 `tools/balance/plans/skirm_advance.json`; test `tests/skirm_resume_test.gd`.
 
-**The rule** (human sides only: `ai_sides` 0; the AI's skirmishers are as before):
+**The rule** (human sides, `ai_sides` 0; an AI side's plain move is never kept, but an AI skirmisher on an
+attack-move, the field missile screen's march of docs/AI.md 95, counts its fall-backs, waits for the clearance and
+holds after the 3rd as a human's does):
 - *Kept.* A skirmisher on a move (a march, a run, a move into a building: `u_ocg` stays) that falls back from foot or
   horse keeps the move: goal, facing, run and bound (`u_pmx`, `u_pmy`, `u_pmf`).
 - *Taken up again* once the fall-back is done, no foot or horse threat is within `SKIRM_MOVE_CLEAR` 200 % of the

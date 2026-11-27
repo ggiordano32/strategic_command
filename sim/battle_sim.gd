@@ -208,7 +208,9 @@ const SKIRM_RESUME_PCT := 150    # ... if its target is within this % of its ran
 # horse coming at it and it halts and shoots (takes the march up when none is); missile troops, or foot or horse
 # standing, and it goes by bounds (a team holds and shoots while the other goes on). On an attack-move the order's own
 # halt and march do that; the fall-back waits for the clearance too. The SKIRM_MOVE_MAX-th fall-back within
-# SKIRM_MOVE_WIN of the first counted and it holds where it is (SKM_HELD: its card says why). AI sides: as before.
+# SKIRM_MOVE_WIN of the first counted and it holds where it is (SKM_HELD: its card says why). AI sides: a plain move is
+# never kept; an AI skirmisher on an attack-move (the missile screen's march, docs/AI.md 95) counts its fall-backs,
+# waits for the clearance and holds after the SKIRM_MOVE_MAX-th as a human's does.
 static var SKIRM_MOVE_ON := 1
 static var SKIRM_MOVE_FIRE := 3  # the kept march with an enemy in reach (_skm_shot): 0 walks mute (the 2026-11-16
                                  # build), 1 halts to shoot, 2 goes by bounds, 3 (as built) halts for foot or horse
@@ -1107,6 +1109,9 @@ var ai_style: PackedInt32Array = PackedInt32Array([1, 1])
 ## per side (Plays.P_* bits; scenario "ai_plays"; Plays.ALL, every bit, when
 ## absent). Hashed when not ALL on both sides.
 var ai_plays: PackedInt32Array = PackedInt32Array([-1, -1])
+## The AI's missile screen on an attack-move per side (docs/AI.md 95; scenario "ai_adv", for measuring): -1 the
+## profile's ADV_SCREEN knob decides (the default), 0 off, 1 on (BattleAI.adv_on). Hashed when not -1 on both sides.
+var ai_adv: PackedInt32Array = PackedInt32Array([-1, -1])
 ## (2026-11-12, the campaign's rule "one retreat a turn": docs/design/campaign_rules.md "Rout losses, shattered armies,
 ## landless armies") 1 = the side's AI stands: it never orders the army's withdrawal (BattleAI._army_think), since
 ## beaten it is destroyed whether it withdraws or not (scenario "ai_stand"; 0 both when absent). Hashed when not 0.
@@ -2652,6 +2657,8 @@ var stat_clr: int = 0             # diagnostics (not hashed): men pushed off a h
 ##     profiles (sim/ai_profile.gd; default AVERAGE / BALANCED),
 ##   "ai_plays": [side 0, side 1]   # optional: the plays each AI side may run
 ##     (sim/plays.gd bits; default Plays.ALL = -1, every bit),
+##   "ai_adv": [side 0, side 1]   # optional: the AI's missile screen on an attack-move (BattleAI.adv_on): -1 the
+##     profile's ADV_SCREEN decides (default), 0 off, 1 on
 ##   "ai_stand": [side 0, side 1]   # optional: 1 = that AI side never withdraws (the campaign: beaten it is destroyed anyway)
 ##   "units": [{"side", "type", "count", "x_m", "y_m", "facing", "files", optional
 ##     "wall", "morale_pct" (starts with that % of its morale)}, ...],
@@ -2686,6 +2693,10 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	var pl: Array = scenario.get("ai_plays", [])
 	for s in mini(pl.size(), 2):
 		ai_plays[s] = int(pl[s])
+	ai_adv = PackedInt32Array([-1, -1])
+	var av: Array = scenario.get("ai_adv", [])
+	for s in mini(av.size(), 2):
+		ai_adv[s] = clampi(int(av[s]), -1, 1)
 	ai_stand = PackedInt32Array([0, 0])
 	var sd: Array = scenario.get("ai_stand", [])
 	for s in mini(sd.size(), 2):
@@ -16291,9 +16302,10 @@ func _update_units_stats() -> void:
 		_unit_stats(u)
 
 
-## Skirmisher u of a human side falls back from a threat (SKIRM_MOVE_ON), its order `order`: a move of its own is
-## kept (u_pm*; an attack-move keeps its point in u_adv*), and the fall-back counted (afresh SKIRM_MOVE_WIN after the
-## first counted); one already falling back, or standing after a fall-back, is not counted again.
+## Skirmisher u of a human side (or of an AI side on an attack-move, docs/AI.md 95) falls back from a threat
+## (SKIRM_MOVE_ON), its order `order`: a move of its own is kept (u_pm*; an attack-move keeps its point in u_adv*), and
+## the fall-back counted (afresh SKIRM_MOVE_WIN after the first counted); one already falling back, or standing after
+## a fall-back, is not counted again.
 func _skm_keep(u: int, order: int) -> void:
 	var pm := u_pmn[u]
 	if (pm & SKM_BACK) != 0:
@@ -16468,8 +16480,8 @@ func _missile_think(u: int) -> void:
 			if FM.approx_len(tx - u_ax[u], ty2 - u_ay[u]) > 4 * M:
 				if SKIRM_RESUME_ON != 0 and order == O_ATTACK and u_target[u] >= 0:
 					u_ptarget[u] = u_target[u]  # (its attack order kept while it falls back)
-				if SKIRM_MOVE_ON != 0 and ai_sides[u_side[u]] == 0:
-					_skm_keep(u, order)
+				if SKIRM_MOVE_ON != 0 and (ai_sides[u_side[u]] == 0 or u_adv[u] != 0):
+					_skm_keep(u, order)  # (an AI side's plain move is never kept; its attack-move is: docs/AI.md 95)
 				u_order[u] = O_MOVE
 				u_target[u] = -1
 				if u_bound[u] != 0:
@@ -26023,6 +26035,8 @@ func state_hash() -> int:
 		ctx.update(ai_mem.to_byte_array())  # (the default profile keeps memory only for a play: sim/plays.gd)
 	if ai_plays[0] != Plays.ALL or ai_plays[1] != Plays.ALL:
 		ctx.update(ai_plays.to_byte_array())
+	if ai_adv[0] != -1 or ai_adv[1] != -1:
+		ctx.update(ai_adv.to_byte_array())
 	if ai_stand[0] != 0 or ai_stand[1] != 0:
 		ctx.update(ai_stand.to_byte_array())
 	if strk_used != 0:

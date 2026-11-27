@@ -452,6 +452,22 @@ static func block_files(sim, u: int, kn: PackedInt32Array) -> int:
 
 # ------------------------------------------------------------ unit level ---
 
+## Unit u has a part in a play its side runs (the parts unit_think hands to a play), read from the play state alone
+## (no order, no memory written): BattleAI._issue_line leaves such a unit on a plain move (docs/AI.md 95).
+static func in_play(sim, u: int) -> bool:
+	if not has_mem(sim):
+		return false
+	var sd: int = sim.u_side[u]
+	if sim.u_ai[u] == A_RETIRE or sim.u_ai[u] == A_GUARD:
+		return false
+	if _ps(sim, sd, PS_SV) == 1 and _ps(sim, sd, PS_SV_PH) != SV_LOOK and sv_part(sim, sd, u) != 0:
+		return true
+	var r := _pm(sim, u, PU_ROLE)
+	if r >= R_HIDE:
+		return _ps(sim, sd, PS_AMB) == 1
+	return r != 0 and _ps(sim, sd, PS_TERCIO) == 1
+
+
 ## Each unit think (BattleAI._unit_think, before the class rules): a unit
 ## with a part in its side's running tercio. True if the play gave it its
 ## orders this think (the ordinary rules are skipped).

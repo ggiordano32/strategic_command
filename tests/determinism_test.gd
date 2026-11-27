@@ -222,7 +222,10 @@ const RUNS := {"skirmish@0": 1500, "battle_2000@0": 1800, "bench_2000": 2500, "t
 ## 2026-11-15, docs/design/battle_sim.md "Unit melee doctrine (as built, 2026-11-15)": spears fall back on a short
 ## sword out of order, the legionary's edge on a pike block's flank and rear; skirmish was 54c32a8d87c07269, bench_2000
 ## 4c25b20b26e1277b (both reproduced with DOC_FB_ON, EDGE_ON, CLOSE_ON 0 and the cutlass men's pistols 0); the other two unchanged.
-const GOLDEN := {"skirmish": "3a141198fdfd9001", "bench_2000": "e68cf212f66bf75e",
+## 2026-11-27, docs/AI.md 95 "The missile screen marches on an attack-move": the AI's screen marches to its slot on
+## an attack-move (ADV_SCREEN on Average and Skilled); skirmish was 3a141198fdfd9001, bench_2000 e68cf212f66bf75e (the
+## knob row 0 leaves tests/sim_hash_trace.gd equal to main); the other two unchanged.
+const GOLDEN := {"skirmish": "06c883ac79dba000", "bench_2000": "4fbe09fdbed58349",
 	"test_cav_art": "2614adc80bd29eb4", "test_stone_line": "c2211eed0798f1ab"}
 
 var _ok := true

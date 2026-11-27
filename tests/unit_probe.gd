@@ -9,6 +9,8 @@ extends SceneTree
 ##       [--att-advance (open: side 0 is not AI: its line as it stands is ordered to march, at the walk, onto the middle
 ##        of the enemy's, facing that way; a player's advance: skirmishers fall back from the enemy on their way)]
 ##       [--att-amove (open: as --att-advance, the march given as an attack-move, ORDER_ADVANCE)]
+##       [--att-adv=0|1 --def-adv=0|1 (the scenario's "ai_adv" for side 0 / side 1: the AI's missile screen on an
+##        attack-move, docs/AI.md 95; absent: the profile's knob)] [--skill=0|1|2 (both sides' "ai_skill"; absent: Average)]
 ##       [--gap=180 (open: metres between the two front lines)] [--weather=rain,summer] [--seeds=A..B | --seeds=N] [--seed0=S] [--json=PATH] [--list]
 ## key:count = that many UNITS of the row at its normal size (the row's men); `--gold=N` with `--att-mix` /
 ## `--def-mix` (key:weight, in units) buys units for N gold in the mix's proportions (a side given --att and no
@@ -50,6 +52,9 @@ var pack_key := "west"
 var camp_trace := 0
 var att_advance := false
 var att_amove := false
+var att_adv := -1
+var def_adv := -1
+var skill := -1
 var _b_idx := -1
 
 
@@ -96,6 +101,12 @@ func _initialize() -> void:
 		elif a == "--att-amove":
 			att_advance = true
 			att_amove = true
+		elif a.begins_with("--att-adv="):
+			att_adv = int(a.get_slice("=", 1))
+		elif a.begins_with("--def-adv="):
+			def_adv = int(a.get_slice("=", 1))
+		elif a.begins_with("--skill="):
+			skill = int(a.get_slice("=", 1))
 		elif a.begins_with("--gap="):
 			gap = int(a.get_slice("=", 1))
 		elif a.begins_with("--weather="):
@@ -136,6 +147,10 @@ func _initialize() -> void:
 		r["weather"] = weather
 		r["charge"] = 1 if att_charge else (3 if att_amove else (2 if att_advance else 0))
 		r["seed"] = s
+		if att_adv >= 0 or def_adv >= 0:
+			r["adv"] = [att_adv, def_adv]
+		if skill >= 0:
+			r["skill"] = skill
 		if r["winner"] == 0:
 			aw += 1
 		elif r["winner"] == 1:
@@ -352,6 +367,10 @@ func _run(att: Array, dfn: Array, s: int) -> Dictionary:
 	if att_advance and scene == "open":
 		sc["ai_sides"] = [1]
 		sc["time_limit"] = 240
+	if att_adv >= 0 or def_adv >= 0:
+		sc["ai_adv"] = [att_adv, def_adv]
+	if skill >= 0:
+		sc["ai_skill"] = [skill, skill]
 	var sim := BattleSim.new()
 	sim.setup(sc, 53000 + s * 197)
 	if att_charge and scene == "open":

@@ -1,0 +1,248 @@
+{
+ "probe": "unit_probe",
+ "seeds": 36,
+ "chunk": 6,
+ "parallelism": 6,
+ "cells": [
+  {
+   "name": "s1/rome_line/on-v-off",
+   "args": [
+    "--scene=open",
+    "--pack=rome",
+    "--att=heavy:3,spear:1,archer:2,javelin:2,cav:1",
+    "--def=heavy:3,spear:1,archer:2,javelin:2,cav:1",
+    "--att-adv=1",
+    "--def-adv=0",
+    "--skill=1"
+   ],
+   "focus": "archer",
+   "side": 0,
+   "group": "s1"
+  },
+  {
+   "name": "s1/rome_line/off-v-on",
+   "args": [
+    "--scene=open",
+    "--pack=rome",
+    "--att=heavy:3,spear:1,archer:2,javelin:2,cav:1",
+    "--def=heavy:3,spear:1,archer:2,javelin:2,cav:1",
+    "--att-adv=0",
+    "--def-adv=1",
+    "--skill=1"
+   ],
+   "focus": "archer",
+   "side": 1,
+   "group": "s1"
+  },
+  {
+   "name": "s1/rome_bows/on-v-off",
+   "args": [
+    "--scene=open",
+    "--pack=rome",
+    "--att=heavy:3,archer:3,slinger:1,cav:1",
+    "--def=heavy:3,archer:3,slinger:1,cav:1",
+    "--att-adv=1",
+    "--def-adv=0",
+    "--skill=1"
+   ],
+   "focus": "archer",
+   "side": 0,
+   "group": "s1"
+  },
+  {
+   "name": "s1/rome_bows/off-v-on",
+   "args": [
+    "--scene=open",
+    "--pack=rome",
+    "--att=heavy:3,archer:3,slinger:1,cav:1",
+    "--def=heavy:3,archer:3,slinger:1,cav:1",
+    "--att-adv=0",
+    "--def-adv=1",
+    "--skill=1"
+   ],
+   "focus": "archer",
+   "side": 1,
+   "group": "s1"
+  },
+  {
+   "name": "s1/west_line/on-v-off",
+   "args": [
+    "--scene=open",
+    "--pack=west",
+    "--att=w_pikemen:2,musketeers:2,buccaneers:3,lancers:1",
+    "--def=w_pikemen:2,musketeers:2,buccaneers:3,lancers:1",
+    "--att-adv=1",
+    "--def-adv=0",
+    "--skill=1"
+   ],
+   "focus": "buccaneers",
+   "side": 0,
+   "group": "s1"
+  },
+  {
+   "name": "s1/west_line/off-v-on",
+   "args": [
+    "--scene=open",
+    "--pack=west",
+    "--att=w_pikemen:2,musketeers:2,buccaneers:3,lancers:1",
+    "--def=w_pikemen:2,musketeers:2,buccaneers:3,lancers:1",
+    "--att-adv=0",
+    "--def-adv=1",
+    "--skill=1"
+   ],
+   "focus": "buccaneers",
+   "side": 1,
+   "group": "s1"
+  },
+  {
+   "name": "s1/west_native/on-v-off",
+   "args": [
+    "--scene=open",
+    "--pack=west",
+    "--att=native_warriors:4,native_bowmen:3,atlatl:1",
+    "--def=native_warriors:4,native_bowmen:3,atlatl:1",
+    "--att-adv=1",
+    "--def-adv=0",
+    "--skill=1"
+   ],
+   "focus": "native_bowmen",
+   "side": 0,
+   "group": "s1"
+  },
+  {
+   "name": "s1/west_native/off-v-on",
+   "args": [
+    "--scene=open",
+    "--pack=west",
+    "--att=native_warriors:4,native_bowmen:3,atlatl:1",
+    "--def=native_warriors:4,native_bowmen:3,atlatl:1",
+    "--att-adv=0",
+    "--def-adv=1",
+    "--skill=1"
+   ],
+   "focus": "native_bowmen",
+   "side": 1,
+   "group": "s1"
+  },
+  {
+   "name": "s0/rome_line/on-v-off",
+   "args": [
+    "--scene=open",
+    "--pack=rome",
+    "--att=heavy:3,spear:1,archer:2,javelin:2,cav:1",
+    "--def=heavy:3,spear:1,archer:2,javelin:2,cav:1",
+    "--att-adv=1",
+    "--def-adv=0",
+    "--skill=0"
+   ],
+   "focus": "archer",
+   "side": 0,
+   "group": "s0"
+  },
+  {
+   "name": "s0/rome_line/off-v-on",
+   "args": [
+    "--scene=open",
+    "--pack=rome",
+    "--att=heavy:3,spear:1,archer:2,javelin:2,cav:1",
+    "--def=heavy:3,spear:1,archer:2,javelin:2,cav:1",
+    "--att-adv=0",
+    "--def-adv=1",
+    "--skill=0"
+   ],
+   "focus": "archer",
+   "side": 1,
+   "group": "s0"
+  },
+  {
+   "name": "s0/west_line/on-v-off",
+   "args": [
+    "--scene=open",
+    "--pack=west",
+    "--att=w_pikemen:2,musketeers:2,buccaneers:3,lancers:1",
+    "--def=w_pikemen:2,musketeers:2,buccaneers:3,lancers:1",
+    "--att-adv=1",
+    "--def-adv=0",
+    "--skill=0"
+   ],
+   "focus": "buccaneers",
+   "side": 0,
+   "group": "s0"
+  },
+  {
+   "name": "s0/west_line/off-v-on",
+   "args": [
+    "--scene=open",
+    "--pack=west",
+    "--att=w_pikemen:2,musketeers:2,buccaneers:3,lancers:1",
+    "--def=w_pikemen:2,musketeers:2,buccaneers:3,lancers:1",
+    "--att-adv=0",
+    "--def-adv=1",
+    "--skill=0"
+   ],
+   "focus": "buccaneers",
+   "side": 1,
+   "group": "s0"
+  },
+  {
+   "name": "s2/rome_line/on-v-off",
+   "args": [
+    "--scene=open",
+    "--pack=rome",
+    "--att=heavy:3,spear:1,archer:2,javelin:2,cav:1",
+    "--def=heavy:3,spear:1,archer:2,javelin:2,cav:1",
+    "--att-adv=1",
+    "--def-adv=0",
+    "--skill=2"
+   ],
+   "focus": "archer",
+   "side": 0,
+   "group": "s2"
+  },
+  {
+   "name": "s2/rome_line/off-v-on",
+   "args": [
+    "--scene=open",
+    "--pack=rome",
+    "--att=heavy:3,spear:1,archer:2,javelin:2,cav:1",
+    "--def=heavy:3,spear:1,archer:2,javelin:2,cav:1",
+    "--att-adv=0",
+    "--def-adv=1",
+    "--skill=2"
+   ],
+   "focus": "archer",
+   "side": 1,
+   "group": "s2"
+  },
+  {
+   "name": "s2/west_line/on-v-off",
+   "args": [
+    "--scene=open",
+    "--pack=west",
+    "--att=w_pikemen:2,musketeers:2,buccaneers:3,lancers:1",
+    "--def=w_pikemen:2,musketeers:2,buccaneers:3,lancers:1",
+    "--att-adv=1",
+    "--def-adv=0",
+    "--skill=2"
+   ],
+   "focus": "buccaneers",
+   "side": 0,
+   "group": "s2"
+  },
+  {
+   "name": "s2/west_line/off-v-on",
+   "args": [
+    "--scene=open",
+    "--pack=west",
+    "--att=w_pikemen:2,musketeers:2,buccaneers:3,lancers:1",
+    "--def=w_pikemen:2,musketeers:2,buccaneers:3,lancers:1",
+    "--att-adv=0",
+    "--def-adv=1",
+    "--skill=2"
+   ],
+   "focus": "buccaneers",
+   "side": 1,
+   "group": "s2"
+  }
+ ]
+}

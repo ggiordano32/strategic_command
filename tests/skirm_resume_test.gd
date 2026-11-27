@@ -9,7 +9,9 @@ extends SceneTree
 ##   away from it (halted or after a fall-back), never march with an enemy they would shoot in reach, take the move up
 ##   again; never more than SKIRM_MOVE_MAX fall-backs and resumes of one unit within 60 s; a unit that held has its
 ##   card's line (SKM_HELD, order none); a snapshot taken while a move is kept runs on to the same hash.
-## ai: the same with the buccaneers' side the AI too: nothing kept (smv_used 0).
+## ai: the same with the buccaneers' side the AI too, "ai_adv" [0, 0] (plain moves): nothing kept (smv_used 0).
+## ai_adv: the same with "ai_adv" [1, 1] (the AI's missile screen on an attack-move, docs/AI.md 95) and a pike block
+##   behind the buccaneers (their line): a fall-back on the AI's attack-move is counted (stat_skm_fall).
 ## amove: the same march as an attack-move: falls back with the attack-move kept (u_adv), takes it up again or holds.
 ## clear: a new move order clears what was kept.
 ## hold: a unit whose fall-back is its SKIRM_MOVE_MAX-th within the time (the count set so) holds once clear: SKM_HELD,
@@ -32,6 +34,7 @@ func _init() -> void:
 	_case_none()
 	_case_resume(false, false)
 	_case_resume(true, false)
+	_case_resume(true, false, 1)
 	_case_resume(false, true)
 	_case_clear()
 	_case_hold()
@@ -45,8 +48,8 @@ func _check(ok: bool, what: String) -> void:
 		fails += 1
 
 
-func _field(units: Array, ai: Array) -> Dictionary:
-	return {"width_m": 400, "height_m": 500, "ai_sides": ai, "orders": [], "los": 1, "time_limit": 100000,
+func _field(units: Array, ai: Array, adv: int = 0) -> Dictionary:
+	return {"width_m": 400, "height_m": 500, "ai_sides": ai, "ai_adv": [adv, adv], "orders": [], "los": 1, "time_limit": 100000,
 		"deploy_time": 0, "equip": [], "terrain": {"kind": Terrain.K_FLAT}, "units": units}
 
 
@@ -91,8 +94,8 @@ func _case_none() -> void:
 
 ## Buccaneers (4 units) ordered onto rodeleros (3 units, the AI); `ai`: the buccaneers' side the AI as well (their
 ## move given all the same); `amove`: the march as an attack-move.
-func _case_resume(ai: bool, amove: bool) -> void:
-	var name := "ai" if ai else ("amove" if amove else "resume")
+func _case_resume(ai: bool, amove: bool, adv: int = 0) -> void:
+	var name := ("ai_adv" if adv != 0 else "ai") if ai else ("amove" if amove else "resume")
 	print("\n== %s: 4 buccaneer units ordered 260 m forward onto 3 rodeleros units (the AI)" % name)
 	print("seed | falls | resumes | halts | holds | shots away | mute marches | most cycles in 60 s | won")
 	var bucc := UT.index_of("buccaneers")
@@ -106,13 +109,18 @@ func _case_resume(ai: bool, amove: bool) -> void:
 	var ok_ai := true
 	var ok_adv := true
 	var any_res := 0
+	var adv_falls := 0
 	for sd in range(1, seeds + 1):
 		var units := []
 		for k in 4:
 			units.append(Scenarios.unit(0, bucc, 24, 110 + k * 60, 440, Scenarios.FACE_UP))
 		for k in 3:
 			units.append(Scenarios.unit(1, rod, 40, 140 + k * 60, 170, Scenarios.FACE_DOWN))
-		var sc := _field(units, [0, 1] if ai else [1])
+		if adv != 0:
+			# (a line behind them, so the AI's missile troops are a screen: with no line they close on the enemy,
+			# BattleAI._mis_close, which ends an attack-move)
+			units.append(Scenarios.unit(0, UT.index_of("w_pikemen"), 120, 200, 480, Scenarios.FACE_UP))
+		var sc := _field(units, [0, 1] if ai else [1], adv)
 		var sim = _sim(sc, sd)
 		for u in 4:
 			sim.queue_order(_move(sim, u, 110 + u * 60, 180, BattleSim.ORDER_ADVANCE if amove else BattleSim.ORDER_MOVE))
@@ -170,7 +178,10 @@ func _case_resume(ai: bool, amove: bool) -> void:
 			sim.stat_skm_halt, sim.stat_skm_hold, shots_away, mute, most, "yes" if sim.winner == 0 else "no"])
 		any_res += sim.stat_skm_resume
 		if ai:
-			ok_ai = ok_ai and sim.smv_used == 0
+			if adv == 0:
+				ok_ai = ok_ai and sim.smv_used == 0
+			else:
+				adv_falls += sim.stat_skm_fall
 			continue
 		ok_kept = ok_kept and sim.stat_skm_fall > 0
 		ok_shot = ok_shot and shots_away > 0
@@ -179,7 +190,10 @@ func _case_resume(ai: bool, amove: bool) -> void:
 		if amove:
 			ok_adv = ok_adv and sim.stat_adv_halt > 0
 	if ai:
-		_check(ok_ai, "ai: an AI side keeps nothing (as before)")
+		if adv == 0:
+			_check(ok_ai, "ai: an AI side's plain moves keep nothing (as before)")
+		else:
+			_check(adv_falls >= 1, "ai_adv: an AI skirmisher's fall-back on its attack-move is counted (%d over the seeds)" % adv_falls)
 		return
 	_check(ok_kept, "%s: the buccaneers fall back with their move kept" % name)
 	_check(any_res > 0, "%s: a kept move taken up again" % name)

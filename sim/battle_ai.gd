@@ -160,6 +160,13 @@ const ORDER_SABOTAGE := 21      # (BattleSim's character orders)
 const ORDER_ATTEMPT := 22
 const ORDER_PARLEY := 23
 const ORDER_ABILITY := 28      # (BattleSim's ability order: Auto / Hold / Use now; roles step 2)
+const ORDER_ADVANCE := 30      # (BattleSim's attack-move: the missile screen's march, docs/AI.md 95)
+const SKM_BACK := 1            # (BattleSim's u_pmn bits: fell back, waiting for the clearance ...)
+const SKM_HELD := 4            # (... driven back SKIRM_MOVE_MAX times, it holds ...)
+const SKIRM_MOVE_WIN := 600    # (... within this many ticks of u_pmt)
+const SKIRM_INF_R := 30 * 1024    # (BattleSim.SKIRM_INF: skirmishers fall back from foot this close ...)
+const SKIRM_CAV_R := 55 * 1024    # (... and from horse: BattleSim.SKIRM_CAV)
+const SKIRM_HYST := 10 * 1024     # the AI leaves a skirmisher to the sim's fall-back while a threat is within those + this (skirm_back)
 const EQ_WAGON := 3            # (BattleSim's siege equipment kinds and states)
 const Q_GROUND := 0
 const Q_CARRIED := 1
@@ -924,6 +931,7 @@ static func _issue_line(sim, side: int, plan: Dictionary, cx: int, cy: int, depl
 	if Plays.salvo_on(sim, side):
 		Plays.salvo_slots(sim, side, slots)  # (the salvo's lines, foot and horse: docs/AI.md 44.6)
 	var seq := 0
+	var adv := adv_on(sim, side)
 	var keys := slots.keys()
 	keys.sort()  # index order, never Dictionary order
 	for u in keys:
@@ -936,6 +944,7 @@ static func _issue_line(sim, side: int, plan: Dictionary, cx: int, cy: int, depl
 		px = clampi(px, 4 * M, sim.field_w - 4 * M)
 		py = clampi(py, 4 * M, sim.field_h - 4 * M)
 		var art: bool = sim.u_cls[u] == UT.CLS_ART
+		var covered := false
 		if sim.veg_on != 0 and kn[AP.CLEAR_SPOT] != 0 and (art or sim.u_cls[u] == UT.CLS_CAV or sim.u_cls[u] == UT.CLS_PIKE):
 			var cp := _clear_spot(sim, px, py, rx, ry, fx, fy)
 			px = cp.x
@@ -952,6 +961,7 @@ static func _issue_line(sim, side: int, plan: Dictionary, cx: int, cy: int, depl
 				sim.stat_ai[16] += 1
 				px = cs.x
 				py = cs.y
+				covered = true  # (the cover is the point of its march: a plain move)
 		elif sim.ter_on != 0 and (sim.u_cls[u] == UT.CLS_MISSILE or art) and not stay:
 			var rp := _rise(sim, u, px, py, rx, ry, fx, fy, plan)
 			if rp.x != px or rp.y != py:
@@ -964,6 +974,9 @@ static func _issue_line(sim, side: int, plan: Dictionary, cx: int, cy: int, depl
 			var far := kn[AP.ART_DEPLOY_MOVE] if deploy else kn[AP.ART_MOVE]
 			if not stay and _d(px - sim.u_ax[u], py - sim.u_ay[u]) > far and sim.u_ammo[u] > 0:
 				_move(sim, u, px, py, face, wd, 0, seq)
+		elif adv and not deploy and not covered and sim.u_cls[u] == UT.CLS_MISSILE and not line_gun(sim.u_type[u]) \
+				and sim.u_ammo[u] > 0 and not Plays.in_play(sim, u):
+			_advance(sim, u, px, py, face, wd, 0, seq)  # (the missile screen on an attack-move: docs/AI.md 95)
 		else:
 			_move(sim, u, px, py, face, wd, 0, seq)
 		seq += 1
@@ -3540,6 +3553,61 @@ static func _move(sim, u: int, x: int, y: int, face: int, width: int, run: int, 
 			and sim.u_order[u] != O_ATTACK:
 		return
 	_order(sim, u, {"type": ORDER_MOVE, "x": x, "y": y, "facing": face, "width": width,
+		"run": run, "ground": 1}, 1 + k % 8)
+
+
+## Missile unit u skirmishing (u_skirm) with a foot or horse enemy within
+## the sim's skirmish distance (BattleSim SKIRM_INF / SKIRM_CAV, centroid to
+## centroid, as _missile_think measures) + SKIRM_HYST: the sim falls it
+## back; the AI gives it no order meanwhile (it sent it back to its post every second
+## and the sim fell it back again, its anchor and facing swinging: fight
+## jitter pass, 2026-10-16). Shared with the field's missile screen on its attack-move (_advance, docs/AI.md 95).
+static func skirm_back(sim, u: int) -> bool:
+	if sim.u_skirm[u] == 0 or sim.u_cls[u] != UT.CLS_MISSILE or sim.u_order[u] == O_WITHDRAW \
+			or sim.u_fighting[u] * 4 >= sim.u_alive[u] or (sim.sg_on != 0 and sim.u_carry[u] >= 0):
+		return false
+	for o in sim.n_units:
+		if sim.u_side[o] == sim.u_side[u] or sim.u_state[o] != U_READY:
+			continue
+		if sim.u_cls[o] == UT.CLS_MISSILE and not (sim.t_m_gun[sim.u_type[o]] != 0 and sim.u_order[o] == O_ATTACK and sim.u_target[o] == u):
+			continue
+		var lim: int = (SKIRM_CAV_R if sim.u_cls[o] == UT.CLS_CAV else SKIRM_INF_R) + SKIRM_HYST
+		if FM.approx_len(sim.u_cx[o] - sim.u_cx[u], sim.u_cy[o] - sim.u_cy[u]) < lim:
+			return true
+	return false
+
+
+## The side's missile screen marches to its slots on an attack-move (docs/AI.md 95): the scenario's "ai_adv" for
+## the side when set (0 / 1, for measuring), else the profile's ADV_SCREEN.
+static func adv_on(sim, side: int) -> bool:
+	var a: int = sim.ai_adv[side]
+	if a >= 0:
+		return a != 0
+	return AP.of(sim, side)[AP.ADV_SCREEN] != 0
+
+
+## The missile screen's march to its slot on an attack-move (_issue_line, docs/AI.md 95): no order while the sim
+## falls it back (skirm_back, or its fall-back counted and the clearance not yet met: SKM_BACK; an order then would
+## clear the sim's count) or after it was driven back SKIRM_MOVE_MAX times within the minute (it holds and shoots);
+## none when already on an attack-move to about the same point; else _move's own skip test, then the order with
+## _move's fields.
+static func _advance(sim, u: int, x: int, y: int, face: int, width: int, run: int, k: int) -> void:
+	if skirm_back(sim, u) or (sim.u_pmn[u] & SKM_BACK) != 0:
+		return
+	if (sim.u_pmn[u] & SKM_HELD) != 0 and sim.tick - sim.u_pmt[u] <= SKIRM_MOVE_WIN:
+		return
+	var kn := AP.of(sim, sim.u_side[u])
+	if sim.u_adv[u] != 0:
+		if _d(x - sim.u_advx[u], y - sim.u_advy[u]) < kn[AP.REPLAN_DIST] / 3 \
+				and absi(FM.angle_diff(sim.u_advf[u], face)) < kn[AP.REPLAN_FACE]:
+			return
+	else:
+		var ox: int = sim.u_dx[u] if sim.u_order[u] == O_MOVE else sim.u_ax[u]
+		var oy: int = sim.u_dy[u] if sim.u_order[u] == O_MOVE else sim.u_ay[u]
+		if _d(x - ox, y - oy) < kn[AP.REPLAN_DIST] / 3 and absi(FM.angle_diff(sim.u_dface[u], face)) < kn[AP.REPLAN_FACE] \
+				and sim.u_order[u] != O_ATTACK:
+			return
+	_order(sim, u, {"type": ORDER_ADVANCE, "x": x, "y": y, "facing": face, "width": width,
 		"run": run, "ground": 1}, 1 + k % 8)
 
 

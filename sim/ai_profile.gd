@@ -444,7 +444,9 @@ const S_FORT_LINE_PCT := 376   # a West fort town (walls 1-2): the defenders' li
 # Targeting the works, towers that fall (docs/AI.md 75, 2026-11-07): ids 377-378.
 const S_TOWER_HIT := 377       # 1: a besieging battery in the storm, with a breach made near the assault point, shoots the standing tower beside that breach whose engine or wall men still cover it (SiegeAI._tower_cover) until it falls; 0: fire at will there as before
 const S_BATTER_POOL := 378     # > 0: the batter rule's "enough shot to breach it" (SiegeAI._batter_for) counts the shot of every battering battery of the side (they focus on one stretch) and this % of it hitting (an aimed stone hits a stretch 70-85 % of the time at 120 m, the volley probe); 0: this battery's alone at BATTER_HIT_PCT 40 %, as before (with the walls' share per blow of 2026-11-07 one battery never passes it at walls 2-3)
-const N_KNOBS := 379
+# The missile screen marches on an attack-move (docs/AI.md 95, 2026-11-27): id 379.
+const ADV_SCREEN := 379        # 1: in the field advance BattleAI._issue_line marches the line's missile screen (CLS_MISSILE, not a line gun, shot left, its slot not a cover spot, no part in a play) to its slot on an attack-move (ORDER_ADVANCE: it halts and shoots what comes in reach, the sim counts its skirmish fall-backs as a human's); 0 plain moves, as before (scenario "ai_adv" overrides per side: BattleAI.adv_on)
+const N_KNOBS := 380
 ## Knob ids with no row (reserved ranges between the competencies' blocks):
 ## [first, last + 1); they read 0.
 const KNOB_GAPS: Array = [[304, 311], [312, 320], [326, 330], [344, 350], [352, 360], [374, 375]]
@@ -855,6 +857,8 @@ const KNOBS: Array = [
 	[SK_SC_UPHILL, 0, 0, 4],
 	[SK_SC_STICK, 0, 0, 25],
 	[SK_SC_COVER, 0, 0, 35],
+	# The missile screen marches on an attack-move (docs/AI.md 95).
+	[ADV_SCREEN, 0, 1, 1],   # (2026-11-27, the ai_screen plan, mirrored armies: the ON side won 43 % of 144 on Easy, 67 % of 288 on Average, 68 % of 144 on Skilled; Easy below 45 % stays off)
 ]
 
 ## Personality offsets [knob, CAUTIOUS, BALANCED, AGGRESSIVE], added to the

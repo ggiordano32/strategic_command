@@ -5595,3 +5595,78 @@ tick and the seed. Measured (72 seeds a cell, both sides the AI, mirrored fleets
 corvus is used as before (Roman against Punic quinqueremes, 72 battles a start: drops 1.80 -> 2.05 a battle on ns,
 1.69 -> 1.94 on camp, the corvus side 57 -> 59 and 55 -> 53 of 72); its count now takes every grapple a corvus ship
 makes (it missed those made by the ordinary boarding rule, which the new approach makes more often).
+
+## 95. The missile screen marches on an attack-move (as built, 2026-11-27)
+
+`sim/battle_ai.gd` (`adv_on`, `_advance`, `skirm_back`, `_issue_line`), `sim/plays.gd` (`in_play`), `sim/ai_profile.gd`
+(`ADV_SCREEN` 379, N_KNOBS 380), `sim/battle_sim.gd` (scenario key "ai_adv", the skirmish gate), `sim/siege_ai.gd`
+(`_skirm_back` now calls `BattleAI.skirm_back`). The owner: "we need to add an attack move too"; "yes skirmishers
+resume movement". Before, in the advance (P_ADVANCE) the line's missile screen went to its slots 15 m in front of the
+line on a plain move, and a unit on a move does not shoot: it walked mute from the edge of its range to its slot. And
+a skirmisher the sim made fall back was sent to its slot again by the next army think.
+
+The rule as built:
+1. *Who and when.* In `_issue_line`, where a non-artillery unit gets its slot, it gets `_advance` instead of `_move`
+   (same arguments) when the side's switch is on (`adv_on`), it is not the deployment, the unit is of the screen
+   (CLS_MISSILE, not `line_gun`), it has shot left (`u_ammo > 0`), its slot was not replaced by a cover spot in this
+   call (`_cover_spot`: the cover is the point of that march) and it has no part in a play (`Plays.in_play`, a new
+   side-effect-free reading of the play state that mirrors `Plays.unit_think`'s choice). Every other march is as before.
+2. *`_advance`*: no order while the sim falls it back (`skirm_back`: a threat within the sim's skirmish distance +
+   10 m; the siege guard moved to battle_ai.gd unchanged) or while its fall-back is counted and the clearance not yet
+   met (`SKM_BACK`; see "Left the brief" below); none after it was driven back 3 times within the minute
+   (`SKM_HELD` and `tick - u_pmt <= SKIRM_MOVE_WIN`); on an attack-move, none when the slot is within REPLAN_DIST / 3
+   of the order's point and the facing within REPLAN_FACE of its facing; not on one, `_move`'s own skip test; else
+   `ORDER_ADVANCE` with `_move`'s fields.
+3. *The sim's gate* (`_missile_think`'s skirmish branch): `_skm_keep` runs for a human side or a unit on an
+   attack-move: an AI skirmisher on an attack-move counts its fall-backs, waits for the clearance and holds after the
+   3rd within 60 s as a human's does; an AI side's plain move is never kept.
+4. Nothing else of the AI changes (the fire order, `_shelter`, `_sk_mis_early`, the archers' move behind the line in
+   P_ENGAGE, which ends the attack-move, `_retire`, the plays).
+5. *Knob* `ADV_SCREEN`: `[ADV_SCREEN, 0, 1, 1]`.
+6. *Switch for measuring*: scenario "ai_adv" [side 0, side 1], -1 (default: the knob), 0, 1; `BattleSim.ai_adv`,
+   hashed only when not [-1, -1].
+
+Left the brief: point 2's first test is `skirm_back` OR `SKM_BACK`. With `skirm_back` alone, the AI re-gave the
+attack-move while the threat was between 40 m and the clearance (60 m from foot, 110 m from horse) once the advancing
+line had moved the slot more than 5 m; that order cleared the sim's count and the waiting (ai_screen_test `back`: one
+order between the fall-back and the clearance).
+
+The measure (plan `tools/balance/plans/ai_screen.json`, unit_probe open field, mirrored armies, cells ON v OFF and
+OFF v ON, 36 seeds a cell; kills and losses in men of the screen's units):
+
+| level | battles | ON share of wins (draw 1/2) | draws |
+|---|---|---|---|
+| Easy | 144 | 43.1 % | 32 |
+| Average | 288 | 66.5 % | 13 |
+| Skilled | 144 | 67.7 % | 3 |
+
+| level | army | battles | ON share | screen kills ON / OFF | screen lost ON / OFF | median length (s) |
+|---|---|---|---|---|---|---|
+| Easy | rome_line | 72 | 53.5 % | 5940 / 3977 | 7435 / 9087 | 501 |
+| Easy | west_line | 72 | 32.6 % | 13780 / 6528 | 4224 / 9546 | 471 |
+| Average | rome_bows | 72 | 79.2 % | 15949 / 2117 | 1360 / 12732 | 376 |
+| Average | rome_line | 72 | 54.9 % | 5452 / 6318 | 6253 / 6989 | 404 |
+| Average | west_line | 72 | 59.7 % | 13633 / 12008 | 6080 / 7160 | 448 |
+| Average | west_native | 72 | 72.2 % | 18404 / 12118 | 4725 / 10544 | 449 |
+| Skilled | rome_line | 72 | 75.0 % | 5261 / 6086 | 4682 / 8029 | 406 |
+| Skilled | west_line | 72 | 60.4 % | 13656 / 11822 | 3904 / 6439 | 468 |
+
+The rule: a level's knob is 1 unless its ON share is below 45 %. Easy 43.1 % (west_line 15 ON wins, 40 OFF, 17
+draws): left 0. Average and Skilled: 1.
+
+With the knob set: tests/determinism_test.gd GOLDEN skirmish 3a141198fdfd9001 -> 06c883ac79dba000, bench_2000
+e68cf212f66bf75e -> 4fbe09fdbed58349 (test_cav_art, test_stone_line unchanged); tests/sim_hash_trace.gd lines
+skirmish, bench_2000, bench_4000, bench_4000_hills moved, the other 8 equal (with the row 0 all 12 equal to main).
+Tests: tests/ai_screen_test.gd (new: shoots, back, held, not_them, same; 9 checks), tests/skirm_resume_test.gd (the
+`ai` case with "ai_adv" [0, 0]; new `ai_adv` case with a pike block behind the buccaneers: fall-backs counted).
+
+Open:
+- While the line still advances, its slots move about 7 m every 3 s, so the AI gives the screen a fresh attack-move
+  every few seconds: halted to shoot it steps on for a few ticks, and each new order clears the sim's fall-back count
+  (the 3-fall-backs hold mostly happens once the line has halted).
+- In P_ENGAGE the AI no longer re-gives slots: a screen unit's attack-move goes on to its last slot.
+- Against foot the fall-back comes at 30 m, inside the AI's engage distance (60 m from a screen 15 m ahead): most
+  fall-backs on the march are from horse.
+- Easy: on west_line the ON side lost (15 / 40 / 17) although its buccaneers killed twice as many and lost fewer; not
+  looked into.
+- The town storm's marches (survey rows S1, S2, S4).
