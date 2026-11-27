@@ -40,7 +40,7 @@ tools/release_chain.sh --rollback                       # the previous build liv
 ```
 
 Steps: worktree at the commit, import, `tools/verify_all.sh` (the windowed input test runs under `xvfb-run` when there is no
-`DISPLAY`), the strict gate `tools/release_gate.py` (every step `det cb ct pk bs ls tut inp` must show `RESULT: PASS`, the
+`DISPLAY`), the strict gate `tools/release_gate.py` (every step `det cb ct pk bs ls tut suite inp` must show `RESULT: PASS`: `suite` is the whole headless `tools/run_tests.sh` run, after the named tests, the
 script check its clean line, every campaign hash on the `== sim*:` lines must equal `tools/balance/pins.json`; a missing,
 empty or failed line fails the chain and is named), web export, then the swap. The log is `<out>/<tag>_chain.log`, the
 verify summary `<out>/<tag>_summary.txt`; the last lines are the build stamp and `CHAIN_OK`. Test the gate:

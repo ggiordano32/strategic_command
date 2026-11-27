@@ -33,6 +33,7 @@ sea_tap_test|
 siege3d_test|
 table_motion_test|
 town3d_test|--quality=high
+town_paint_test|--pack=both
 town_tap_test|
 touch_view_test|
 "
@@ -41,6 +42,13 @@ touch_view_test|
 # Graphics Low, where the impact layer draws puffs and rings only; the test checks High's clods, fans and scars.)
 HEAD_ARGS="
 impact_fx_test|--quality=high
+"
+
+# Checks that are not named *_test.gd and run headless by default, one line each: name:label|arguments after "--" (the script
+# is the name before the colon; the log is $OUT/name_label.head.log). --only=grid_scale_probe selects both.
+PROBES="
+grid_scale_probe:rome|--pack=rome --compare
+grid_scale_probe:west|--pack=west --compare
 "
 
 timeout_of() {
@@ -55,20 +63,23 @@ if [ "${1:-}" = "--one" ]; then
 	name=$2
 	mode=$3
 	mkdir -p "$OUT"
-	log="$OUT/$name.$mode.log"
+	log="$OUT/${name//:/_}.$mode.log"
+	script=${name%%:*}
 	extra=$(echo "$WINDOW_ONLY" | grep "^$name|" | cut -d'|' -f2)
 	args=()
 	[ -n "$extra" ] && [ "$mode" = window ] && args=(-- $extra)
 	hextra=$(echo "$HEAD_ARGS" | grep "^$name|" | cut -d'|' -f2)
 	[ -n "$hextra" ] && [ "$mode" = head ] && args=(-- $hextra)
+	pextra=$(echo "$PROBES" | grep "^$name|" | cut -d'|' -f2)
+	[ -n "$pextra" ] && [ "$mode" = head ] && args=(-- $pextra)
 	t0=$(date +%s)
 	cd "$ROOT" || exit 2
 	if [ "$mode" = head ]; then
-		timeout "$(timeout_of "$name")" "$GODOT" --headless --path . -s "tests/$name.gd" "${args[@]}" >"$log" 2>&1
+		timeout "$(timeout_of "$name")" "$GODOT" --headless --path . -s "tests/$script.gd" "${args[@]}" >"$log" 2>&1
 	elif [ -n "${DISPLAY:-}" ]; then
-		timeout "$(timeout_of "$name")" "$GODOT" --path . --resolution 1280x720 -s "tests/$name.gd" "${args[@]}" >"$log" 2>&1
+		timeout "$(timeout_of "$name")" "$GODOT" --path . --resolution 1280x720 -s "tests/$script.gd" "${args[@]}" >"$log" 2>&1
 	else
-		timeout "$(timeout_of "$name")" xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --resolution 1280x720 -s "tests/$name.gd" "${args[@]}" >"$log" 2>&1
+		timeout "$(timeout_of "$name")" xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --resolution 1280x720 -s "tests/$script.gd" "${args[@]}" >"$log" 2>&1
 	fi
 	rc=$?
 	secs=$(($(date +%s) - t0))
@@ -109,12 +120,22 @@ done
 cd "$ROOT" || exit 2
 mkdir -p "$OUT"
 names=$(ls tests/*_test.gd | xargs -n1 basename | sed 's/\.gd$//' | grep -v '^determinism_test$')
+names=$(printf '%s\n%s\n' "$names" "$(echo "$PROBES" | cut -d'|' -f1 | sed '/^$/d')")
 if [ -n "$ONLY" ]; then
 	sel=""
+	unknown=0
 	for o in $(echo "$ONLY" | tr ',' ' '); do
 		o=${o%_test}
-		sel="$sel ${o}_test"
+		if echo "$names" | grep -qx "${o}_test"; then
+			sel="$sel ${o}_test"
+		elif echo "$names" | grep -q "^$o:"; then
+			sel="$sel $(echo "$names" | grep "^$o:" | tr '\n' ' ')"
+		else
+			echo "unknown test: $o"
+			unknown=1
+		fi
 	done
+	[ $unknown -eq 1 ] && exit 2
 	names=$(for n in $names; do for s in $sel; do [ "$n" = "$s" ] && echo "$n"; done; done)
 fi
 # Longest first, so the slow ones do not start last.
@@ -123,7 +144,7 @@ if [ $WINDOW -eq 1 ]; then
 	win=$(for n in $names; do echo "$WINDOW_ONLY" | grep -q "^$n|" && echo "$n window"; done)
 	jobs=$(printf '%s\n%s\n' "$(echo "$win")" "$jobs" | sed '/^$/d')
 fi
-res=$(echo "$jobs" | xargs -P "$JOBS" -L 1 "$ROOT/tools/run_tests.sh" --one | tee /dev/stderr)
+res=$(echo "$jobs" | xargs -r -P "$JOBS" -L 1 "$ROOT/tools/run_tests.sh" --one | tee /dev/stderr)
 pass=$(echo "$res" | grep -c '^\(PASS\|XPASS\) ')
 fail=$(echo "$res" | grep -c '^\(FAIL\|TIMEOUT\) ')
 xf=$(echo "$res" | grep -c '^XFAIL ')

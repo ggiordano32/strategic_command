@@ -65,9 +65,13 @@ func _init() -> void:
 		if typeof(base) != TYPE_DICTIONARY:
 			print("no base file %s" % path)
 			print("RESULT: FAIL")
+			quit(1)
+			return
 		else:
 			var ok := _compare(base, cur)
 			print("RESULT: %s" % (("PASS (%d rows explained)" % _explained_used) if ok else "FAIL"))
+			quit(0 if ok else 1)
+			return
 	quit()
 
 

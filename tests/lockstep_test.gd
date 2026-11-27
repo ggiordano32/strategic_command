@@ -697,7 +697,7 @@ func _test_file() -> void:
 	pb.latency = 3
 	pb.d = 4
 	var peers: Array[Peer] = [pa, pb]
-	var total := 900 if quick else 1500
+	var total := 1200 if quick else 1500
 	var pc: Peer = null
 	var c_join := -1
 	var now := 0
@@ -892,7 +892,7 @@ func _test_easy_snapshots() -> void:
 		a.setup(scen, 31337)
 		var bad := 0
 		var checks := 0
-		for stop in ([600, 1500] if quick else [600, 1500, 2400]):
+		for stop in ([600, 1500] if quick and key != "siege_town" else [600, 1500, 2400]):
 			while a.tick < stop and a.winner < 0:
 				a.step()
 			var b := BattleSim.new()

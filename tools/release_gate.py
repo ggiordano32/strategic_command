@@ -2,7 +2,7 @@
 """release_gate.py <summary file> [--pins tools/balance/pins.json]: the strict gate of tools/release_chain.sh.
 
 Reads the summary tools/verify_all.sh prints and passes (exit 0) only when
-  - every step det cb ct pk bs ls tut inp shows "RESULT: PASS" and no FAIL on its "== step:" line;
+  - every step det cb ct pk bs ls tut suite inp shows "RESULT: PASS" and no FAIL on its "== step:" line;
   - the script check line "== scr:" is "All scripts clean (warnings as errors).";
   - the last line is VERIFY_DONE;
   - each "== sim11:", "== simw11:" line holds as many 8-hex hashes as the pin set
@@ -11,7 +11,7 @@ Reads the summary tools/verify_all.sh prints and passes (exit 0) only when
 A missing, empty or failed line is named; so is every hash that is not a pin. Exit 1 on any problem."""
 import json, os, re, sys
 
-STEPS = ["det", "cb", "ct", "pk", "bs", "ls", "tut", "inp"]
+STEPS = ["det", "cb", "ct", "pk", "bs", "ls", "tut", "suite", "inp"]
 SIMS = [("sim11", "rome11"), ("simw11", "west11")]
 SCR_OK = "All scripts clean (warnings as errors)."
 
