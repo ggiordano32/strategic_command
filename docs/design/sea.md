@@ -2186,3 +2186,28 @@ The closing paragraph of the section above ("The AI still sends a fire ship at h
 ## The flat sea materials folded into the 3D ones (as built, 2026-11-27)
 
 The sea battle is drawn in 3D only, but `SeaLook` still built a canvas `water_mat` and `land_mat` (shaders `sea_water.gdshader`, `sea_land.gdshader`) and `materials3d()` copied every uniform from them into the spatial `water3d_mat` and `land3d_mat` (`_twin`). Now `SeaLook._materials` makes the two 3D materials (`sea_water3d.gdshader`, `sea_coast3d.gdshader`) and fills them with the same code: the field sizes, the shore constants and `BattleLook.apply` on both; the water's `hi`, `WaterLook.apply_sea` and `apply_sky`; the land's palette, tile textures and means. `_textures` sets `fld`, `fld2` and `cells` on them; `tick` sets `t`, `wdir` and `wstr` on the water (one copy, not two). `materials3d()` and the call in `SeaView3D.setup` are gone; the materials exist from `SeaLook.setup`. The canvas shaders are deleted; the includes `sea_water_body`, `sea_land_body` and `sea_shore` stay (the 3D shaders include them) and their comments no longer name the canvas shaders. The look does not change: no uniform, palette or shader body was edited.
+
+## Sea fight frame times over a fight (measured, 2026-11-27)
+
+The question (the battles queue's last performance leftover): does a sea fight get slower as it goes on (smoke, wrecks, fires, boarding)? A measure only; no file of the game changed.
+
+**How.** `tests/sea_shot.gd --sc=<scenario> --ticks=N --bench=8 --quality=high|low --size=WxH` on the build desktop (RTX 3070, the Compatibility renderer, vsync off, the fight at 1 x after a 3 s warm-up): the fight is advanced to tick N, then 8 seconds of frames are timed (`SEA_BENCH`: mean and 95th percentile frame ms, GPU ms, draw calls). Six scenarios at ticks 0, 600, 1500 and 3000, two runs a cell at 1280x720 High (48 runs); the two heaviest again at the phone's window size (1182x450) and at Graphics Low; the 40-ship deployment at ticks 300, 900 and 1200 as well (67 runs, one at a time, all ended clean). Other agents' tests ran on the machine meanwhile (load average 1.5 to 3.8); the two runs of a cell agree within 15 % (the largest gap: the deployment at tick 600).
+
+**1280x720, Graphics High** (mean frame ms of the two runs / 95th percentile ms / draw calls):
+
+| scenario (ships) | tick 0 | tick 600 | tick 1500 | tick 3000 |
+|---|---|---|---|---|
+| frigates (2) | 1.58 / 1.9 / 275 | 1.70 / 2.2 / 295 | 1.85 / 2.4 / 294 | 1.59 / 2.4 / 837 |
+| line (8) | 3.05 / 3.7 / 486 | 3.58 / 4.4 / 500 | 2.03 / 2.6 / 840 | 2.03 / 2.7 / 829 |
+| havana (8, a coast) | 2.91 / 3.6 / 444 | 3.15 / 3.8 / 451 | 1.89 / 2.5 / 802 | 1.97 / 2.8 / 794 |
+| galleys (5) | 3.23 / 3.7 / 401 | 3.15 / 3.6 / 389 | 5.06 / 8.2 / 951 | 2.19 / 2.4 / 274 |
+| fireship (4) | 2.10 / 2.5 / 331 | 2.43 / 3.0 / 364 | 1.97 / 2.8 / 308 | 1.44 / 2.3 / 761 |
+| deploy20 (40) | 7.09 / 8.1 / 1393 | 8.43 / 12.3 / 1368 | 4.61 / 6.2 / 1107 | 4.79 / 6.5 / 1108 |
+
+The deployment between those ticks (one run each): tick 300 6.27 (95th 7.0), tick 900 7.74 (11.8), tick 1200 9.13 (14.1). The phone's window size at High: the deployment 6.75 / 8.76 / 4.45 / 4.22 ms at the four ticks (95th 8.1 / 12.8 / 6.1 / 5.5), the galleys 3.06 / 2.97 / 4.93 / 2.24. Graphics Low at 1280x720: the deployment 6.10 / 6.91 / 3.43 / 3.43, the galleys 2.69 / 2.58 / 4.53 / 1.90.
+
+**What it says.** No sea fight slows down as it goes on. The cost peaks in the first two minutes (ticks 600 to 1200: the deployment 1.3 times its start, the lines of eight 1.1 to 1.2 times) and from tick 1500 it is lower than at the start (0.65 to 0.68 of it for four of the six). The one late peak is the galleys' fight at tick 1500 (1.6 times its start, 951 draw calls against 401: the boarding and the fires), back to 0.7 by tick 3000. No cell's 95th percentile reaches 16 ms; the worst is the 40-ship deployment at tick 1200 (14.1). Graphics Low takes 10 to 28 % off a frame; the phone's window size costs the same as 1280x720. Draw calls do not follow the cost: a duel has 275 at the start and 837 at tick 3000 with the frame at 1.6 ms both times. Why the frame gets cheaper from tick 1500 (the GPU time halves too) was not looked into.
+
+**What it cannot say**: anything about a phone. The land battle sends a `perf` row to the telemetry every 5 seconds; a sea fight sends none (only `render_scale_auto` and `sea_input`), so no sea fight played on a device has ever been measured. A piece of its own adds the rows (`sea_view`, `sea_perf`).
+
+Runs: /home/ggiordano/.cache/sc_seafps/runs (one text file a run), pictures in /home/ggiordano/.cache/sc_seafps/shots (the phone batch overwrote the 1280x720 pictures of the two heaviest scenarios: the same file names).
