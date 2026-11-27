@@ -1426,3 +1426,54 @@ tap lands) from the finer grid, smoothly. This stage was view only (nothing unde
   3b. Since stage 2s every build step of the grid, the sea tables and the water steps is a slice of about 8 ms (West 173 steps,
   Rome 105), so the first water field no longer hitches the frame (it was 70 ms West, 45 ms Rome); the steps still above 16 ms are
   the sea lanes' (`campaign/clanes.gd`, up to 175 ms West), about five times that on a phone, not yet split.
+
+## The towns pass, piece 12: the forts of the West's nations (as built, 2026-11-26, view only)
+
+A West fort on the chart is not a piece. The plan stands a star trace for it (`TownPlan._star`: the battle's "fuerza"
+trace as a ring of ramparts, `TownRing` kind "star"), keeps the fort piece under it for the ground it takes (the plan's
+`hidden` positions) and does not draw it; a flag stood on the empty parade. Every harbour fort is a star, and every
+citadel but Port Royal's, which has no room for one on its spit (`CITADEL_OK`). Until this piece the ramparts were
+coquina in every nation's town. A nation's fort is now made of two things, and a third at Port Royal:
+
+- **The ramparts in the founding nation's manner** (`TownRing.LOOK_STAR`, laid over the "star" spec by `spec_of` as `LOOK`
+  is over a stone curtain's: the thickness and the heights stay the kind's, so the footprint, the cast shadow and the
+  trace do not change). English (manner 4): dark brick in close courses under a stone coping and a stone walk. French
+  (5): pale stone in large courses over a dark footing. Dutch (6): an earth rampart under grass over a brick foot, a
+  white band where the brick ends (`band`, `band_h`), the inside of the rampart plain grass (`inner_plain`). A town of
+  no nation's founding keeps the coquina star. The town curtains (`stone`, `bast`) are not changed by a nation's manner.
+- **A keep on the parade, the flag on it.** `TownPlan.star_draw` says what the layer draws of a piece standing at a
+  star's centre: "star_keep" for the fort piece (exchanged by `skin()` for the founding nation's), nothing for the flag
+  item. A keep is round or eight sided, because the star turns to face the town and a piece has one facing: a round
+  tower stands true any way. `star_keep` (the Spanish towns and every other): the tower of the Fuerza at Havana, a
+  round coquina tower with a cordon and merlons, a bell lantern under a tiled dome, the weathervane on it. `en_keep`: a
+  round tower of dark brick with two stone bands, a stone cap and battlements, a stair turret under a tiled cap.
+  `fr_keep`: a round tower of pale stone with a gallery corbelled out at its head, a tall pepper-pot roof with a
+  lucarne, the banner on its finial. `nl_keep`: an eight sided brick tower with white bands and white framed windows,
+  the door in the owner's colour, a white balustrade, a smaller stage, an open lantern and a pear shaped lead cap with
+  a gilt cock. A keep's foot is inside a 3 m radius (the small star's parade is 8 m across).
+- **`en_fort`**, the plan's "fort" where it is drawn as a piece (Port Royal at city level): a square redoubt of dark
+  brick with a round bastion at each corner, stone copings, merlons, a gun on each platform, the gate under the arms
+  and a round tower in the middle.
+
+Five pieces, one facing each (5 sprites an atlas; the atlases are 2048 x 2752 and 2048 x 960). `TownPlan.SKIN` 4 gains
+`fort` and `star_keep`, 5 and 6 gain `star_keep`. The plan, the plots, the footprints (`CTown.PD`), the painted shadows
+and the taps go by the plan's names and do not change; nothing under `sim/` or `campaign/` is touched.
+
+How it went. The first version of this piece was six whole forts as sprites (a citadel and a harbour fort for each
+nation: arrowhead bastions, a gate pavilion, a post mill on a Dutch bastion). The in-game pictures showed none of them,
+and only then was `_star` read: the star stands for the fort piece everywhere but at Port Royal. Five of the six were
+dropped (the block is kept outside the repo, `~/.cache/sc_city/src/old/`). The probe of the same day that listed "where
+the nations' forts show" had counted the plan's items and not its `hidden` list.
+
+`tests/town_skin_test.gd` (6 manners, 1,290 sprite lookups): the English fort piece and each nation's keep resolve to
+their own sprite in both atlases; `star_draw` puts the keep for the fort piece and drops the flag; a keep's sprite is
+under 9 m wide and over 12 m high; in every West plan (each town at levels 0 to 2 and walls 1 to 3: 282 stars) one fort
+piece and one flag stand at each star's centre and nothing else; a nation's look changes a star's colours and neither
+its thickness, its heights nor the box it is drawn in, and changes no town curtain. Pictures of ten towns at city level
+(Belize, Sevilla la Nueva, Port Royal, Nouvelle-Orleans, Leogane, Cumana, Port of Spain, Santa Marta, Maracaibo,
+Trujillo).
+
+Open: the town curtains, their towers, gates and bastions are the Spanish set in every nation's town; a keep casts no
+painted shadow; the parade's ground is the same in every manner; a harbour fort's star (0.74 of the trace) holds the
+same keep as the citadel's; the market, the tavern and the shed by the slipway are the Spanish set; the havens have one
+manner.

@@ -264,7 +264,7 @@ func _ring_cmds(r: int, aname: String, table: Dictionary, shade: Texture2D) -> A
 	var wh: Array = table["white"]
 	var wuv := Vector2((float(wh[0]) + 4.0) / float(shade.get_width()), (float(wh[1]) + 4.0) / float(shade.get_height()))
 	var detail := aname == "big" and not Quality.is_low()
-	var look := TownPlan.skin_of(r)   # the curtain in the founding people's manner (the Rome pack; the towns pass, piece 8)
+	var look := TownPlan.skin_of(r)   # the curtain in the founding people's manner (the Rome pack, piece 8; a West nation's star fort, piece 12)
 	for ring in pl.get("wrings", []):
 		for sp in TownRing.cmds(ring as Dictionary, detail, look):
 			var pts: PackedVector2Array = sp[2]
@@ -361,18 +361,21 @@ func _build_cmds(r: int, aname: String, table: Dictionary, shade: Texture2D) -> 
 		while ri < nr and float((rc[ri] as Array)[5]) <= pos.y:
 			_push_soup(out, rc[ri])
 			ri += 1
-		if stars.has(pos) and (str(ii[1]) == "fort" or str(ii[1]) == "harbour_fort"):
-			continue
 		var pn := str(ii[1])
-		var sn := TownPlan.skin(pn, cul)   # the founding people's manner (the Rome pack); pn stays the plan's name
+		var dn := pn   # the piece drawn: at a star fort's centre the keep stands for the fort piece and its flag (piece 12)
+		if stars.has(pos):
+			dn = TownPlan.star_draw(pn)
+			if dn == "":
+				continue
+		var sn := TownPlan.skin(dn, cul)   # the founding people's manner (the Rome pack); pn stays the plan's name
 		var ck := "%s|%d|%s" % [sn, int(ii[2]), aname]
 		var key: String
 		if _keycache.has(ck):
 			key = _keycache[ck]
 		else:
 			key = TownPlan.sprite(table, sn, int(ii[2]))
-			if key == "" and sn != pn:
-				key = TownPlan.sprite(table, pn, int(ii[2]))
+			if key == "" and sn != dn:
+				key = TownPlan.sprite(table, dn, int(ii[2]))
 			_keycache[ck] = key
 		if key == "":
 			continue
@@ -455,19 +458,22 @@ func _draw_town_body(kid: Node2D, r: int) -> void:
 			_push_soup(pend, rc[ri])
 			ri += 1
 		var pn := str(ii[1])
-		if stars.has(pos) and (pn == "fort" or pn == "harbour_fort"):
-			continue
+		var dn := pn   # the piece drawn: at a star fort's centre the keep stands for the fort piece and its flag (piece 12)
+		if stars.has(pos):
+			dn = TownPlan.star_draw(pn)
+			if dn == "":
+				continue
 		if low and not TownPlan.drawn_at(pn, pos, true):
 			continue
-		var sn := TownPlan.skin(pn, cul)   # the founding people's manner (the Rome pack); pn stays the plan's name
+		var sn := TownPlan.skin(dn, cul)   # the founding people's manner (the Rome pack); pn stays the plan's name
 		var ck := "%s|%d|%s" % [sn, int(ii[2]), aname]
 		var key: String
 		if _keycache.has(ck):
 			key = _keycache[ck]
 		else:
 			key = TownPlan.sprite(table, sn, int(ii[2]))
-			if key == "" and sn != pn:
-				key = TownPlan.sprite(table, pn, int(ii[2]))
+			if key == "" and sn != dn:
+				key = TownPlan.sprite(table, dn, int(ii[2]))
 			_keycache[ck] = key
 		if key == "":
 			continue

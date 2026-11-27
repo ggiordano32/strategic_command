@@ -4268,6 +4268,166 @@ piece("fr_warehouse", fr_warehouse(), Y8)
 piece("nl_warehouse", nl_warehouse(), Y8)
 # (end of the towns pass, piece 11)
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The towns pass, piece 12 (2026-11-26, the main session's models): the forts of the West pack's nations. A West fort
+# on the chart is not a piece: the plan stands a star trace for it (TownPlan._star: the battle's "fuerza" trace as a
+# ring of ramparts, TownRing kind "star"), and the fort piece under it is kept for the ground it takes and not drawn.
+# Until this piece the ramparts were coquina in every nation's town and the parade inside them was empty but for a
+# flag. Now the ramparts are drawn in the founding nation's manner (TownRing.LOOK_STAR: English dark brick under a
+# stone coping, French pale stone over a dark footing, Dutch earth under grass over a brick foot with a white band)
+# and a keep stands on the parade, the flag on it: "star_keep" and each nation's (TownPlan.SKIN). A keep is round or
+# eight sided, because the star turns to face the town and a piece has one facing: a round tower stands true any way.
+# The Spanish: the tower of the Fuerza at Havana, a round coquina tower with a bell lantern under a tiled dome and
+# its weathervane. The English: a round tower of dark brick with stone bands and battlements, its stair turret under
+# a tiled cap. The French: a round tower of pale stone with a corbelled gallery under a tall pepper-pot roof, a
+# lucarne in it, the banner on its finial. The Dutch: an eight sided brick tower with white bands and a white
+# balustrade, a smaller stage, an open lantern and a pear shaped lead cap with its gilt cock. One town has no room
+# for a star, Port Royal on its spit (TownPlan.CITADEL_OK), and there the fort piece itself is drawn: the English
+# one is a square redoubt of dark brick with a round bastion at each corner and a round tower in the middle.
+def _rim_part(x, y, z, r, n, keep, d=0.5, h=0.8, m="brick_dk", fill=0.6):
+    """Merlons round part of a drum's rim (rim's own figure): of the n places of the whole circle, those whose
+    direction (cos, sin) `keep` accepts."""
+    q = []
+    tw = 2 * r * math.tan(math.pi / n) * fill
+    for i in range(n):
+        a = 360.0 * i / n
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        if not keep(ca, sa):
+            continue
+        rr = (r - d / 2) * math.cos(math.pi / n)
+        q.append(box([x + rr * ca, y + rr * sa, z], [d, tw, h], m, r=a))
+    return q
+
+
+# ---- the citadel where no star trace has room (the plan's "fort" as a piece: Port Royal's spit)
+def en_fort():
+    """The English fort: a square redoubt of dark brick with a round bastion at each corner, stone copings, merlons,
+    a gun on each platform, the gate under the arms, and a round tower in the middle with its stair turret under a
+    tiled cap and the flag: Fort Cromwell at Port Royal as it was first built, a round tower in a redoubt."""
+    B, S = "brick_dk", "ashlar"
+    half, zc = 5.2, 3.5
+    q = [box([0, 0, 0], [2 * half, 2 * half, zc], B), box([0, 0, 0], [2 * half + 0.16, 2 * half + 0.16, 0.5], "plinth", ol=0),
+         box([0, 0, zc], [2 * half + 0.3, 2 * half + 0.3, 0.24], S, ol=0)]
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            x, y = sx * half, sy * half
+            q += [cyl([x, y, 0], 3.0, zc, B, n=10, rad2=2.78), cyl([x, y, 0], 3.08, 0.5, "plinth", n=10, rad2=3.03, ol=0),
+                  cyl([x, y, zc], 2.92, 0.24, S, n=10, ol=0)]
+            q += _rim_part(x, y, zc + 0.24, 2.92, 10, lambda ca, sa, sx=sx, sy=sy: -(ca * sx + sa * sy) < 0.6, d=0.5, h=0.8, m=B)
+            q.append(gun(x + sx * 0.9, y + sy * 0.9, zc + 0.05, math.degrees(math.atan2(sy, sx)), 0.66))
+    for a, b in (((-half, -half), (half, -half)), ((half, half), (-half, half)), ((-half, half), (-half, -half)), ((half, -half), (half, half))):
+        q += merlons(a, b, zc + 0.24, 0.4, w=1.3, gap=0.65, d=0.6, h=0.8, m=B, ends=3.3)
+    # the gate in the south curtain: a stone frame to the coping, the arch, the arms
+    W = -half - 0.06
+    q += [box([0, -half - 0.03, 0], [3.0, 0.1, zc], S, ol=0)] + arch2(0, W, 0, 2.0, 1.5, -1, "black") + shield(0, W, 2.62, -1, 0.5)
+    # the round tower
+    ty = 0.9
+    q += drum(0, ty, zc, 2.45, 2.2, 3.6, m=B, cap=S, n=12)
+    q += [cyl([0, ty, zc], 2.53, 0.4, "plinth", n=12, rad2=2.48, ol=0), cyl([0, ty, zc + 1.9], 2.37, 0.13, S, n=12, ol=0)]
+    q += [box([0, ty - 2.36, zc], [0.9, 0.14, 1.7], "dark_wood", ol=0), box([0, ty - 2.36, zc + 1.7], [1.14, 0.18, 0.16], S, ol=0)]
+    for a in (240, 300):
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        q.append(box([2.2 * ca, ty + 2.2 * sa, zc + 2.3], [0.14, 0.24, 0.75], "shadow", r=a, ol=0))
+    zt = zc + 4.2
+    q += [cyl([0.2, ty + 1.15, zt], 0.75, 1.4, B, n=8), cone([0.2, ty + 1.15, zt + 1.4], 0.92, 1.1, RT, n=8),
+          sph([0.2, ty + 1.15, zt + 2.52], [0.12, 0.12, 0.13], "gold", n=5, ol=0)]
+    q += flag(-0.3, ty - 0.5, zt, h=4.6, w=2.2, fh=1.35)
+    return q
+
+
+# ---- the keeps inside the star forts (one facing each; the foot inside a 3 m radius: the small star's parade is 8 m)
+def _tower_door(apo, z=0.0, w=0.9, h=1.7, m="dark_wood", frame="stone_lt"):
+    """A door on the south flat of a tower (apo: the flat's distance from the axis) under a stone lintel."""
+    return [box([0, -apo - 0.03, z], [w, 0.14, h], m, ol=0), box([0, -apo - 0.03, z + h], [w + 0.26, 0.18, 0.16], frame, ol=0)]
+
+
+def _tower_slits(apo, z, angs, h=0.75, w=0.24):
+    """Slits on a tower's flats at the angles given (degrees; apo: the flats' distance from the axis at that height)."""
+    q = []
+    for a in angs:
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        q.append(box([(apo - 0.04) * ca, (apo - 0.04) * sa, z], [0.14, w, h], "shadow", r=a, ol=0))
+    return q
+
+
+def star_keep():
+    """The Spanish keep, the tower of the Fuerza at Havana: a round coquina tower with a cordon and merlons, a bell
+    lantern on it under a tiled dome, the weathervane on the dome, the flag beside it."""
+    c15 = math.cos(math.radians(15))
+    q = drum(0, 0, 0, 2.75, 2.5, 5.4, m=CQ, cap=CL, n=12)
+    q += [cyl([0, 0, 0], 2.86, 0.5, CD, n=12, rad2=2.8, ol=0), cyl([0, 0, 3.3], 2.68, 0.14, CL, n=12, ol=0)]
+    q += _tower_door(2.75 * c15, frame=CL) + _tower_slits(2.57 * c15, 3.8, (240, 300))
+    zl = 6.0
+    q += [cyl([0, 0, zl], 1.25, 2.3, CL, n=8), cyl([0, 0, zl + 2.3], 1.42, 0.16, CQ, n=8, ol=0), sph([0, 0, zl + 2.46], [1.3, 1.3, 1.15], RT, n=8)]
+    q += _tower_slits(1.25 * math.cos(math.radians(22.5)) + 0.02, zl + 0.6, (0, 90, 180, 270), h=1.1, w=0.5)
+    q += [cyl([0, 0, zl + 3.5], 0.05, 1.0, "iron", n=4, ol=0), sph([0, 0, zl + 3.66], [0.16, 0.16, 0.16], "gold", n=5, ol=0),
+          box([0, 0, zl + 4.3], [0.3, 0.07, 0.5], "gold", ol=0), box([0.2, 0, zl + 4.55], [0.5, 0.06, 0.1], "gold", ol=0)]
+    q += flag(1.6, 0.4, zl, h=4.6, w=2.1, fh=1.3)
+    return q
+
+
+def en_keep():
+    """The English keep: a round tower of dark brick on a dark footing, two stone bands, a stone cap and battlements,
+    a stair turret rising through the roof under a tiled cap, the flag."""
+    B, S = "brick_dk", "ashlar"
+    c15 = math.cos(math.radians(15))
+    q = drum(0, 0, 0, 2.75, 2.5, 6.2, m=B, cap=S, n=12)
+    q += [cyl([0, 0, 0], 2.86, 0.5, "plinth", n=12, rad2=2.8, ol=0), cyl([0, 0, 2.2], 2.71, 0.13, S, n=12, ol=0), cyl([0, 0, 4.3], 2.62, 0.13, S, n=12, ol=0)]
+    q += _tower_door(2.75 * c15, frame=S) + _tower_slits(2.63 * c15, 2.9, (240, 300)) + _tower_slits(2.55 * c15, 4.9, (270,), h=0.8, w=0.34)
+    zt = 6.8
+    q += [cyl([0.5, 1.2, zt], 0.85, 1.7, B, n=8), cyl([0.5, 1.2, zt + 1.7], 0.95, 0.14, S, n=8, ol=0), cone([0.5, 1.2, zt + 1.84], 1.05, 1.4, RT, n=8),
+          sph([0.5, 1.2, zt + 3.34], [0.12, 0.12, 0.13], "gold", n=5, ol=0)]
+    q += flag(-0.8, -0.3, zt, h=5.2, w=2.2, fh=1.35)
+    return q
+
+
+def fr_keep():
+    """The French keep: a round tower of pale stone on a dark footing, a gallery corbelled out at its head with its
+    watch openings, a tall pepper-pot roof with a lucarne, a lead finial and the banner on it."""
+    A, AD, S = "ashlar", "ashlar_dk", "stone_lt"
+    c15 = math.cos(math.radians(15))
+    q = [cyl([0, 0, 0], 2.6, 5.7, A, n=12, rad2=2.4), cyl([0, 0, 0], 2.74, 0.7, AD, n=12, rad2=2.68, ol=0), cyl([0, 0, 3.0], 2.56, 0.13, S, n=12, ol=0)]
+    q += _tower_door(2.6 * c15, frame=S) + _tower_slits(2.47 * c15, 3.6, (240, 300))
+    q += [cyl([0, 0, 5.3], 2.42, 0.5, S, n=12, rad2=2.82, ol=0), cyl([0, 0, 5.8], 2.82, 1.05, A, n=12), cyl([0, 0, 6.85], 2.95, 0.15, S, n=12, ol=0)]
+    q += _tower_slits(2.82 * c15 + 0.02, 6.05, (210, 240, 270, 300, 330), h=0.5, w=0.42)
+    zr = 7.0
+    q += [cone([0, 0, zr], 3.02, 3.9, RT, n=12)]
+    q += [box([0, -1.75, zr + 0.3], [0.8, 0.7, 0.85], A), roof([0, -1.75, zr + 1.15], [0.8, 0.95, 0.55], RT, ridge=1.0, r=90),
+          box([0, -2.12, zr + 0.42], [0.4, 0.06, 0.58], "shadow", ol=0)]
+    q += epi(0, 0, zr + 3.8, h=0.5)
+    q += flag(0, 0, zr + 3.8, h=2.5, w=1.9, fh=1.15)
+    return q
+
+
+def nl_keep():
+    """The Dutch keep: an eight sided brick tower with white bands and white framed windows, the door in the owner's
+    colour, a white balustrade round its head, a smaller brick stage, an open lantern with the bell and a pear shaped
+    lead cap with a gilt cock; the flag on the gallery."""
+    B, W = "brick", "daub_wh"
+    c8 = math.cos(math.radians(22.5))
+    apo = 2.6 * c8
+    q = [cyl([0, 0, 0], 2.6, 5.6, B, n=8), cyl([0, 0, 0], 2.72, 0.45, "plinth", n=8, ol=0)]
+    q += [cyl([0, 0, z], 2.66, 0.14, W, n=8, ol=0) for z in (1.75, 3.35, 4.95)]
+    q += _tower_door(apo, w=0.9, h=1.55, m="primary", frame=W)
+    for a, zz in ((270, 2.15), (270, 3.75), (225, 2.15), (315, 2.15), (225, 3.75), (315, 3.75)):
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        q += [box([(apo + 0.0) * ca, (apo + 0.0) * sa, zz], [0.12, 0.62, 0.9], W, r=a, ol=0),
+              box([(apo + 0.04) * ca, (apo + 0.04) * sa, zz + 0.1], [0.1, 0.42, 0.7], "shadow", r=a, ol=0)]
+    q += [cyl([0, 0, 5.6], 2.82, 0.2, W, n=8)] + rim(0, 0, 5.8, 2.82, n=8, d=0.16, h=0.55, m=W, fill=0.94)
+    q += [cyl([0, 0, 5.8], 1.75, 1.9, B, n=8), cyl([0, 0, 6.7], 1.8, 0.12, W, n=8, ol=0), cyl([0, 0, 7.7], 1.9, 0.16, W, n=8, ol=0)]
+    q += _tower_slits(1.75 * c8 + 0.02, 6.95, (225, 270, 315), h=0.6, w=0.4)
+    q += open_lantern(0, 0, 7.86, 1.0, 1.5, n=8) + onion(0, 0, 9.36, 1.05, top="cock")
+    q += flag(2.05, 0.5, 5.8, h=4.5, w=2.1, fh=1.3)
+    return q
+
+
+piece("en_fort", en_fort(), [0])
+piece("star_keep", star_keep(), [0])
+piece("en_keep", en_keep(), [0])
+piece("fr_keep", fr_keep(), [0])
+piece("nl_keep", nl_keep(), [0])
+# (end of the towns pass, piece 12)
+
 for _nm, _yaws in PIECES:
     for _k in (range(_yaws) if isinstance(_yaws, int) else _yaws):
         S["p_%s__y%d" % (_nm, _k)] = {"name": "p_%s y%d" % (_nm, _k), "zex": ZEXP.get(_nm, ZEX), "frame": "auto",

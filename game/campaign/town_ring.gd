@@ -53,6 +53,23 @@ const LOOK := {
 	3: {"face": Color(0.61, 0.56, 0.51), "cap": Color(0.31, 0.17, 0.07), "top": Color(0.59, 0.45, 0.31), "mtop": Color(0.70, 0.52, 0.32),
 		"mface": Color(0.67, 0.47, 0.25), "ink": Color(0.20, 0.12, 0.06), "course": 1.2, "beams": 1, "ml": 0.86, "pitch": 1.0},
 }
+# The towns pass, piece 12: a West nation's star fort (TownPlan.skin_of: 4 English, 5 French, 6 Dutch), laid over the
+# "star" ring's spec as LOOK is over a stone curtain's: the thickness and the heights stay the kind's. Colours are
+# sampled from the kit's pieces of each nation (the brick of en_fort, the ashlar of the French churches, the brick and
+# the white bands of the Dutch ones) as SPEC's are. English: dark brick under a stone coping. French: pale stone in
+# large courses over a dark footing. Dutch: an earth rampart under grass over a brick foot, a white band where the
+# brick ends, the inside of the rampart plain grass.
+#   band / band_h      a band of another colour on top of the footing (the white course on the brick)
+#   inner_plain        1: the face seen from inside the ring has no footing and no band
+const LOOK_STAR := {
+	4: {"face": Color(0.51, 0.20, 0.12), "cap": Color(0.76, 0.73, 0.68), "top": Color(0.80, 0.75, 0.65), "mtop": Color(0.80, 0.75, 0.65),
+		"ink": Color(0.24, 0.08, 0.04), "course": 1.2},
+	5: {"face": Color(0.76, 0.73, 0.69), "cap": Color(0.84, 0.80, 0.74), "top": Color(0.79, 0.73, 0.65), "mtop": Color(0.79, 0.73, 0.65),
+		"ink": Color(0.30, 0.27, 0.23), "course": 1.9, "foot": Color(0.57, 0.55, 0.52), "foot_h": 1.5},
+	6: {"face": Color(0.24, 0.48, 0.14), "cap": Color(0.33, 0.52, 0.20), "top": Color(0.40, 0.56, 0.24), "mtop": Color(0.40, 0.56, 0.24),
+		"ink": Color(0.13, 0.19, 0.07), "course": 0.0, "foot": Color(0.67, 0.28, 0.16), "foot_h": 2.7, "band": Color(0.90, 0.88, 0.82), "band_h": 0.4,
+		"inner_plain": 1},
+}
 const ROUND_SEG := 6                # the triangles of a rounded merlon's half disc
 # the kit's light (build.py: the key from the north-west, a fill from the camera's side) as a brightness on a face
 # with the screen normal n (y down): the south and south-east faces catch the fill, the west ones the key, the
@@ -234,13 +251,15 @@ static func _hash(a: int, b: int) -> float:
 
 
 ## The ring's stretches as triangle soups, sorted by the y of the stretch's foot: [[key_y, idx, pts, cols], ...].
-## The spec a ring of `kind` is drawn with: the kind's own, with the manner's look laid over it (stone curtains only).
+## The spec a ring of `kind` is drawn with: the kind's own, with the manner's look laid over it (LOOK over a stone
+## curtain, LOOK_STAR over a star fort; no other kind has a manner).
 static func spec_of(kind: String, look: int) -> Dictionary:
 	var S: Dictionary = SPEC[kind]
-	if look == 0 or not LOOK.has(look) or not (kind == "stone" or kind == "stone_hi"):
+	var tab: Dictionary = LOOK if (kind == "stone" or kind == "stone_hi") else (LOOK_STAR if kind == "star" else {})
+	if look == 0 or not tab.has(look):
 		return S
 	var out := S.duplicate()
-	out.merge(LOOK[look] as Dictionary, true)
+	out.merge(tab[look] as Dictionary, true)
 	return out
 
 
@@ -318,7 +337,7 @@ static func _run(run: PackedVector2Array, kind: String, S: Dictionary, t: float,
 		if vis_out:
 			_face(so, o0, o1, nv, S, detail, 1.0)
 		elif vis_in:
-			_face(so, i0, i1, -nv, S, detail, 0.92)
+			_face(so, i0, i1, -nv, S, detail, 0.92, true)
 		# merlons on the outer lip (stone): blocks on the outer edge, seen from the inside in the ring's north
 		if hm > hc and mt > 0.0:
 			var ml := float(S["ml"]) * K
@@ -351,7 +370,7 @@ static func _run(run: PackedVector2Array, kind: String, S: Dictionary, t: float,
 
 
 ## A visible face from the ground edge a-b (outward normal fn) up the body, the cap band and its lit lip.
-static func _face(so: Soup, a: Vector2, b: Vector2, fn: Vector2, S: Dictionary, detail: bool, dim: float) -> void:
+static func _face(so: Soup, a: Vector2, b: Vector2, fn: Vector2, S: Dictionary, detail: bool, dim: float, inner: bool = false) -> void:
 	var hb: float = S["hb"]
 	var hc: float = S["hc"]
 	var lt := _lit(fn) * dim
@@ -388,12 +407,18 @@ static func _face(so: Soup, a: Vector2, b: Vector2, fn: Vector2, S: Dictionary, 
 						so.quad(_lift(p - d * bw, bh - 0.3), _lift(p + d * bw, bh - 0.3), _lift(p + d * bw, bh + 0.3), _lift(p - d * bw, bh + 0.3), bc)
 					bh += 2.4
 					row += 1
-	if S.has("foot"):
+	if S.has("foot") and not (inner and int(S.get("inner_plain", 0)) == 1):
 		# the manner's footing (the ochre under the Punic limewash): a band of its own colour, a line where the wash begins
 		var fh: float = S["foot_h"]
 		var oc := _mul(S["foot"], lt)
 		so.quad4(a, b, _lift(b, fh), _lift(a, fh), _mul(oc, 0.72), _mul(oc, 0.72), oc, oc)
-		so.quad(_lift(a, fh - 0.08), _lift(b, fh - 0.08), _lift(b, fh + 0.16), _lift(a, fh + 0.16), _mul(oc, 0.7))
+		if S.has("band"):
+			# (piece 12) a band of its own colour on the footing: the white course where a Dutch rampart's brick ends
+			var bh: float = S["band_h"]
+			so.quad(_lift(a, fh - 0.1), _lift(b, fh - 0.1), _lift(b, fh), _lift(a, fh), _mul(oc, 0.7))
+			so.quad(_lift(a, fh), _lift(b, fh), _lift(b, fh + bh), _lift(a, fh + bh), _mul(S["band"], lt))
+		else:
+			so.quad(_lift(a, fh - 0.08), _lift(b, fh - 0.08), _lift(b, fh + 0.16), _lift(a, fh + 0.16), _mul(oc, 0.7))
 		so.quad(a, b, _lift(b, 0.42), _lift(a, 0.42), ink)
 	# the cap band (inked where it meets the body), a lit lip along its top
 	so.quad(_lift(a, hb), _lift(b, hb), _lift(b, hc), _lift(a, hc), ccol)
