@@ -48,132 +48,354 @@ static var _open := PackedByteArray()   # 1: a sea cell of a sea of OPEN_SEA cel
 const OPEN_SEA := 300
 
 
+## (2026-11-27) The lanes' tables are built in slices of a fixed amount of work (TAB_UNITS, counted in cells, no
+## clock): _ensure_step(n) works through n units and says whether the tables are ready; _ensure() finishes the
+## build in the call (so a rule gets the tables whole, as it always did). The build keeps its working arrays in a
+## Tab object and hands the tables over whole at its end (_stamp, _routes, _pp, _pen, _open are set together), so a
+## rule between two slices sees either the old state or the complete new one.
+const TAB_UNITS := 80000
+
+## Node expansions a warm-up step of a lane's search works through.
+const LANE_NODES := 3000
+
+class Tab extends RefCounted:
+	var gen := 0
+	var stage := 0
+	var w := 0
+	var h := 0
+	var wp := 0
+	var npad := 0
+	var reg := PackedInt32Array()
+	var dist := PackedByteArray()
+	var front := PackedInt32Array()
+	var fi := 0
+	var lim := 0
+	var y := 0
+	var pp := PackedInt32Array()
+	var pen := PackedInt32Array()
+	var open := PackedByteArray()
+	var seen := PackedByteArray()
+	var comp := PackedInt32Array()
+	var ci := 0
+	var c0 := 0
+	var in_comp := false
+	var big := 0
+
+
+static var _tab: Tab = null   # the build in progress
+
+
+## True when the tables are built for this pack.
+static func _tables_ready() -> bool:
+	return _stamp == CData.gen and not _pen.is_empty()
+
+
 static func _ensure() -> void:
-	if _stamp == CData.gen and not _pen.is_empty():
+	if _tables_ready():
 		return
-	_stamp = CData.gen
-	_routes = {}
-	var w := CGrid.width()
-	var h := CGrid.height()
+	while not _ensure_step(1 << 30):
+		pass
+
+
+## Works through at most `units` of the tables' build; true when the tables are ready (nothing left to do).
+static func _ensure_step(units: int) -> bool:
+	if _tables_ready():
+		return true
+	var t := _tab
+	if t != null and t.gen != CData.gen:
+		t = null
+	if t == null:
+		t = Tab.new()
+		_tab = t
+		t.gen = CData.gen
+		t.w = CGrid.width()
+		t.h = CGrid.height()
+		t.wp = t.w + 2
+		t.npad = t.wp * (t.h + 2)
+		t.reg = CGrid.region_table()
+	var w := t.w
+	var h := t.h
+	var wp := t.wp
+	var npad := t.npad
+	var left := units
 	# (2026-11-26, the 10 px grid made fast) Built on the padded grid (cell (x, y) at (y + 1) * wp + x + 1, a border
 	# all round that is neither land nor sea), so no step needs a bounds test; the same values cell by cell.
-	var wp := w + 2
-	var npad := wp * (h + 2)
-	var reg := CGrid.region_table()
-	# Distance to land in cells (to 3) by a breadth-first flood from the land cells (the border: 254, never entered).
-	var dist := PackedByteArray()
-	dist.resize(npad)
-	dist.fill(254)
-	var front := PackedInt32Array()
-	for y in h:
-		var i0 := y * w
-		var p0 := (y + 1) * wp + 1
-		for x in w:
-			if reg[i0 + x] != -1:
-				dist[p0 + x] = 0
-				front.append(p0 + x)
-			else:
-				dist[p0 + x] = 255
-	var off8 := PackedInt32Array([-wp - 1, -wp, -wp + 1, -1, 1, wp - 1, wp, wp + 1])
-	var lim := CGrid.m(3)  # (the bands are old cells wide: x CGrid.s())
-	var fi := 0
-	while fi < front.size():
-		var u := front[fi]
-		fi += 1
-		var du := dist[u]
-		if du >= lim:
-			continue
-		for k in 8:
-			var q := u + off8[k]
-			if dist[q] == 255:
-				dist[q] = du + 1
-				front.append(q)
-	var m1 := CGrid.m(1)
-	var m2_ := CGrid.m(2)
-	_pp = PackedInt32Array()
-	_pp.resize(npad)
-	_pp.fill(-1)
-	for y in h:
-		var p0 := (y + 1) * wp + 1
-		for x in w:
-			var d := dist[p0 + x]
-			var pv := 0
-			if d == 0:
-				pv = -1
-			elif d <= m1:
-				pv = COAST_PEN_1
-			elif d <= m2_:
-				pv = COAST_PEN_2
-			elif d <= lim:
-				pv = COAST_PEN_3
-			_pp[p0 + x] = pv
-	_pen = PackedInt32Array()
-	for y in h:
-		var p0 := (y + 1) * wp + 1
-		_pen.append_array(_pp.slice(p0, p0 + w))
-	# The open sea: 4-connected seas of OPEN_SEA cells or more.
-	_open = PackedByteArray()
-	_open.resize(w * h)
-	var seen := PackedByteArray()
-	seen.resize(npad)
-	var off4 := PackedInt32Array([-wp, 1, wp, -1])
-	var big := CGrid.m2(OPEN_SEA)
-	var comp := PackedInt32Array()
-	for c0 in npad:
-		if _pp[c0] < 0 or seen[c0] != 0:
-			continue
-		comp.resize(1)
-		comp[0] = c0
-		seen[c0] = 1
-		var i := 0
-		while i < comp.size():
-			var u := comp[i]
-			i += 1
-			for k in 4:
-				var q := u + off4[k]
-				if _pp[q] >= 0 and seen[q] == 0:
-					seen[q] = 1
-					comp.append(q)
-		if comp.size() >= big:
-			for u in comp:
-				_open[(u / wp - 1) * w + u % wp - 1] = 1
+	if t.stage == 0:
+		# Distance to land in cells (to 3) by a breadth-first flood from the land cells (the border: 254, never entered).
+		if t.y == 0 and t.dist.is_empty():
+			t.dist.resize(npad)
+			t.dist.fill(254)
+			t.lim = CGrid.m(3)  # (the bands are old cells wide: x CGrid.s())
+			left -= npad / 8
+		var dist := t.dist
+		var front := t.front
+		var reg := t.reg
+		t.dist = PackedByteArray()
+		t.front = PackedInt32Array()
+		while t.y < h and left > 0:
+			var y := t.y
+			var i0 := y * w
+			var p0 := (y + 1) * wp + 1
+			for x in w:
+				if reg[i0 + x] != -1:
+					dist[p0 + x] = 0
+					front.append(p0 + x)
+				else:
+					dist[p0 + x] = 255
+			t.y += 1
+			left -= w
+		t.dist = dist
+		t.front = front
+		if t.y < h:
+			return false
+		t.stage = 1
+	if t.stage == 1:
+		var dist := t.dist
+		var front := t.front
+		t.dist = PackedByteArray()
+		t.front = PackedInt32Array()
+		var off8 := PackedInt32Array([-wp - 1, -wp, -wp + 1, -1, 1, wp - 1, wp, wp + 1])
+		var lim := t.lim
+		var fi := t.fi
+		while fi < front.size() and left > 0:
+			var u := front[fi]
+			fi += 1
+			left -= 4
+			var du := dist[u]
+			if du >= lim:
+				continue
+			for k in 8:
+				var q := u + off8[k]
+				if dist[q] == 255:
+					dist[q] = du + 1
+					front.append(q)
+		t.dist = dist
+		t.front = front
+		t.fi = fi
+		if fi < front.size():
+			return false
+		t.stage = 2
+		t.y = 0
+		t.pp.resize(npad)
+		t.pp.fill(-1)
+		left -= npad / 8
+	if t.stage == 2:
+		var dist := t.dist
+		var pp := t.pp
+		var pen := t.pen
+		t.pp = PackedInt32Array()
+		t.pen = PackedInt32Array()
+		var m1 := CGrid.m(1)
+		var m2_ := CGrid.m(2)
+		var lim := t.lim
+		while t.y < h and left > 0:
+			var y := t.y
+			var p0 := (y + 1) * wp + 1
+			for x in w:
+				var d := dist[p0 + x]
+				var pv := 0
+				if d == 0:
+					pv = -1
+				elif d <= m1:
+					pv = COAST_PEN_1
+				elif d <= m2_:
+					pv = COAST_PEN_2
+				elif d <= lim:
+					pv = COAST_PEN_3
+				pp[p0 + x] = pv
+			pen.append_array(pp.slice(p0, p0 + w))
+			t.y += 1
+			left -= w
+		t.pp = pp
+		t.pen = pen
+		if t.y < h:
+			return false
+		t.stage = 3
+		t.dist = PackedByteArray()   # (not needed again)
+		t.front = PackedInt32Array()
+		# The open sea: 4-connected seas of OPEN_SEA cells or more.
+		t.open.resize(w * h)
+		t.seen.resize(npad)
+		t.big = CGrid.m2(OPEN_SEA)
+		left -= npad / 4
+	if t.stage == 3:
+		var pp := t.pp
+		var seen := t.seen
+		var comp := t.comp
+		var open := t.open
+		t.pp = PackedInt32Array()
+		t.seen = PackedByteArray()
+		t.comp = PackedInt32Array()
+		t.open = PackedByteArray()
+		var off4 := PackedInt32Array([-wp, 1, wp, -1])
+		var c0 := t.c0
+		var ci := t.ci
+		var in_comp := t.in_comp
+		while left > 0 and (in_comp or c0 < npad):
+			if not in_comp:
+				var c := c0
+				c0 += 1
+				left -= 1
+				if pp[c] < 0 or seen[c] != 0:
+					continue
+				comp.resize(1)
+				comp[0] = c
+				seen[c] = 1
+				ci = 0
+				in_comp = true
+			if ci < comp.size():
+				while ci < comp.size() and left > 0:
+					var u := comp[ci]
+					ci += 1
+					left -= 4
+					for k in 4:
+						var q := u + off4[k]
+						if pp[q] >= 0 and seen[q] == 0:
+							seen[q] = 1
+							comp.append(q)
+			if ci >= comp.size():
+				if comp.size() >= t.big:
+					for u in comp:
+						open[(u / wp - 1) * w + u % wp - 1] = 1
+					left -= comp.size()
+				in_comp = false
+		t.pp = pp
+		t.seen = seen
+		t.comp = comp
+		t.open = open
+		t.c0 = c0
+		t.ci = ci
+		t.in_comp = in_comp
+		if in_comp or c0 < npad:
+			return false
+	# Hand the tables over whole.
+	_stamp = t.gen
+	_routes = {}
+	_cur = null
+	_pp = t.pp
+	_pen = t.pen
+	_open = t.open
+	_tab = null
+	return true
 
 
 ## The cells of the route from cell a to cell b (port cells, land: some touch
 ## the sea only at a corner or lie a cell or two inland, a river port): a, the
 ## sea cells from the sea cell nearest a to the one nearest b, b. Empty when
-## the sea does not join them.
+## the sea does not join them. The whole result in the call: a search of the same route that route_step has
+## begun is finished here; a search of another route in progress is not disturbed (this one runs apart).
 static func route(a: int, b: int) -> PackedInt32Array:
 	_ensure()
 	var key := a * CGrid.PACK + b
 	if _routes.has(key):
 		return _routes[key]
-	var out := PackedInt32Array()
+	if _cur != null and _cur_key == key:
+		while not route_step(a, b, 1 << 30):
+			pass
+		return _routes[key]
+	var sa := -1
+	var sb := -1
+	var mid := PackedInt32Array()
 	if a >= 0 and b >= 0:
-		var sa := sea_cell_near(CGrid.cx(a), CGrid.cy(a))
-		var sb := sea_cell_near(CGrid.cx(b), CGrid.cy(b))
-		var mid := _search(sa, sb) if sa >= 0 and sb >= 0 else PackedInt32Array()
-		if not mid.is_empty():
-			if a != sa:
-				out.append(a)
-			out.append_array(mid)
-			if b != sb:
-				out.append(b)
+		sa = sea_cell_near(CGrid.cx(a), CGrid.cy(a))
+		sb = sea_cell_near(CGrid.cx(b), CGrid.cy(b))
+		mid = _search(sa, sb) if sa >= 0 and sb >= 0 else PackedInt32Array()
+	return _store_route(key, a, b, sa, sb, mid)
+
+
+## (2026-11-27) The route from a to b by a search in slices: works through at most `n` node expansions of it and
+## says whether route(a, b) is now known (the same route route() gives, element by element). The search in
+## progress lives in _cur (one at a time); a step for another route first finishes the one begun.
+static func route_step(a: int, b: int, n: int) -> bool:
+	_ensure()
+	var key := a * CGrid.PACK + b
+	if _routes.has(key):
+		return true
+	if _cur != null and _cur_key != key:
+		var ka := _cur_a
+		var kb := _cur_b
+		while not route_step(ka, kb, 1 << 30):
+			pass
+	if _cur == null:
+		_cur_key = key
+		_cur_a = a
+		_cur_b = b
+		_cur_sa = -1
+		_cur_sb = -1
+		if a >= 0 and b >= 0:
+			_cur_sa = sea_cell_near(CGrid.cx(a), CGrid.cy(a))
+			_cur_sb = sea_cell_near(CGrid.cx(b), CGrid.cy(b))
+		if _cur_sa < 0 or _cur_sb < 0:
+			_store_route(key, a, b, _cur_sa, _cur_sb, PackedInt32Array())
+			return true
+		_cur = _srch_new(_cur_sa, _cur_sb)
+	if not _srch_run(_cur, n):
+		return false
+	var mid: PackedInt32Array = _cur.result
+	var sa := _cur_sa
+	var sb := _cur_sb
+	_store_route(key, a, b, sa, sb, mid)
+	return true
+
+
+static var _cur: Srch = null   # the sliced search in progress (route_step's)
+static var _cur_key := 0
+static var _cur_a := 0
+static var _cur_b := 0
+static var _cur_sa := 0
+static var _cur_sb := 0
+
+
+static func _store_route(key: int, a: int, b: int, sa: int, sb: int, mid: PackedInt32Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if not mid.is_empty():
+		if a != sa:
+			out.append(a)
+		out.append_array(mid)
+		if b != sb:
+			out.append(b)
 	_routes[key] = out
+	if _cur != null and _cur_key == key:
+		_cur = null
 	return out
+
+
+## The two cells lane i of CData.SEA_LANES joins, as route() takes them.
+static func lane_ends(i: int) -> Array:
+	var pair: Array = CData.SEA_LANES[i]
+	return [CGrid.port(CData.region_index(pair[0])), CGrid.port(CData.region_index(pair[1]))]
+
+
+## The two cells exit i of CData.SEA_LANE_EXITS joins.
+static func exit_ends(i: int) -> Array:
+	var ex: Array = CData.SEA_LANE_EXITS[i]
+	return [CGrid.port(CData.region_index(str(ex[0]))), sea_cell_near(int(ex[1]) * CGrid.s(), int(ex[2]) * CGrid.s())]  # (old-cell coordinates)
 
 
 ## Lane i of CData.SEA_LANES.
 static func lane(i: int) -> PackedInt32Array:
-	var pair: Array = CData.SEA_LANES[i]
-	return route(CGrid.port(CData.region_index(pair[0])), CGrid.port(CData.region_index(pair[1])))
+	var e := lane_ends(i)
+	return route(e[0], e[1])
 
 
 ## Exit i of CData.SEA_LANE_EXITS ([port region key, grid x, grid y]): the
 ## port out to the sea cell nearest that grid cell.
 static func exit_lane(i: int) -> PackedInt32Array:
-	var ex: Array = CData.SEA_LANE_EXITS[i]
-	return route(CGrid.port(CData.region_index(str(ex[0]))), sea_cell_near(int(ex[1]) * CGrid.s(), int(ex[2]) * CGrid.s()))  # (old-cell coordinates)
+	var e := exit_ends(i)
+	return route(e[0], e[1])
+
+
+## Lane i / exit i by a search in slices of at most n expansions: true when its route is known (lane(i) then costs
+## nothing). The warm-up's steps (CAI.warm_next).
+static func lane_step(i: int, n: int) -> bool:
+	var e := lane_ends(i)
+	return route_step(e[0], e[1], n)
+
+
+static func exit_step(i: int, n: int) -> bool:
+	_ensure()
+	var e := exit_ends(i)
+	return route_step(e[0], e[1], n)
 
 
 static func _h(c: int, g: int, w: int) -> int:
@@ -182,24 +404,85 @@ static func _h(c: int, g: int, w: int) -> int:
 	return (10 * maxi(dx, dy) + 4 * mini(dx, dy)) * 3 / 2   # a little greedy: a lane need not be the exact optimum
 
 
+## A search in progress (all its working arrays; _srch_run takes them into locals for a slice and hands them back).
+class Srch extends RefCounted:
+	var done := false
+	var result := PackedInt32Array()
+	var a := 0
+	var w := 0
+	var wp := 0
+	var ap := 0
+	var bp := 0
+	var bx := 0
+	var by := 0
+	var g := PackedInt32Array()
+	var prev := PackedInt32Array()
+	var head := PackedInt32Array()
+	var cel := PackedInt32Array()
+	var nxt := PackedInt32Array()
+	var act := PackedInt32Array()
+	var np := 0
+	var pcap := 4096
+	var hsz := 0
+	var cur := 0
+	var qn := 0
+	var nodes := 0
+	var max_nodes := 0
+	var found := false
+
+
 static func _search(a: int, b: int) -> PackedInt32Array:
+	var s := _srch_new(a, b)
+	while not _srch_run(s, 1 << 30):
+		pass
+	return s.result
+
+
+static func _srch_new(a: int, b: int) -> Srch:
+	var s := Srch.new()
 	var w := CGrid.width()
 	var h := CGrid.height()
 	var n := w * h
 	if a < 0 or b < 0 or a >= n or b >= n:
-		return PackedInt32Array()
+		s.done = true
+		return s
 	# (2026-11-26, the 10 px grid made fast) The search runs on the padded grid _pp (cell (x, y) at (y + 1) * wp + x +
 	# 1): a step off the map meets the border's -1, as a land cell, so there are no bounds tests; padded indices keep
 	# the cells' order, so the ties break as before. The open list is CGrid._find_cheapest's (the heap's order).
 	var wp := w + 2
+	var npad := _pp.size()
+	s.a = a
+	s.w = w
+	s.wp = wp
+	s.g.resize(npad)
+	s.g.fill(1 << 30)
+	s.prev.resize(npad)
+	s.prev.fill(-1)
+	s.ap = (a / w + 1) * wp + a % w + 1
+	s.bp = (b / w + 1) * wp + b % w + 1
+	s.bx = b % w + 1
+	s.by = b / w + 1
+	s.g[s.ap] = 0
+	s.cur = _h(a, b, w)
+	s.hsz = maxi(s.cur + 1, 64) * 2
+	s.head.resize(s.hsz)
+	s.head.fill(-1)
+	s.cel.resize(s.pcap)
+	s.nxt.resize(s.pcap)
+	s.act = PackedInt32Array([-s.ap])
+	s.qn = 1
+	s.max_nodes = CGrid.m2(40000)
+	return s
+
+
+## Runs at most n node expansions of search s (in the order of the one-piece search: every tie-break the same);
+## true when it has finished (s.result is the route, empty when none).
+static func _srch_run(s: Srch, n: int) -> bool:
+	if s.done:
+		return true
+	var wp := s.wp
+	var w := s.w
 	var pen := _pp
-	var npad := pen.size()
-	var g := PackedInt32Array()
-	g.resize(npad)
-	g.fill(1 << 30)
-	var prev := PackedInt32Array()
-	prev.resize(npad)
-	prev.fill(-1)
 	var offs := PackedInt32Array()
 	var dxs := PackedInt32Array()
 	var dys := PackedInt32Array()
@@ -207,27 +490,33 @@ static func _search(a: int, b: int) -> PackedInt32Array:
 		offs.append(CGrid.DY[k] * wp + CGrid.DX[k])
 		dxs.append(CGrid.DX[k])
 		dys.append(CGrid.DY[k] * wp)
-	var ap := (a / w + 1) * wp + a % w + 1
-	var bp := (b / w + 1) * wp + b % w + 1
-	var bx := b % w + 1
-	var by := b / w + 1
-	g[ap] = 0
-	var cur := _h(a, b, w)
-	var hsz := maxi(cur + 1, 64) * 2
-	var head := PackedInt32Array()
-	head.resize(hsz)
-	head.fill(-1)
-	var pcap := 4096
-	var cel := PackedInt32Array()
-	var nxt := PackedInt32Array()
-	cel.resize(pcap)
-	nxt.resize(pcap)
-	var np := 0
-	var act := PackedInt32Array([-ap])
-	var qn := 1
-	var found := false
-	var nodes := 0
-	var max_nodes := CGrid.m2(40000)
+	var ap := s.ap
+	var bp := s.bp
+	var bx := s.bx
+	var by := s.by
+	# (the arrays are moved into locals, not shared: a shared packed array is copied on its first write)
+	var g := s.g
+	var prev := s.prev
+	var head := s.head
+	var cel := s.cel
+	var nxt := s.nxt
+	var act := s.act
+	s.g = PackedInt32Array()
+	s.prev = PackedInt32Array()
+	s.head = PackedInt32Array()
+	s.cel = PackedInt32Array()
+	s.nxt = PackedInt32Array()
+	s.act = PackedInt32Array()
+	var np := s.np
+	var pcap := s.pcap
+	var hsz := s.hsz
+	var cur := s.cur
+	var qn := s.qn
+	var found := s.found
+	var nodes := s.nodes
+	var max_nodes := s.max_nodes
+	var steps := 0
+	var paused := false
 	while qn > 0:
 		var an := act.size()
 		if an == 0:
@@ -300,15 +589,36 @@ static func _search(a: int, b: int) -> PackedInt32Array:
 					act[0] = -v
 					cur = f
 				qn += 1
+		steps += 1
+		if steps >= n:
+			paused = true
+			break
+	if paused and qn > 0:
+		s.g = g
+		s.prev = prev
+		s.head = head
+		s.cel = cel
+		s.nxt = nxt
+		s.act = act
+		s.np = np
+		s.pcap = pcap
+		s.hsz = hsz
+		s.cur = cur
+		s.qn = qn
+		s.found = found
+		s.nodes = nodes
+		return false
+	s.done = true
 	if not found:
-		return PackedInt32Array()
+		return true
 	var cells: Array = []
 	var c := bp
 	while c != ap:
 		cells.push_front((c / wp - 1) * w + c % wp - 1)
 		c = prev[c]
-	cells.push_front(a)
-	return PackedInt32Array(cells)
+	cells.push_front(s.a)
+	s.result = PackedInt32Array(cells)
+	return true
 
 
 ## Cell c is open sea (not land, a lake or a lagoon).

@@ -2104,6 +2104,9 @@ static var _warm_i := 0  # warm_next's next step
 ## water) are built in slices of about 8 ms (CGrid.build_step, CFleet.build_step, CGrid.water_step): a step stays
 ## on its table until the slice that ends it; a rule between two slices ends the build at once (each builder hands
 ## its tables over whole at its end).
+## (2026-11-27) The lanes' tables (CLanes._ensure_step, TAB_UNITS cells of work) and each lane's and exit's route search
+## (CLanes.lane_step / exit_step, LANE_NODES expansions a step) are sliced the same way, by a fixed amount of work,
+## never by time: a lane stays on its search until the step that finishes it.
 static func warm_next() -> bool:
 	var nr := CData.region_count()
 	var nw := nr if CData.ships_on() else 0
@@ -2125,13 +2128,15 @@ static func warm_next() -> bool:
 			CGrid.water_step(WATER_CELLS)
 			return true
 		CGrid.field(CGrid.site(i - 2 - nr), CGrid.m(FIELD_SEA), true)
+	elif CLanes._stamp != CData.gen:
+		CLanes._ensure_step(CLanes.TAB_UNITS)  # (the lanes' tables, in slices, before the first lane's search)
+		return true
 	elif i < 2 + nr + nw + nl:
-		if i == 2 + nr + nw and CLanes._stamp != CData.gen:
-			CLanes._ensure()  # (the lanes' tables on a step of their own, before the first lane's search)
+		if not CLanes.lane_step(i - 2 - nr - nw, CLanes.LANE_NODES):
 			return true
-		CLanes.lane(i - 2 - nr - nw)
 	else:
-		CLanes.exit_lane(i - 2 - nr - nw - nl)
+		if not CLanes.exit_step(i - 2 - nr - nw - nl, CLanes.LANE_NODES):
+			return true
 	_warm_i += 1
 	return true
 

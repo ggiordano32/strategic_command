@@ -37,11 +37,98 @@ func _check(c: bool, what: String) -> void:
 		_ok = false
 
 
+## (2026-11-27) Every lane and exit computed three ways (whole, sliced one expansion a step, sliced with the warm-up's
+## constant) gives the same route element by element; a sliced search is not disturbed by a whole call for another
+## lane and a whole call for its own lane finishes it. Returns the number of checks.
+func _slice_cases(pk: String) -> int:
+	var n := 0
+	var nl := CData.SEA_LANES.size()
+	var total := CLanes.total()
+	var ends: Array = []
+	for id in total:
+		ends.append(CLanes.lane_ends(id) if id < nl else CLanes.exit_ends(id - nl))
+	var whole: Array = []
+	CLanes._ensure()
+	for id in total:
+		_fresh()
+		whole.append(CLanes.cells_of(id))
+	for id in total:
+		_fresh()
+		var e: Array = ends[id]
+		var steps := 0
+		while not CLanes.route_step(e[0], e[1], 1):
+			steps += 1
+		var r: PackedInt32Array = CLanes._routes[e[0] * CGrid.PACK + e[1]]
+		n += 1
+		_check(r == whole[id], "%s lane %d: one expansion a step (%d steps) = whole" % [pk, id, steps])
+		_fresh()
+		while not CLanes.route_step(e[0], e[1], CLanes.LANE_NODES):
+			pass
+		n += 1
+		_check(CLanes._routes[e[0] * CGrid.PACK + e[1]] == whole[id], "%s lane %d: sliced with LANE_NODES = whole" % [pk, id])
+	# interleaved: i begun, j asked whole, i finished (and the other way round)
+	var longest := 0
+	for id in total:
+		if (whole[id] as PackedInt32Array).size() > (whole[longest] as PackedInt32Array).size():
+			longest = id
+	for pair in [[longest, 0], [0, longest], [longest, total - 1]]:
+		var i: int = pair[0]
+		var j: int = pair[1]
+		if i == j:
+			continue
+		_fresh()
+		var ei: Array = ends[i]
+		var ej: Array = ends[j]
+		CLanes.route_step(ei[0], ei[1], 40)
+		var rj := CLanes.route(ej[0], ej[1])
+		n += 1
+		_check(rj == whole[j], "%s: lane %d whole in the middle of lane %d's search" % [pk, j, i])
+		while not CLanes.route_step(ei[0], ei[1], 40):
+			pass
+		n += 1
+		_check(CLanes._routes[ei[0] * CGrid.PACK + ei[1]] == whole[i], "%s: lane %d finished after lane %d whole" % [pk, i, j])
+		# a whole call for the lane in progress finishes it; a step for another lane finishes the one begun
+		_fresh()
+		CLanes.route_step(ei[0], ei[1], 40)
+		n += 1
+		_check(CLanes.route(ei[0], ei[1]) == whole[i], "%s: lane %d whole while sliced = whole" % [pk, i])
+		_fresh()
+		CLanes.route_step(ei[0], ei[1], 40)
+		CLanes.route_step(ej[0], ej[1], 40)
+		n += 1
+		_check(CLanes._routes.has(ei[0] * CGrid.PACK + ei[1]) and CLanes._routes[ei[0] * CGrid.PACK + ei[1]] == whole[i], "%s: a step for lane %d finishes lane %d" % [pk, j, i])
+		while not CLanes.route_step(ej[0], ej[1], 40):
+			pass
+		n += 1
+		_check(CLanes._routes[ej[0] * CGrid.PACK + ej[1]] == whole[j], "%s: lane %d after lane %d's finish" % [pk, j, i])
+	# the lanes' tables in slices: the same tables as whole
+	var pen0 := CLanes._pen
+	var pp0 := CLanes._pp
+	var op0 := CLanes._open
+	CLanes._stamp = -1
+	var k := 0
+	while not CLanes._ensure_step(1000):
+		k += 1
+	n += 1
+	_check(k > 3 and CLanes._pen == pen0 and CLanes._pp == pp0 and CLanes._open == op0, "%s: the tables built in slices (%d) equal the whole build" % [pk, k])
+	return n
+
+
+func _fresh() -> void:
+	CLanes._routes = {}
+	CLanes._cur = null
+
+
 func _initialize() -> void:
 	var pack := "rome"
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--pack="):
 			pack = a.substr(7)
+	var n_slice := 0
+	for pk in ["rome", "west"]:
+		PackView.use_pack(pk)
+		n_slice += _slice_cases(pk)
+	print("sliced searches: %d checks" % n_slice)
 	PackView.use_pack(pack)
 	print("pack %s: %d lanes, %d exits" % [pack, CData.SEA_LANES.size(), CLanes.total() - CData.SEA_LANES.size()])
 	print("%-30s %5s %5s %5s %6s %6s %5s %5s %s" % ["lane", "cells", "coast", "isle", "land%", "maxl%", "bad", "isleLOS", "worst"])
