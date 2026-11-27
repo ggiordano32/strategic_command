@@ -162,6 +162,9 @@ static func build(st: Dictionary, b: Dictionary, human_f: int = -1, scale_pct: i
 	if b.has("sea"):
 		return CSeaBattle.build(st, b, human_f)  # (N3a) a sea battle: sim/sea_sim.gd
 	var res := _build0(st, b, human_f, scale_pct)
+	# The region's index, for the view's water palette (game/water_look.gd): BattleSim.setup reads no such key and
+	# nothing hashes it (the co-op scenario hash covers the whole dictionary, which both peers build alike).
+	res["scenario"]["region"] = int(b["r"])
 	var wx := CWeather.of(b)
 	if wx != "":
 		res["scenario"]["weather"] = wx  # (the pending battle's weather: sim/wx.gd's rules, the look)

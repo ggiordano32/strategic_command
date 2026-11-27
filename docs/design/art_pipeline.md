@@ -3657,3 +3657,11 @@ The owner: "delete them". The Top and Oblique battle views, which stage B (2026-
 - **Kept, though it looks flat.** The 2D overlay and HUD over the 3D view (the board transform), the baked maps the 3D terrain reads (`terrain_layer.gd`), the kit sheets the 3D cards and meshes read (`assets/sprites_ob`, `assets/battlekit_ob`: the 3D men's cards and the kit rows come from them), the soldier layer as the data feeder of the 3D view (its CPU-fed buffer, `?soldiers=cpu`), the last-seen ghosts, `game/oblique_pack.gd` (the probe whether the sheets are present).
 - **Left for a later pass** (not proved dead, or intertwined with the feeder): the soldier layer's 2D MultiMesh layers and the flat soldier, base and projectile shaders it still builds (hidden in 3D), the 2D precipitation rect of `weather_layer.gd` (`precip_on` is always false), `tools/sprites` and `tools/battlekit` build scripts for the flat sheets.
 
+
+## A land battle's water takes the palette of its region (as built, 2026-11-27)
+
+Under "How the place is chosen" above: a land battle gets its region the same way as a sea battle's palette. `CBattle.build` writes the pending battle's region index into the scenario as the int key `"region"`, `Battle` gives it to `TerrainLayer.region`, and `TerrainLayer.water_for` passes the region's key and area to `WaterLook.choose`. A battle without the key (a custom battle, the tutorial, a test scenario) uses the ground-palette fallback as before. The sim ignores the key.
+
+## The ground canvas redraw (as built, 2026-11-27, view only)
+
+The ground canvas (a SubViewport of about 2,800 x 2,800 px, up to 4,096 x 4,096, holding roads, yards and rubble) is redrawn when the sim's rubble count changes. `View3D._ground_canvas_refresh` throttles it: the first change after a quiet time redraws at once, later changes are held until `GC_HOLD_MS` = 2000 ms of wall-clock time after the last redraw (`Time.get_ticks_msec()`, view code), and one redraw then shows all of them. A rebind to the co-op session's sim redraws at once. What is drawn does not change.

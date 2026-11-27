@@ -525,6 +525,7 @@ func _ld_board_terrain() -> void:
 		BoardView.lift_node(_ld_board)
 	terrain = TerrainLayer.new()
 	add_child(terrain)
+	terrain.region = int(_ld_scn.get("region", -1))   # (the campaign region of the battle: its water's palette; -1 for a custom battle)
 	terrain.setup(sim, PX_PER_M)
 	if not ("--no-tracks" in OS.get_cmdline_user_args()):
 		# Tracks on the board: the ground-marks texture the board shaders sample (view only).

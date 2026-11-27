@@ -13,6 +13,7 @@ const Battle := preload("res://game/battle.gd")
 const BoardView := preload("res://game/board_view.gd")
 const CData := preload("res://campaign/cdata.gd")
 const CState := preload("res://campaign/cstate.gd")
+const CityDraw := preload("res://game/city_draw.gd")
 const BattleSim := preload("res://sim/battle_sim.gd")
 const ConfirmOrders := preload("res://game/confirm_orders.gd")
 const Quality := preload("res://game/quality.gd")
@@ -192,6 +193,43 @@ func _town(label: String, pack: String, key: String, level: int, wl: int, cul: i
 	_check(old_rd == 0, label + ": no old round tower mesh (%d)" % old_rd)
 
 
+## The ground canvas is redrawn at most once in 2 s (view3d._ground_canvas_refresh, the time passed in): all in one frame so the
+## live clock does not interleave.
+func _canvas_throttle() -> void:
+	await _open("rome", "latium", 2, 3)
+	var v = battle.view3d
+	var sim = battle.sim
+	_check(v != null and v._gc_vp != null, "the ground canvas stands in a walled battle")
+	if v == null or v._gc_vp == null:
+		return
+	var t: int = Time.get_ticks_msec() + 100000
+	var n0: int = v.gc_redraws
+	v._ground_canvas_refresh(t)   # (settle: whatever the opening frames left)
+	var base: int = v.gc_redraws
+	sim.rub_n += 1
+	v._ground_canvas_refresh(t + 3000)
+	_check(v.gc_redraws == base + 1, "the first change after a quiet time redraws at once (%d)" % (v.gc_redraws - base))
+	for i in 8:
+		sim.rub_n += 1
+		v._ground_canvas_refresh(t + 3000 + 100 * (i + 1))
+	_check(v.gc_redraws == base + 1, "eight more changes within a second draw nothing (%d)" % (v.gc_redraws - base))
+	v._ground_canvas_refresh(t + 3000 + 1999)
+	_check(v.gc_redraws == base + 1, "... still held at 1999 ms")
+	v._ground_canvas_refresh(t + 3000 + 2000)
+	_check(v.gc_redraws == base + 2, "... one redraw at 2 s (%d)" % (v.gc_redraws - base))
+	_check(v._gc_node.cells == CityDraw.rubble_cells(sim), "the canvas holds the last state")
+	v._ground_canvas_refresh(t + 5500)
+	_check(v.gc_redraws == base + 2, "no change, no redraw")
+	sim.rub_n += 1
+	v._ground_canvas_refresh(t + 5600)
+	_check(v.gc_redraws == base + 2, "a change 600 ms after a redraw is held ...")
+	v._ground_canvas_refresh(t + 6999)
+	_check(v.gc_redraws == base + 2, "... still at 1999 ms after it")
+	v._ground_canvas_refresh(t + 7000)
+	_check(v.gc_redraws == base + 3 and v._gc_node.cells == CityDraw.rubble_cells(sim), "... and shown at 2 s")
+	print("canvas redraws since opening: ", v.gc_redraws - n0)
+
+
 func _run() -> void:
 	var size := Vector2i(1280, 720)
 	DisplayServer.window_set_size(size)
@@ -199,6 +237,7 @@ func _run() -> void:
 	await _f(4)
 	_check(Town3D.ok(), "the town models load")
 	print("quality low: ", Quality.is_low(), " walls_on: ", Town3D.walls_on())
+	await _canvas_throttle()
 	if Quality.is_low():
 		await _open("rome", "latium", 2, 3)
 		_check(_walls() == null and (_kit().wm_inst as Dictionary).is_empty(), "Graphics Low: no wall model, the old rows")

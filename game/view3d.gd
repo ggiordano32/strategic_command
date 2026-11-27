@@ -173,6 +173,11 @@ var mesh_mats: Array[ShaderMaterial] = []
 var _gc_vp: SubViewport
 var _gc_node: Node2D
 var _gc_rub := -1
+## Redraws of the canvas after its first paint (tests), and the wall-clock ms of the last one: a change of the rubble waits until
+## GC_HOLD_MS have passed since that redraw (a bombardment breaches a wall every few frames; each redraw is a full-canvas render).
+const GC_HOLD_MS := 2000
+var gc_redraws := 0
+var _gc_last_ms := -GC_HOLD_MS
 ## The self-check (as the soldier layer's probe): PROBE_FRAMES frames in, only the men are drawn into a small offscreen viewport
 ## round the biggest unit and the drawn pixels counted; none with men alive on the fine path (a texture read in the vertex
 ## stage, which some devices' WebGL does not do: Chrome on the Tab S7) switches the men, the bases, the missiles and the kit to
@@ -1502,15 +1507,25 @@ func _build_ground_canvas() -> void:
 	terrain_mat.set_shader_parameter("gc_rect", Vector4(0.0, 0.0, fpx.x, fpx.y))
 
 
-func _ground_canvas_refresh() -> void:
+## now_ms: the wall-clock time in ms (default the clock; a test passes its own). The first change after a quiet time redraws at
+## once; later changes are held until GC_HOLD_MS after the last redraw, then one redraw shows them all (the last change is never lost).
+func _ground_canvas_refresh(now_ms: int = -1) -> void:
 	if _gc_vp == null:
 		return
+	if now_ms < 0:
+		now_ms = Time.get_ticks_msec()
+	var rebind := false
 	if _gc_node.sim != sim:
 		_gc_node.sim = sim   # (a co-op battle rebinds to the session's sim after setup: the ground canvas follows it, redrawn once)
 		_gc_rub = -1
+		rebind = true
 	if sim.rub_n == _gc_rub:
 		return
+	if not rebind and now_ms - _gc_last_ms < GC_HOLD_MS:
+		return
 	_gc_rub = sim.rub_n
+	_gc_last_ms = now_ms
+	gc_redraws += 1
 	_gc_node.cells = CityDraw.rubble_cells(sim)
 	_gc_node.queue_redraw()
 	_gc_vp.render_target_update_mode = SubViewport.UPDATE_ONCE

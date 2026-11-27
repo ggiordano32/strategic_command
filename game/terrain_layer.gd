@@ -60,6 +60,16 @@ var build_ms := 0.0
 var field_cells := 0   # the ground pass: cells with a field edge value in the vegmap's B (tests)
 
 
+## The water palette key of a land battle of campaign region `reg` (-1: none, today's fallback on the ground palette).
+static func water_for(reg: int, pal_id: int, wkind: int, snow: bool) -> String:
+	var rk := ""
+	var area := ""
+	if reg >= 0 and reg < CData.REGIONS.size():
+		rk = str(CData.REGIONS[reg].get("key", ""))
+		area = str(CData.REGIONS[reg].get("area", ""))
+	return WaterLook.choose(CData.pack, pal_id, wkind, rk, area, snow)
+
+
 func setup(p_sim, p_px_per_m: float) -> void:
 	sim = p_sim
 	px_per_m = p_px_per_m
@@ -451,6 +461,7 @@ func _soften_trodden(bytes: PackedByteArray, vw: int, vh: int) -> void:
 
 
 var water_key := ""   # the water palette chosen for this map (game/water_look.gd)
+var region := -1   # the campaign region's index the battle was built from (scenario "region"; -1: none), for the water's palette
 
 
 ## The sea's distance from the shore into the seamap's alpha (metres / 240 as a byte, 0 on land; second pass 2026-11-26: it was
@@ -587,7 +598,7 @@ func _build_veg() -> void:
 		var city: Dictionary = (sim.map_info.get("city", {}) as Dictionary) if any else {}
 		if any and int(city.get("west", 0)) != 0 and int(city.get("plan", -1)) == MapGen.PLAN_OPPIDUM:
 			wkind = WaterLook.LAKE   # (the natives' oppidum on its shore: the lake of Tayasal)
-		water_key = WaterLook.choose(CData.pack, pal_id, wkind, "", "", float(wspec["cover"]) > 0.0)
+		water_key = water_for(region, pal_id, wkind, float(wspec["cover"]) > 0.0)
 		WaterLook.apply_land(m, water_key)
 		WaterLook.apply_sky(m, wspec)
 		m.set_shader_parameter("wl_wind", Vector2(0.82, 0.57).normalized())   # (a fixed breeze: the land battle has no wind of its own)
