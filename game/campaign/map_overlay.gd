@@ -488,18 +488,35 @@ func fleet_feet() -> Dictionary:
 			for pc in [CFleet.harbour(r), CFleet.dock(r)]:
 				if int(pc) >= 0 and not port_of.has(int(pc)):
 					port_of[int(pc)] = r
+	var port_off := {}   # (plans off) harbour / dock cell -> region: a fleet there keeps off the garrison's banners
+	if not Minis.plans_on and grid:
+		for c in order:
+			for r in CData.region_count():
+				if CFleet.harbour(r) == int(c) or CFleet.dock(r) == int(c):
+					port_off[int(c)] = r
+					break
 	for c in order:
 		var ids: Array = groups[c]
 		var base := cell_point(int(c))
+		if port_off.has(int(c)):
+			var rf0 := row_feet(base, ids.size(), FLEET_SLOT, true, false)
+			var banners := _stack_feet_of(int(port_off[int(c)]))
+			var sd := port_side(int(port_off[int(c)]))
+			rf0 = clear_of_banners(rf0, sd, banners)
+			for k in ids.size():
+				out[int(ids[k])] = rf0[k]
+			continue
 		if port_of.has(int(c)):
 			var pr: int = port_of[int(c)]
 			var side := port_side(pr)
 			var spot := Minis.fleet_spot_map(pr, site_point(pr), side)
+			var dk := dock_feet(spot, side, ids.size())
 			for k in ids.size():
-				out[int(ids[k])] = spot + Vector2(side * k * FLEET_SLOT * 0.8, 0)
+				out[int(ids[k])] = dk[k]
 			continue
+		var rf := row_feet(base, ids.size(), FLEET_SLOT, true, false)
 		for k in ids.size():
-			out[int(ids[k])] = base + Vector2((k - (ids.size() - 1) * 0.5) * FLEET_SLOT, 0)
+			out[int(ids[k])] = rf[k]
 	return out
 
 
@@ -552,6 +569,235 @@ func siege_ring_radius(r: int) -> float:
 	return sr
 
 
+## (Slots on their own element, 2026-11-26) A foot on land / on water: the cell under it is a land cell of a region / a sea cell.
+static func foot_on_land(p: Vector2) -> bool:
+	return CGrid.passable(cell_of_point(p))
+
+
+static func foot_on_water(p: Vector2) -> bool:
+	var c := cell_of_point(p)
+	return c >= 0 and CGrid.region(c) == -1
+
+
+static func _all_on(feet: PackedVector2Array, water: bool) -> bool:
+	for f in feet:
+		if not (foot_on_water(f) if water else foot_on_land(f)):
+			return false
+	return true
+
+
+## The nearest land point to `p` (map px), for a banner place that is itself off land: for d in 6, 12 ... 42 map px, the eight
+## directions in the order up, up-right, up-left, right, left, down-right, down-left, down; the first point on land. None: `p`.
+static func land_near(p: Vector2) -> Vector2:
+	var dirs := [Vector2(0, -1), Vector2(0.7, -0.7), Vector2(-0.7, -0.7), Vector2(1, 0), Vector2(-1, 0),
+		Vector2(0.7, 0.7), Vector2(-0.7, 0.7), Vector2(0, 1)]
+	for d in [6, 12, 18, 24, 30, 36, 42]:
+		for dir in dirs:
+			var q: Vector2 = p + (dir * float(d)).round()
+			if foot_on_land(q):
+				return q
+	return p
+
+
+## The feet of a town's stack of n banners, the first place `first` (map px). (0) The first place p0 is `first` if it is on
+## land, else `land_near(first)`. (1) Slots are (col, row) in units of (SLOT_X, SLOT_Y) from p0; slot (0,0) is taken; each next
+## banner takes the first slot of the list below that is not taken, is on land and touches a taken slot (the eight neighbours):
+## column 0 down (0,1) .. (0,n-1); column -1 and column -2 (rows 0 to 3); (1,1) (1,2) (1,3); column -3; (1,0) (the slot on the
+## town's model, late); column +2; the row above (-1,-1) (0,-1) (-2,-1) (1,-1) (it covers the name, last). The search starts at
+## the top of the list after each banner, so a stack is one clump. (2) If no slot fits, the banner takes the next slot down
+## column 0 below the lowest taken (the fall-back; the test counts it). An inland town is the straight column from `first`.
+static func stack_feet(first: Vector2, n: int) -> PackedVector2Array:
+	return stack_feet_fb(first, n)[0]
+
+
+## True if the straight line from a to b is on land for its whole length: a sample every 6 map px between the ends (the ends excluded).
+static func line_on_land(a: Vector2, b: Vector2) -> bool:
+	var d := a.distance_to(b)
+	var i := 1
+	while float(i) * 6.0 < d - 0.001:
+		if not foot_on_land(a.lerp(b, float(i) * 6.0 / d)):
+			return false
+		i += 1
+	return true
+
+
+## The landmass id (`CData.REGIONS[r]["land"]`) of the region under a map point; -1 for water or no cell.
+static func land_id_at(p: Vector2) -> int:
+	var c := cell_of_point(p)
+	if c < 0:
+		return -1
+	var r := CGrid.region(c)
+	return int(CData.REGIONS[r]["land"]) if r >= 0 else -1
+
+
+## `stack_feet` with the banners that took tier 2 and the fall-back: [feet, fall-back indices, tier 2 indices] (the indices PackedInt32Arrays).
+static func stack_feet_fb(first: Vector2, n: int) -> Array:
+	var fb := PackedInt32Array()
+	var t2 := PackedInt32Array()
+	var out := PackedVector2Array()
+	var p0 := first if foot_on_land(first) else land_near(first)
+	out.append(p0)
+	var list: Array[Vector2i] = []
+	for j in range(1, maxi(n, 1)):
+		list.append(Vector2i(0, j))
+	for col in [-1, -2]:
+		for j in 4:
+			list.append(Vector2i(col, j))
+	for j in range(1, 4):
+		list.append(Vector2i(1, j))
+	for j in 4:
+		list.append(Vector2i(-3, j))
+	list.append(Vector2i(1, 0))
+	for j in 4:
+		list.append(Vector2i(2, j))
+	for c in [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(-2, -1), Vector2i(1, -1)]:
+		list.append(c)
+	var taken: Array[Vector2i] = [Vector2i(0, 0)]
+	var low := 0   # (lowest row taken in column 0)
+	var land0 := land_id_at(p0)
+	while out.size() < n:
+		var found := false
+		for tier in [1, 2]:
+			for s in list:
+				if s in taken:
+					continue
+				var q := p0 + Vector2(s.x * SLOT_X, s.y * SLOT_Y)
+				if not foot_on_land(q):
+					continue
+				var near := false
+				for t in taken:
+					if absi(t.x - s.x) <= 1 and absi(t.y - s.y) <= 1:
+						if tier == 2 or line_on_land(p0 + Vector2(t.x * SLOT_X, t.y * SLOT_Y), q):
+							near = true
+							break
+				if not near:
+					continue
+				if tier == 2 and (land0 < 0 or land_id_at(q) != land0):
+					continue
+				if tier == 2:
+					t2.append(out.size())
+				taken.append(s)
+				out.append(q)
+				if s.x == 0:
+					low = maxi(low, s.y)
+				found = true
+				break
+			if found:
+				break
+		if not found:
+			low += 1
+			fb.append(out.size())
+			out.append(p0 + Vector2(0, low * SLOT_Y))
+			taken.append(Vector2i(0, low))
+	return [out, fb, t2]
+
+
+## The feet of a row of n banners (or ships: water) centred at `c0` (map px), `slot` apart: the straight row if all of it is
+## on its element, else the row shifted along x by +-0.5, 1, 1.5 ... slots (|d| <= n), the first with every foot right; for
+## banners then a column down and a column up from c0; else the straight row.
+static func row_feet(c0: Vector2, n: int, slot: float, water: bool, columns: bool, placed: Array = []) -> PackedVector2Array:
+	var straight := PackedVector2Array()
+	for k in n:
+		straight.append(c0 + Vector2((k - (n - 1) * 0.5) * slot, 0))
+	if _all_on(straight, water):
+		return straight
+	var d := 0.5
+	while d <= float(n):
+		for sgn in [1.0, -1.0]:
+			var f := PackedVector2Array()
+			for q in straight:
+				f.append(q + Vector2(sgn * d * slot, 0))
+			if _all_on(f, water) and (placed.is_empty() or _free(feet_rect(f), placed)):
+				return f
+		d += 0.5
+	if columns:
+		for dir in [1.0, -1.0]:
+			var f2 := PackedVector2Array()
+			for k in n:
+				f2.append(c0 + Vector2(0, dir * k * SLOT_Y))
+			if _all_on(f2, false) and (placed.is_empty() or _free(feet_rect(f2), placed)):
+				return f2
+	return straight
+
+
+## The feet of n fleets docked at water spot `spot` of a port on side `side`: the first n of spot + (side * j * 0.8 slot) for
+## j = 0 .. 11 that are on water; the rest (too little water) stand as they always did.
+static func dock_feet(spot: Vector2, side: float, n: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for j in 12:
+		if out.size() >= n:
+			break
+		var q := spot + Vector2(side * j * FLEET_SLOT * 0.8, 0)
+		if foot_on_water(q):
+			out.append(q)
+	var k := out.size()
+	while out.size() < n:
+		out.append(spot + Vector2(side * k * FLEET_SLOT * 0.8, 0))
+		k += 1
+	return out
+
+
+## The feet of the fleets of a port moved together along x by `side` in steps of FLEET_SLOT * 0.5 (water cells only, at most 6) until each is 30 px clear of
+## every banner foot (the other way too if the port's side has no room); as it is when no step does (plans off: a fleet in port keeps off the garrison's banners).
+static func clear_of_banners(feet: PackedVector2Array, side: float, banners: PackedVector2Array) -> PackedVector2Array:
+	if banners.is_empty() or not _near_any_of(feet, banners):
+		return feet
+	for sd in [side, -side]:   # (the port's side first; its other side when the water lies there: the dock is often straight under the town)
+		for k in range(1, 7):
+			var moved := PackedVector2Array()
+			var ok := true
+			for p in feet:
+				var q: Vector2 = p + Vector2(sd * k * FLEET_SLOT * 0.5, 0)
+				if not foot_on_water(q):
+					ok = false
+					break
+				moved.append(q)
+			if not ok:
+				break
+			if not _near_any_of(moved, banners):
+				return moved
+	return feet
+
+
+static func _near_any_of(feet: PackedVector2Array, banners: PackedVector2Array) -> bool:
+	for p in feet:
+		if _near_any(p, banners):
+			return true
+	return false
+
+
+static func _near_any(p: Vector2, pts: PackedVector2Array) -> bool:
+	for b in pts:
+		if p.distance_to(b) < 30.0:
+			return true
+	return false
+
+
+## The feet of the garrison stack of town r now (the armies in sight inside it), as `_army_feet6` stands them.
+func _stack_feet_of(r: int) -> PackedVector2Array:
+	var n := 0
+	for a in CRules.inside_of(state, r):
+		if FogView.army_seen(state, a):
+			n += 1
+	if n == 0:
+		return PackedVector2Array()
+	return stack_feet(_garrison_centre(r) + BANNER_FOOT, n)
+
+
+## The box (map px) of banners standing at `feet` (the room they take, a banner at REF_ZOOM's size).
+static func feet_rect(feet: PackedVector2Array) -> Rect2:
+	var hw := ARMY_W * 0.5 / REF_ZOOM
+	var hh := ARMY_H * 0.5 / REF_ZOOM
+	var lo := feet[0]
+	var hi := feet[0]
+	for q in feet:
+		lo = lo.min(q)
+		hi = hi.max(q)
+	lo -= BANNER_FOOT
+	hi -= BANNER_FOOT
+	return Rect2(lo.x - hw, lo.y - hh, hi.x - lo.x + hw * 2.0, hi.y - lo.y + hh * 2.0)
+
+
 ## The room (MAP px) of a stack of n banners whose first one is centred at map point c (stack: one under the other; else side
 ## by side), a banner taking its size at REF_ZOOM.
 func _group_rect(c: Vector2, n: int, stack: bool) -> Rect2:
@@ -563,7 +809,7 @@ func _group_rect(c: Vector2, n: int, stack: bool) -> Rect2:
 	return Rect2(x0, c.y - hh, hw * 2.0 + (n - 1) * SLOT_X, hh * 2.0)
 
 
-func _free(rc: Rect2, placed: Array) -> bool:
+static func _free(rc: Rect2, placed: Array) -> bool:
 	var g := rc.grow(1.5 / REF_ZOOM)
 	for o in placed:
 		if g.intersects(o):
@@ -794,12 +1040,14 @@ func _army_feet6() -> Dictionary:
 			var c: Vector2 = g[0]
 			if pass_kind == 2:
 				c = _ring_nudge(c, n, int(g[3]), str(key), placed)
-			placed.append(_group_rect(c, n, pass_kind == 1))
+			var feet: PackedVector2Array
+			if pass_kind == 1:
+				feet = stack_feet(c + BANNER_FOOT, n)
+			else:
+				feet = row_feet(c + BANNER_FOOT, n, SLOT_X, false, true, placed)
+			placed.append(feet_rect(feet))
 			for k in n:
-				if pass_kind == 1:
-					out[int(ids[k])] = c + BANNER_FOOT + Vector2(0, k * SLOT_Y)
-				else:
-					out[int(ids[k])] = c + BANNER_FOOT + Vector2((k - (n - 1) * 0.5) * SLOT_X, 0)
+				out[int(ids[k])] = feet[k]
 	return out
 
 

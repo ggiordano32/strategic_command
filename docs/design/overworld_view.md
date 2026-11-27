@@ -1480,3 +1480,23 @@ manner.
 
 ## The mini map reads only a state of the loaded pack (as built, 2026-11-26, view only)
 After a switch of map pack the map overlay holds the other pack's state for a frame. The mini map checks `MiniMap._state_fits` (the state's "regions" array has CData.region_count() entries) before it reads anything by region index: `_owner_sig` returns an empty signature, `_update_texture` and `refresh_marks` return early, so it draws nothing new until the state is the loaded pack's.
+
+## Banners and ships on their own element (as built, 2026-11-27, view only)
+
+The marks' places were laid on a straight stack or row from the state alone and never looked at the ground. A garrison of three at Havana put its third banner in the harbour; a row of three armies on a coast cell put an end banner in the sea; Rhegium's first banner stood in the strait; a second docked fleet could stand on the quay. The rule now (all in map px, from the state alone, so a foot never depends on the zoom or the screen; `tests/slot_land_test.gd`, `tests/army_pin_test.gd`):
+
+- A foot on land is `CGrid.passable(cell_of_point(foot))`; on water the cell is on the grid and `CGrid.region(cell) == -1`.
+- A town's stack (`MapOverlay.stack_feet(first, n)`), slots (col, row) in units of (SLOT_X, SLOT_Y):
+  0. The first place p0 is `first` if on land; else `land_near(first)`: for d in 6, 12 ... 42 px, the directions up, up-right, up-left, right, left, down-right, down-left, down, the first point on land; none: `first`.
+  1. Slot (0,0) = p0. Each next banner takes the first slot of the list that is not taken, is on land and touches a taken slot (|dcol| <= 1, |drow| <= 1) with the straight line between the two feet on land (`line_on_land`, a sample every 6 px, ends excluded; tier 1); if no slot fits, the list is searched again in tier 2: the slot must be on the first banner's landmass (`land_id_at`), no line needed; so a stack never jumps a strait and a jagged coast does not drop banners in the sea; after each banner the search starts at the top again, so the stack is one clump. The list: column 0 down (0,1) .. (0,n-1); column -1 and -2 (rows 0 to 3); (1,1) (1,2) (1,3); column -3; (1,0), the slot on the town's model, late; column +2; the row above (-1,-1) (0,-1) (-2,-1) (1,-1), last because it covers the town's name.
+  2. No slot fits: the banner takes the next slot down column 0 below the lowest taken one, on land or not (the fall-back; the test counts it).
+  An inland town (the column down wholly on land) is the straight column from `first`, for every n.
+- A row of free armies or besiegers (`row_feet`, after `_ring_nudge` chose the group's point): straight if every foot is on land; else shifted along x by +0.5, -0.5, +1, -1 ... slots (up to n), the first shift with every foot on land; else a column down, then up; else as before.
+- Fleets: docked, the first n of `spot + (side * j * 0.8 slot, 0)`, j = 0 .. 11, that are on water; sharing a sea cell, the row if on water, else the same shifts with the water test; else as before.
+- The room a group takes (`placed`) is the box of the feet chosen (`feet_rect`). Everything that reads the feet goes through `army_feet` / `fleet_feet`; the figures follow them.
+- With town plans off a fleet in a harbour or dock cell whose foot is within 30 px of a banner foot of the town's stack moves along x in steps of half a fleet slot, on water only, at most 6, until 30 px clear (`clear_of_banners`).
+- The selected army's reach fill is triangulated once in `MapView.set_reach` (`fill_mesh`) and drawn with `draw_mesh`.
+
+Tests: tests/slot_land_test.gd: every banner after the first touches an earlier one; stacks with a banner off land (printed with the towns, not above the second pass's 24 a pack: now 1 and 2: the fall-backs of Port of Spain n4 and Bruttium n3, n4); no banner on land on another landmass than the first's; Bruttium n = 2 on land; the towns whose first place moved (offset at most 43 px, on land); no banner at (1,0) while an earlier slot of the list fitted; Havana with 4, plans on and off, on land within 2 slots in x; inland towns equal to the old column for n = 1 to 6.
+
+Open: a small land with no slot across land (Rhegium's toe with 3 or more, Port of Spain n4) puts the fall-back column in the sea; a coast cell's banner place can be in the sea (rows); the fog markers keep the straight row; fleets in narrow straits.

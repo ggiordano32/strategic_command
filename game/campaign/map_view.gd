@@ -248,6 +248,8 @@ var pulse := 0.0
 var grid := false
 var reach_rects: Array = []      # Rect2 per reachable cell this turn (fallback fill)
 var reach_fill: Array = []       # outer outlines that triangulate (the fill)
+var _reach_mesh: ArrayMesh = null   # ... their triangles, triangulated once in set_reach (not at every draw)
+var _union_mesh: ArrayMesh = null   # the same for union_fill
 var reach_loops: Array = []      # PackedVector2Array outlines (this turn)
 var next_loops: Array = []       # ... within two turns (dashed)
 var _next_dashes: Array = []     # next_loops cut into dashes (PackedVector2Array of segment pairs)
@@ -818,6 +820,31 @@ func update_lod(z: float) -> void:
 		_coast_node.queue_redraw()
 
 
+## One mesh of the triangles of outlines (each triangulated here, once): drawn with draw_mesh it costs no triangulation at
+## the draw. null when there is nothing to draw. The colour is the draw call's modulate (the mesh is white).
+static func fill_mesh(loops: Array) -> ArrayMesh:
+	var v := PackedVector2Array()
+	var ix := PackedInt32Array()
+	for lp in loops:
+		var pts: PackedVector2Array = lp
+		var tri := Geometry2D.triangulate_polygon(pts)
+		if tri.is_empty():
+			continue
+		var base := v.size()
+		v.append_array(pts)
+		for i in tri:
+			ix.append(base + i)
+	if ix.is_empty():
+		return null
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_INDEX] = ix
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+
 func set_reach(rt: PackedInt32Array, uni: PackedInt32Array = PackedInt32Array()) -> void:
 	if rt == _reach_rt and uni == _union_rt and (not rt.is_empty() or reach_loops.is_empty()):
 		return   # (the same reach: its outlines and fill are kept)
@@ -825,12 +852,15 @@ func set_reach(rt: PackedInt32Array, uni: PackedInt32Array = PackedInt32Array())
 	_union_rt = uni
 	union_fill = []
 	union_loops = []
+	_union_mesh = null
+	_reach_mesh = null
 	if uni.size() == CGrid.count():
 		# a set of armies: the cells ANY of them reaches this turn, drawn faint under the cells ALL reach (rt)
 		union_loops = outline(mask_turns(uni, 1))
 		for lp in union_loops:
 			if _area(lp) > 0.0 and not Geometry2D.triangulate_polygon(lp).is_empty():
 				union_fill.append(lp)
+		_union_mesh = fill_mesh(union_fill)
 	reach_rects = []
 	reach_loops = []
 	next_loops = []
@@ -853,6 +883,7 @@ func set_reach(rt: PackedInt32Array, uni: PackedInt32Array = PackedInt32Array())
 				ok = false
 			else:
 				reach_fill.append(lp)
+	_reach_mesh = fill_mesh(reach_fill)
 	if not ok:
 		var c := now.find(1)   # (a fill the smooth shapes cannot give: the cells' own squares)
 		while c >= 0:
@@ -2527,8 +2558,8 @@ static func draw_blocked_cross(ci: CanvasItem, c: Vector2, lw: float) -> void:
 ## Version 6: the selected army's reach (this turn filled, next turn a
 ## dashed outline).
 func _draw_reach(ci: CanvasItem, lw: float) -> void:
-	for lp in union_fill:
-		ci.draw_colored_polygon(lp, Color(COL_REACH, COL_REACH.a * 0.4))
+	if _union_mesh != null:
+		ci.draw_mesh(_union_mesh, null, Transform2D.IDENTITY, Color(1, 1, 1, COL_REACH.a * 0.4))
 	for lp in union_loops:
 		var uc: PackedVector2Array = (lp as PackedVector2Array).duplicate()
 		uc.append(lp[0])
@@ -2536,8 +2567,8 @@ func _draw_reach(ci: CanvasItem, lw: float) -> void:
 	if reach_loops.is_empty():
 		return
 	if reach_rects.is_empty():
-		for lp in reach_fill:
-			ci.draw_colored_polygon(lp, COL_REACH)
+		if _reach_mesh != null:
+			ci.draw_mesh(_reach_mesh, null, Transform2D.IDENTITY, COL_REACH)
 	for rc in reach_rects:
 		ci.draw_rect(rc, COL_REACH)
 	if not is_equal_approx(_next_dashes_lw, lw):
