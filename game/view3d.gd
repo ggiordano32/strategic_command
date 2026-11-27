@@ -536,6 +536,7 @@ func _build_men() -> void:
 	BoardView.apply(pr_mat)
 	pr_mat.set_shader_parameter("ppm", ppm)
 	pr_mat.set_shader_parameter("px_per_unit", ppm / 1024.0)
+	_ball_scale()
 	card_mats.append(pr_mat)
 	tick_mats.append(pr_mat)
 	pr_mmi = MultiMeshInstance3D.new()
@@ -1384,6 +1385,15 @@ static func _camp_theme_arg() -> String:
 
 ## Place the Camera3D (and the lamp, the shadow range, the cards' camera terms) from the battle's Camera2D: its canvas transform
 ## gives the board point at the screen's centre and the zoom; BoardView gives the yaw and the elevation.
+## The missiles' material learns how many metres of the camera's plane one logical screen pixel is (cam_size over the viewport's visible
+## height in logical pixels: what the player sees, whatever the 3D's render scale), so the musket ball's card can be capped in width.
+func _ball_scale() -> void:
+	if pr_mat == null:
+		return
+	var h := maxf(get_viewport().get_visible_rect().size.y, 1.0)
+	pr_mat.set_shader_parameter("m_per_px", cam_size / h)
+
+
 func sync_camera() -> void:
 	if battle == null or battle.camera == null:
 		return
@@ -1403,6 +1413,7 @@ func sync_camera() -> void:
 	var dist := span + (ground_hi - ground_lo) + 60.0
 	cam.transform = Transform3D(b, t3 + b.z * dist)
 	cam.size = cam_size
+	_ball_scale()
 	var reach_g := maxf(span, cam_size / maxf(sin(deg_to_rad(BoardView.elev_deg)), 0.1)) * 0.5
 	view_rect = Rect2(t3.x - reach_g, t3.z - reach_g, reach_g * 2.0, reach_g * 2.0)
 	if plants != null:

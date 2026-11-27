@@ -9,6 +9,9 @@
 uniform float now = 0.0;
 uniform float px_per_unit = 0.01;
 uniform float ppm = 10.0;
+// metres of the camera's plane per logical screen pixel (view3d.gd sync_camera): caps the musket ball's width at BALL_CAP_PX
+uniform float m_per_px = 1.0;
+const float BALL_CAP_PX = 4.0;
 uniform vec3 cam_r = vec3(1.0, 0.0, 0.0);
 uniform vec3 cam_u = vec3(0.0, 0.766, -0.643);
 uniform vec3 cam_b = vec3(0.0, 0.643, 0.766);
@@ -19,6 +22,7 @@ varying vec2 v_uv;
 varying float v_kind;
 varying float v_fire;
 varying float v_aspect;
+varying float v_ball;   // kind 5: the card's length over its width (the ball's scale along the path), 10.0 uncapped
 
 vec3 at3(vec2 sp, vec2 ep, float ls, float le, float hs, float he, float hk, float span, float f) {
 	vec2 g = mix(sp, ep, f);
@@ -32,6 +36,7 @@ void vertex() {
 	v_kind = 0.0;
 	v_fire = 0.0;
 	v_aspect = 1.0;
+	v_ball = 10.0;
 	v_color = vec4(0.0);
 	if (t1 < 0.0 || now < t0 || now > t1 || t1 <= t0) {
 		VERTEX = vec3(0.0, -10000.0, 0.0);
@@ -58,7 +63,11 @@ void vertex() {
 		else if (kind == 2) { size = vec2(2.0, 0.24); }
 		else if (kind == 3) { size = vec2(0.9, 0.9); }
 		else if (kind == 4) { size = vec2(0.45, 0.3); }
-		else if (kind == 5) { size = vec2(3.0, 0.3); }
+		else if (kind == 5) {
+			float w = min(0.3, BALL_CAP_PX * m_per_px);
+			size = vec2(3.0, w);
+			v_ball = 3.0 / w;
+		}
 		float f1 = min(f + 0.02, 1.0);
 		float f0 = f1 - 0.02;
 		vec3 p = at3(sp, ep, ls, le, hs, he, hk, span, f);
@@ -90,7 +99,7 @@ void vertex() {
 void fragment() {
 	vec4 c4;
 	if (v_kind > 4.5) {
-		float dx = (0.9 - v_uv.x) * 10.0;
+		float dx = (0.9 - v_uv.x) * v_ball;
 		float dy = (v_uv.y - 0.5) * 2.0;
 		float ball = 1.0 - smoothstep(0.6, 1.0, length(vec2(dx, dy)));
 		float t = clamp((0.9 - v_uv.x) / 0.9, 0.0, 1.0);

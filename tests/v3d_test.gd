@@ -133,6 +133,9 @@ func _run() -> void:
 				battle.camera.zoom = Vector2.ONE * z
 				battle._cam_to(fw * 0.5)
 				battle.view3d.sync_camera()
+				var mpp = battle.view3d.pr_mat.get_shader_parameter("m_per_px")
+				if yaw == 0.0 and tilt == 40.0:
+					_check(mpp != null and absf(float(mpp) - battle.view3d.cam_size / vp.y) < 1e-6 and float(mpp) != 1.0, "missiles: m_per_px follows the zoom (zoom %.1f: %s, camera size %.2f over %.0f px)" % [z, str(mpp), battle.view3d.cam_size, vp.y])
 				var ct := battle.get_viewport().canvas_transform
 				var cam: Camera3D = battle.view3d.cam
 				for w in pts:
