@@ -5029,7 +5029,7 @@ the kind's `obj`, not the row's.
 |---|---|---|---|---|---|---|
 | Grenadiers (`grenadiers`) | `grenadier`, 1 | Barracks 3 (West Barracks has 3 levels) | England | 60, 11 (660 a unit; 8, 480 until 2026-11-13) | attack 41, defence 30, armour 5, hp 95, morale 900, walk 1.45 / run 4.1 | grenade: 25 m, min 6 m, 4 a man, reload 15 s, damage 150, burst 3 m, fear 80, `m_obj` 90 (stored; the lobbed landing reads the kind's `obj` 20) |
 | Dragoons (`dragoons`) | `dragoon`, 1 | Stables 2 + Range 1 | England, France | 40, 10 (400) | cls cav, mount horse, attack 26, defence 24, charge 25, hp 130, walk 2.2 / run 8.6 (lancers') | musket as the musketeers' (120 m, damage 120, 20 a man) at reload 24 s (twice), `m_gun`, no fire on the move |
-| Coureurs des Bois (`coureurs`) | `buccaneer`, 2 | Range 2 | France | 50, 8 (400) | as buccaneers (attack 28, morale 680), `cover` 1, skirmishing | buccaneer musket (140 m, 130, `m_spread2` 100), 22 rounds (buccaneers 24); `woods_pct` 45 (native warriors and bowmen 60 were the best) |
+| Coureurs des Bois (`coureurs`) | `buccaneer`, 2 | Range 2 | France | 60, 8 (480; was 50 men, 400 until 2026-11-26) | as buccaneers (attack 28, morale 680), `cover` 1, skirmishing | buccaneer musket (140 m, 130, `m_spread2` 100), reload 15 s (buccaneers 18 s), 22 rounds (buccaneers 24); `woods_pct` 45 (native warriors and bowmen 60 were the best) |
 | Boarding Grenadiers (`boarding_grenadiers`) | `heavy`, 2 | Barracks 2 | the Brethren | 60, 7 (420) | the cutlass men's exactly (40 / 26, armour 3, hp 90, morale 700, cover) | grenade: 15 m, min 3 m, 2 a man, reload 12 s |
 | Canoe Raiders (`canoe_raiders`) | `light`, 2 | Barracks 1 (`UNIT_NEEDS`) | Miskito | 60, 4 (240) | attack 38, defence 24, walk 1.85 / run 5.0 (warriors 1.75 / 4.8), `cover` 1, `amphib` 1 | the Rome javelinmen's javelin (40 m, damage 42, ap 60, 6 a man) |
 | Holcan Warriors (`holcan`) | `heavy`, 2 | Barracks 2 | Itza | 60, 6 (360) | attack 46, defence 26, damage 46, armour 0, hp 100, morale 900 | none |
@@ -5440,9 +5440,9 @@ ammunition, size, abilities and the Canoe Captains' `amphib`.
 
 | Row | Name (short) | Of | Line | Attack / defence / armour / hp / morale / damage | Price | Needs |
 |---|---|---|---|---|---|---|
-| `native_warriors2` | War Band (War Band; "Itza War Band" / "Miskito War Band" by faction) | `native_warriors` 38 / 24 / 2 / 85 / 620 / 36 | `light`, slot 2 | 43 / 29 / 5 / 91 / 690 / 38 | 560 (400 x 140 %) | War lodge 2 |
+| `native_warriors2` | War Band (War Band; "Itza War Band" / "Miskito War Band" by faction) | `native_warriors` 38 / 24 / 2 / 85 / 620 / 36 | `light`, slot 2 | 43 / 29 / 5 / 91 / 690 / 38 | 500 (400 x 125 %; 560 at the light line's 140 % until 2026-11-26) | War lodge 2 |
 | `canoe_raiders2` | Canoe Captains (Canoe Capt.) | `canoe_raiders` 38 / 24 / 2 / 85 / 620 / 34, javelin 42 | `canoe`, slot 2 | 43 / 29 / 5 / 91 / 690 / 36, javelin 45 (`m_damage` +3) | 288 (240 x 120 %) | War lodge 2 (`UNIT_NEEDS`; the raiders keep their Barracks 1) |
-| `maroon_vets` | Cimarron Veterans (Cimarrons) | `maroons` 38 / 24 / 0 / 90 / 660 / 38, `m_reload` 200 | `maroon`, slot 2 | 43 / 29 / 3 / 96 / 730 / 40, `m_reload` 180 (-20) | 375 (300 x 125 %) | War lodge 2 |
+| `maroon_vets` | Cimarron Veterans (Cimarrons) | `maroons` 38 / 24 / 0 / 90 / 660 / 38, `m_reload` 200 | `maroon`, slot 2 | 43 / 29 / 3 / 96 / 730 / 40, `m_reload` 150 (-50) and 14 rounds (+4) since 2026-11-26 (180 and 10 before) | 375 (300 x 125 %) | War lodge 2 |
 
 Ratios: exactly the existing tier-2 rows' (`TIER_DELTA` 2: attack +5, defence +5, armour +3, hp +6, morale +70,
 damage +2). The prices follow each arm's pair: warriors the light line's 140 % (`light2`), the canoe men the
@@ -5483,6 +5483,50 @@ Pins: West format 6, 8 and 10 moved (Rome, ROME_20 and the AI goldens unchanged)
 hash moves. Known: the AI rarely raises the rows (it seldom builds a War lodge 2); the Cimarron Veterans' numbers
 follow the musketeers' pair, the maroons' own pace and woods traits untouched; the Canoe Captains are amphibious like
 the raiders; the unit cards show the tier rows by name (a short "Canoe Capt.").
+
+### Tiers repriced and two rows mended (2026-11-26)
+
+The owner's decision (STATUS "Decisions already made", "Unit tiers"): a higher tier must be better than the unit it
+follows, and priced so. Audit and cells: a cell is 32 battles (16 seeds, each side once as side 0, the battle AI, open
+field, 180 m gap); `tests/tier_probe.gd` is the probe. Wins are the higher tier's of 32; men are lost per battle
+(higher / lower).
+
+**Mended rows** (no change in how they fight hand to hand: the doctrine lines of `coureurs` and `maroon_vets` stand,
+neither states a men count):
+
+| row | old | new | cell | wins | draws | men lost |
+|---|---|---|---|---|---|---|
+| `coureurs` (France) | 50 men, files 10, reload 180, 400 gold | 60 men, files 15, reload 150, 480 gold (cost 8 a man) | v buccaneers at equal men | 30 | 1 | 33 / 49 |
+| `maroon_vets` (Miskito) | reload 180, 10 rounds | reload 150, 14 rounds ("add" `m_reload` -50, `m_ammo` +4) | v maroons at equal men | 29 | 3 | 27 / 48 |
+
+**Prices** (equal-gold cells; `TIER_PRICE`'s "roughly even at equal price"). The West rows use `price_add` on their
+line, so no Rome row shares a changed line:
+
+| row | old gold | new gold | how | equal-gold cell | wins | draws | men lost |
+|---|---|---|---|---|---|---|---|
+| `musketeers2` | 750 (125 %) | 702 (117 %, 7 a man) | `price_add` -8 | 6 v 7 musketeers | 17 | 14 | 383 / 479 |
+| `w_pikemen2` | 966 (161 %) | 840 (140 %) | `price_add` -21 | 5 v 7 pikemen | 13 | 0 | 337 / 560 |
+| `native_warriors2` | 560 (140 %) | 500 (125 %) | `price_add` -15 | 4 v 5 warriors | 12 | 0 | 227 / 218 |
+| `heavy2`, `principes`, `scutarii` | 810 | 720 | `TIER_PRICE` heavy 135 -> 120 | 5 v 6 heavy | 28 | 0 | 327 / 444 |
+| `heavy3`, `extraordinarii`, `gallic_nobles` | 1140 | 1014 | heavy tier 3 190 -> 169 (the old 190 / 135 ratio, not measured) | not run | | | |
+
+The Rome lines were chosen by the brief's rule (the highest of 125, 120 and 115 % at which the higher tier wins at least
+10 of 32, or, with more than 16 draws, loses fewer men). The three candidate cells (hi v lo units for 125 / 120 / 115 %:
+4 v 5, 5 v 6, 7 v 8), wins / draws / men lost hi - lo:
+
+| line | 125 % | 120 % | 115 % | chosen |
+|---|---|---|---|---|
+| heavy (`heavy2` v `heavy`) | 6 / 0 / 311 - 299 | 28 / 0 / 327 - 444 | 32 / 0 / 409 - 635 | 120 % |
+| spear (`spear2` v `spear`) | 26 / 0 / 245 - 321 | 32 / 0 / 237 - 437 | 32 / 0 / 328 - 588 | keeps 153 % |
+| archer (`archer2` v `archer`) | 3 / 0 / 246 - 238 | 13 / 0 / 300 - 336 | 30 / 0 / 354 - 450 | keeps 122 % |
+| cav (charge test, both sides charging in turn) | 4 / 22 / 64 - 134 | 12 / 14 / 79 - 129 | 16 / 12 / 129 - 163 | keeps 147 % |
+
+Spear, archer and cav keep their present percentage because it already passes the rule at its own counts (the closest
+whole units: spear 5 v 8: 11 wins, 0 draws, men 353 / 512; archer 5 v 6: 13 wins, men 300 / 336; cav 2 v 3 charged: 0 wins,
+21 draws, men 41 / 86). So only the heavy line moved.
+
+Specialists (`cuirassiers`, `boarding_grenadiers`, `heavy_gun`, `holcan`): wording only, each now says in one sentence
+that it is a specialist and not a plain upgrade of the unit it follows; no number changed.
 
 ## Roles and abilities (plan, agreed 2026-10-23)
 

@@ -1,20 +1,20 @@
 {
  "_note": "the pins in force; docs/STATUS.md 'Verification pins' is the source of truth, keep this file equal to it",
- "_moved": "2026-11-25: the AI pirates propose trade (campaign/cai.gd, docs/AI.md 92): every west and west10 seed; rome, rome10 unchanged. Before that: 2026-11-19: the sack of an independent town pays 8 turns and a pirate haven recruits 2 a turn and builds Barracks / Range to level 2 (campaign/csea.gd, crules.gd, data/west_ships.gd): west and west10 (the AI pirate recruits and builds more); rome, rome10 unchanged. Before that: 2026-11-19: hurricanes (campaign/cstorm.gd, data/west_ships.gd: one storm a season year at most, on the map for its summer turn only, a fixed track and an exact forecast): every west and west10 seed; rome and rome10 unchanged. Before that: 2026-11-16: France starts at war with Spain (campaign/data/west.gd START_WARS; the Brethren's marque pays against Spain): every west and west10 seed; rome and rome10 unchanged. Before that: 2026-11-15: Rome's stall under the walls (campaign/cai.gd, cai_profile.gd: WALL_APPROACH, SIEGE_PEACE; docs/AI.md 89): every seed of rome, rome10 moved, west seeds 1, 4, 5, 6 and west10 seeds 1, 5, 6 (and the format 8 rows in STATUS). 2026-11-26: the sets rome and west (format 6) were removed with the formats below 10; rome10 and west10 are the only sets",
+ "_moved": "2026-11-26: the unit tiers (sim/unit_types.gd: coureurs 60 men and a 15 s reload at 480 gold, Cimarron veterans a 15 s reload and 14 rounds, veteran musketeers 702, veteran pikemen 840, the war band 500, the Rome heavy line 120 / 169 %): the AI buys at other prices; every rome10 and west10 seed (was rome10 3885101e a6088acf 512675f8 40ec170f 8db010d2 549be81e, west10 60d11ca5 34fa118c b10382c6 d9759851 b23adfc0 93794e3b). Before that: 2026-11-25: the AI pirates propose trade (campaign/cai.gd, docs/AI.md 92): every west and west10 seed; rome, rome10 unchanged. Before that: 2026-11-19: the sack of an independent town pays 8 turns and a pirate haven recruits 2 a turn and builds Barracks / Range to level 2 (campaign/csea.gd, crules.gd, data/west_ships.gd): west and west10 (the AI pirate recruits and builds more); rome, rome10 unchanged. Before that: 2026-11-19: hurricanes (campaign/cstorm.gd, data/west_ships.gd: one storm a season year at most, on the map for its summer turn only, a fixed track and an exact forecast): every west and west10 seed; rome and rome10 unchanged. Before that: 2026-11-16: France starts at war with Spain (campaign/data/west.gd START_WARS; the Brethren's marque pays against Spain): every west and west10 seed; rome and rome10 unchanged. Before that: 2026-11-15: Rome's stall under the walls (campaign/cai.gd, cai_profile.gd: WALL_APPROACH, SIEGE_PEACE; docs/AI.md 89): every seed of rome, rome10 moved, west seeds 1, 4, 5, 6 and west10 seeds 1, 5, 6 (and the format 8 rows in STATUS). 2026-11-26: the sets rome and west (format 6) were removed with the formats below 10; rome10 and west10 are the only sets",
  "rome10": [
-  "3885101e",
-  "a6088acf",
-  "512675f8",
-  "40ec170f",
-  "8db010d2",
-  "549be81e"
+  "2934e0a6",
+  "acdcd140",
+  "a2454a8f",
+  "b2793d47",
+  "f3540745",
+  "bbb66bb3"
  ],
  "west10": [
-  "60d11ca5",
-  "34fa118c",
-  "b10382c6",
-  "d9759851",
-  "b23adfc0",
-  "93794e3b"
+  "15cb6656",
+  "b5c53e86",
+  "4f329c7f",
+  "3ce271b5",
+  "05fb0857",
+  "3855ca2b"
  ]
 }

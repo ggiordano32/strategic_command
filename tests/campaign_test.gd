@@ -507,7 +507,7 @@ func _recruit_lists() -> void:
 		var t2 := UT.index_of(pr[1])
 		tier_ok = tier_ok and UT.stat(t2, "attack") == UT.stat(t1, "attack") + 5 and UT.stat(t2, "defence") == UT.stat(t1, "defence") + 5 \
 			and UT.stat(t2, "morale") == UT.stat(t1, "morale") + 70 and UT.stat(t2, "sprite_set") == UT.stat(t1, "sprite_set") \
-			and UT.stat(t2, "m_ak") == UT.stat(t1, "m_ak") and UT.stat(t2, "m_ammo") == UT.stat(t1, "m_ammo") \
+			and UT.stat(t2, "m_ak") == UT.stat(t1, "m_ak") and UT.stat(t2, "m_ammo") == UT.stat(t1, "m_ammo") + (4 if pr[1] == "maroon_vets" else 0) \
 			and UT.line_of(t2) == UT.line_of(t1) and UT.price_of(t2) > UT.price_of(t1) and UT.size_of(t2) == UT.size_of(t1) \
 			and CRules.needs(pr[1]) == [CData.BARRACKS, 2] and CData.chain_cap(mi, CData.BARRACKS) >= 2
 	_check(tier_ok, "West: the tribes' tier-2 rows add the tier's attack / defence / morale to tier 1, keep its line, size, sprite set and ammunition, cost more, and need a War lodge 2")
@@ -3734,7 +3734,8 @@ func _ai_skilled() -> void:
 	# (Moved 2026-11-09 with the overland retreat; was b4041bcf, rng 1610855359.)
 	# (Moved 2026-11-12 with rout losses, shattered and landless armies; was e90eb693, rng 3749643915.)
 	# (Moved 2026-11-15 with Rome's stall under the walls, docs/AI.md 89; was 5992a8b2, rng 1206756149.)
-	_check(CState.hash_text(ge) == "59a1f1a7" and int(ge["rng"]) == 2602892306,
+	# (Moved 2026-11-26 with the tier prices: the AI buys at other prices; was 59a1f1a7, rng 2602892306.)
+	_check(CState.hash_text(ge) == "d40064a1" and int(ge["rng"]) == 3955059168,
 		"an Easy faction plays exactly as before step 4 (%s, rng %d)" % [CState.hash_text(ge), int(ge["rng"])])
 	CAI.no_beasts = false
 	CBattle.old_walls = false

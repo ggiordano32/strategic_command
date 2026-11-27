@@ -714,7 +714,9 @@ const TIER_DELTA := {
 ## higher tier is roughly even with tier 1 at equal price (tests/matchups.gd
 ## --only=tiers): the tier bonuses are worth most to the low-attack spears
 ## and pikes and least to missile troops, whose numbers are their fire.
-const TIER_PRICE := {"heavy": [135, 190], "light": [140, 180], "spear": [153, 262],
+## (2026-11-26: heavy cut from 135 / 190 to 120 / 169 by the equal-gold cells of docs/design/battle_sim.md "Tiers repriced
+## and two rows mended"; the West's veteran musketeers, pikemen and war band take a "price_add" instead.)
+const TIER_PRICE := {"heavy": [120, 169], "light": [140, 180], "spear": [153, 262],
 	"pike": [161, 275], "archer": [122, 128], "javelin": [120, 160], "cav": [147, 210],
 	"cav_missile": [125], "sling": [120], "musket": [125], "pistol": [140],
 	"canoe": [120], "maroon": [125]}
@@ -1794,11 +1796,12 @@ const FORT_ROWS: Array[Dictionary] = [
 const WEST_TIERS: Array[Dictionary] = [
 	{"key": "musketeers2", "role": "line", "of": "musketeers", "tier": 2, "name": "Veteran Musketeers", "short": "Vet Musket",
 		"blurb": "Old soldiers of the European wars who load faster and stand their ground.",
-		"add": {"m_reload": -20, "m_spread2": -15}},
+		"add": {"m_reload": -20, "m_spread2": -15}, "price_add": -8},  # 117 %: 702 gold, cost 7 a man (the line's 125 % was 750; 2026-11-26)
 	{"key": "w_pikemen2", "role": "line", "of": "w_pikemen", "tier": 2, "name": "Veteran Pikemen", "short": "Vet Pike",
-		"blurb": "Tercio veterans who keep the hedge of points steady under fire."},
+		"blurb": "Tercio veterans who keep the hedge of points steady under fire.",
+		"price_add": -21},  # 140 %: 840 gold (the pike line's 161 % was 966; 2026-11-26)
 	{"key": "cuirassiers", "role": "horse_skirmish", "of": "pistoleers", "tier": 2, "name": "Cuirassiers", "short": "Cuirassiers",
-		"blurb": "Pistol riders in three-quarter armour on heavy horses.",
+		"blurb": "Armoured shock horse, not a plain upgrade: pistol riders in three-quarter armour who ride down foot, no better than pistoleers against horse or fire, and dearer.",
 		"add": {"armour": 6, "mass": 40, "charge": 10, "run": -30}, "price_add": 10},
 ]
 ## West rows added after the fort gun (so every earlier index, the tier rows
@@ -1811,7 +1814,7 @@ const WEST_LATE: Array[Dictionary] = [
 		"icon": 29, "sprite": 6, "sprite_set": 25, "engine_set": 26,
 		"size": 12, "files0": 3,
 		"what": "Siege artillery (24-pounders)",
-		"desc": "Three massive 24-pounders, four gunners to each: the guns that open a bastion. A roundshot carries 520 m, ploughs through ten men and splinters gates and walls in a few hits. Slowest of all to reload, to haul and to plant; gunners are poor fighters.",
+		"desc": "Three massive 24-pounders, four gunners to each: the guns that open a bastion. A roundshot carries 520 m, ploughs through ten men and splinters gates and walls in a few hits. Slowest of all to reload, to haul and to plant; gunners are poor fighters. A siege gun, not a better field gun: it is for walls and costs far more.",
 		"good_vs": "Walls, gates and bastions, batteries, blocks standing in its great range.",
 		"weak_vs": "Cavalry and foot that reach it, anything behind friends or a crest, a war of movement.",
 		"cls": CLS_ART,
@@ -1916,7 +1919,7 @@ const WEST_LATE: Array[Dictionary] = [
 		"key": "coureurs", "role": "skirmish", "line": "buccaneer", "pack": "west", "tier": 2, "name": "Coureurs des Bois", "short": "Coureurs",
 		"mel_kind": "skirm", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10,  # melee doctrine
 		"icon": 26, "sprite": 4, "sprite_set": 29,
-		"size": 50, "files0": 10,
+		"size": 60, "files0": 15,  # buccaneers' 60 men (2026-11-26: tier 2 is better than the tier 1 it follows)
 		"what": "Woodsmen marksmen",
 		"desc": "French trappers and Indian-trained runners in fringed hide, with a long musket and a knife. They go through trees and scrub nearly as if it were open ground, fire from every rock and trunk, and are gone before a line can turn. Few rounds, little taste for a stand-up fight.",
 		"good_vs": "Flanks reached through the woods, gun crews and officers, anything that cannot follow them into the trees.",
@@ -1937,13 +1940,13 @@ const WEST_LATE: Array[Dictionary] = [
 		"m_damage": 130,
 		"m_ap": 85, "m_spen": 60,
 		"m_ammo": 22,       # buccaneers 24
-		"m_reload": 180,
+		"m_reload": 150,    # 15 s (buccaneers 18 s): the faster hand that makes them the better unit
 		"m_spread": 10, "m_spread0": 512, "m_spread2": 100,  # the buccaneers' accuracy
 		"m_speed": 20480,
 		"m_arc": 0, "m_apex": 3,
 		"m_fear": 30,
 		"m_hgain": 60,
-		"cost": 8,          # 400 a unit: buccaneers 7 x 1.2
+		"cost": 8,          # 480 a unit: 60 men at 8 (buccaneers 7 x 60 = 420)
 		"climb": 13,
 		"pistols": 2,       # roles step 2: a brace for the close work (AB_PISTOL)
 	},
@@ -1953,7 +1956,7 @@ const WEST_LATE: Array[Dictionary] = [
 		"icon": 25, "sprite": 0, "sprite_set": 30,
 		"size": 60, "files0": 15,
 		"what": "Cutlass men with grenades",
-		"desc": "The Brethren's door-openers: cutlass men with a pair of grenades each, thrown at a gate or a packed deck before the rush. They burst 3 m wide and shake the whole unit they land among; after the second throw they are cutlass men, unarmoured and fierce, and brittle under fire.",
+		"desc": "The Brethren's door-openers: cutlass men with a pair of grenades each, thrown at a gate or a packed deck before the rush. They burst 3 m wide and shake the whole unit they land among; after the second throw they are cutlass men, unarmoured and fierce, and brittle under fire. A specialist, not a better cutlass man: they open a gate or a pike block and lose a plain melee.",
 		"good_vs": "A shut gate, men packed behind a barricade or on a deck, musketeers and gun crews they reach.",
 		"weak_vs": "Formed pikes, volleys and cannon on the approach, cavalry in the open.",
 		"cls": CLS_MISSILE,  # (as the grenadiers)
@@ -2011,7 +2014,7 @@ const WEST_LATE: Array[Dictionary] = [
 		"icon": 32, "sprite": 0, "sprite_set": 32,
 		"size": 60, "files0": 15,
 		"what": "Shock foot",
-		"desc": "The Itza's war-chiefs' picked men: quilted cotton, a tall fan of feathers and the great obsidian-edged macuahuitl swung in both hands. They hit a line harder than any other foot in the Indies and the sight of the charge shakes the men it falls on, but they wear no armour and give way to a volley and to horse.",
+		"desc": "The Itza's war-chiefs' picked men: quilted cotton, a tall fan of feathers and the great obsidian-edged macuahuitl swung in both hands. They hit a line harder than any other foot in the Indies and the sight of the charge shakes the men it falls on, but they wear no armour and give way to a volley and to horse. The Itza's elite shock unit: sixty men, not a stronger war band; a war band's hundred outlast them in a long fight.",
 		"good_vs": "A line or a flank in melee, men already shaken, musketeers and gun crews they reach.",
 		"weak_vs": "Volleys and cannon on the way in, pike fronts, cavalry.",
 		"cls": CLS_INF,
@@ -2420,13 +2423,14 @@ const WEST_LATE: Array[Dictionary] = [
 ## have their own TIER_PRICE lines ("canoe": the javelinmen's 120 %, "maroon": the musketeers' 125 %).
 const WEST_TIERS2: Array[Dictionary] = [
 	{"key": "native_warriors2", "role": "shock", "of": "native_warriors", "tier": 2, "name": "War Band", "short": "War Band",
-		"blurb": "Painted veterans of many raids, led by their war-chief's picked men."},
+		"blurb": "Painted veterans of many raids, led by their war-chief's picked men.",
+		"price_add": -15},  # 125 %: 500 gold (the light line's 140 % was 560; 2026-11-26)
 	{"key": "canoe_raiders2", "role": "skirmish", "of": "canoe_raiders", "tier": 2, "name": "Canoe Captains", "short": "Canoe Capt.",
 		"blurb": "The best paddlers and javelin throwers of the coast, who have taken ships from their decks.",
 		"add": {"m_damage": 3}},
 	{"key": "maroon_vets", "role": "skirmish", "of": "maroons", "tier": 2, "name": "Cimarron Veterans", "short": "Cimarrons",
 		"blurb": "Free fighters of the old palenques who have beaten every column sent into the hills.",
-		"add": {"m_reload": -20}},
+		"add": {"m_reload": -50, "m_ammo": 4}},  # reload 15 s (maroons 20 s), 14 rounds (maroons 10): 2026-11-26
 ]
 
 
