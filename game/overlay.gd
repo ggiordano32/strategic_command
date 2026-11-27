@@ -3293,6 +3293,27 @@ func _draw_adv_mark(p: Vector2, r: float, lw: float) -> void:
 ## Every friendly unit's order at once (toggle in the HUD). Thin and faint so
 ## 20 units stay readable on a phone; selected units are skipped here and
 ## drawn on top by the normal selection code.
+## What the all-units Orders overlay draws as waypoint chains: one entry per
+## friendly ready unit that is not selected (the selected units' chains are
+## drawn by _draw_selected) and has a chain: {unit, chain, points (the stops'
+## cells, in order), ends_in_attack}. Enemy units never appear.
+func all_orders_chains() -> Array:
+	var out: Array = []
+	if orders == null:
+		return out
+	for u in sim.n_units:
+		if selected_units.has(u) or sim.u_side[u] != player_side or sim.u_state[u] != BattleSim.U_READY:
+			continue
+		var ch: Array = orders.chain(u)
+		if ch.is_empty():
+			continue
+		var pts: Array[Vector2i] = []
+		for lg in ch:
+			pts.append((lg as Dictionary)["at"])
+		out.append({"unit": u, "chain": ch, "points": pts, "ends_in_attack": int((ch.back() as Dictionary)["attack"]) >= 0})
+	return out
+
+
 func _draw_all_orders() -> void:
 	var w := 1.2 / zoom
 	var col_move := Color(0.65, 1.0, 0.65, 0.55)
@@ -3333,6 +3354,8 @@ func _draw_all_orders() -> void:
 			if ucls == UT.CLS_ART and _v(u, "deploy") == 0:
 				_dstr(to_px(sim.u_cx[u], sim.u_cy[u]) + Vector2(10, 32) / zoom,
 					"PACKED UP", HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size(11.0), Color(0.85, 0.9, 1.0, 0.8))
+	for c in all_orders_chains():
+		_draw_chain(int(c["unit"]), c["chain"], w, false)
 
 
 ## Formations implied by the current preview line. The line is the front

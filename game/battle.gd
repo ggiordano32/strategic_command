@@ -4984,6 +4984,8 @@ func _on_key(e: InputEventKey) -> void:
 			_toggle_fire()
 		"skirmish":
 			_toggle_skirmish()
+		"waypoints":
+			_toggle_waypoints()
 		"stance":
 			_cycle_stance()
 		"bounds":

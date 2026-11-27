@@ -20,6 +20,7 @@ extends SceneTree
 ## unit book and the controls page.
 ## Exits 0 on success, 1 on failure.
 
+const Controls := preload("res://game/controls.gd")
 const AbilityChip := preload("res://game/ability_chip.gd")
 const Battle := preload("res://game/battle.gd")
 const Hud := preload("res://game/hud.gd")
@@ -534,6 +535,10 @@ func _initialize() -> void:
 		_step_wa_check,
 		_step_wa_remove,
 		_step_wa_check_removed,
+		_step_wk_key,
+		_step_wk_tap_enemy,
+		_step_wk_overlay,
+		_step_wk_shot,
 		# The caracole's phase on the card, and the double tap's charge flag.
 		_step_car_start,
 		_step_car_check,
@@ -5113,6 +5118,81 @@ func _step_wa_check_removed() -> void:
 		return
 	var ch: Array = battle.orders.chain(u_inf)
 	_check(ch.is_empty() or not int((ch.back() as Dictionary)["attack"]) >= 0, "waypoint attack: a tap on the swords dot takes it out")
+
+
+# ----------------------------- the backquote key for Waypoints; the Orders overlay's chains ---
+
+func _step_wk_key() -> void:
+	if not _wa_ok:
+		return
+	var b := battle
+	_check(b.waypoint_mode and b.hud.waypoints_button.button_pressed, "waypoints key: the tool is on, lit, before the key")
+	_key(KEY_QUOTELEFT)
+	_check(not b.waypoint_mode and not b.hud.waypoints_button.button_pressed, "waypoints key: the backquote key turns the tool off as the button does")
+	_key(KEY_QUOTELEFT)
+	_check(b.waypoint_mode and b.hud.waypoints_button.button_pressed, "waypoints key: the backquote key turns it on again, lit")
+	_check(Controls.action_for_key(_wk_event(), "battle") == "waypoints" and Controls.key_text(Controls.binding("waypoints")) != "",
+		"waypoints key: the controls table names the key for the help page (%s)" % Controls.key_text(Controls.binding("waypoints")))
+	var p := _world_to_screen(Vector2(b.sim.u_ax[u_inf], b.sim.u_ay[u_inf] - 30 * 1024) / 1024.0 * Battle.PX_PER_M)
+	_no_double_tap()
+	_touch(0, p, true)
+	_touch(0, p, false)
+
+
+func _wk_event() -> InputEventKey:
+	var e := InputEventKey.new()
+	e.keycode = KEY_QUOTELEFT
+	e.pressed = true
+	return e
+
+
+func _step_wk_tap_enemy() -> void:
+	if not _wa_ok:
+		return
+	_no_double_tap()
+	var p := _vp_to_window(battle.marker_screen(u_enemy))
+	_touch(0, p, true)
+	_touch(0, p, false)
+
+
+func _step_wk_overlay() -> void:
+	if not _wa_ok:
+		return
+	var b := battle
+	var ch: Array = b.orders.chain(u_inf)
+	_check(ch.size() >= 2 and int((ch.back() as Dictionary)["attack"]) >= 0, "orders overlay chains: set up, a stop and an attack on the chain (%d)" % ch.size())
+	b._select(-1)
+	if not b.overlay.show_all_orders:
+		b._on_orders_toggled(true)
+	_check(b.overlay.show_all_orders and b.selection.is_empty(), "orders overlay chains: overlay on, nothing selected")
+	var list: Array = b.overlay.all_orders_chains()
+	var hit: Dictionary = {}
+	var n_mine := 0
+	for c in list:
+		if int(c["unit"]) == u_inf:
+			hit = c
+			n_mine += 1
+		_check(b.sim.u_side[int(c["unit"])] == b.overlay.player_side, "orders overlay chains: only friendly units (unit %d)" % int(c["unit"]))
+	_check(n_mine == 1 and not hit.is_empty() and bool(hit["ends_in_attack"]) and (hit["points"] as Array).size() == ch.size(),
+		"orders overlay chains: the unit's chain is listed once, with its stops and the attack end (%d listed)" % n_mine)
+	b._select(u_inf)
+	n_mine = 0
+	for c in b.overlay.all_orders_chains():
+		if int(c["unit"]) == u_inf:
+			n_mine += 1
+	_check(n_mine == 0 and b.overlay.selected_units.has(u_inf), "orders overlay chains: with the unit selected the overlay does not list it again (_draw_selected draws it)")
+	b._select(-1)
+	b.overlay.queue_redraw()
+
+
+func _step_wk_shot() -> void:
+	if not _wa_ok:
+		return
+	var img := root.get_viewport().get_texture().get_image()
+	if img != null:
+		DirAccess.make_dir_recursive_absolute(OS.get_environment("HOME") + "/.cache/sc_wp/shots")
+		img.save_png(OS.get_environment("HOME") + "/.cache/sc_wp/shots/orders_chain.png")
+	battle._on_orders_toggled(false)
 
 
 # ----------------------------- the caracole's phase on the card ---

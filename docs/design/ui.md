@@ -2382,3 +2382,9 @@ Both agreed by the owner on 2026-11-16 ("Agreed with all of your recommendations
 - The Diplomacy card's open log (tap the row) lists the last four reasons with turn, change and sentence, and says that the fade is not logged.
 
 - **Mini map (2026-11-19, view only)**: the campaign screen has a small chart of the whole map at the top right under the top bar, folded to a tab by its own tab (per device; folded by default on a phone in portrait). A tap centres the main map, a drag pans it. Details in `overworld_view.md` "The mini map (as built, 2026-11-19, view only)".
+
+## Waypoints key and chains in the Orders overlay (as built, 2026-11-26, view only)
+
+The Waypoints toggle has the backquote key (the key left of 1; every letter was taken), the same toggle as the Waypoints button (`Battle._toggle_waypoints`, so it only works while the battle is interactive). It is in the "waypoints" row of `game/controls.gd` (`keys` [KEY_QUOTELEFT], `key_label` "` (backquote)"), so the Keys page shows it.
+
+The Orders overlay draws every friendly unit's waypoint chain, not only the selected units': `Overlay.all_orders_chains()` lists the friendly, ready, unselected units with a non-empty `orders.chain(u)`; `_draw_all_orders` draws each with `_draw_chain(..., primary=false)`, the fainter look, with the numbered stops, the crossed-swords end and its dashed link when the chain ends in an attack. A selected unit is skipped there (its chain is drawn by `_draw_selected`), so nothing is drawn twice. "Friendly" is what the overlay already means for the footprints (`player_side`); enemy chains are never drawn.
