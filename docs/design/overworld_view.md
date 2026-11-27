@@ -1238,3 +1238,47 @@ other town of the West is exchanged, and that switching back to the Rome pack gi
 **Open.** The church, the mansion, the warehouses, the forts and the walls are the Spanish set in every nation's town.
 Sevilla la Nueva was a Spanish foundation and is drawn English because England starts with it. The Brethren's havens
 have one manner. A town built up by a new owner does not mix manners.
+
+## The towns pass, piece 10: the churches of the West's nations (as built, 2026-11-26, view only)
+
+The tenth set of the main session's models (`tools/structures/gen_spec.py`, the block "The towns pass, piece 10";
+`game/campaign/town_plan.gd`; nothing under `campaign/` or `sim/`, the rules hash does not move). After piece 9 an
+English, a French or a Dutch town had its own houses round the Spanish church: a bell gable, a domed sanctuary, two
+towers under tile caps. Each nation now has its chapel, its parish church and its great church on the plan's three plots
+(the plan's `chapel` at town level 0, `church` at level 1, `cathedral` at level 2).
+
+- **English** (`en_chapel`, `en_church`, `en_cathedral`): squared pale stone on a darker plinth. The chapel: a steep roof
+  between stone gables, a gabled porch, a bellcote under a lead cap astride the front gable, buttresses, an east window.
+  The parish church: a west tower with string courses, angle buttresses, a clock, bell openings on every face,
+  battlements, corner pinnacles and a flag in the owner's colour; a buttressed nave with tall windows; a lower chancel.
+  The great church: a taller tower under a lead spire with a gilt cock, the nave's clerestory over lean-to aisles, a
+  chancel with an east window of three lights.
+- **French** (`fr_chapel`, `fr_church`, `fr_cathedral`): limewashed walls on a stone sill, stone dressings, steep roofs.
+  The chapel: a round apse under its cone, the door in a stone surround under a round window, a needle spire with a
+  cross riding the ridge, a sacristy under a lean-to. The parish church: short transept arms, a round apse, a front
+  between stone pilasters with a rose, and the clocher on the ridge: a square stage, an open lantern with the bell, a
+  tall needle. The great church: a front of four stone pilasters under a pediment with a rose, between two towers each
+  capped a l'imperiale with a lantern and a small needle; a tall nave over lean-to aisles, a transept as high as the
+  nave, a fleche over the crossing, a round apse.
+- **Dutch** (`nl_chapel`, `nl_church`, `nl_cathedral`): brick with white bands and white window frames. The chapel: a
+  preaching house between two stepped gables, the door in the owner's colour under a round window, an open bell turret
+  under a pear shaped lead cap astride the ridge. The parish church: the eight sided preaching church, a tall window on
+  every side, the roof rising to an open lantern under a pear shaped cap and a gilt cock, a porch under a white
+  pediment, the consistory behind under a stepped gable. The great church: a brick tower banded and quoined in white
+  with a clock, crowned by a white balustrade, two open lanterns one above the other and a pear shaped cap; a tall nave
+  ending in a stepped gable, each bay of the aisles under its own cross gable.
+
+**How it is put together.** `TownPlan.SKIN` manners 4, 5 and 6 gain `chapel`, `church` and `cathedral`. The plan, the
+plots, the footprints (`CTown.PD`) and the shadow heights (`TownPaint.HEIGHT_M`) go by the plan's names and do not
+change; every new piece keeps to the Spanish piece's footprint (the test's bound on a sprite's width holds at every
+facing). Tiled roofs and spires are `roof_tile` (the owner's colour); the lead caps, the English spire and the Dutch
+turrets are a new material `lead`, the English stone `ashlar` on `ashlar_dk`. New helpers in the kit: `battlements`,
+`pinnacles`, `needle` (a spire with a cross or a gilt cock), `onion`, `open_lantern`, `clock_s`, `rose_s`, `framed` (a
+tall window with a mullion and a transom), `step_gable_x` (a stepped gable that faces east or west), `_en_tower`. 9
+pieces, 72 sprites an atlas (eight facings each); the atlases are 2048 x 2496 (big) and 2048 x 896 (small).
+`tests/town_skin_test.gd` checks that each nation's three churches resolve in both atlases with a sprite of their own at
+every facing, that none is much wider than the plan's piece, and that a town of no nation's founding keeps the plan's
+own church (6 manners, 1,116 sprite lookups).
+
+**Open.** The mansion, the warehouses, the forts and the walls are the Spanish set in every nation's town. The shadow a
+church casts on the town's ground is the Spanish piece's height. The havens have one manner.

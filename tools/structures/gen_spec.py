@@ -3652,6 +3652,336 @@ piece("nl_house_c", nl_merchant())
 piece("nl_house_d", nl_pair())
 # (end of the towns pass, piece 9)
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The towns pass, piece 10 (2026-11-26, the main session's models): the churches of the West pack's nations. After
+# piece 9 an English, a French or a Dutch town had its own houses round the Spanish church: a bell gable, a domed
+# sanctuary, two towers under tile caps. Each nation now has its chapel, its parish church and its great church on the
+# same three plots (TownPlan.SKIN; the plan lays out "chapel", "church" and "cathedral"). The English: squared pale
+# stone, a west tower with battlements and pinnacles, a clock, buttresses, a lead spire on the great church. The
+# French: limewashed walls with stone dressings under a steep roof, a round apse, a needle spire riding the ridge, two
+# towers capped a l'imperiale and a fleche over the crossing. The Dutch: brick with white bands under stepped gables,
+# an open bell turret under a pear shaped cap, the eight sided preaching church, a tower crowned by two open lanterns.
+MAT.update({"lead": [0.55, 0.58, 0.62], "ashlar": [0.80, 0.77, 0.70], "ashlar_dk": [0.60, 0.57, 0.51]})
+
+
+def battlements(cx, cy, z, side, m, h=0.6, n=3, t=0.32):
+    """Merlons round the head of a square tower, n to a face, the corners solid."""
+    hs = side / 2
+    w = side / (2 * n - 1)
+    q = []
+    for i in range(n):
+        o = -hs + w / 2 + 2 * w * i
+        q += [box([cx + o, cy - hs + t / 2, z], [w, t, h], m, ol=0), box([cx + o, cy + hs - t / 2, z], [w, t, h], m, ol=0),
+              box([cx - hs + t / 2, cy + o, z], [t, w, h], m, ol=0), box([cx + hs - t / 2, cy + o, z], [t, w, h], m, ol=0)]
+    return q
+
+
+def pinnacles(cx, cy, z, side, m, h=1.3):
+    hs = side / 2 - 0.16
+    q = []
+    for sx_ in (-1, 1):
+        for sy_ in (-1, 1):
+            q += [box([cx + sx_ * hs, cy + sy_ * hs, z], [0.36, 0.36, h * 0.45], m, ol=0), cone([cx + sx_ * hs, cy + sy_ * hs, z + h * 0.45], 0.3, h * 0.6, m, n=4, ol=0)]
+    return q
+
+
+def needle(cx, cy, z, r, h, m, n=8, top="cross"):
+    """A spire: a cone of n sides with a cross or a gilt cock on its point."""
+    q = [cone([cx, cy, z], r, h, m, n=n)]
+    if top == "cross":
+        q += cross(cx, cy, z + h - 0.2, h=1.0, w=0.6, t=0.13)
+    elif top == "cock":
+        q += [cyl([cx, cy, z + h - 0.15], 0.05, 0.7, "iron", n=4, ol=0), sph([cx, cy, z + h + 0.3], [0.13, 0.13, 0.1], "gold", n=5, ol=0),
+              box([cx, cy, z + h + 0.5], [0.55, 0.07, 0.3], "gold", ol=0)]
+    return q
+
+
+def onion(cx, cy, z, r, m="lead", top="cock"):
+    """The pear shaped cap of a Dutch turret: the bulb, its drawn out neck, a gilt cock or a ball."""
+    q = [sph([cx, cy, z + r * 0.7], [r, r, r * 0.75], m, n=8), cone([cx, cy, z + r * 1.2], r * 0.5, r * 1.5, m, n=8, ol=0)]
+    zt = z + r * 2.7
+    if top == "cock":
+        q += [cyl([cx, cy, zt - 0.15], 0.05, 0.6, "iron", n=4, ol=0), sph([cx, cy, zt + 0.25], [0.13, 0.13, 0.1], "gold", n=5, ol=0), box([cx, cy, zt + 0.45], [0.5, 0.07, 0.28], "gold", ol=0)]
+    else:
+        q += [sph([cx, cy, zt], [0.15, 0.15, 0.12], "gold", n=5, ol=0)]
+    return q
+
+
+def open_lantern(cx, cy, z, r, h, m="daub_wh", n=8, bell=True):
+    """An open stage of posts between a floor and a cornice, the bell hanging in it."""
+    q = [cyl([cx, cy, z], r * 1.08, 0.18, m, n=n)]
+    for i in range(n):
+        a = math.radians(360.0 * i / n + 180.0 / n)
+        q.append(box([cx + (r - 0.1) * math.cos(a), cy + (r - 0.1) * math.sin(a), z + 0.18], [0.15, 0.15, h - 0.36], m, ol=0))
+    if bell:
+        q.append(sph([cx, cy, z + h * 0.45], [r * 0.42, r * 0.42, r * 0.42], "bell", n=6, ol=0))
+    q.append(cyl([cx, cy, z + h - 0.18], r * 1.12, 0.18, m, n=n))
+    return q
+
+
+def clock_s(x, wall, z, r=0.6):
+    """A clock face on a south wall."""
+    return [cyl([x, wall - 0.03, z], r, 0.1, "daub_wh", n=12, r=[90, 0, 0], ol=0), box([x, wall - 0.15, z], [0.07, 0.05, r * 0.75], "shadow", ol=0),
+            box([x + r * 0.25, wall - 0.15, z - 0.035], [r * 0.5, 0.05, 0.07], "shadow", ol=0)]
+
+
+def rose_s(x, wall, z, r, frame="stone_lt"):
+    """A round window on a south wall."""
+    return [cyl([x, wall - 0.03, z], r, 0.1, frame, n=12, r=[90, 0, 0], ol=0), cyl([x, wall - 0.06, z], r * 0.74, 0.1, "shadow", n=12, r=[90, 0, 0], ol=0)]
+
+
+def framed(face, a, wall, z, w, h, frame, bars=0):
+    """A tall church window: its frame, the dark of the glass, `bars` 1 a mullion, 2 a mullion and a transom."""
+    q = [panel(face, a, wall, z - 0.08, w + 0.26, h + 0.22, frame, d=0.07), panel(face, a, wall, z, w, h, "shadow", d=0.11)]
+    if bars >= 1:
+        q.append(panel(face, a, wall, z, 0.07, h, frame, d=0.13))
+    if bars >= 2:
+        q.append(panel(face, a, wall, z + h * 0.58, w, 0.07, frame, d=0.13))
+    return q
+
+
+def step_gable_x(x, cy, z, sy, rise, m, n=5, t=0.34, cap="stone_lt", span=None):
+    """step_gable for a gable that faces east or west: it stands at x, the house sy wide along y."""
+    S = span if span else sy + 0.3
+    h = (rise + 0.55) / float(n)
+    q = []
+    for i in range(n):
+        w = sy if i == 0 else max(0.62, S * (1.0 - i * h / rise) + 0.3)
+        q += [box([x, cy, z + h * i], [t, w, h], m, ol=1 if i == 0 else 0), box([x, cy, z + h * (i + 1) - 0.03], [t + 0.1, w + 0.12, 0.09], cap, ol=0)]
+    zt = z + h * n
+    q += [box([x, cy, zt], [t, 0.3, 0.45], m, ol=0), box([x, cy, zt + 0.45], [t + 0.1, 0.42, 0.08], cap, ol=0), sph([x, cy, zt + 0.6], [0.13, 0.13, 0.1], "gold", n=5, ol=0)]
+    return q
+
+
+# ---- the English
+def _en_tower(tx, ty, ts, th, S, D, stages, door_w=1.2, spire=None, flag=True):
+    """The west tower: a plinth, string courses at `stages`, angle buttresses to the street, the door under its arch,
+    a window, the clock, the bell openings on every face, battlements and pinnacles; a lead spire or the flag."""
+    hs = ts / 2
+    wall = ty - hs
+    q = [box([tx, ty, 0], [ts, ts, th], S), box([tx, ty, 0], [ts + 0.14, ts + 0.14, 0.6], D, ol=0)]
+    q += [box([tx, ty, z], [ts + 0.16, ts + 0.16, 0.16], D, ol=0) for z in (stages[0], stages[1], th - 0.16)]
+    q += [box([tx + sx_ * (hs + 0.05), wall - 0.05, 0], [0.62, 0.62, stages[1] - 0.6], S, ol=0) for sx_ in (-1, 1)]
+    q += [panel("s", tx, wall, 0, door_w + 0.7, door_w * 1.42 + 0.95, D, d=0.06)] + arch(tx, wall - 0.03, 0, door_w, door_w * 1.42, "dark_wood")
+    q += framed("s", tx, wall, stages[0] - 1.75, 0.75, 1.3, D, bars=1)
+    q += clock_s(tx, wall, (stages[0] + stages[1]) / 2 + 0.1, r=min(0.75, ts * 0.19))
+    zb = stages[1] + 0.55
+    hb = th - stages[1] - 1.25
+    for (face, a, wl) in (("s", tx, wall), ("n", tx, ty + hs), ("e", ty, tx + hs), ("w", ty, tx - hs)):
+        q += [panel(face, a - ts * 0.16, wl, zb, ts * 0.17, hb, "shadow", d=0.1), panel(face, a + ts * 0.16, wl, zb, ts * 0.17, hb, "shadow", d=0.1)]
+        q += [panel(face, a, wl, zb + hb * k, ts * 0.56, 0.07, D, d=0.12) for k in (0.3, 0.6)]
+    q += battlements(tx, ty, th, ts, S) + pinnacles(tx, ty, th, ts, S, h=1.3 if spire is None else 1.8)
+    if spire is not None:
+        q += [cyl([tx, ty, th], spire[0] * 1.05, 0.3, D, n=8, ol=0)] + needle(tx, ty, th + 0.3, spire[0], spire[1], "lead", n=8, top="cock")
+    elif flag:
+        q += [cyl([tx, ty, th], 0.07, 2.7, "dark_wood", n=5, ol=0), box([tx + 0.8, ty, th + 1.75], [1.6, 0.08, 0.95], "primary", ol=0)]
+    return q
+
+
+def en_chapel():
+    """A chapel of squared pale stone: a steep roof, a gabled porch, a bellcote under a lead cap astride the gable,
+    buttresses, an east window."""
+    S, D = "ashlar", "ashlar_dk"
+    q = [box([0, 0.75, 0], [4.6, 6.6, 3.6], S), box([0, 0.75, 0], [4.72, 6.72, 0.55], D, ol=0)]
+    q += gable_roof(0, 0.75, 3.6, 4.6, 6.6, 2.7, S, along="y", over=0.35)
+    q += [box([0, -3.3, 0], [2.2, 1.5, 2.3], S)] + gable_roof(0, -3.3, 2.3, 2.2, 1.5, 1.1, S, along="y", over=0.2, verge=0.1) + arch(0, -4.07, 0, 1.0, 1.35, "dark_wood")
+    q += [box([0, -2.3, 5.5], [1.2, 1.2, 1.7], S), panel("s", 0, -2.9, 5.95, 0.5, 0.9, "shadow"), panel("e", -2.3, 0.6, 5.95, 0.5, 0.9, "shadow"), panel("w", -2.3, -0.6, 5.95, 0.5, 0.9, "shadow"),
+          box([0, -2.3, 7.2], [1.4, 1.4, 0.14], D, ol=0), cone([0, -2.3, 7.34], 0.95, 1.6, "lead", n=4)] + cross(0, -2.3, 8.75, h=0.9, w=0.55, t=0.12)
+    q += [box([sx_ * 2.5, y, 0], [0.5, 0.7, 2.9], S, ol=0) for sx_ in (-1, 1) for y in (-1.9, 0.75, 3.4)]
+    for y in (-0.55, 2.1):
+        q += framed("e", y, 2.3, 1.2, 0.65, 1.8, D, bars=1) + framed("w", y, -2.3, 1.2, 0.65, 1.8, D, bars=1)
+    q += framed("n", 0, 4.05, 1.3, 1.3, 2.3, D, bars=1)
+    return q
+
+
+def en_church():
+    """The parish church: a west tower with battlements, pinnacles, a clock and the flag; a nave with buttresses and
+    tall windows under a steep roof; a lower chancel with its east window."""
+    S, D = "ashlar", "ashlar_dk"
+    q = [box([0, 1.0, 0], [6.0, 8.4, 5.0], S), box([0, 1.0, 0], [6.12, 8.52, 0.6], D, ol=0)]
+    q += gable_roof(0, 1.0, 5.0, 6.0, 8.4, 3.0, S, along="y", over=0.35)
+    q += [box([0, 6.0, 0], [4.4, 1.8, 3.8], S)] + gable_roof(0, 6.0, 3.8, 4.4, 1.8, 2.3, S, along="y", over=0.25) + framed("n", 0, 6.9, 1.2, 1.6, 2.4, D, bars=1)
+    q += _en_tower(0.0, -4.9, 3.4, 11.0, S, D, (4.3, 7.7))
+    q += [box([sx_ * 3.2, y, 0], [0.55, 0.8, 4.0], S, ol=0) for sx_ in (-1, 1) for y in (-2.9, -0.1, 2.7, 5.0)]
+    for y in (-1.5, 1.3, 3.85):
+        q += framed("e", y, 3.0, 1.5, 0.8, 2.6, D, bars=1) + framed("w", y, -3.0, 1.5, 0.8, 2.6, D, bars=1)
+    return q
+
+
+def en_cathedral():
+    """The great church: a tall west tower under a lead spire, the nave with its clerestory over lean-to aisles,
+    buttresses, the chancel with a great east window."""
+    S, D = "ashlar", "ashlar_dk"
+    q = [box([0, 0.9, 0], [5.4, 9.6, 7.4], S)] + [box([sx_ * 3.6, 0.9, 0], [1.9, 9.6, 4.2], S) for sx_ in (-1, 1)]
+    q += [box([0, 0.9, 0], [9.22, 9.72, 0.6], D, ol=0)]
+    q += gable_roof(0, 0.9, 7.4, 5.4, 9.6, 2.8, S, along="y", over=0.3)
+    q += [part("wedge", [3.7, 0.9, 4.2], RT, sz=[2.3, 9.9, 1.2]), part("wedge", [-3.7, 0.9, 4.2], RT, sz=[2.3, 9.9, 1.2], r=180)]
+    for y in (-2.6, -0.2, 2.2, 4.6):
+        q += [panel("e", y, 2.7, 5.75, 0.7, 1.25, "shadow", d=0.1), panel("w", y, -2.7, 5.75, 0.7, 1.25, "shadow", d=0.1)]
+        q += framed("e", y, 4.55, 1.3, 0.75, 2.2, D, bars=1) + framed("w", y, -4.55, 1.3, 0.75, 2.2, D, bars=1)
+    q += [box([sx_ * 4.75, y, 0], [0.5, 0.7, 3.9], S, ol=0) for sx_ in (-1, 1) for y in (-3.8, -1.4, 1.0, 3.4, 5.6)]
+    q += [box([0, 6.6, 0], [5.0, 2.2, 6.0], S)] + gable_roof(0, 6.6, 6.0, 5.0, 2.2, 2.5, S, along="y", over=0.25)
+    q += [panel("n", 0, 7.7, 1.6, 2.5, 3.6, D, d=0.07), panel("n", 0, 7.7, 1.7, 2.1, 3.3, "shadow", d=0.11)] + [panel("n", x, 7.7, 1.7, 0.09, 3.3, D, d=0.13) for x in (-0.5, 0.5)]
+    q += _en_tower(0.0, -5.9, 4.0, 13.0, S, D, (5.0, 9.0), door_w=1.5, spire=(1.5, 6.0))
+    return q
+
+
+# ---- the French
+def fr_chapel():
+    """A limewashed chapel on a stone sill: a steep roof, a round apse under its cone, the door in a stone surround
+    under a round window, a needle spire riding the ridge, a sacristy."""
+    W = "lime"
+    q = [box([0, -0.2, 0], [4.6, 6.2, 3.8], W), box([0, -0.2, 0], [4.72, 6.32, 0.55], "stone_lt", ol=0)]
+    q += gable_roof(0, -0.2, 3.8, 4.6, 6.2, 3.0, W, along="y", over=0.35)
+    q += [cyl([0, 2.9, 0], 2.3, 3.6, W, n=10), cone([0, 2.9, 3.6], 2.6, 2.3, RT, n=10)]
+    q += [panel("s", 0, -3.3, 0, 2.0, 3.0, "stone_lt", d=0.06)] + arch(0, -3.33, 0, 1.2, 1.9, "dark_wood") + rose_s(0, -3.3, 4.25, 0.5)
+    q += [box([0, -2.2, 6.2], [1.0, 1.0, 1.5], W), box([0, -2.2, 7.7], [1.2, 1.2, 0.14], "stone_lt", ol=0), panel("s", 0, -2.7, 6.75, 0.4, 0.75, "shadow"),
+          panel("e", -2.2, 0.5, 6.75, 0.4, 0.75, "shadow"), panel("w", -2.2, -0.5, 6.75, 0.4, 0.75, "shadow")] + needle(0, -2.2, 7.84, 0.62, 3.6, RT, n=8)
+    for y in (-1.7, 0.6):
+        q += framed("e", y, 2.3, 1.3, 0.65, 1.9, "stone_lt") + framed("w", y, -2.3, 1.3, 0.65, 1.9, "stone_lt")
+    q += [box([2.9, 1.5, 0], [1.3, 2.2, 2.3], W), part("wedge", [2.95, 1.5, 2.3], RT, sz=[1.6, 2.5, 0.9])]
+    return q
+
+
+def fr_church():
+    """The parish church: a steep roof over a tall nave, short transept arms, a round apse, a front with stone
+    pilasters and a rose, the clocher on the ridge: a square stage, an open lantern, a tall needle."""
+    W = "lime"
+    q = [box([0, -0.6, 0], [6.0, 9.6, 5.6], W), box([0, -0.6, 0], [6.12, 9.72, 0.6], "stone_lt", ol=0)]
+    q += gable_roof(0, -0.6, 5.6, 6.0, 9.6, 3.4, W, along="y", over=0.35)
+    for sx_ in (-1, 1):
+        q += [box([sx_ * 3.6, 1.6, 0], [1.6, 3.0, 4.8], W)] + gable_roof(sx_ * 3.3, 1.6, 4.8, 2.2, 3.0, 2.4, W, along="x", over=0.25)
+        q += framed("e" if sx_ > 0 else "w", 1.6, sx_ * 4.4, 1.5, 0.85, 2.3, "stone_lt")
+    q += [cyl([0, 4.2, 0], 3.0, 5.0, W, n=10), cone([0, 4.2, 5.0], 3.3, 2.8, RT, n=10)]
+    fy = -5.4
+    q += [box([sx_ * 2.75, fy - 0.08, 0], [0.5, 0.2, 5.6], "stone_lt", ol=0) for sx_ in (-1, 1)] + [box([0, fy - 0.08, 5.42], [6.2, 0.24, 0.22], "stone_lt", ol=0)]
+    q += [panel("s", 0, fy, 0, 2.6, 3.7, "stone_lt", d=0.06)] + arch(0, fy - 0.03, 0, 1.6, 2.3, "dark_wood") + rose_s(0, fy, 4.6, 0.7)
+    cy_ = -4.0
+    q += [box([0, cy_, 7.6], [1.9, 1.9, 2.0], W), box([0, cy_, 9.6], [2.15, 2.15, 0.18], "stone_lt", ol=0)]
+    q += [panel("s", 0, cy_ - 0.95, 8.3, 0.6, 1.0, "shadow"), panel("e", cy_, 0.95, 8.3, 0.6, 1.0, "shadow"), panel("w", cy_, -0.95, 8.3, 0.6, 1.0, "shadow")]
+    q += open_lantern(0, cy_, 9.78, 0.95, 1.9, m="lime", n=8) + needle(0, cy_, 11.68, 1.05, 5.2, RT, n=8)
+    for y in (-3.4, -1.0):
+        q += framed("e", y, 3.0, 1.7, 0.8, 2.6, "stone_lt") + framed("w", y, -3.0, 1.7, 0.8, 2.6, "stone_lt")
+    return q
+
+
+def fr_cathedral():
+    """The great church: a front of stone pilasters under a pediment with a rose, between two towers capped a
+    l'imperiale; a tall nave over lean-to aisles, a transept as high as the nave, a fleche over the crossing, a round
+    apse."""
+    W = "lime"
+    q = [box([0, 0.2, 0], [5.4, 10.4, 7.6], W)] + [box([sx_ * 3.6, 0.2, 0], [1.9, 10.4, 4.4], W) for sx_ in (-1, 1)]
+    q += [box([0, 0.2, 0], [9.22, 10.52, 0.6], "stone_lt", ol=0)]
+    q += gable_roof(0, 0.2, 7.6, 5.4, 10.4, 3.4, W, along="y", over=0.3)
+    q += [part("wedge", [3.7, 0.2, 4.4], RT, sz=[2.3, 10.7, 1.3]), part("wedge", [-3.7, 0.2, 4.4], RT, sz=[2.3, 10.7, 1.3], r=180)]
+    ty = 1.9
+    q += [box([0, ty, 0], [9.6, 3.2, 7.2], W)] + gable_roof(0, ty, 7.2, 9.6, 3.2, 3.0, W, along="x", over=0.3)
+    for sx_ in (-1, 1):
+        q += framed("e" if sx_ > 0 else "w", ty, sx_ * 4.8, 2.0, 1.0, 3.4, "stone_lt")
+        for y in (-3.4, -1.2):
+            q += framed("e" if sx_ > 0 else "w", y, sx_ * 4.55, 1.4, 0.75, 2.2, "stone_lt") + [panel("e" if sx_ > 0 else "w", y, sx_ * 2.7, 5.9, 0.7, 1.2, "shadow", d=0.1)]
+    q += [cyl([0, ty, 10.3], 0.75, 1.5, "lead", n=8)] + needle(0, ty, 11.8, 0.85, 6.0, RT, n=8)
+    q += [cyl([0, 5.4, 0], 2.7, 6.6, W, n=10), cone([0, 5.4, 6.6], 3.0, 3.0, RT, n=10)]
+    fy = -5.0
+    q += [box([0, fy - 0.35, 0], [5.6, 0.7, 8.4], W), roof([0, fy - 0.35, 8.4], [0.7, 5.8, 1.7], "stone_lt", ridge=1.0, r=90)]
+    q += [box([0, fy - 0.72, 8.3], [5.9, 0.12, 0.2], "stone_lt", ol=0), box([0, fy - 0.72, 4.3], [5.6, 0.12, 0.18], "stone_lt", ol=0)]
+    q += [box([x, fy - 0.74, 0], [0.42, 0.14, 8.3], "stone_lt", ol=0) for x in (-2.55, -1.25, 1.25, 2.55)]
+    q += [panel("s", 0, fy - 0.7, 0, 2.1, 3.7, "stone_lt", d=0.06)] + arch(0, fy - 0.73, 0, 1.5, 2.4, "dark_wood") + rose_s(0, fy - 0.7, 6.3, 0.95)
+    for sx_ in (-1, 1):
+        tx, tyy = sx_ * 3.7, -6.2
+        q += [box([tx, tyy, 0], [2.6, 2.6, 10.4], W), box([tx, tyy, 0], [2.72, 2.72, 0.6], "stone_lt", ol=0), box([tx, tyy, 10.4], [2.9, 2.9, 0.26], "stone_lt")]
+        q += [panel("s", tx, tyy - 1.3, 0.6, 0.8, 1.7, "shadow"), panel("s", tx, tyy - 1.3, 4.9, 0.6, 1.5, "shadow"), panel("s", tx, tyy - 1.3, 7.7, 0.8, 1.9, "shadow"),
+              panel("e" if sx_ > 0 else "w", tyy, tx + sx_ * 1.3, 7.7, 0.8, 1.9, "shadow"), panel("n", tx, tyy + 1.3, 7.7, 0.8, 1.9, "shadow")]
+        q += [cyl([tx, tyy, 10.66], 1.9, 2.4, RT, n=4, rad2=0.62)] + open_lantern(tx, tyy, 13.06, 0.55, 1.0, m="lime", n=8, bell=False)
+        q += needle(tx, tyy, 14.06, 0.6, 1.8, RT, n=8)
+    return q
+
+
+# ---- the Dutch
+def nl_chapel():
+    """A brick preaching house: stepped gables front and back, white bands, tall windows in white frames, the door in
+    the owner's colour under a round window, an open bell turret under a pear shaped cap astride the ridge."""
+    B = "brick"
+    q = [box([0, 0.0, 0], [4.6, 7.6, 4.2], B), box([0, 0.0, 0], [4.72, 7.72, 0.5], "plinth", ol=0)]
+    q += [box([0, 0.0, 4.05], [4.8, 7.4, 0.17], "shadow", ol=0), roof([0, 0.0, 4.2], [7.4, 4.9, 2.9], RT, ridge=1.0, r=90)]
+    q += step_gable(0, -3.8, 4.2, 4.6, 2.9, B, n=5) + step_gable(0, 3.8, 4.2, 4.6, 2.9, B, n=5)
+    q += bands("s", 0, -3.97, 4.6, (2.95, 4.1)) + [panel("s", 0, -3.97, 5.3, 2.6, 0.12, "stone_lt", d=0.06)]
+    q += [panel("s", 0, -3.97, 0, 1.7, 2.7, "daub_wh", d=0.06), panel("s", 0, -3.97, 0, 1.2, 2.35, "primary", d=0.14)] + rose_s(0, -3.97, 3.55, 0.48, frame="daub_wh")
+    for y in (-2.2, 0.0, 2.2):
+        q += framed("e", y, 2.3, 1.2, 0.75, 2.3, "daub_wh", bars=2) + framed("w", y, -2.3, 1.2, 0.75, 2.3, "daub_wh", bars=2)
+    q += framed("n", 0, 3.97, 1.4, 1.0, 2.2, "daub_wh", bars=2)
+    q += [box([0, 0.0, 6.4], [1.1, 1.1, 1.0], "daub_wh")] + open_lantern(0, 0.0, 7.4, 0.6, 1.3, n=8) + onion(0, 0.0, 8.7, 0.55, top="ball")
+    return q
+
+
+def nl_church():
+    """The eight sided preaching church: brick walls with a tall window in a white frame on every side, the roof
+    rising to an open lantern under a pear shaped cap and a gilt cock, a porch under a white pediment with the door
+    in the owner's colour, the consistory behind under a stepped gable."""
+    B = "brick"
+    R = 4.3
+    ap = R * math.cos(math.pi / 8)
+    cy_ = 0.9
+    q = [cyl([0, cy_, 0], R, 5.4, B, n=8), cyl([0, cy_, 0], R + 0.08, 0.55, "plinth", n=8, ol=0), cyl([0, cy_, 5.22], R + 0.12, 0.2, "daub_wh", n=8, ol=0)]
+    q += [cyl([0, cy_, 5.3], R + 0.3, 0.14, "shadow", n=8, ol=0), cyl([0, cy_, 5.44], R + 0.35, 4.4, RT, n=8, rad2=1.0)]
+    q += [cyl([0, cy_, 9.84], 1.05, 0.5, "daub_wh", n=8)] + open_lantern(0, cy_, 10.34, 0.95, 1.9, n=8) + onion(0, cy_, 12.24, 0.9, top="cock")
+    for (face, a, wall) in (("e", cy_, ap), ("w", cy_, -ap), ("n", 0, cy_ + ap)):
+        q += framed(face, a, wall, 1.4, 1.0, 3.0, "daub_wh", bars=2)
+    for k in (45, 135, 225, 315):
+        a = math.radians(k)
+        px, py = (ap + 0.02) * math.cos(a), cy_ + (ap + 0.02) * math.sin(a)
+        q += [box([px, py, 1.32], [0.08, 1.26, 3.2], "daub_wh", r=k, ol=0), box([px + 0.03 * math.cos(a), py + 0.03 * math.sin(a), 1.4], [0.1, 1.0, 3.0], "shadow", r=k, ol=0),
+              box([px + 0.05 * math.cos(a), py + 0.05 * math.sin(a), 1.4], [0.1, 0.07, 3.0], "daub_wh", r=k, ol=0)]
+    fy = cy_ - ap
+    q += [box([0, fy - 1.0, 0], [3.0, 2.0, 3.6], B), roof([0, fy - 1.0, 3.6], [2.2, 3.3, 1.5], RT, ridge=1.0, r=90), roof([0, fy - 2.06, 3.6], [0.1, 3.0, 1.36], "daub_wh", ridge=1.0, r=90, ol=0)]
+    q += [panel("s", 0, fy - 2.0, 0, 1.8, 2.9, "daub_wh", d=0.06), panel("s", 0, fy - 2.0, 0, 1.3, 2.5, "primary", d=0.14), box([0, fy - 2.0, 3.5], [3.2, 0.2, 0.16], "daub_wh", ol=0)]
+    by = cy_ + ap + 1.2
+    q += [box([0, by, 0], [3.4, 2.4, 3.0], B), roof([0, by, 3.0], [2.4, 3.7, 1.6], RT, ridge=1.0, r=90)] + step_gable(0, by + 1.2, 3.0, 3.4, 1.6, B, n=3)
+    q += framed("n", 0, by + 1.37, 1.0, 0.9, 1.5, "daub_wh", bars=2)
+    return q
+
+
+def nl_cathedral():
+    """The great church: a brick tower banded in white with a clock, crowned by two open lanterns and a pear shaped
+    cap with a gilt cock; a tall nave under a stepped gable, each bay of the aisles under its own cross gable."""
+    B = "brick"
+    q = [box([0, 1.4, 0], [5.4, 10.4, 7.2], B), box([0, 1.4, 0], [9.52, 10.52, 0.6], "plinth", ol=0)]
+    q += [box([0, 1.4, 7.05], [5.6, 10.2, 0.17], "shadow", ol=0), roof([0, 1.4, 7.2], [10.2, 5.7, 3.2], RT, ridge=1.0, r=90)]
+    q += step_gable(0, 6.6, 7.2, 5.4, 3.2, B, n=6) + framed("n", 0, 6.77, 2.0, 1.6, 4.0, "daub_wh", bars=2)
+    for sx_ in (-1, 1):
+        for y in (-2.1, 1.4, 4.9):
+            q += [box([sx_ * 3.7, y, 0], [2.0, 3.3, 4.8], B), roof([sx_ * 3.5, y, 4.8], [2.4, 3.5, 2.0], RT, ridge=1.0)]
+            q += step_gable_x(sx_ * 4.7, y, 4.8, 3.3, 2.0, B, n=4)
+            q += framed("e" if sx_ > 0 else "w", y, sx_ * 4.87, 1.3, 0.9, 2.8, "daub_wh", bars=2)
+    tx, ty, ts, th = 0.0, -5.75, 3.8, 10.8
+    hs = ts / 2
+    wall = ty - hs
+    q += [box([tx, ty, 0], [ts, ts, th], B), box([tx, ty, 0], [ts + 0.14, ts + 0.14, 0.6], "plinth", ol=0)]
+    q += [box([tx, ty, z], [ts + 0.12, ts + 0.12, 0.15], "daub_wh", ol=0) for z in (3.7, 4.0, 7.1, 7.4)]
+    for sx_ in (-1, 1):
+        q += quoins("s", tx + sx_ * (hs - 0.2), wall, 0.6, th - 0.3, m="daub_wh", n=15)
+    q += [panel("s", tx, wall, 0, 2.0, 3.2, "daub_wh", d=0.06), panel("s", tx, wall, 0, 1.4, 2.8, "primary", d=0.14)]
+    q += framed("s", tx, wall, 4.5, 0.9, 2.2, "daub_wh", bars=2) + clock_s(tx, wall, 9.0, 0.78)
+    q += [panel("e", ty, tx + hs, 8.2, 0.8, 1.7, "shadow"), panel("w", ty, tx - hs, 8.2, 0.8, 1.7, "shadow"), panel("n", tx, ty + hs, 8.2, 0.8, 1.7, "shadow")]
+    # the crown: a white balustrade, the bell lantern, a second lantern, the cap
+    q += [box([tx, ty, th], [ts + 0.3, ts + 0.3, 0.22], "daub_wh"), box([tx, ty, th + 0.22], [ts + 0.05, ts + 0.05, 0.5], "daub_wh", ol=0), box([tx, ty, th + 0.3], [ts - 0.35, ts - 0.35, 0.44], "shadow", ol=0)]
+    q += [sph([tx + sx_ * (hs - 0.05), ty + sy_ * (hs - 0.05), th + 0.85], [0.17, 0.17, 0.14], "daub_wh", n=5, ol=0) for sx_ in (-1, 1) for sy_ in (-1, 1)]
+    q += [cyl([tx, ty, th + 0.22], 1.5, 0.6, "daub_wh", n=8)] + open_lantern(tx, ty, th + 0.82, 1.35, 2.4, n=8)
+    q += open_lantern(tx, ty, th + 3.22, 0.85, 1.5, n=8, bell=False) + onion(tx, ty, th + 4.72, 0.8, top="cock")
+    return q
+
+
+piece("en_chapel", en_chapel(), Y8)
+piece("en_church", en_church(), Y8)
+piece("en_cathedral", en_cathedral(), Y8)
+piece("fr_chapel", fr_chapel(), Y8)
+piece("fr_church", fr_church(), Y8)
+piece("fr_cathedral", fr_cathedral(), Y8)
+piece("nl_chapel", nl_chapel(), Y8)
+piece("nl_church", nl_church(), Y8)
+piece("nl_cathedral", nl_cathedral(), Y8)
+# (end of the towns pass, piece 10)
+
 for _nm, _yaws in PIECES:
     for _k in (range(_yaws) if isinstance(_yaws, int) else _yaws):
         S["p_%s__y%d" % (_nm, _k)] = {"name": "p_%s y%d" % (_nm, _k), "zex": ZEXP.get(_nm, ZEX), "frame": "auto",

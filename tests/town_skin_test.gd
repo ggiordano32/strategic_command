@@ -50,6 +50,10 @@ func _initialize() -> void:
 					if (str(nm).begins_with("roman_house") or str(nm).begins_with("house_") or str(nm).begins_with("adobe_")) and key != "p_%s__y%d" % [sk, yaw]:
 						fails += 1
 						print("FAIL: the house %s has no sprite of its own at facing %d (%s atlas)" % [sk, yaw, sname])
+					# (piece 10) a nation's church stands at every facing, as the plan's own does
+					if (str(nm) == "chapel" or str(nm) == "church" or str(nm) == "cathedral") and key != "p_%s__y%d" % [sk, yaw]:
+						fails += 1
+						print("FAIL: the church %s has no sprite of its own at facing %d (%s atlas)" % [sk, yaw, sname])
 					if own == "":
 						continue
 					var e: Array = table[key]
@@ -135,9 +139,19 @@ func _initialize() -> void:
 		fails += 1
 		print("FAIL: %d West towns are exchanged, expected the 7 the three nations start with" % n_w)
 	if TownPlan.skin("house_s_wh", 4) != "en_house" or TownPlan.skin("house_m_oc", 5) != "fr_house_d" or TownPlan.skin("adobe_sa", 6) != "nl_house_b" \
-			or TownPlan.skin("house_s_wh", 0) != "house_s_wh" or TownPlan.skin("church", 4) != "church":
+			or TownPlan.skin("house_s_wh", 0) != "house_s_wh" or TownPlan.skin("mansion", 4) != "mansion":
 		fails += 1
 		print("FAIL: skin() does not exchange the West's houses as the table says")
+	# piece 10: each nation's chapel, parish church and great church; the Spanish set where no nation founded the town
+	for m in [4, 5, 6]:
+		var pre := str(["en", "fr", "nl"][m - 4])
+		for nm in ["chapel", "church", "cathedral"]:
+			if TownPlan.skin(nm, m) != "%s_%s" % [pre, nm]:
+				fails += 1
+				print("FAIL: manner %d draws the %s as %s" % [m, nm, TownPlan.skin(nm, m)])
+	if TownPlan.skin("church", 0) != "church" or TownPlan.skin("cathedral", 0) != "cathedral" or TownPlan.skin("chapel", 0) != "chapel":
+		fails += 1
+		print("FAIL: a town of no nation's founding does not keep the plan's own church")
 	PackView.use_pack("rome")
 	if TownPlan.skin_of(CData.region_index("attica")) != 1:
 		fails += 1
