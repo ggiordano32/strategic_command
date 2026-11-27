@@ -1,0 +1,324 @@
+[
+ {
+  "pack": "rome",
+  "row": "pairs:latium-etruria",
+  "old": 224,
+  "new": 186,
+  "cause": "route crosses the Tiber at the Pons Sublicius beside Rome; the 20 px route went upstream to the ford at Tuder"
+ },
+ {
+  "pack": "rome",
+  "row": "pairs:samnium-apulia",
+  "old": 244,
+  "new": 222,
+  "cause": "the same corridor (no cell of either route more than 25 px from the other): the finer steps and the two site cells' moves of 7 px (the Via Appia)"
+ },
+ {
+  "pack": "rome",
+  "row": "pairs:macedonia-thessalia",
+  "old": 100,
+  "new": 118,
+  "cause": "route crosses the Peneus at Tempe; the 20 px route at Larissa"
+ },
+ {
+  "pack": "rome",
+  "row": "pairs:thessalia-epirus",
+  "old": 236,
+  "new": 204,
+  "cause": "route crosses the Peneus at Trikka; the 20 px route went north to Tempe"
+ },
+ {
+  "pack": "rome",
+  "row": "pairs:attica-achaea",
+  "old": 96,
+  "new": 82,
+  "cause": "the same corridor (no cell of either route more than 25 px from the other): the finer steps and the two site cells' moves of 7 px (the Isthmus road)"
+ },
+ {
+  "pack": "rome",
+  "row": "lanes:lane1",
+  "old": 268,
+  "new": 226,
+  "cause": "endpoint moved 25 px (Carthago's port, now 0.5 old cells from the town, was 1.2)"
+ },
+ {
+  "pack": "rome",
+  "row": "lanes:lane2",
+  "old": 260,
+  "new": 300,
+  "cause": "endpoint moved 25 px (Carthago's port, now 0.5 old cells from the town, was 1.2)"
+ },
+ {
+  "pack": "rome",
+  "row": "lanes:lane5",
+  "old": 2124,
+  "new": 1814,
+  "cause": "route follows the Strait of Messina that the 20 px grid closed (a speck of land in the strait; the 20 px route went round Sicily); endpoint moved 16 px (Arretium's port)"
+ },
+ {
+  "pack": "rome",
+  "row": "lanes:lane9",
+  "old": 208,
+  "new": 430,
+  "cause": "endpoint moved 29 px: Tarentum's port is on the Gulf of Taranto, the town's own harbour (0.5 old cells from the town, was 1.2 on the Adriatic side); the lane rounds the heel of Italy"
+ },
+ {
+  "pack": "rome",
+  "row": "lanes:lane10",
+  "old": 152,
+  "new": 110,
+  "cause": "the bay of Gades: the 20 px route left the port westward round the island's cells (no fleet path at all at 20 px, turns -1); the 10 px route sails straight out"
+ },
+ {
+  "pack": "rome",
+  "row": "lanes:lane11",
+  "old": 640,
+  "new": 722,
+  "cause": "endpoints moved 25 px (Mastia's port) and 38 px (Cirta's port, on the painted coast 2.5 old cells from the town)"
+ },
+ {
+  "pack": "rome",
+  "row": "lanes:lane12",
+  "old": 636,
+  "new": 766,
+  "cause": "endpoint moved 16 px (Thermon's port); the route rounds the Peloponnese's southern capes farther out, where the 10 px coast cells reach"
+ },
+ {
+  "pack": "rome",
+  "row": "lanes:lane13",
+  "old": 892,
+  "new": 982,
+  "cause": "endpoint moved 25 px (Syracusae's port); the route rounds the Peloponnese's southern capes farther out, where the 10 px coast cells reach"
+ },
+ {
+  "pack": "west",
+  "row": "pairs:tayasal-belize",
+  "old": 156,
+  "new": 180,
+  "cause": "endpoint moved 16 px (Belize's site cell)"
+ },
+ {
+  "pack": "west",
+  "row": "pairs:trujillo-comayagua",
+  "old": 208,
+  "new": 238,
+  "cause": "the search's weight (CGrid.H_PCT 130 on the 10 px grid, 2026-11-26): the 10 px path is the cheapest (138 of 138 points; at H_PCT 150 the 10 px search took 147); the 20 px search took its own cheapest (60 of 60), so the two grids' cheapest paths take different lines"
+ },
+ {
+  "pack": "west",
+  "row": "pairs:bluefields-talamanca",
+  "old": 392,
+  "new": 430,
+  "cause": "the same corridor (no cell of either route more than 25 px from the other): the finer steps and the two site cells' moves of 7 px (the Costa Rica trail)"
+ },
+ {
+  "pack": "west",
+  "row": "pairs:veraguas-portobelo",
+  "old": 224,
+  "new": 250,
+  "cause": "the same corridor (no cell of either route more than 25 px from the other): the finer steps and the two site cells' moves of 7 px (the Veraguas trail)"
+ },
+ {
+  "pack": "west",
+  "row": "pairs:atakapa-new_orleans",
+  "old": 364,
+  "new": 404,
+  "cause": "the search's weight (CGrid.H_PCT 130 on the 10 px grid, 2026-11-26): the 10 px path is the cheapest (452 of 452 points; at H_PCT 150 the 10 px search took 461); the 20 px search took a path 15 % dearer than its own cheapest (271 against 236)"
+ },
+ {
+  "pack": "west",
+  "row": "pairs:pensacola-apalachee",
+  "old": 280,
+  "new": 306,
+  "cause": "the same corridor (no cell of either route more than 25 px from the other): the finer steps and the two site cells' moves of 7 px (the Apalachee road)"
+ },
+ {
+  "pack": "west",
+  "row": "pairs:santo_domingo-santiago_caballeros",
+  "old": 112,
+  "new": 134,
+  "cause": "endpoint moved 16 px (Santo Domingo's site cell); and the search's weight (CGrid.H_PCT 130 on the 10 px grid, 2026-11-26): the 10 px path is the cheapest (78 of 78 points; at H_PCT 150 the 10 px search took 100); the 20 px search took its own cheapest (32 of 32)"
+ },
+ {
+  "pack": "west",
+  "row": "pairs:san_juan-san_german",
+  "old": 96,
+  "new": 106,
+  "cause": "the same corridor (no cell of either route more than 25 px from the other): the finer steps and the two site cells' moves of 7 px (the Camino de Puerto Rico)"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane6",
+  "old": 252,
+  "new": 312,
+  "cause": "endpoints moved 29 px (Nouvelle-Orleans' port) and 25 px (Pensacola's port)"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane12",
+  "old": 284,
+  "new": 326,
+  "cause": "endpoints moved 16 px (Belize) and 16 px (Trujillo)"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane14",
+  "old": 416,
+  "new": 524,
+  "cause": "endpoints moved 16 px (Trujillo) and 25 px (Cabo Gracias a Dios' port)"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane15",
+  "old": 428,
+  "new": 362,
+  "cause": "endpoints moved 25 px (Cabo Gracias a Dios' port) and 16 px (Bluefields)"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane16",
+  "old": 864,
+  "new": 766,
+  "cause": "endpoints moved 25 px (Cabo Gracias a Dios' port) and 29 px (Port Royal's port, now on the harbour's south side, 0.8 old cells from the town); open sea between"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane18",
+  "old": 476,
+  "new": 422,
+  "cause": "endpoint moved 16 px (Cartagena de Indias' port)"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane19",
+  "old": 1160,
+  "new": 932,
+  "cause": "endpoint moved 29 px (Port Royal's port, now on the harbour's south side): the lane comes straight up from the south"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane20",
+  "old": 1004,
+  "new": 816,
+  "cause": "endpoints moved 16 px (Cartagena de Indias) and 29 px (Port Royal's port, now on the harbour's south side): the lane comes straight up from the south"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane23",
+  "old": 408,
+  "new": 234,
+  "cause": "endpoints moved 21 px (Maracaibo's port) and 16 px (Coro's port, now east of the Paraguana isthmus): no longer rounds the peninsula"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane24",
+  "old": 348,
+  "new": 506,
+  "cause": "endpoint moved 16 px (Coro's port, now east of the Paraguana isthmus): the lane from La Guaira no longer ends west of it"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane27",
+  "old": 1048,
+  "new": 936,
+  "cause": "endpoint moved 25 px (San Juan's port)"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane28",
+  "old": 212,
+  "new": 410,
+  "cause": "endpoints moved 16 px (Santiago de Cuba) and 29 px (Port Royal's port, now on the harbour's south side): the lane comes round to the harbour's south side"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane30",
+  "old": 504,
+  "new": 598,
+  "cause": "endpoints moved 29 px (Port Royal's port, now on the harbour's south side) and 25 px (Leogane's port)"
+ },
+ {
+  "pack": "west",
+  "row": "lanes:lane32",
+  "old": 364,
+  "new": 254,
+  "cause": "endpoint moved 25 px (Leogane's port)"
+ },
+ {
+  "pack": "rome",
+  "row": "pairs:edetania-celtiberia",
+  "old": 344,
+  "new": 294,
+  "cause": "the Iberian coast road leaves Saguntum north-east toward Tarraco: its 20 px cells ran due north for three cells (60 px), so the 20 px route took them before turning inland; at 10 px the road bends away from Celtiberia and the straight line over the coastal hills west of Saguntum is cheaper (468 points as taken, 462 the cheapest, against 479 by the road)"
+ },
+ {
+  "pack": "rome",
+  "row": "reach:army100002",
+  "old": 19600,
+  "new": 16900,
+  "cause": "the zone of control of Syracuse's army (east Sicily): the reach ends on the first zone cell it enters, 20 px deep at 20 px and 10 px deep at 10 px, so the band of the zone it shows falls from 3600 to 1300 px2; without zones the reach is 20400 against 19400 px2 (5 %)"
+ },
+ {
+  "pack": "rome",
+  "row": "pairs:campania-bruttium",
+  "old": 480,
+  "new": 380,
+  "cause": "the search's weight (CGrid.H_PCT 130 on the 10 px grid, 2026-11-26): the 10 px search now finds the cheapest path (493 points; 514 at H_PCT 150), which is more than CGrid.DETOUR_PCT 25 % longer than the direct path and arrives the same turn, so the detour rule walks the direct path (607 points, turn 1); the 20 px search took its own cheapest (272 of 272)"
+ },
+ {
+  "pack": "rome",
+  "row": "pairs:cisalpina-venetia",
+  "old": 232,
+  "new": 210,
+  "cause": "the search's weight (CGrid.H_PCT 130 on the 10 px grid, 2026-11-26): the 10 px search now finds the cheapest path (188 points; 259 at H_PCT 150), which is more than CGrid.DETOUR_PCT 25 % longer than the direct path and arrives the same turn, so the detour rule walks the direct path (327 points, turn 0); the 20 px search took a path 22 % dearer than its own cheapest (113 against 93)"
+ },
+ {
+  "pack": "rome",
+  "row": "pairs:cisalpina-massalia",
+  "old": 492,
+  "new": 390,
+  "cause": "the search's weight (CGrid.H_PCT 130 on the 10 px grid, 2026-11-26): the 10 px search finds an equal-cost path of another shape (663 points, as at H_PCT 150), which is more than CGrid.DETOUR_PCT 25 % longer than the direct path and arrives the same turn, so the detour rule walks the direct path (666 points, turn 1); the 20 px search took its own cheapest (325 of 325)"
+ },
+ {
+  "pack": "rome",
+  "row": "pairs:contestania-carpetania",
+  "old": 340,
+  "new": 382,
+  "cause": "the search's weight (CGrid.H_PCT 130 on the 10 px grid, 2026-11-26): the 10 px path is the cheapest (318 of 318 points; at H_PCT 150 the 10 px search took 389); the 20 px search took a path 20 % dearer than its own cheapest (193 against 161)"
+ },
+ {
+  "pack": "west",
+  "row": "pairs:natchez-new_orleans",
+  "old": 208,
+  "new": 180,
+  "cause": "the detour rule (CGrid.DETOUR_PCT 25 %) and the Natchez road, drawn as a staircase of straight runs: by the road the march is 145 points, but its path is 226 octile units against 180 for the direct path (25.6 %, over the limit by one unit), so the army walks the direct path over the bayou (187 points, the same turn); at 20 px the road was 104 against 84 (23.8 %) and was taken"
+ },
+ {
+  "pack": "west",
+  "row": "pairs:tabasco-campeche",
+  "old": 324,
+  "new": 356,
+  "cause": "the search's weight (CGrid.H_PCT 130 on the 10 px grid, 2026-11-26): the 10 px path is the cheapest (208 of 208 points; at H_PCT 150 the 10 px search took 252); the 20 px search took its own cheapest (94 of 94), so the two grids' cheapest paths take different lines"
+ },
+ {
+  "pack": "west",
+  "row": "pairs:talamanca-veraguas",
+  "old": 164,
+  "new": 184,
+  "cause": "the search's weight (CGrid.H_PCT 130 on the 10 px grid, 2026-11-26): the 10 px path is the cheapest (309 of 309 points; at H_PCT 150 the 10 px search took 316); the 20 px search took its own cheapest (144 of 144), so the two grids' cheapest paths take different lines"
+ },
+ {
+  "pack": "rome",
+  "row": "ring:radius",
+  "old": 20,
+  "new": 30,
+  "cause": "contact is the disc CGrid.touch since stage 2p: 37 cells of 10 px (3,700 px2) where the 20 px grid had the 3 x 3 block (3,600 px2); this row is the farthest cell centre due east of the settlement that on_ring counts, 3 cells of 10 px against 1 of 20 px, and the old cell at that offset reached to 30 px from the settlement's centre"
+ },
+ {
+  "pack": "west",
+  "row": "ring:radius",
+  "old": 20,
+  "new": 30,
+  "cause": "contact is the disc CGrid.touch since stage 2p: 37 cells of 10 px (3,700 px2) where the 20 px grid had the 3 x 3 block (3,600 px2); this row is the farthest cell centre due east of the settlement that on_ring counts, 3 cells of 10 px against 1 of 20 px, and the old cell at that offset reached to 30 px from the settlement's centre"
+ }
+]

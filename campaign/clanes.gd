@@ -42,6 +42,7 @@ const COAST_PEN_3 := 4    # ... three cells off
 
 static var _stamp := -1   # CData.gen the tables below belong to (a pack switch bumps it)
 static var _pen := PackedInt32Array()
+static var _pp := PackedInt32Array()   # _pen with a border of -1 (rows of width + 2), for _search
 static var _routes := {}   # a * CGrid.PACK + b -> PackedInt32Array
 static var _open := PackedByteArray()   # 1: a sea cell of a sea of OPEN_SEA cells or more (not a lake or a lagoon)
 const OPEN_SEA := 300
@@ -54,61 +55,88 @@ static func _ensure() -> void:
 	_routes = {}
 	var w := CGrid.width()
 	var h := CGrid.height()
-	_pen = PackedInt32Array()
-	_pen.resize(w * h)
-	# Distance to land in cells (to 3) by a breadth-first flood from the land cells.
+	# (2026-11-26, the 10 px grid made fast) Built on the padded grid (cell (x, y) at (y + 1) * wp + x + 1, a border
+	# all round that is neither land nor sea), so no step needs a bounds test; the same values cell by cell.
+	var wp := w + 2
+	var npad := wp * (h + 2)
+	var reg := CGrid.region_table()
+	# Distance to land in cells (to 3) by a breadth-first flood from the land cells (the border: 254, never entered).
 	var dist := PackedByteArray()
-	dist.resize(w * h)
-	dist.fill(255)
-	var front: Array = []
-	for c in w * h:
-		if CGrid.region(c) != -1:
-			dist[c] = 0
-			front.append(c)
+	dist.resize(npad)
+	dist.fill(254)
+	var front := PackedInt32Array()
+	for y in h:
+		var i0 := y * w
+		var p0 := (y + 1) * wp + 1
+		for x in w:
+			if reg[i0 + x] != -1:
+				dist[p0 + x] = 0
+				front.append(p0 + x)
+			else:
+				dist[p0 + x] = 255
+	var off8 := PackedInt32Array([-wp - 1, -wp, -wp + 1, -1, 1, wp - 1, wp, wp + 1])
+	var lim := CGrid.m(3)  # (the bands are old cells wide: x CGrid.s())
 	var fi := 0
 	while fi < front.size():
-		var u: int = front[fi]
+		var u := front[fi]
 		fi += 1
-		if dist[u] >= CGrid.m(3):  # (the bands are old cells wide: x CGrid.s())
+		var du := dist[u]
+		if du >= lim:
 			continue
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
-				var q := CGrid.at(u % w + dx, u / w + dy)
-				if q >= 0 and dist[q] == 255:
-					dist[q] = dist[u] + 1
-					front.append(q)
-	for c in w * h:
-		if dist[c] == 0:
-			_pen[c] = -1
-		elif dist[c] <= CGrid.m(1):
-			_pen[c] = COAST_PEN_1
-		elif dist[c] <= CGrid.m(2):
-			_pen[c] = COAST_PEN_2
-		elif dist[c] <= CGrid.m(3):
-			_pen[c] = COAST_PEN_3
-		else:
-			_pen[c] = 0
+		for k in 8:
+			var q := u + off8[k]
+			if dist[q] == 255:
+				dist[q] = du + 1
+				front.append(q)
+	var m1 := CGrid.m(1)
+	var m2_ := CGrid.m(2)
+	_pp = PackedInt32Array()
+	_pp.resize(npad)
+	_pp.fill(-1)
+	for y in h:
+		var p0 := (y + 1) * wp + 1
+		for x in w:
+			var d := dist[p0 + x]
+			var pv := 0
+			if d == 0:
+				pv = -1
+			elif d <= m1:
+				pv = COAST_PEN_1
+			elif d <= m2_:
+				pv = COAST_PEN_2
+			elif d <= lim:
+				pv = COAST_PEN_3
+			_pp[p0 + x] = pv
+	_pen = PackedInt32Array()
+	for y in h:
+		var p0 := (y + 1) * wp + 1
+		_pen.append_array(_pp.slice(p0, p0 + w))
+	# The open sea: 4-connected seas of OPEN_SEA cells or more.
 	_open = PackedByteArray()
 	_open.resize(w * h)
 	var seen := PackedByteArray()
-	seen.resize(w * h)
-	for c0 in w * h:
-		if _pen[c0] < 0 or seen[c0] != 0:
+	seen.resize(npad)
+	var off4 := PackedInt32Array([-wp, 1, wp, -1])
+	var big := CGrid.m2(OPEN_SEA)
+	var comp := PackedInt32Array()
+	for c0 in npad:
+		if _pp[c0] < 0 or seen[c0] != 0:
 			continue
-		var comp: Array = [c0]
+		comp.resize(1)
+		comp[0] = c0
 		seen[c0] = 1
 		var i := 0
 		while i < comp.size():
-			var u: int = comp[i]
+			var u := comp[i]
 			i += 1
 			for k in 4:
-				var q := CGrid.at(u % w + CGrid.DX[k * 2], u / w + CGrid.DY[k * 2])
-				if q >= 0 and _pen[q] >= 0 and seen[q] == 0:
+				var q := u + off4[k]
+				if _pp[q] >= 0 and seen[q] == 0:
 					seen[q] = 1
 					comp.append(q)
-		if comp.size() >= CGrid.m2(OPEN_SEA):
+		if comp.size() >= big:
 			for u in comp:
-				_open[u] = 1
+				_open[(u / wp - 1) * w + u % wp - 1] = 1
 
 
 ## The cells of the route from cell a to cell b (port cells, land: some touch
@@ -156,55 +184,128 @@ static func _h(c: int, g: int, w: int) -> int:
 
 static func _search(a: int, b: int) -> PackedInt32Array:
 	var w := CGrid.width()
-	var n := w * CGrid.height()
+	var h := CGrid.height()
+	var n := w * h
 	if a < 0 or b < 0 or a >= n or b >= n:
 		return PackedInt32Array()
+	# (2026-11-26, the 10 px grid made fast) The search runs on the padded grid _pp (cell (x, y) at (y + 1) * wp + x +
+	# 1): a step off the map meets the border's -1, as a land cell, so there are no bounds tests; padded indices keep
+	# the cells' order, so the ties break as before. The open list is CGrid._find_cheapest's (the heap's order).
+	var wp := w + 2
+	var pen := _pp
+	var npad := pen.size()
 	var g := PackedInt32Array()
-	g.resize(n)
+	g.resize(npad)
 	g.fill(1 << 30)
 	var prev := PackedInt32Array()
-	prev.resize(n)
+	prev.resize(npad)
 	prev.fill(-1)
-	var heap: Array[int] = []
-	g[a] = 0
-	_push(heap, _h(a, b, w) * CGrid.PACK + a)
+	var offs := PackedInt32Array()
+	var dxs := PackedInt32Array()
+	var dys := PackedInt32Array()
+	for k in 8:
+		offs.append(CGrid.DY[k] * wp + CGrid.DX[k])
+		dxs.append(CGrid.DX[k])
+		dys.append(CGrid.DY[k] * wp)
+	var ap := (a / w + 1) * wp + a % w + 1
+	var bp := (b / w + 1) * wp + b % w + 1
+	var bx := b % w + 1
+	var by := b / w + 1
+	g[ap] = 0
+	var cur := _h(a, b, w)
+	var hsz := maxi(cur + 1, 64) * 2
+	var head := PackedInt32Array()
+	head.resize(hsz)
+	head.fill(-1)
+	var pcap := 4096
+	var cel := PackedInt32Array()
+	var nxt := PackedInt32Array()
+	cel.resize(pcap)
+	nxt.resize(pcap)
+	var np := 0
+	var act := PackedInt32Array([-ap])
+	var qn := 1
 	var found := false
 	var nodes := 0
-	while not heap.is_empty():
-		var top := _pop(heap)
-		var u := top & CGrid.PACK_MASK
-		if top >> CGrid.PACK_BITS != g[u] + _h(u, b, w):
+	var max_nodes := CGrid.m2(40000)
+	while qn > 0:
+		var an := act.size()
+		if an == 0:
+			cur += 1
+			while head[cur] < 0:
+				cur += 1
+			var e := head[cur]
+			head[cur] = -1
+			while e >= 0:
+				act.append(-cel[e])
+				e = nxt[e]
+			act.sort()
+			an = act.size()
+		var u := -act[an - 1]
+		act.resize(an - 1)
+		qn -= 1
+		var gu := g[u]
+		var du := absi(u % wp - bx)
+		var eu := absi(u / wp - by)
+		if cur != gu + (10 * maxi(du, eu) + 4 * mini(du, eu)) * 3 / 2:
 			continue
-		if u == b:
+		if u == bp:
 			found = true
 			break
 		nodes += 1
-		if nodes > CGrid.m2(40000):
+		if nodes > max_nodes:
 			break
-		var ux := u % w
-		var uy := u / w
 		for k in 8:
-			var vx := ux + CGrid.DX[k]
-			var vy := uy + CGrid.DY[k]
-			if vx < 0 or vy < 0 or vx >= w or vy >= CGrid.height():
+			var v := u + offs[k]
+			var pv := pen[v]
+			if pv < 0:
 				continue
-			var v := vy * w + vx
-			if _pen[v] < 0:
-				continue
-			if k % 2 == 1 and (_pen[uy * w + vx] < 0 or _pen[vy * w + ux] < 0):
+			if k % 2 == 1 and (pen[u + dxs[k]] < 0 or pen[u + dys[k]] < 0):
 				continue  # a diagonal needs both orthogonal cells open
-			var step := (10 if k % 2 == 0 else 14) + maxi(_pen[v], 0)
-			var ng := g[u] + step
+			var ng := gu + (10 if k % 2 == 0 else 14) + pv
 			if ng < g[v]:
 				g[v] = ng
 				prev[v] = u
-				_push(heap, (ng + _h(v, b, w)) * CGrid.PACK + v)
+				var dx := absi(v % wp - bx)
+				var dy := absi(v / wp - by)
+				var f := ng + (10 * maxi(dx, dy) + 4 * mini(dx, dy)) * 3 / 2
+				if f > cur:
+					if f >= hsz:
+						var old := hsz
+						hsz = f * 2
+						head.resize(hsz)
+						for i in range(old, hsz):
+							head[i] = -1
+					if np == pcap:
+						pcap *= 2
+						cel.resize(pcap)
+						nxt.resize(pcap)
+					cel[np] = v
+					nxt[np] = head[f]
+					head[f] = np
+					np += 1
+				elif f == cur:
+					act.insert(act.bsearch(-v), -v)
+				else:
+					for x in act:
+						if np == pcap:
+							pcap *= 2
+							cel.resize(pcap)
+							nxt.resize(pcap)
+						cel[np] = -x
+						nxt[np] = head[cur]
+						head[cur] = np
+						np += 1
+					act.resize(1)
+					act[0] = -v
+					cur = f
+				qn += 1
 	if not found:
 		return PackedInt32Array()
 	var cells: Array = []
-	var c := b
-	while c != a:
-		cells.push_front(c)
+	var c := bp
+	while c != ap:
+		cells.push_front((c / wp - 1) * w + c % wp - 1)
 		c = prev[c]
 	cells.push_front(a)
 	return PackedInt32Array(cells)
@@ -235,39 +336,6 @@ static func sea_cell_near(x: int, y: int) -> int:
 		if best >= 0:
 			return best
 	return -1
-
-
-static func _push(heap: Array[int], v: int) -> void:
-	heap.append(v)
-	var i := heap.size() - 1
-	while i > 0:
-		var p := (i - 1) >> 1
-		if heap[p] <= v:
-			break
-		heap[i] = heap[p]
-		i = p
-	heap[i] = v
-
-
-static func _pop(heap: Array[int]) -> int:
-	var top := heap[0]
-	var last: int = heap.pop_back()
-	var n := heap.size()
-	if n == 0:
-		return top
-	var i := 0
-	while true:
-		var l := 2 * i + 1
-		if l >= n:
-			break
-		var r := l + 1
-		var c := l if r >= n or heap[l] <= heap[r] else r
-		if heap[c] >= last:
-			break
-		heap[i] = heap[c]
-		i = c
-	heap[i] = last
-	return top
 
 
 # ------------------------------------------------------------ lane trade ---
@@ -601,7 +669,7 @@ static func raid_station(st: Dictionary, f: int, fl: Dictionary, id: int) -> int
 	var here := CFleet.cell(fl)
 	if on_lane(id, here):
 		return here
-	var lim := int(CData.ship_const("COASTAL_CELLS", 2))
+	var lim := CGrid.m(int(CData.ship_const("COASTAL_CELLS", 2)))  # (old cells, as CFleet's coastal tests)
 	var best := -1
 	var bd := 1 << 30
 	var fb := -1

@@ -38,7 +38,7 @@ func _row(slot: String) -> Dictionary:
 func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(Saves.dir())
 	var sl := "savestest_a"
-	for x in ["savestest_a", "savestest_b", "savestest_c", "savestest_d", "savestest_e", "savestest_a_2", "savestest_f"]:
+	for x in ["savestest_a", "savestest_b", "savestest_c", "savestest_d", "savestest_e", "savestest_a_2", "savestest_f", "savestest_g"]:
 		Saves.delete(x)
 	# write, rewrite: the previous one is kept
 	_ok(Saves.save(sl, _data(3)), "first save")
@@ -85,6 +85,11 @@ func _initialize() -> void:
 	_ok(str(_row("savestest_f").get("unreadable", "")).contains("made by an older version of the game and cannot be continued"), "a format 9 save is listed as older: %s" % _row("savestest_f"))
 	_ok(Saves.load_slot("savestest_f").is_empty(), "a format 9 save is not loaded")
 	_ok(Saves.problem(JSON.stringify(ov)).contains("older version"), "Saves.problem refuses a format 9 save")
+	var o10 := _data(1)
+	o10["state"]["version"] = 10   # (format 10: the 20 px grid, 2026-11-26)
+	_put("savestest_g", "", JSON.stringify(o10))
+	_ok(str(_row("savestest_g").get("unreadable", "")).contains("made by an older version of the game and cannot be continued"), "a format 10 save is listed as older: %s" % _row("savestest_g"))
+	_ok(Saves.load_slot("savestest_g").is_empty() and Saves.problem(JSON.stringify(o10)).contains("older version"), "a format 10 save is not loaded")
 	var np := _data(1)
 	np["state"]["pack"] = "nopack"
 	_put("savestest_d", "", JSON.stringify(np))
@@ -99,7 +104,7 @@ func _initialize() -> void:
 	_ok(Saves.import_text("SCC1:99999999999:AAAA").is_empty(), "huge size refused")
 	var back := Saves.import_text(Saves.export_text(_data(9)))
 	_ok(not back.is_empty() and int(back["state"]["turn"]) == 9, "export / import round trip")
-	for x in ["savestest_a", "savestest_b", "savestest_c", "savestest_d", "savestest_e", "savestest_a_2", "savestest_f"]:
+	for x in ["savestest_a", "savestest_b", "savestest_c", "savestest_d", "savestest_e", "savestest_a_2", "savestest_f", "savestest_g"]:
 		Saves.delete(x)
 	print("RESULT: ", "PASS" if fails == 0 else "FAIL %d" % fails)
 	quit(1 if fails > 0 else 0)

@@ -155,12 +155,13 @@ var port_marks: Array = []
 var raid_lanes: Array = []
 var _raider_ids := {}   # fleet ids raiding a lane now (the pennant's red "raider" tag)
 const LANE_HIT := 16.0   # px: a lane's tap radius
-const LANE_END_CELLS := 3.0   # cells: a tap this near a lane's port end is that port's harbour water (sail, dock, blockade), not the lane (2026-11-25: a tap in Santo Domingo's harbour water ordered a raid on the lane that ends there)
+const LANE_END_CELLS := 3.0   # OLD (20 px) cells, x CGrid.s() in use: a tap this near a lane's port end is that port's harbour water (sail, dock, blockade), not the lane (2026-11-25: a tap in Santo Domingo's harbour water ordered a raid on the lane that ends there)
 const COL_RAID := Color(1.0, 0.3, 0.22)
 const COL_LANE_WAR := Color(0.5, 0.2, 0.14, 0.9)   # a lane between ports at war: no trade
 const FLEET_W := 30.0
 var sea_reach: Array = []       # the selected fleet's reach this turn: outlines in map pixels
 var _sea_reach_fill: Array = []  # ... the outer ones that triangulate
+var _sea_reach_idx: Array = []   # ... their triangles (PackedInt32Array each: triangulated once, here)
 var sea_reach_rt := PackedInt32Array()   # the reach those outlines are of
 var landing_cells := PackedInt32Array()   # the beaches a loaded fleet can land on this turn (lit), or where an army boards
 var _landing_segs := PackedVector2Array()   # ... their coast as segment pairs (map px)
@@ -189,32 +190,34 @@ func set_sea_reach(rt: PackedInt32Array) -> void:
 	sea_reach_rt = rt
 	sea_reach = []
 	_sea_reach_fill = []
+	_sea_reach_idx = []
 	sea_rings = []
 	ring_labels = []
 	if rt.size() != CGrid.count():
 		return
-	var now := PackedByteArray()
-	now.resize(rt.size())
-	var any := false
-	for c in rt.size():
-		now[c] = 1 if rt[c] == 0 else 0
-		if rt[c] >= 0:
-			any = true
+	var now := MapView.mask_turns(rt, 1)
+	var any := rt.count(-1) < rt.size()
+	var t_o := ZProf.begin()
 	sea_reach = MapView.outline(now)
+	ZProf.add("p_sea_outline1", t_o)
+	t_o = ZProf.begin()
 	for lp in sea_reach:
-		if MapView._area(lp) > 0.0 and not Geometry2D.triangulate_polygon(lp).is_empty():
-			_sea_reach_fill.append(lp)
+		if MapView._area(lp) > 0.0:
+			var tri := Geometry2D.triangulate_polygon(lp)
+			if not tri.is_empty():
+				_sea_reach_fill.append(lp)
+				_sea_reach_idx.append(tri)
+	ZProf.add("p_sea_triang", t_o)
 	if not any:
 		return
 	# the rings: the cells reached within n turns (rt 0 .. n - 1), n = 1 (the shading's outline), 2, 3
 	for n in [1, 2, 3]:
 		var loops: Array = sea_reach
 		if n > 1:
-			var m := PackedByteArray()
-			m.resize(rt.size())
-			for c in rt.size():
-				m[c] = 1 if rt[c] >= 0 and rt[c] < n else 0
+			var m := MapView.mask_turns(rt, n)
+			var t_r := ZProf.begin()
 			loops = MapView.outline(m)
+			ZProf.add("p_sea_rings_outline", t_r)
 			sea_rings.append([n, loops])
 		_ring_labels(n, loops)
 
@@ -650,7 +653,7 @@ func port_side(r: int) -> float:
 func lane_at(p: Vector2, ids: Array) -> int:
 	var best := -1
 	var bd := LANE_HIT
-	var clear := LANE_END_CELLS * float(CGrid.cell_px()) * zoom   # screen px round a port end
+	var clear := LANE_END_CELLS * float(CGrid.cell_px() * CGrid.s()) * zoom   # screen px round a port end
 	for id in ids:
 		var poly := MapView.lane_poly(int(id))
 		if poly.size() >= 2:
@@ -691,7 +694,7 @@ func settlement_at(p: Vector2) -> int:
 		if d > 16.0 and grid:
 			var cpx := CGrid.cell_px() * zoom
 			var c := cell_of_point(xform.affine_inverse() * p)
-			if c >= 0 and c != CGrid.site(r) and CGrid.cheb(c, CGrid.site(r)) <= CGrid.m(1) \
+			if c >= 0 and c != CGrid.site(r) and CGrid.touch(c, CGrid.site(r)) \
 					and to_screen(cell_point(c)).distance_to(p) <= cpx * 0.3:
 				continue
 		return r
@@ -732,6 +735,7 @@ func _army_feet6() -> Dictionary:
 	var groups := {}
 	var order: Array = []
 	var besieger := {}   # army id -> the region it besieges
+	var free_anchor: Array = []   # the cells of the free groups, first army's cell, in state order
 	for sg in state.get("sieges", []):
 		var sr := int(sg["r"])
 		if FogView.region_seen(sr):
@@ -759,8 +763,19 @@ func _army_feet6() -> Dictionary:
 			kind = 2
 			town_r = besieger[id]
 		else:
-			c = cell_point(CState.cell(a))
-			key = "c%d" % CState.cell(a)
+			# (U10, 2026-11-26) a free army joins the free group of an army less than one old cell away (cheb < s: the
+			# same cell at 20 px, a neighbouring 10 px cell now), drawn at that group's cell: two armies a 10 px cell
+			# apart stand side by side, not on top of each other
+			var ac := CState.cell(a)
+			var anchor := ac
+			for fc in free_anchor:
+				if CGrid.cheb(int(fc), ac) < CGrid.s():
+					anchor = int(fc)
+					break
+			if anchor == ac:
+				free_anchor.append(ac)
+			c = cell_point(anchor)
+			key = "c%d" % anchor
 		if not groups.has(key):
 			groups[key] = [c, [], kind, town_r]
 			order.append(key)
@@ -1150,8 +1165,12 @@ func _sites_body() -> void:
 
 ## The selected fleet's reach this turn, the beaches a landing can aim for, the boarding cells.
 func _reach_body() -> void:
-	for lp in _sea_reach_fill:
-		_ci.draw_colored_polygon(xform * (lp as PackedVector2Array), Color(1.0, 0.98, 0.85, 0.16))
+	for k in _sea_reach_fill.size():
+		var fp: PackedVector2Array = xform * (_sea_reach_fill[k] as PackedVector2Array)
+		if _ci is OvBatch:
+			(_ci as OvBatch).draw_triangulated(fp, _sea_reach_idx[k], Color(1.0, 0.98, 0.85, 0.16))
+		else:
+			_ci.draw_colored_polygon(fp, Color(1.0, 0.98, 0.85, 0.16))
 	for lp in sea_reach:
 		var cl: PackedVector2Array = xform * (lp as PackedVector2Array)
 		cl.append(cl[0])
@@ -1189,8 +1208,14 @@ func _reach_body() -> void:
 		_ci.draw_multiline(sp, Color(0, 0, 0, 0.4), 6.0, true)
 		_ci.draw_multiline(sp, Color(COL_LANDING.r, COL_LANDING.g, COL_LANDING.b, 0.5), 4.6, true)
 		_ci.draw_multiline(sp, Color(1.0, 0.98, 0.8, 0.95), 2.2, true)
+	var sk := CGrid.s()
 	for bcs in [board_cells, pickup_cells]:
+		var drawn := {}   # (a square marks a place of the old cell's size: one for the cells of an old cell's block, at its centre)
 		for c in bcs:
+			var bk := (CGrid.cy(int(c)) / sk) * CGrid.width() + CGrid.cx(int(c)) / sk
+			if drawn.has(bk):
+				continue
+			drawn[bk] = 1
 			_draw_board_cell(int(c))
 
 
@@ -1205,7 +1230,7 @@ func _sea_body() -> void:
 		var bk := CSea.blockader(state, r)
 		if bk >= 0 and CFleet.harbour(r) >= 0 and FogView.region_seen(r):
 			draw_blockade(_ci, to_screen(cell_point(CFleet.harbour(r))),
-				(CSea.k("BLOCKADE_CELLS", 3) + 0.5) * CGrid.cell_px() * zoom, CData.faction_color(bk), m)
+				(CGrid.m(CSea.k("BLOCKADE_CELLS", 3)) + 0.5) * CGrid.cell_px() * zoom, CData.faction_color(bk), m)
 			var hp := to_screen(cell_point(CFleet.harbour(r)))   # (lanes) the blockaded harbour mark: a red ring
 			_ci.draw_arc(hp, 9.0 * m, 0.0, TAU, 24, Color(0, 0, 0, 0.7), 4.6 * m, true)
 			_ci.draw_arc(hp, 9.0 * m, 0.0, TAU, 24, COL_RAID, 2.6 * m, true)
@@ -2176,8 +2201,9 @@ func _path6(pth: Dictionary, pos: Dictionary) -> void:
 ## A boarding cell: a rounded teal outline over the cell with a small boat at its centre.
 func _draw_board_cell(c: int) -> void:
 	var m := mk()
-	var half := float(CGrid.cell_px()) * zoom * 0.5 - 1.0
-	var ctr := to_screen(cell_point(c))
+	var half := float(CGrid.cell_px() * CGrid.s()) * zoom * 0.5 - 1.0   # (the old cell's size: it marks a place, not a 10 px cell)
+	var opx := float(CGrid.cell_px() * CGrid.s())
+	var ctr := to_screen((Vector2(float(CGrid.cx(c) / CGrid.s()), float(CGrid.cy(c) / CGrid.s())) + Vector2(0.5, 0.5)) * opx)
 	var r := Rect2(ctr - Vector2(half, half), Vector2(half, half) * 2.0)
 	_ci.draw_rect(r, Color(COL_BOARD.r, COL_BOARD.g, COL_BOARD.b, 0.16), true)
 	_ci.draw_rect(r, Color(0, 0, 0, 0.45), false, 3.0 * m)

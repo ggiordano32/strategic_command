@@ -5,13 +5,14 @@ Reads the summary tools/verify_all.sh prints and passes (exit 0) only when
   - every step det cb ct pk bs ls tut inp shows "RESULT: PASS" and no FAIL on its "== step:" line;
   - the script check line "== scr:" is "All scripts clean (warnings as errors).";
   - the last line is VERIFY_DONE;
-  - each "== sim10:", "== simw10:" line holds as many 8-hex hashes as the pin set
-    (rome10, west10 of pins.json) and every one equals its pin. (The formats below 10 were removed on 2026-11-26.)
+  - each "== sim11:", "== simw11:" line holds as many 8-hex hashes as the pin set
+    (rome11, west11 of pins.json) and every one equals its pin. (The formats below 11 were removed on 2026-11-26: the
+    10 px cells.)
 A missing, empty or failed line is named; so is every hash that is not a pin. Exit 1 on any problem."""
 import json, os, re, sys
 
 STEPS = ["det", "cb", "ct", "pk", "bs", "ls", "tut", "inp"]
-SIMS = [("sim10", "rome10"), ("simw10", "west10")]
+SIMS = [("sim11", "rome11"), ("simw11", "west11")]
 SCR_OK = "All scripts clean (warnings as errors)."
 
 

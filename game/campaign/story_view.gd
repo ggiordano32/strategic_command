@@ -900,7 +900,7 @@ class Marks extends Node2D:
 			if tgr < 0:
 				continue
 			var tp: Vector2 = ov.to_screen(MapOverlayM.cell_point(CGridM.site(tgr)))
-			var rr := maxf(float(CGridM.cell_px()) * 2.5 * float(ov.zoom), 16.0)
+			var rr := maxf(float(CGridM.cell_px() * CGridM.s()) * 2.5 * float(ov.zoom), 16.0)
 			for i in 16:
 				var a1 := TAU * i / 16.0
 				draw_arc(tp, rr, a1, a1 + TAU / 32.0, 4, Color(1.0, 0.82, 0.35), 2.0, true)
@@ -917,7 +917,7 @@ class Marks extends Node2D:
 			var lc := CStoryM._sea_near(CStoryM._pos_cell(st, "lair"))
 			if lc >= 0:
 				var lp: Vector2 = ov.to_screen(MapOverlayM.cell_point(lc))
-				var r := float(CGridM.cell_px()) * 3.0 * float(ov.zoom)
+				var r := float(CGridM.cell_px() * CGridM.s()) * 3.0 * float(ov.zoom)
 				for i in 16:
 					var a0 := TAU * i / 16.0
 					draw_arc(lp, maxf(r, 14.0), a0, a0 + TAU / 32.0, 4, Color(1, 0.4, 0.3), 2.0, true)

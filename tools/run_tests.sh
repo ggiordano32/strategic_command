@@ -34,6 +34,7 @@ siege3d_test|
 table_motion_test|
 town3d_test|--quality=high
 town_tap_test|
+touch_view_test|
 "
 
 # Headless tests whose checks hold at one graphics quality only: name|arguments after "--". (A machine's saved setting may be

@@ -67,9 +67,14 @@ const WIND_PCT: Array[int] = [125, 115, 100, 75, 60]
 
 ## A settlement is a port when a coast cell lies within HARBOUR_MAX (1) of its
 ## site (CFleet.ensure); HARBOUR_FAR gives the real ports whose site sits back
-## from the water a longer reach: Gades, Carthage's Atlantic port.
+## from the water a longer reach: Gades, Carthage's Atlantic port. A negative value means "never a port".
 const HARBOUR_MAX := 1
-const HARBOUR_FAR := {"baetica": 3, "numidia": 2}  # Gades; Cirta is a lane port
+## (2026-11-26, 10 px cells) Cirta 3 (was 2): its port cell, on the painted coast, is 2.5 old cells from the site; the
+## 20 px coast cell that stood 2 away reached half a cell into the sea.
+## (2026-11-26) Lusitania and Gallaecia -1: on the 10 px grid these two Atlantic towns have a coast cell beside open sea one
+## cell from the site; on the 20 px grid their regions had no such cell and they were never ports. A negative entry keeps a
+## town inland whatever the distance, because CGrid.m(-1) is below every distance.
+const HARBOUR_FAR := {"baetica": 3, "numidia": 3, "lusitania": -1, "gallaecia": -1}  # Gades; Cirta is a lane port
 
 ## Shipyards at the start: [region key, level]. Rome, Carthage and Macedon
 ## (the three navies, and Syracuse, the great naval power of the west) at level 2, every other faction at 1, each in its

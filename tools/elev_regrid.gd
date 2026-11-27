@@ -1,0 +1,141 @@
+extends SceneTree
+## Halves the per-cell elevation data (campaign/data/elev_data.gd, <pack>_elev_data.gd) from the 20 px cells
+## tools/geo_fit.py bakes to the grid's 10 px cells (2026-11-26, the switch to 10 px cells). The raw DEM is not
+## kept in the repository; geo_fit.py bakes against 20 px cells (tools/geo/*.json cell_px) and this tool runs
+## after it:
+##   godot --headless --path . --script res://tools/elev_regrid.gd -- --pack=rome|west [--cell=10]
+## Per new cell (index y * W + x of the new grid), from its parent 20 px cell (x * c / 20, y * c / 20) and the fine
+## field of game/campaign/relief_*.gd (FS samples per 20 px cell side, so FS * c / 20 per new cell):
+##   CLASS      the parent's class, unchanged: a hill or ridge keeps its map extent (geo_fit.py's thresholds
+##              measure relief inside a 20 px cell and a ring 2 cells away; reclassifying at 10 px would move them)
+##   MEAN       the mean of the fine land samples inside the new cell (0 none; the parent's mean if the parent is
+##              land and the new cell has no fine land sample)
+##   MAXH       the parent's maximum scaled by (the new cell's highest fine sample / the parent's highest): the new
+##              cell holding the parent's peak keeps its maximum
+##   RELIEF     highest minus lowest fine land sample inside the new cell (geo_fit.py's definition)
+##   RIVER_DIST the distance of the new cell's centre to the nearest river line (map_geo.gd RIVERS), tenths of a
+##              new cell, 0-99 (geo_fit.py's definition)
+## Refuses a file that is not at 20 px (run geo_fit.py again first).
+
+const Geo := preload("res://game/campaign/map_geo.gd")
+const GeoFields := preload("res://game/campaign/geo_fields.gd")
+const BASE := 20
+
+
+func _init() -> void:
+	var pack := "rome"
+	var cell := 10
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--pack="):
+			pack = a.get_slice("=", 1)
+		elif a.begins_with("--cell="):
+			cell = int(a.get_slice("=", 1))
+	Geo.use_pack(pack)
+	GeoFields.use_pack(pack)
+	var path := "res://campaign/data/elev_data.gd" if pack == "rome" else "res://campaign/data/%s_elev_data.gd" % pack
+	var E = load(path)
+	var ow := int(ceil(Geo.SIZE.x / BASE))
+	var oh := int(ceil(Geo.SIZE.y / BASE))
+	if int(E.W) != ow or int(E.H) != oh or BASE % cell != 0:
+		printerr("%s is %d x %d, not the 20 px grid %d x %d (or the cell %d does not divide 20): run tools/geo_fit.py first" % [path, E.W, E.H, ow, oh, cell])
+		quit(1)
+		return
+	var k := BASE / cell
+	var fs: int = GeoFields.Relief.FS
+	if fs % k != 0:
+		printerr("FS %d does not divide by %d" % [fs, k])
+		quit(1)
+		return
+	var sub := fs / k
+	var fw: int = GeoFields.Relief.FW
+	var fine := GeoFields.fine()
+	var w := int(ceil(Geo.SIZE.x / cell))
+	var h := int(ceil(Geo.SIZE.y / cell))
+	# Parent's highest fine land sample.
+	var pmax := PackedFloat32Array()
+	pmax.resize(ow * oh)
+	for py in oh:
+		for px in ow:
+			var mx := 0.0
+			for fy in range(py * fs, (py + 1) * fs):
+				for fx in range(px * fs, (px + 1) * fs):
+					mx = maxf(mx, fine[fy * fw + fx])
+			pmax[py * ow + px] = mx
+	# Distance of each new cell's centre to the nearest river line (only cells within 10 cells of a segment can be
+	# under the cap of 9.9 cells).
+	var dist := PackedFloat32Array()
+	dist.resize(w * h)
+	dist.fill(1e9)
+	for ri in Geo.RIVERS.size():
+		var line := Geo.river_line(ri)
+		for i in line.size() - 1:
+			var a := line[i]
+			var b := line[i + 1]
+			var x0 := clampi(int(minf(a.x, b.x) / cell) - 11, 0, w - 1)
+			var x1 := clampi(int(maxf(a.x, b.x) / cell) + 11, 0, w - 1)
+			var y0 := clampi(int(minf(a.y, b.y) / cell) - 11, 0, h - 1)
+			var y1 := clampi(int(maxf(a.y, b.y) / cell) + 11, 0, h - 1)
+			for yy in range(y0, y1 + 1):
+				for xx in range(x0, x1 + 1):
+					var c := Vector2((xx + 0.5) * cell, (yy + 0.5) * cell)
+					var d := c.distance_to(Geometry2D.get_closest_point_to_segment(c, a, b))
+					if d < dist[yy * w + xx]:
+						dist[yy * w + xx] = d
+	var mean: Array[int] = []
+	var maxh: Array[int] = []
+	var relief: Array[int] = []
+	var rdist: Array[int] = []
+	var cls: Array[String] = []
+	for y in h:
+		var row := ""
+		var py := y / k
+		for x in w:
+			var px := x / k
+			var p := py * ow + px
+			row += (E.CLASS[py] as String)[px]
+			var sum := 0.0
+			var cnt := 0
+			var lo := INF
+			var hi := 0.0
+			for fy in range(y * sub, (y + 1) * sub):
+				for fx in range(x * sub, (x + 1) * sub):
+					var v := fine[fy * fw + fx]
+					if v > 0.0:
+						sum += v
+						cnt += 1
+						lo = minf(lo, v)
+						hi = maxf(hi, v)
+			var pm: int = E.MEAN[p]
+			mean.append(int(round(sum / cnt)) if cnt > 0 else pm)
+			var pmx: int = E.MAXH[p]
+			maxh.append(int(round(pmx * hi / pmax[p])) if pmax[p] > 0.0 else pmx)
+			relief.append(int(hi - lo) if cnt > 0 else 0)
+			rdist.append(mini(int(round(dist[y * w + x] / cell * 10.0)), 99))
+		cls.append(row)
+	var ed: Array[String] = ["extends RefCounted",
+		"## Real elevation of the campaign grid cells. GENERATED by tools/geo_fit.py from",
+		"## ETOPO 2022 (NOAA, public domain) and Natural Earth rivers at 20 px cells, then halved to the grid's",
+		"## %d px cells by tools/elev_regrid.gd (2026-11-26; CLASS is the 20 px cell's): do not edit by hand." % cell,
+		"## One entry per grid cell, index y * W + x (the cells of grid_data.gd).",
+		"## MEAN / MAXH: mean and maximum elevation in metres of the land samples",
+		"## inside the cell (0: none). RELIEF: highest minus lowest fine sample in the",
+		"## cell, metres. RIVER_DIST: distance of the cell centre to the nearest river",
+		"## line, tenths of a cell (0-99, 99: 9.9 cells or more). CLASS: one string per row,",
+		"## a character per cell: \".\" sea, \"0\" plain, \"1\" rolling, \"2\" valley, \"3\" hill,",
+		"## \"4\" ridge (thresholds in tools/geo_fit.py). tools/campaign_grid.gd turns 3 / 4",
+		"## into the TERRAIN overrides. The fine fields are in game/campaign/relief_data.gd.",
+		"",
+		"const W := %d" % w, "const H := %d" % h,
+		"const MEAN: Array[int] = %s" % str(mean),
+		"const MAXH: Array[int] = %s" % str(maxh),
+		"const RELIEF: Array[int] = %s" % str(relief),
+		"const RIVER_DIST: Array[int] = %s" % str(rdist),
+		"const CLASS: Array[String] = ["]
+	for row in cls:
+		ed.append("\t\"%s\"," % row)
+	ed.append("]")
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string("\n".join(ed) + "\n")
+	f.close()
+	print("wrote %s: %d x %d cells of %d px (from %d x %d at 20 px)" % [path, w, h, cell, ow, oh])
+	quit(0)

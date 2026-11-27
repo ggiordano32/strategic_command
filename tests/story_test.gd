@@ -145,7 +145,7 @@ func _start() -> void:
 	var g := CStory.actor_fleet(st, "guarda")
 	var ar := CStory.actor_fleet(st, "armada")
 	_check(not g.is_empty() and str(g["sto"]) == "guarda" and int(g["f"]) == CData.faction_index("new_spain")
-		and CGrid.cheb(CFleet.cell(g), CFleet.cell(fl)) <= 10 and CFleet.cell(g) % CGrid.width() > CFleet.cell(fl) % CGrid.width(),
+		and CGrid.cheb(CFleet.cell(g), CFleet.cell(fl)) <= CGrid.m(10) and CFleet.cell(g) % CGrid.width() > CFleet.cell(fl) % CGrid.width(),
 		"the guardacosta waits to windward (east)")
 	_check(not ar.is_empty() and (ar["ships"] as Array).size() == 3, "Mendoza's Armada lies at Havana")
 	_check(_log_ids(st) == ["hanging"] and CStory.pending_for(st).size() == 1 and str(CStory.pending_for(st)[0]["e"]) == "chase",

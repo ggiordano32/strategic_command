@@ -30,7 +30,7 @@ const BattleSim := preload("res://sim/battle_sim.gd")
 const SeaChecks := preload("res://tests/sea_checks.gd")
 
 ## A Rome AI-only campaign (seed 4242) after 20 turns, all rules as they are.
-const ROME_20 := "bb60923e"  # the tier prices (2026-11-26: heavy tier 2 and 3, the West tiers; the AI buys at other prices; 22c4f653 until then); Rome's stall under the walls (2026-11-15, docs/AI.md 89: the AI approaches a walled town for a siege, no peace mid-siege for a long war alone; e46e0192 until then); walls with teeth (2026-11-15: garrisons by walls, no storm without kit from walls 1, the starving camp; 3033882c until then); a storm on arrival is an assault, only real gate-breakers open a stone gate (2026-11-14: the AI no longer counts scorpions as a way through stone walls; b5c98753 until then); rout losses, shattered armies, landless armies (2026-11-12: a version 10 beaten army loses a share in the pursuit, is destroyed when shattered far from friendly ground or caught twice in a turn, a faction with no region lives on its melting armies; was b5262f45, V8 47f1e34a, V7 60d003b1); the grid meets the painted map (2026-11-12: the grid data regenerated, a cell is land where the painting is land at its centre; was a5d5dd52, V8 7e902d1e, V7 97796217); the lanes trade by agreement and the overland retreat, combined (2026-11-09: the regeneration on one code; was ab3e4c61 on the retreat's branch, 0b9bccd0 on the lanes commit); the overland retreat (2026-11-09: a beaten army retreats over land only, the battle's own ring no longer shuts it in, re-embarks or holds, a draw moves nobody; was 8067f7b8, V8 7f211185, V7 30fd8575); the weather rules (2026-11-09: a pending battle's weather drawn from the state's RNG, the "weather" key; was 2248d3f2, V8 fc2c0b14, V7 40d911a5); the build order reaches the roster (2026-11-09, docs/AI.md 76: the siege train, the gun mix, the Workshop fund, the Rome live mix; was aa29df12, V8 744343fb, V7 dc6bac17); targeting the works (2026-11-07: the campaign AI's siege guns and storm wait, the Rome walls refit; was 75b8e0ce, V8 47a14683, V7 680cbe40); veterancy and Retrain (2026-11-06: units earn experience in the format 10 play, the strength term, the AI's VET_CARE; was 4daae73e, V8 b6fe6d9f, V7 6e805a45); a landing is contested, a fleet puts to sea when its port falls (2026-11-02: the fleets taken in port now put to sea; was baa3c917, V8 f01dadef, V7 5ec08908); the attack fixes (2026-11-01: across-border battles kept, the targets' cells kept out of a march, the zone lock lifted; was 21a43b4b, V8 f0dc9719, V7 7695d001); wars the AI can cover (docs/AI.md 43, 2026-10-27: the format 10 play moves; was 2e6c4e43, V8 f060bd62, V7 51767b5f); format 10 (trust, AI-AI alliances and calls to arms, 2026-10-26: the play moves; was 239212f3, V8 7d094e62, V7 de4e8cfd); format 9 (breached walls, 2026-10-24: only the version key; as format 8 it is the old 7d094e62, ROME_20_V8; no trade with the enemy, 2026-10-23: was 0f451773, V7 was 9425a021; FLEET_R 5, 2026-10-23: was 2cd9a3eb; Docking, 2026-10-23: was e588f4c3; SEA_AWAY_PCT 120 at Average, 2026-10-23: was e9ea81e2; Rome data: Syracuse start fleet, SEA_TRADE_PCT 50, 2026-10-23: was 65b64803; garrisons against landings, docs/AI.md 12.2, 2026-10-23: was a2def14b; Rome fleets, R2, 2026-10-23: was 91b91238; the AI's odds as win chances, docs/AI.md 12.1, 2026-10-22: was 244711de and 6fd1aac2 as format 7; the sea lanes pay in the income, 2026-10-22: was 70843c45 and 57aa56ba as format 7; fog-of-war memory; was 575e23d5, 2026-10-17; d60c218a until the auto-resolve refit, 3c26a0bc until the memory gained lvl / wl, 2026-10-22)
+const ROME_20 := "4ded74aa"  # the 10 px grid merged with the tier prices of the same day (2026-11-26: the AI buys at other prices; f6170341 on the branch, bb60923e on the 20 px grid); before that, on the branch: Lusitania and Gallaecia stay inland on the fine grid, as at 20 px (2026-11-26, later still; was 69c9832e); before that: the land search's weight CGrid.H_PCT 130 on the 10 px grid (2026-11-26, later; was 0175adbb); a relief battle stores the besiegers' bearing and the grid's river edges count a crossing, not a touch (2026-11-26, later; was b633d4dd); the 10 px cells (2026-11-26, format 11: the grid data regenerated at 10 px a cell; was 22c4f653); Rome's stall under the walls (2026-11-15, docs/AI.md 89: the AI approaches a walled town for a siege, no peace mid-siege for a long war alone; e46e0192 until then); walls with teeth (2026-11-15: garrisons by walls, no storm without kit from walls 1, the starving camp; 3033882c until then); a storm on arrival is an assault, only real gate-breakers open a stone gate (2026-11-14: the AI no longer counts scorpions as a way through stone walls; b5c98753 until then); rout losses, shattered armies, landless armies (2026-11-12: a version 10 beaten army loses a share in the pursuit, is destroyed when shattered far from friendly ground or caught twice in a turn, a faction with no region lives on its melting armies; was b5262f45, V8 47f1e34a, V7 60d003b1); the grid meets the painted map (2026-11-12: the grid data regenerated, a cell is land where the painting is land at its centre; was a5d5dd52, V8 7e902d1e, V7 97796217); the lanes trade by agreement and the overland retreat, combined (2026-11-09: the regeneration on one code; was ab3e4c61 on the retreat's branch, 0b9bccd0 on the lanes commit); the overland retreat (2026-11-09: a beaten army retreats over land only, the battle's own ring no longer shuts it in, re-embarks or holds, a draw moves nobody; was 8067f7b8, V8 7f211185, V7 30fd8575); the weather rules (2026-11-09: a pending battle's weather drawn from the state's RNG, the "weather" key; was 2248d3f2, V8 fc2c0b14, V7 40d911a5); the build order reaches the roster (2026-11-09, docs/AI.md 76: the siege train, the gun mix, the Workshop fund, the Rome live mix; was aa29df12, V8 744343fb, V7 dc6bac17); targeting the works (2026-11-07: the campaign AI's siege guns and storm wait, the Rome walls refit; was 75b8e0ce, V8 47a14683, V7 680cbe40); veterancy and Retrain (2026-11-06: units earn experience in the format 10 play, the strength term, the AI's VET_CARE; was 4daae73e, V8 b6fe6d9f, V7 6e805a45); a landing is contested, a fleet puts to sea when its port falls (2026-11-02: the fleets taken in port now put to sea; was baa3c917, V8 f01dadef, V7 5ec08908); the attack fixes (2026-11-01: across-border battles kept, the targets' cells kept out of a march, the zone lock lifted; was 21a43b4b, V8 f0dc9719, V7 7695d001); wars the AI can cover (docs/AI.md 43, 2026-10-27: the format 10 play moves; was 2e6c4e43, V8 f060bd62, V7 51767b5f); format 10 (trust, AI-AI alliances and calls to arms, 2026-10-26: the play moves; was 239212f3, V8 7d094e62, V7 de4e8cfd); format 9 (breached walls, 2026-10-24: only the version key; as format 8 it is the old 7d094e62, ROME_20_V8; no trade with the enemy, 2026-10-23: was 0f451773, V7 was 9425a021; FLEET_R 5, 2026-10-23: was 2cd9a3eb; Docking, 2026-10-23: was e588f4c3; SEA_AWAY_PCT 120 at Average, 2026-10-23: was e9ea81e2; Rome data: Syracuse start fleet, SEA_TRADE_PCT 50, 2026-10-23: was 65b64803; garrisons against landings, docs/AI.md 12.2, 2026-10-23: was a2def14b; Rome fleets, R2, 2026-10-23: was 91b91238; the AI's odds as win chances, docs/AI.md 12.1, 2026-10-22: was 244711de and 6fd1aac2 as format 7; the sea lanes pay in the income, 2026-10-22: was 70843c45 and 57aa56ba as format 7; fog-of-war memory; was 575e23d5, 2026-10-17; d60c218a until the auto-resolve refit, 3c26a0bc until the memory gained lvl / wl, 2026-10-22)
 
 var fails := 0
 
@@ -148,7 +148,7 @@ func _west() -> void:
 	CData.use_pack("west")
 	_check(CData.pack == "west" and CData.region_count() == 49 and CData.faction_count() == 8, "use_pack(\"west\"): 49 regions, 8 factions")
 	_check(CData.ERA == "AD" and CData.START_YEAR == 1650 and CData.LON_PCT == 940, "West calendar and projection")
-	_check(CGrid.width() == 188 and CGrid.count() == 188 * 118, "West grid 188 x 118")
+	_check(CGrid.width() == 376 and CGrid.count() == 376 * 235 and CGrid.s() == 2, "West grid 376 x 235 (10 px cells, s 2)")
 	var st := CState.new_campaign("w", 99, [], {}, [], "west")
 	_check(st.get("pack", "") == "west", "a West campaign has pack \"west\"")
 	var h0 := CState.hash_text(st)
@@ -245,9 +245,9 @@ func _fleets() -> void:
 	# Wind: from the east; an open-sea fleet reaches farther west than east.
 	var open := -1
 	for c in CGrid.count():
-		if CFleet.is_sea(c) and CFleet.coast_dist(c) >= 3 and CGrid.cy(c) > 10 and CGrid.cx(c) > 60 and CGrid.cx(c) < 120:
+		if CFleet.is_sea(c) and CFleet.coast_dist(c) >= CGrid.m(3) and CGrid.cy(c) > CGrid.m(10) and CGrid.cx(c) > CGrid.m(60) and CGrid.cx(c) < CGrid.m(120):
 			var ok := true
-			for dx in range(-30, 31):
+			for dx in range(-CGrid.m(30), CGrid.m(30) + 1):
 				var j := CGrid.at(CGrid.cx(c) + dx, CGrid.cy(c))
 				if j < 0 or not CFleet.is_sea(j):
 					ok = false
@@ -262,7 +262,7 @@ func _fleets() -> void:
 	var rch := CFleet.reach(scratch, probe, 0)
 	var west := 0
 	var east := 0
-	for dx in range(1, 31):
+	for dx in range(1, CGrid.m(30) + 1):
 		if rch[CGrid.at(CGrid.cx(open) - dx, CGrid.cy(open))] == 0:
 			west = dx
 		if rch[CGrid.at(CGrid.cx(open) + dx, CGrid.cy(open))] == 0:
@@ -997,9 +997,9 @@ func _fleet_joins() -> void:
 	var st := CState.new_campaign("w", 11, [eng], {}, [], "west")
 	var open := -1
 	for c in CGrid.count():
-		if CFleet.is_sea(c) and CFleet.coast_dist(c) >= 3 and CGrid.cy(c) > 10 and CGrid.cx(c) > 60 and CGrid.cx(c) < 120:
+		if CFleet.is_sea(c) and CFleet.coast_dist(c) >= CGrid.m(3) and CGrid.cy(c) > CGrid.m(10) and CGrid.cx(c) > CGrid.m(60) and CGrid.cx(c) < CGrid.m(120):
 			var ok := true
-			for dx in range(-30, 31):
+			for dx in range(-CGrid.m(30), CGrid.m(30) + 1):
 				var j := CGrid.at(CGrid.cx(c) + dx, CGrid.cy(c))
 				if j < 0 or not CFleet.is_sea(j):
 					ok = false
@@ -1009,13 +1009,13 @@ func _fleet_joins() -> void:
 				break
 	_check(open >= 0, "joins: an open row of sea found")
 	var fa := _fleet(900, eng, open, ["frigate"])
-	var fb := _fleet(901, eng, CGrid.at(CGrid.cx(open) + 25, CGrid.cy(open)), ["sloop", "sloop"])
+	var fb := _fleet(901, eng, CGrid.at(CGrid.cx(open) + CGrid.m(25), CGrid.cy(open)), ["sloop", "sloop"])
 	var base := st.duplicate(true)
 	base["fleets"] = [fa, fb]
 	base["next_fleet"] = 902
 	# Adjacent: fmerge (the tap) merges at once; ships and carry appended, source gone.
 	var s0 := base.duplicate(true)
-	CFleet.place(CFleet.fleet(s0, 900), CGrid.at(CGrid.cx(open) + 24, CGrid.cy(open)))
+	CFleet.place(CFleet.fleet(s0, 900), CGrid.at(CGrid.cx(open) + CGrid.m(25) - 1, CGrid.cy(open)))
 	(CFleet.fleet(s0, 900)["carry"] as Array).append({"id": 7777, "f": eng, "units": [], "r": 0})
 	var wl := (CFleet.fleet(s0, 901)["ships"] as Array).size() + (CFleet.fleet(s0, 900)["ships"] as Array).size()
 	_check(CFleet.apply_order(s0, eng, {"t": "fmerge", "fleet": 900, "into": 901}) == ""
@@ -1030,14 +1030,14 @@ func _fleet_joins() -> void:
 			break
 	if other >= 0:
 		var s1 := base.duplicate(true)
-		(s1["fleets"] as Array).append(_fleet(950, other, CGrid.at(CGrid.cx(open) + 10, CGrid.cy(open)), ["sloop"]))
+		(s1["fleets"] as Array).append(_fleet(950, other, CGrid.at(CGrid.cx(open) + CGrid.m(10), CGrid.cy(open)), ["sloop"]))
 		_check(CFleet.apply_order(s1, eng, {"t": "fmove", "fleet": 900, "x": 0, "y": 0, "tgt": 950}) == "not our fleet",
 			"joins: a fleet of a faction we are not at war with is refused (not our fleet)")
 	_check(CFleet.apply_order(base.duplicate(true), eng, {"t": "fmove", "fleet": 900, "x": 0, "y": 0, "tgt": 900}) != ""
 		and CFleet.apply_order(base.duplicate(true), eng, {"t": "fmove", "fleet": 900, "x": 0, "y": 0, "tgt": 12345}) != "",
 		"joins: itself and a missing fleet are refused")
 	var sf := base.duplicate(true)
-	var fl_flota := _fleet(951, eng, CGrid.at(CGrid.cx(open) + 10, CGrid.cy(open)), ["galleon"])
+	var fl_flota := _fleet(951, eng, CGrid.at(CGrid.cx(open) + CGrid.m(10), CGrid.cy(open)), ["galleon"])
 	fl_flota["flota"] = 1
 	(sf["fleets"] as Array).append(fl_flota)
 	_check(CFleet.apply_order(sf, eng, {"t": "fmove", "fleet": 900, "x": 0, "y": 0, "tgt": 951}) != "", "joins: the flota is refused")
@@ -1156,7 +1156,7 @@ func _storms() -> void:
 	_check(CStorm.storms(sw).is_empty() and formed > 0, "storms form only before a summer turn (%d in six seasons), the same twice" % formed)
 	var box: Array = CData.ship_const("STORM_BOX", [])
 	var s0: Dictionary = CStorm.storms(t1)[0] if not t1.is_empty() else {}
-	_check(not s0.is_empty() and int(s0["px"]) / 100 >= int(box[0]) and int(s0["py"]) / 100 <= int(box[3]) and int(s0["h"]) in [12, 13],
+	_check(not s0.is_empty() and int(s0["px"]) / 100 >= int(box[0]) * CGrid.s() and int(s0["py"]) / 100 <= (int(box[3]) + 1) * CGrid.s() - 1 and int(s0["h"]) in [12, 13],
 		"a storm forms east of the Antilles heading west (%s)" % str(s0.get("nm", "")))
 	# The track: deterministic, west-going, in its cone (or a point beyond).
 	var a2 := t1.duplicate(true)

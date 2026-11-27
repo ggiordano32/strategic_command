@@ -1406,7 +1406,7 @@ static func campaign(check: Callable) -> void:
 	var st: Dictionary = CState.new_campaign("w", 11, [eng], {}, [], "west")
 	var open := -1
 	for c in CGrid.count():
-		if CFleet.is_sea(c) and CFleet.coast_dist(c) >= 3 and CGrid.cy(c) > 20 and CGrid.cx(c) > 60 and CGrid.cx(c) < 120:
+		if CFleet.is_sea(c) and CFleet.coast_dist(c) >= CGrid.m(3) and CGrid.cy(c) > CGrid.m(20) and CGrid.cx(c) > CGrid.m(60) and CGrid.cx(c) < CGrid.m(120):
 			var ok := true
 			for dx in range(-8, 9):
 				var j: int = CGrid.at(CGrid.cx(c) + dx, CGrid.cy(c))

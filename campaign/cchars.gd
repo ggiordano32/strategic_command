@@ -173,7 +173,7 @@ static func slot_taken(st: Dictionary, id: int, slot: int) -> bool:
 static func city_of(_st: Dictionary, a: Dictionary) -> int:
 	var c := CState.cell(a)
 	for r in CData.region_count():
-		if CGrid.cheb(c, CGrid.site(r)) <= CGrid.m(1):
+		if CGrid.touch(c, CGrid.site(r)):
 			return r
 	return -1
 
@@ -225,7 +225,7 @@ static func recruit_check(st: Dictionary, f: int, r: int, kind: String, army: in
 		var a := CState.army(st, army)
 		if a.is_empty() or int(a["f"]) != f:
 			return "no such army"
-		if CGrid.cheb(CState.cell(a), CGrid.site(r)) > CGrid.m(1):
+		if not CGrid.touch(CState.cell(a), CGrid.site(r)):
 			return "not at the settlement"
 		if int(a["busy"]) != 0:
 			return "in a battle"
@@ -263,7 +263,7 @@ static func appear(st: Dictionary) -> void:
 			var army := int(q[1])
 			var a := CState.army(st, army) if army >= 0 else {}
 			var ok := not a.is_empty() and int(a["f"]) == f and int(a["busy"]) == 0 \
-					and CGrid.cheb(CState.cell(a), CGrid.site(r)) <= CGrid.m(1) \
+					and CGrid.touch(CState.cell(a), CGrid.site(r)) \
 					and in_slot(st, army, slot_of(kind)).is_empty()
 			var c := make_char(st, f, kind, r, army if ok else -1)
 			_rules().event(st, {"k": "char_recruited", "f": f, "r": r, "kind": kind, "name": str(c["name"])})
@@ -297,7 +297,7 @@ static func attach_check(st: Dictionary, f: int, id: int, army: int) -> String:
 	var r := int(c["r"])
 	if int(st["regions"][r]["owner"]) != f:
 		return "not in a city of yours"
-	if CGrid.cheb(CState.cell(a), CGrid.site(r)) > CGrid.m(1):
+	if not CGrid.touch(CState.cell(a), CGrid.site(r)):
 		return "the army is not at the city"
 	if int(a["busy"]) != 0:
 		return "in a battle"

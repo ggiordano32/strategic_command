@@ -2,7 +2,8 @@
 
 
 
-> **Formats below 10 were removed on 2026-11-26.** The game knows campaign format 10 only (`CState.MIN_VERSION` is 10): the region-hop rules, the old AI planning, `CState.as_format`, the migration steps and every branch on a format number below 10 are deleted; an online campaign or a local save of an older format is refused ("made by an older version of the game and cannot be continued"). Passages below that describe the older formats, `--format=5` and the like, are history.
+> **Formats below 11 were removed on 2026-11-26.** The game knows campaign format 11 only (`CState.MIN_VERSION` is 11): the region-hop rules, the old AI planning, `CState.as_format`, the migration steps and every branch on a format number below 11 are deleted; an online campaign or a local save of an older format (including format 10) is refused ("made by an older version of the game and cannot be continued"). Format 11 is format 10 on a grid of 10 px cells instead of 20 (`docs/design/campaign_rules.md`, "The switch to 10 px cells (stage 2, 2026-11-26)"). Passages below that describe the older formats, `--format=5` and the like, are history.
+> **Cells in this file.** Unless a passage says otherwise, a distance, radius, reach or cell count written in cells below was written for 20 px cells ("old cells", 20 map px); the grid is now 10 px, and the code multiplies such a number by `CGrid.s()` (2) through `CGrid.m()` (a distance), `m2()` (an area) or `within_m` / `disc_m` (a radius): every rule keeps its map distance.
 Design for how the AI plays, how skill levels differ, and how we measure
 it. Written 2026-10-06 with the user. Status: **design, steps 1-4 built**
 (profiles as data, section 9; Easy, section 10; Skilled battle and

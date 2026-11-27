@@ -61,15 +61,16 @@ func _rebuild() -> void:
 		a[i] = 0.0 if vis[i] != 0 else 1.0
 	var data := PackedByteArray()
 	data.resize(w * h * 4)
+	var kr := CGrid.s()   # (2026-11-26: the blur reaches one old cell of map distance: the same softness in px on the finer mask)
 	for y in h:
 		for x in w:
 			var s := 0.0
 			var n := 0.0
-			for dy in range(-1, 2):
+			for dy in range(-kr, kr + 1):
 				var yy := clampi(y + dy, 0, h - 1)
-				for dx in range(-1, 2):
+				for dx in range(-kr, kr + 1):
 					var xx := clampi(x + dx, 0, w - 1)
-					var k := 2.0 if dx == 0 and dy == 0 else 1.0
+					var k := 2.0 * float(kr * kr) if dx == 0 and dy == 0 else 1.0
 					s += a[yy * w + xx] * k
 					n += k
 			var al := s / n

@@ -482,6 +482,20 @@ func draw_colored_polygon(pts: PackedVector2Array, col: Color, _uvs := PackedVec
 	_geo(v, c, _bounds(pts, 1.0))
 
 
+## draw_colored_polygon with the triangulation already done (idx: Geometry2D.triangulate_polygon of pts).
+func draw_triangulated(pts: PackedVector2Array, idx: PackedInt32Array, col: Color) -> void:
+	if idx.is_empty():
+		return
+	var v := PackedVector2Array()
+	v.resize(idx.size())
+	for i in idx.size():
+		v[i] = pts[idx[i]]
+	var c := PackedColorArray()
+	c.resize(v.size())
+	c.fill(col)
+	_geo(v, c, _bounds(pts, 1.0))
+
+
 ## A call the batch has no triangles for, drawn as itself (in order) at flush.
 func _native(f: Callable, r: Rect2) -> void:
 	_text("x%d" % _key.size(), r, [4, f])

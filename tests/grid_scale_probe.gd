@@ -10,10 +10,14 @@ extends SceneTree
 ##           fleet: CFleet.speed) from the lane's first sea cell to its last (CFleet.find_path);
 ##   zoc:    for every starting army that projects a zone, the area in px2 of its zone of control (CRules.zone_r);
 ##   ring:   the siege ring's radius in px (the farthest straight offset from a settlement CRules.on_ring counts).
-## godot --headless --path . -s tests/grid_scale_probe.gd -- --pack=rome|west [--record | --compare] [--time]
+## godot --headless --path . -s tests/grid_scale_probe.gd -- --pack=rome|west [--record | --compare [--detail]] [--time]
 ## --record writes tests/data/grid_scale_base_<pack>.json; --compare reads it and passes when the turns are equal for
 ## at least 90 % of the pairs and lanes and never differ by more than 1, lengths are within 8 % and areas within 12 %.
 ## --time prints the cost of CGrid's load and of one plan across the map (timing base for stage 2).
+## (Stage 2, 2026-11-26) A length row over 8 % (or an area row over 12 %) passes only when tests/data/grid_scale_explained.json
+## lists it with its old and new value and a named cause ({"pack", "row": "<what>:<key>", "old", "new", "cause"}: an
+## endpoint that moved, or the strait / river mouth / pass the 20 px grid closed or opened); a listed row whose numbers
+## no longer match fails, and the result line counts the rows explained. The turns criterion stands as written.
 
 const CData := preload("res://campaign/cdata.gd")
 const CState := preload("res://campaign/cstate.gd")
@@ -26,6 +30,7 @@ const CLanes := preload("res://campaign/clanes.gd")
 var pack := "rome"
 var mode := ""
 var timing := false
+var detail := false
 
 
 func _init() -> void:
@@ -38,6 +43,8 @@ func _init() -> void:
 			mode = "compare"
 		elif a == "--time":
 			timing = true
+		elif a == "--detail":
+			detail = true
 	CData.use_pack(pack)
 	if timing:
 		_time()
@@ -59,7 +66,8 @@ func _init() -> void:
 			print("no base file %s" % path)
 			print("RESULT: FAIL")
 		else:
-			print("RESULT: %s" % ("PASS" if _compare(base, cur) else "FAIL"))
+			var ok := _compare(base, cur)
+			print("RESULT: %s" % (("PASS (%d rows explained)" % _explained_used) if ok else "FAIL"))
 	quit()
 
 
@@ -174,6 +182,31 @@ func _measure() -> Dictionary:
 	return out
 
 
+var _explained := {}   # "<what>:<key>" -> {old, new, cause} for this pack
+var _explained_used := 0
+
+
+func _load_explained() -> void:
+	_explained = {}
+	var rows = JSON.parse_string(FileAccess.get_file_as_string("res://tests/data/grid_scale_explained.json"))
+	if typeof(rows) != TYPE_ARRAY:
+		return
+	for e in rows:
+		if str(e.get("pack", "")) == pack and str(e.get("cause", "")) != "":
+			_explained[str(e["row"])] = e
+
+
+## A row out of its limit passes when the explained list names it with the same old and new values and a cause.
+func _explain(what: String, k: String, old: int, now: int) -> bool:
+	var e = _explained.get("%s:%s" % [what, k], null)
+	var hit: bool = e != null and int(e["old"]) == old and int(e["new"]) == now
+	if hit:
+		_explained_used += 1
+	if detail or not hit:
+		print("  %s %s: %d -> %d %s" % [what, k, old, now, ("explained: " + str(e["cause"])) if hit else ("NOT EXPLAINED" if e == null else "listed with other numbers (%d -> %d)" % [int(e["old"]), int(e["new"])])])
+	return hit
+
+
 func _pct(a: int, b: int) -> int:
 	if a == b:
 		return 0
@@ -183,7 +216,9 @@ func _pct(a: int, b: int) -> int:
 ## Rows of base and cur by key: [n, turns equal, max turn diff, max length %, max area %].
 func _compare(base: Dictionary, cur: Dictionary) -> bool:
 	var ok := true
-	print("%-7s %6s %8s %9s %8s %8s" % ["what", "rows", "t equal", "t max d", "len %", "area %"])
+	_load_explained()
+	_explained_used = 0
+	print("%-7s %6s %8s %9s %8s %8s %9s" % ["what", "rows", "t equal", "t max d", "len %", "area %", "explained"])
 	for what in ["pairs", "lanes", "reach", "sight", "zoc"]:
 		var bm := {}
 		for row in base.get(what, []):
@@ -194,6 +229,7 @@ func _compare(base: Dictionary, cur: Dictionary) -> bool:
 		var lmax := 0
 		var amax := 0
 		var missing := 0
+		var nexp := 0
 		for row in cur[what]:
 			var k := str(row["k"])
 			if not bm.has(k):
@@ -206,13 +242,25 @@ func _compare(base: Dictionary, cur: Dictionary) -> bool:
 				if d == 0:
 					teq += 1
 				tmax = maxi(tmax, d)
-				lmax = maxi(lmax, _pct(int(row["px"]), int(b["px"])))
+				var lp := _pct(int(row["px"]), int(b["px"]))
+				if detail and (d > 0 or lp > 8):
+					print("  %s %s: turns %d -> %d, px %d -> %d (%d %%)" % [what, k, int(b["t"]), int(row["t"]), int(b["px"]), int(row["px"]), lp])
+				if lp > 8 and _explain(what, k, int(b["px"]), int(row["px"])):
+					nexp += 1
+				else:
+					lmax = maxi(lmax, lp)
 			if row.has("a"):
-				amax = maxi(amax, _pct(int(row["a"]), int(b["a"])))
+				var ap := _pct(int(row["a"]), int(b["a"]))
+				if detail and ap > 12:
+					print("  %s %s: area %d -> %d (%d %%)" % [what, k, int(b["a"]), int(row["a"]), ap])
+				if ap > 12 and _explain(what, k, int(b["a"]), int(row["a"])):
+					nexp += 1
+				else:
+					amax = maxi(amax, ap)
 		missing += maxi(0, bm.size() - n)
-		print("%-7s %6d %8s %9s %8s %8s%s" % [what, n, str(teq) if what in ["pairs", "lanes"] else "-",
+		print("%-7s %6d %8s %9s %8s %8s %9d%s" % [what, n, str(teq) if what in ["pairs", "lanes"] else "-",
 			str(tmax) if what in ["pairs", "lanes"] else "-", str(lmax) if what in ["pairs", "lanes"] else "-",
-			str(amax) if what in ["reach", "sight", "zoc"] else "-", "  (%d rows unmatched)" % missing if missing > 0 else ""])
+			str(amax) if what in ["reach", "sight", "zoc"] else "-", nexp, "  (%d rows unmatched)" % missing if missing > 0 else ""])
 		if what in ["pairs", "lanes"] and n > 0:
 			if teq * 100 < 90 * n or tmax > 1 or lmax > 8:
 				ok = false
@@ -222,7 +270,9 @@ func _compare(base: Dictionary, cur: Dictionary) -> bool:
 			ok = false
 	var rp := _pct(int(cur["ring"]), int(base["ring"]))
 	print("ring    base %d px, now %d px (%d %%)" % [int(base["ring"]), int(cur["ring"]), rp])
-	if rp > 12:
+	# (2026-11-26, at the merge) the ring row passes through the explained file like a length or an area row: since stage 2p
+	# contact is a disc of the old block's area, whose farthest straight cell centre is not the old block's
+	if rp > 12 and not _explain("ring", "radius", int(base["ring"]), int(cur["ring"])):
 		ok = false
 	return ok
 

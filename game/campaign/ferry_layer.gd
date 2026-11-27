@@ -26,7 +26,7 @@ const MIN_ZOOM := 0.3
 const BIG_PX_M := 2.0       # screen px a metre from which the big atlas is used (as the towns)
 const STAGE_PXM := 1.45     # world px a metre of the stage (the towns' is 1.2: the jetty reads a little larger)
 const FERRY_PXM := 1.25     # world px a metre of the ferry at zoom 1 and above
-const STAGE_FWD := 0.34     # the stage's anchor, this many cells from the landing cell's centre toward the water
+const STAGE_FWD := 0.34     # the stage's anchor, this many old (20 px) cells from the landing cell's centre toward the water
 const REDRAW_DT := 0.1
 
 var overlay: Node2D
@@ -136,7 +136,7 @@ func _draw() -> void:
 			var d := to.normalized()
 			var yaw := TownPlan.yaw_facing(d)
 			var col := _fcol(Ferries.side_owner(st, i, side))
-			var at := c0 + d * px * STAGE_FWD
+			var at := c0 + d * px * float(CGrid.s()) * STAGE_FWD
 			stages.append([i, side, cell, yaw, col])
 			if sprites:
 				_blit(table, shade, "p_ferry_stage__y%d" % yaw, at, STAGE_PXM, col)

@@ -50,6 +50,9 @@ static var _cross := {}                  # a * n + b (both orders) -> crossing i
 static var _cross_list: Array = []       # per crossing id: [a, b, kind]
 static var _fields := {}                 # memo: static distance fields
 static var last_nodes := 0
+static var _hl: PackedByteArray = []     # 1: a port cell with sea lane links (_links has it): a byte test in the searches
+static var _nbc_max := 0                 # the largest step cost in _nbc (the field's bucket ring)
+static var _nbcw_max := 0                # ... in _nbcw
 ## The active pack's grid (CData.GRID): size, cell size and the settlement,
 ## port and camp cells per region, set by pack_reset() (at load and on a
 ## pack switch); the derived tables above are rebuilt by ensure().
@@ -121,116 +124,277 @@ static func pack_reset() -> void:
 	_cross = {}
 	_cross_list = []
 	_fields = {}
+	_hl = PackedByteArray()
+	_nbc_max = 0
+	_nbcw_max = 0
+	_build_drop()
+	_wbuild_drop()
 
 
 static func ensure() -> void:
 	if _n > 0:
 		return
-	var gd := CData.GRID.get_script_constant_map()
+	while not build_step(INF):
+		pass
+
+
+# (2026-11-26, the warm-up in slices) ensure's build, a slice at a time (build_step): the same code as the one
+# function it was, in phases, its locals kept here between the slices; nothing is handed to the tables above until
+# the last phase, so a rule that runs between two slices calls ensure, which finishes the build, and sees the same
+# tables as if it had been built at once.
+static var _b_phase := 0  # 0 not started, 1 the rows, 2 the regions' cells and the crossings, 3 the steps, 4 hand over
+static var _b_y := 0      # the next row of phases 1 and 3
+static var _b_reg := PackedInt32Array()
+static var _b_mass := PackedInt32Array()
+static var _b_cost := PackedInt32Array()
+static var _b_terr := PackedInt32Array()
+static var _b_ovr := PackedByteArray()
+static var _b_road := PackedByteArray()
+static var _b_rmask := PackedInt32Array()
+static var _b_counts := PackedInt32Array()
+static var _b_nb := PackedInt32Array()
+static var _b_nbc := PackedInt32Array()
+static var _b_mx := 0
+static var _b_cells: Array = []
+static var _b_cross := {}
+static var _b_cross_list: Array = []
+## Cells a warm-up slice of ensure's build works through (the rows' parse; the steps cost about four times as much
+## a cell and take a quarter): about 8 ms on the desktop of 2026-11-26.
+const BUILD_CELLS := 60000
+
+
+## One slice of ensure's build: about `cells` cells of a phase (whole rows; at least one), or the next short phase.
+## True when the tables are built (by this call or before).
+static func build_step(cells: int) -> bool:
+	if _n > 0:
+		return true
 	var w := _gw
 	var h := _gh
 	var n := w * h
-	_reg.resize(n)
-	_mass.resize(n)
-	_cost.resize(n)
-	_terr.resize(n)
-	_terr.fill(-1)
-	_ovr.resize(n)
-	_ovr.fill(0)
-	_road.resize(n)
-	_road.fill(0)
-	_rmask.resize(n)
-	_rmask.fill(0)
+	if _b_phase == 0:
+		_b_reg.resize(n)
+		_b_mass.resize(n)
+		_b_cost.resize(n)
+		_b_terr.resize(n)
+		_b_terr.fill(-1)
+		_b_ovr.resize(n)
+		_b_ovr.fill(0)
+		_b_road.resize(n)
+		_b_road.fill(0)
+		_b_rmask.resize(n)
+		_b_rmask.fill(0)
+		_b_counts.resize(CData.region_count())
+		_b_counts.fill(0)
+		_b_y = 0
+		_b_phase = 1
+		return false
+	var gd := CData.GRID.get_script_constant_map()
 	var nreg := CData.region_count()
-	var per: Array = []
-	for r in nreg:
-		per.append([])
-	for y in h:
-		var row: String = gd["ROWS"][y]
-		var trow: String = gd["TERRAIN"][y]
-		for x in w:
-			var i := y * w + x
-			var ch := row.unicode_at(x)
-			var r := -1
-			if ch == 44:  # ","
-				r = -2
-			elif ch >= 65 and ch <= 90:
-				r = ch - 65
-			elif ch >= 97 and ch <= 122:
-				r = ch - 97 + 26
-			_reg[i] = r
-			_mass[i] = int(CData.REGIONS[r]["land"]) if r >= 0 else -1
-			_cost[i] = _region_cost(r) if r >= 0 else 0
-			if r >= 0:
-				(per[r] as Array).append(i)
-				_terr[i] = int(CData.REGIONS[r]["terrain"])
+	if _b_phase == 1:
+		# (2026-11-26, the 10 px grid made fast: the tables are built in local arrays, with each region's land, terrain
+		# and cost read once, and handed to the statics at the end; the same values as before, cell by cell.)
+		var reg := _b_reg
+		var mass := _b_mass
+		var cost_t := _b_cost
+		var terr := _b_terr
+		var ovr := _b_ovr
+		var road := _b_road
+		var counts := _b_counts
+		_b_reg = PackedInt32Array()
+		_b_mass = PackedInt32Array()
+		_b_cost = PackedInt32Array()
+		_b_terr = PackedInt32Array()
+		_b_ovr = PackedByteArray()
+		_b_road = PackedByteArray()
+		_b_counts = PackedInt32Array()
+		var r_land := PackedInt32Array()
+		var r_terr := PackedInt32Array()
+		var r_cost := PackedInt32Array()
+		var r_woods := PackedInt32Array()
+		for r in nreg:
+			r_land.append(int(CData.REGIONS[r]["land"]))
+			r_terr.append(int(CData.REGIONS[r]["terrain"]))
+			r_cost.append(_region_cost(r))
+			r_woods.append(CData.GRID_WOODS if int(CData.REGIONS[r]["forest"]) >= CData.WOODS_HEAVY else 0)
+		var hill_cost := int(CData.GRID_COST[CData.HILL])
+		var ridge_cost := int(CData.GRID_COST[CData.RIDGE])
+		var road_cost: int = CData.GRID_ROAD
+		var y0 := _b_y
+		var y1 := mini(h, y0 + maxi(1, cells / maxi(w, 1)))
+		for y in range(y0, y1):
+			var row: PackedByteArray = (gd["ROWS"][y] as String).to_ascii_buffer()
+			var trow: PackedByteArray = (gd["TERRAIN"][y] as String).to_ascii_buffer()
+			var i0 := y * w
+			for x in w:
+				var i := i0 + x
+				var ch := row[x]
+				var r := -1
+				if ch == 44:  # ","
+					r = -2
+				elif ch >= 65 and ch <= 90:
+					r = ch - 65
+				elif ch >= 97 and ch <= 122:
+					r = ch - 97 + 26
+				reg[i] = r
+				if r < 0:
+					mass[i] = -1
+					cost_t[i] = 0
+					continue
+				mass[i] = r_land[r]
+				var cc := r_cost[r]
+				counts[r] += 1
+				terr[i] = r_terr[r]
 				# "." own terrain, "h" hill, "r" ridge; upper case also a road.
-				var tc := trow.unicode_at(x)
-				var kind := -1
+				var tc := trow[x]
 				if tc == 104 or tc == 72:  # h H
-					kind = CData.HILL
+					terr[i] = CData.HILL
+					ovr[i] = 1
+					cc = hill_cost + r_woods[r]
 				elif tc == 114 or tc == 82:  # r R
-					kind = CData.RIDGE
-				if kind >= 0:
-					_terr[i] = kind
-					_ovr[i] = 1
-					_cost[i] = int(CData.GRID_COST[kind]) + (CData.GRID_WOODS if int(CData.REGIONS[r]["forest"]) >= CData.WOODS_HEAVY else 0)
+					terr[i] = CData.RIDGE
+					ovr[i] = 1
+					cc = ridge_cost + r_woods[r]
 				if tc == 61 or tc == 72 or tc == 82:  # = H R
-					_road[i] = 1
-					_cost[i] = mini(_cost[i], CData.GRID_ROAD)
-	for r in nreg:
-		_cells.append(PackedInt32Array(per[r]))
-	for k in range(0, gd["OVERRIDES"].size(), 2):
-		var c := int(gd["OVERRIDES"][k])
-		if _reg[c] >= 0:
-			_cost[c] = int(gd["OVERRIDES"][k + 1])
-	for k in range(0, gd["RIVER"].size(), 2):
-		_rmask[int(gd["RIVER"][k])] = int(gd["RIVER"][k + 1])
-	_cross = {}
-	_cross_list = []
-	for k in range(0, gd["CROSS"].size(), 4):
-		var a := int(gd["CROSS"][k])
-		var b := int(gd["CROSS"][k + 1])
-		var id := int(gd["CROSS"][k + 2])
-		_cross[a * n + b] = id
-		_cross[b * n + a] = id
-		while _cross_list.size() <= id:
-			_cross_list.append([])
-		_cross_list[id] = [a, b, int(gd["CROSS"][k + 3])]
-	_nb.resize(n * 8)
-	_nbc.resize(n * 8)
-	_nb.fill(-1)
-	_nbc.fill(0)
-	for i in n:
-		if _reg[i] < 0:
-			continue
-		var x := i % w
-		var y := i / w
-		for k in 8:
-			var nx := x + DX[k]
-			var ny := y + DY[k]
-			if nx < 0 or ny < 0 or nx >= w or ny >= h:
-				continue
-			var j := ny * w + nx
-			if _reg[j] < 0 or _mass[j] != _mass[i]:
-				continue
-			var extra := 0
-			if _rmask[i] & (1 << k) != 0:
-				# A river: only at a crossing (never a diagonal).
-				var cid := int(_cross.get(i * n + j, -1))
-				if cid < 0 or k % 2 == 1:
+					road[i] = 1
+					cc = mini(cc, road_cost)
+				cost_t[i] = cc
+		_b_reg = reg
+		_b_mass = mass
+		_b_cost = cost_t
+		_b_terr = terr
+		_b_ovr = ovr
+		_b_road = road
+		_b_counts = counts
+		_b_y = y1
+		if y1 >= h:
+			_b_phase = 2
+		return false
+	if _b_phase == 2:
+		var reg := _b_reg
+		var cost_t := _b_cost
+		var rmask := _b_rmask
+		var counts := _b_counts
+		_b_cost = PackedInt32Array()
+		_b_rmask = PackedInt32Array()
+		# Each region's cells in index order: one flat array by region, sliced.
+		var off := PackedInt32Array()
+		off.resize(nreg + 1)
+		for r in nreg:
+			off[r + 1] = off[r] + counts[r]
+		var flat := PackedInt32Array()
+		flat.resize(off[nreg])
+		var fill_at := off.duplicate()
+		for i in n:
+			var r := reg[i]
+			if r >= 0:
+				flat[fill_at[r]] = i
+				fill_at[r] += 1
+		_b_cells = []
+		for r in nreg:
+			_b_cells.append(flat.slice(off[r], off[r + 1]))
+		for k in range(0, gd["OVERRIDES"].size(), 2):
+			var c := int(gd["OVERRIDES"][k])
+			if reg[c] >= 0:
+				cost_t[c] = int(gd["OVERRIDES"][k + 1])
+		for k in range(0, gd["RIVER"].size(), 2):
+			rmask[int(gd["RIVER"][k])] = int(gd["RIVER"][k + 1])
+		_b_cross = {}
+		_b_cross_list = []
+		for k in range(0, gd["CROSS"].size(), 4):
+			var a := int(gd["CROSS"][k])
+			var b := int(gd["CROSS"][k + 1])
+			var id := int(gd["CROSS"][k + 2])
+			_b_cross[a * n + b] = id
+			_b_cross[b * n + a] = id
+			while _b_cross_list.size() <= id:
+				_b_cross_list.append([])
+			_b_cross_list[id] = [a, b, int(gd["CROSS"][k + 3])]
+		_b_cost = cost_t
+		_b_rmask = rmask
+		_b_nb.resize(n * 8)
+		_b_nbc.resize(n * 8)
+		_b_nb.fill(-1)
+		_b_nbc.fill(0)
+		_b_mx = 0
+		_b_y = 0
+		_b_phase = 3
+		return false
+	if _b_phase == 3:
+		var reg := _b_reg
+		var mass := _b_mass
+		var cost_t := _b_cost
+		var rmask := _b_rmask
+		var nb := _b_nb
+		var nbc := _b_nbc
+		var cross := _b_cross
+		var cross_list := _b_cross_list
+		_b_nb = PackedInt32Array()
+		_b_nbc = PackedInt32Array()
+		var ford := m(CData.GRID_FORD)
+		var mx := _b_mx
+		var y0 := _b_y
+		var y1 := mini(h, y0 + maxi(1, cells / 4 / maxi(w, 1)))
+		for y in range(y0, y1):
+			for x in w:
+				var i := y * w + x
+				if reg[i] < 0:
 					continue
-				if int(_cross_list[cid][2]) == CData.CROSS_FORD:
-					extra = CData.GRID_FORD
-			if k % 2 == 1:
-				var oa := y * w + nx
-				var ob := ny * w + x
-				if not ((_reg[oa] >= 0 and _mass[oa] == _mass[i]) or (_reg[ob] >= 0 and _mass[ob] == _mass[i])):
-					continue
-				_nbc[i * 8 + k] = _cost[j] * 14 / 10
-			else:
-				_nbc[i * 8 + k] = _cost[j] + extra
-			_nb[i * 8 + k] = j
+				var mi := mass[i]
+				var rm := rmask[i]
+				var i8 := i * 8
+				for k in 8:
+					var nx := x + DX[k]
+					var ny := y + DY[k]
+					if nx < 0 or ny < 0 or nx >= w or ny >= h:
+						continue
+					var j := ny * w + nx
+					if reg[j] < 0 or mass[j] != mi:
+						continue
+					var extra := 0
+					if rm & (1 << k) != 0:
+						# A river: only at a crossing (never a diagonal).
+						var cid := int(cross.get(i * n + j, -1))
+						if cid < 0 or k % 2 == 1:
+							continue
+						if int(cross_list[cid][2]) == CData.CROSS_FORD:
+							extra = ford  # (U4, 2026-11-26: paid once per crossing, so it keeps its share of a turn)
+					var sc := 0
+					if k % 2 == 1:
+						var oa := y * w + nx
+						var ob := ny * w + x
+						if not ((reg[oa] >= 0 and mass[oa] == mi) or (reg[ob] >= 0 and mass[ob] == mi)):
+							continue
+						sc = cost_t[j] * 14 / 10
+					else:
+						sc = cost_t[j] + extra
+					nbc[i8 + k] = sc
+					nb[i8 + k] = j
+					if sc > mx:
+						mx = sc
+		_b_nb = nb
+		_b_nbc = nbc
+		_b_mx = mx
+		_b_y = y1
+		if y1 >= h:
+			_b_phase = 4
+		return false
+	# Phase 4: hand the tables over, as the one function did at its end.
+	_cells = _b_cells
+	_cross = _b_cross
+	_cross_list = _b_cross_list
+	_reg = _b_reg
+	_mass = _b_mass
+	_cost = _b_cost
+	_terr = _b_terr
+	_ovr = _b_ovr
+	_road = _b_road
+	_rmask = _b_rmask
+	_nb = _b_nb
+	_nbc = _b_nbc
+	_nbc_max = _b_mx
+	_build_drop()
+	_hl = PackedByteArray()
+	_hl.resize(n)
 	# A pack with ships (CData.ships_on) has no sea lanes for armies: they
 	# cross on fleets (campaign/cfleet.gd).
 	# (R2: the Rome pack keeps them, its SHIPS constant LANES_FOR_ARMIES.)
@@ -241,6 +405,27 @@ static func ensure() -> void:
 		_link(port(a), port(b), b)
 		_link(port(b), port(a), a)
 	_n = n
+	return true
+
+
+## Drops ensure's build in progress (a pack change) or its scratch once handed over.
+static func _build_drop() -> void:
+	_b_phase = 0
+	_b_y = 0
+	_b_reg = PackedInt32Array()
+	_b_mass = PackedInt32Array()
+	_b_cost = PackedInt32Array()
+	_b_terr = PackedInt32Array()
+	_b_ovr = PackedByteArray()
+	_b_road = PackedByteArray()
+	_b_rmask = PackedInt32Array()
+	_b_counts = PackedInt32Array()
+	_b_nb = PackedInt32Array()
+	_b_nbc = PackedInt32Array()
+	_b_mx = 0
+	_b_cells = []
+	_b_cross = {}
+	_b_cross_list = []
 
 
 static func _region_cost(r: int) -> int:
@@ -254,6 +439,7 @@ static func _link(a: int, b: int, rb: int) -> void:
 	if not _links.has(a):
 		_links[a] = []
 	(_links[a] as Array).append([b, rb])
+	_hl[a] = 1
 
 
 # --------------------------------------------------------------- lookups ---
@@ -398,6 +584,12 @@ static func camp(r: int) -> int:
 	return _camp[r]
 
 
+## The region of every cell (as region(c), index order; read only): for the builders that walk the whole grid.
+static func region_table() -> PackedInt32Array:
+	ensure()
+	return _reg
+
+
 ## Region r's cells (index order).
 static func cells_of(r: int) -> PackedInt32Array:
 	ensure()
@@ -451,10 +643,23 @@ static func disc(c: int, rad: int) -> PackedInt32Array:
 
 
 ## A radius in OLD cells (the rules' radii: zones of control, support, a fleet's zone): the same map circle at any
-## scale (dx^2 + dy^2 <= s^2 (rad^2 + rad); with s = 1 exactly within() and disc()). Scaling the radius instead
+## scale (dx^2 + dy^2 <= lim_m(rad); with s = 1 exactly within() and disc()). Scaling the radius instead
 ## (within(a, b, rad * s)) gives s^2 rad^2 + s rad, a smaller circle (radius 2: 20 against 24 at s = 2).
 static func within_m(a: int, b: int, rad: int) -> bool:
-	return d2(a, b) <= (rad * rad + rad) * _s * _s
+	return d2(a, b) <= lim_m(rad)
+
+
+## The squared distance (this grid's cells) a radius rad in OLD cells reaches: s^2 (rad^2 + rad) + s^2 - 1. At s = 1
+## the old disc; at s = 2 the cells whose centres lie in it cover the old disc's area within 9 % for every radius 1
+## to 8 (2026-11-26, the switch to 10 px: s^2 (rad^2 + rad) alone was 31 % short at radius 1 and 18 % at 2, the
+## old cells' corners beyond the circle; tests/grid_scale_probe.gd's zone areas).
+static func lim_m(rad: int) -> int:
+	return (rad * rad + rad + 1) * _s * _s - 1
+
+
+## The drawn radius in this grid's cells of a disc_m of radius rad (old cells), out to its cells' outer edge.
+static func radius_m(rad: int) -> float:
+	return sqrt(float(lim_m(rad))) + 0.5
 
 
 static func disc_m(c: int, rad: int) -> PackedInt32Array:
@@ -463,8 +668,8 @@ static func disc_m(c: int, rad: int) -> PackedInt32Array:
 	var out := PackedInt32Array()
 	var x0 := c % _gw
 	var y0 := c / _gw
-	var r := rad * _s
-	var lim := (rad * rad + rad) * _s * _s
+	var lim := lim_m(rad)
+	var r := int(sqrt(float(lim)))
 	for dy in range(-r, r + 1):
 		for dx in range(-r, r + 1):
 			if dx * dx + dy * dy > lim:
@@ -479,6 +684,34 @@ static func disc_m(c: int, rad: int) -> PackedInt32Array:
 ## with it (cheb(a, b) <= s(); with s = 1 the eight neighbours and the cell itself).
 static func near(a: int, b: int) -> bool:
 	return cheb(a, b) <= _s
+
+
+## (2026-11-26) Contact: cells a and b touch, the 20 px rule "within one old cell" (the 8 neighbours at 20 px) at any
+## cell size, as a disc: 2 (dx^2 + dy^2) <= 5 s^2. At s = 1 exactly cheb <= 1; at s = 2 the 37 cells with
+## dx^2 + dy^2 <= 10 (3700 px^2 against the old 3 x 3 block's 3600; the square cheb <= 2 had 2500).
+static func touch(a: int, b: int) -> bool:
+	var dx := a % _gw - b % _gw
+	var dy := a / _gw - b / _gw
+	return 2 * (dx * dx + dy * dy) <= 5 * _s * _s
+
+
+## The cells that touch c (touch(), c itself included; on the grid; index order).
+static func touch_cells(c: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var x0 := c % _gw
+	var y0 := c / _gw
+	var r := 2 * _s - 1  # (the disc's half width: 1 at s = 1, 3 at s = 2)
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			var j := at(x0 + dx, y0 + dy)
+			if j >= 0 and touch_d(dx, dy):
+				out.append(j)
+	return out
+
+
+## touch() for a cell offset (dx, dy).
+static func touch_d(dx: int, dy: int) -> bool:
+	return 2 * (dx * dx + dy * dy) <= 5 * _s * _s
 
 
 ## The cells within Chebyshev radius rad of c (this grid's cells; index order): the ring as a square. ring_cells(c)
@@ -539,6 +772,7 @@ static func set_wet(mask: PackedByteArray) -> void:
 	_wet = mask
 	_nbw = PackedInt32Array()
 	_nbcw = PackedInt32Array()
+	_wbuild_drop()
 
 
 ## Cell c is coastal water an amphibious army may stand on.
@@ -552,12 +786,39 @@ static func is_wet(c: int) -> bool:
 ## Without wet cells (a pack with no ships) the land tables.
 static func _water_tables() -> void:
 	ensure()
+	while not water_step(INF):
+		pass
+
+
+# (2026-11-26, the warm-up in slices) _water_tables' build a slice at a time (water_step): the same loop, its tables
+# kept here until the last cell and handed over then (a search between two slices calls _water_tables, which ends it).
+static var _wb_i := -1   # the next cell; -1 not started
+static var _wb_nb := PackedInt32Array()
+static var _wb_nbc := PackedInt32Array()
+static var _wb_max := 0
+
+
+## One slice of the water tables' build (about `cells` cells; the grid's tables are built first, whole). True when
+## there is nothing to build: the tables exist, or no wet cells are set (as _water_tables, which then leaves them
+## empty).
+static func water_step(cells: int) -> bool:
+	ensure()
 	if not _nbw.is_empty() or _wet.size() != _n:
-		return
+		return true
+	if _wb_i < 0:
+		_wb_nb = _nb.duplicate()
+		_wb_nbc = _nbc.duplicate()
+		_wb_max = _nbc_max
+		_wb_i = 0
+		return false
 	var w := _gw
-	_nbw = _nb.duplicate()
-	_nbcw = _nbc.duplicate()
-	for i in _n:
+	var nbw := _wb_nb
+	var nbcw := _wb_nbc
+	_wb_nb = PackedInt32Array()
+	_wb_nbc = PackedInt32Array()
+	var mx := _wb_max
+	var i1 := mini(_n, _wb_i + maxi(1, cells))
+	for i in range(_wb_i, i1):
 		var iw := _wet[i] != 0
 		if not iw and _reg[i] < 0:
 			continue
@@ -580,8 +841,34 @@ static func _water_tables() -> void:
 				if _wet[oa] == 0 and _wet[ob] == 0:
 					continue
 			var base := WATER_STEP if jw else _cost[j]
-			_nbw[i * 8 + k] = j
-			_nbcw[i * 8 + k] = base * 14 / 10 if k % 2 == 1 else base
+			nbw[i * 8 + k] = j
+			nbcw[i * 8 + k] = base * 14 / 10 if k % 2 == 1 else base
+			mx = maxi(mx, nbcw[i * 8 + k])
+	_wb_i = i1
+	if i1 < _n:
+		_wb_nb = nbw
+		_wb_nbc = nbcw
+		_wb_max = mx
+		return false
+	_nbw = nbw
+	_nbcw = nbcw
+	_nbcw_max = mx
+	_wbuild_drop()
+	return true
+
+
+## The water steps are still to build (wet cells set, the tables not yet handed over).
+static func water_pending() -> bool:
+	ensure()
+	return _nbw.is_empty() and _wet.size() == _n
+
+
+## Drops the water tables' build in progress (new wet cells, a pack change) or its scratch once handed over.
+static func _wbuild_drop() -> void:
+	_wb_i = -1
+	_wb_nb = PackedInt32Array()
+	_wb_nbc = PackedInt32Array()
+	_wb_max = 0
 
 
 ## True when the water tables exist (a pack with ships).
@@ -653,22 +940,55 @@ static func _find_cheapest(start: int, goal: int, full: int, mp: int, block: Pac
 	var gy := goal / w
 	var m0 := clampi(mp, 0, full)
 	g[start] = full - m0
-	var heap: Array[int] = []
 	hv[start] = _h(start, gx, gy, w)
-	_push(heap, (g[start] + hv[start]) * PACK + start)
+	# The open list (2026-11-26, the 10 px grid made fast; was a binary heap of value * PACK + cell): buckets by value
+	# (g + h, a small integer). It hands out the entries in exactly the heap's order, (value, cell) ascending. The
+	# bucket being taken, cur, is `act`: its entries as -cell, sorted, so that the smallest cell is last; an entry of
+	# that value is inserted in its place. The other buckets are lists linked through packed arrays (head per value,
+	# cel / nxt per entry); a bucket is moved into `act` and sorted when it is reached. Every bucket below cur is
+	# empty, so an entry of a smaller value (the heuristic is not consistent) becomes the bucket taken next, and the
+	# entries left in `act` go back to their list.
+	var cur := g[start] + hv[start]
+	var hsz := maxi(cur + 1, 64) * 2
+	var head := PackedInt32Array()
+	head.resize(hsz)
+	head.fill(-1)
+	var pcap := 4096
+	var cel := PackedInt32Array()
+	var nxt := PackedInt32Array()
+	cel.resize(pcap)
+	nxt.resize(pcap)
+	var np := 0
+	var act := PackedInt32Array([-start])
+	var qn := 1
+	var hl := _hl
 	var found := -1
 	var nodes := 0
 	var cap := max_turns * full + full
-	while not heap.is_empty():
-		var top := _pop(heap)
-		var u := top & PACK_MASK
+	var s1 := _s
+	while qn > 0:
+		var an := act.size()
+		if an == 0:
+			cur += 1
+			while head[cur] < 0:
+				cur += 1
+			var e := head[cur]
+			head[cur] = -1
+			while e >= 0:
+				act.append(-cel[e])
+				e = nxt[e]
+			act.sort()
+			an = act.size()
+		var u := -act[an - 1]
+		act.resize(an - 1)
+		qn -= 1
 		var gu := g[u]
-		if top >> PACK_BITS != gu + hv[u]:
+		if cur != gu + hv[u]:
 			continue  # stale entry
 		var ux := u % w
 		var uy := u / w
 		if adjacent:
-			if absi(ux - gx) <= _s and absi(uy - gy) <= _s:
+			if absi(ux - gx) <= s1 and absi(uy - gy) <= s1:
 				found = u
 				break
 		elif u == goal:
@@ -687,19 +1007,55 @@ static func _find_cheapest(start: int, goal: int, full: int, mp: int, block: Pac
 		var base := u * 8
 		for k in 8:
 			var v := nb[base + k]
-			if v < 0 or (has_block and block[v] != 0) or (has_zone and zone[v] > 0):
-				continue
-			if adjacent and v == goal:
+			if v < 0:
 				continue
 			var c := nbc[base + k]
 			var ng := gu + c if left >= c else (t + 1) * full + c
-			if ng < g[v]:
-				g[v] = ng
-				prev[v] = u
-				if hv[v] < 0:
-					hv[v] = _h(v, gx, gy, w)
-				_push(heap, (ng + hv[v]) * PACK + v)
-		if _links.has(u):
+			# (a blocked cell, one in a zone and the goal when adjacent are never entered, so their g stays INF: testing
+			# them after the cheaper value test gives the same steps)
+			if ng >= g[v] or (has_block and block[v] != 0) or (has_zone and zone[v] > 0) or (adjacent and v == goal):
+				continue
+			g[v] = ng
+			prev[v] = u
+			if hv[v] < 0:
+				var dx := absi(v % w - gx)
+				var dy := absi(v / w - gy)
+				hv[v] = (10 * maxi(dx, dy) + 4 * mini(dx, dy)) * H_PCT / 100
+			var f := ng + hv[v]
+			if f > cur:
+				if f >= hsz:
+					var old := hsz
+					hsz = f * 2
+					head.resize(hsz)
+					for i in range(old, hsz):
+						head[i] = -1
+				if np == pcap:
+					pcap *= 2
+					cel.resize(pcap)
+					nxt.resize(pcap)
+				cel[np] = v
+				nxt[np] = head[f]
+				head[f] = np
+				np += 1
+			elif f == cur:
+				act.insert(act.bsearch(-v), -v)
+			else:
+				# Below the bucket being taken (the heuristic is not consistent): put that bucket's entries back in its list
+				# (it is sorted again when it is reached) and take this one next.
+				for x in act:
+					if np == pcap:
+						pcap *= 2
+						cel.resize(pcap)
+						nxt.resize(pcap)
+					cel[np] = -x
+					nxt[np] = head[cur]
+					head[cur] = np
+					np += 1
+				act.resize(1)
+				act[0] = -v
+				cur = f
+			qn += 1
+		if hl[u] != 0:
 			for ln in _links[u]:
 				var v2 := int(ln[0])
 				if (has_block and block[v2] != 0) or (has_zone and zone[v2] > 0):
@@ -710,7 +1066,40 @@ static func _find_cheapest(start: int, goal: int, full: int, mp: int, block: Pac
 					prev[v2] = u
 					if hv[v2] < 0:
 						hv[v2] = _h(v2, gx, gy, w)
-					_push(heap, (ng2 + hv[v2]) * PACK + v2)
+					var f2 := ng2 + hv[v2]
+					if f2 > cur:
+						if f2 >= hsz:
+							var old := hsz
+							hsz = f2 * 2
+							head.resize(hsz)
+							for i in range(old, hsz):
+								head[i] = -1
+						if np == pcap:
+							pcap *= 2
+							cel.resize(pcap)
+							nxt.resize(pcap)
+						cel[np] = v2
+						nxt[np] = head[f2]
+						head[f2] = np
+						np += 1
+					elif f2 == cur:
+						act.insert(act.bsearch(-v2), -v2)
+					else:
+						# Below the bucket being taken (the heuristic is not consistent): put that bucket's entries back in its list
+						# (it is sorted again when it is reached) and take this one next.
+						for x in act:
+							if np == pcap:
+								pcap *= 2
+								cel.resize(pcap)
+								nxt.resize(pcap)
+							cel[np] = -x
+							nxt[np] = head[cur]
+							head[cur] = np
+							np += 1
+						act.resize(1)
+						act[0] = -v2
+						cur = f2
+					qn += 1
 	last_nodes = nodes
 	if found < 0:
 		return {}
@@ -867,8 +1256,13 @@ static func _shortest(start: int, goal: int, block: PackedByteArray, zone: Packe
 
 ## The search's heuristic: the octile distance at H_PCT % of the cheapest
 ## step (a little greedy: fewer cells searched for a path within a few
-## points of the cheapest; deterministic all the same).
-const H_PCT := 150
+## points of the cheapest; deterministic all the same). 130 since the 10 px
+## grid (2026-11-26; 150 before): a path crosses twice the cells, and at 150
+## the search missed roads the 20 px search found (Tabasco and Campeche to
+## Tayasal walked the forest beside the Camino de Campeche, a turn later).
+## At 130 the share of paths more than 5 % dearer than the cheapest is below
+## the 20 px game's on both packs (tests/path_quality_probe.gd).
+const H_PCT := 130
 
 
 static func _h(c: int, gx: int, gy: int, w: int) -> int:
@@ -959,48 +1353,176 @@ static func field(src: int, sea: int, water: bool = false) -> PackedInt32Array:
 		nbc = _nbcw
 	if _fields.has(key):
 		return _fields[key]
+	var top := _nbcw_max if water else _nbc_max
 	var g := PackedInt32Array()
 	g.resize(_n)
 	g.fill(INF)
 	g[src] = 0
-	# A bucket queue (costs are small integers): no heap.
-	var buckets := {}
-	var cur := 0
+	# A bucket queue (costs are small integers) on a ring of 2^k buckets: every value pending lies within the largest
+	# step (a sea lane's included) of the one being taken, so a bucket holds one value. Each bucket is a list linked
+	# through packed arrays (no Dictionary, no Array per value). The field is Dijkstra's: its values do not depend on
+	# the order the cells of one value are taken in. (2026-11-26, the 10 px grid made fast: was a Dictionary of
+	# Arrays; the same values.)
+	var size := 1
+	while size <= maxi(top, sea):
+		size <<= 1
+	var mask := size - 1
+	var head := PackedInt32Array()
+	head.resize(size)
+	head.fill(-1)
+	var cap := _n + (_n >> 1)
+	var cel := PackedInt32Array()
+	var nxt := PackedInt32Array()
+	cel.resize(cap)
+	nxt.resize(cap)
+	cel[0] = src
+	nxt[0] = -1
+	head[0] = 0
+	var np := 1
 	var pending := 1
-	buckets[0] = [src]
-	var maxg := 0
+	var cur := 0
+	var hl := _hl
 	while pending > 0:
-		if not buckets.has(cur):
-			cur += 1
-			continue
-		var list: Array = buckets[cur]
-		buckets.erase(cur)
-		for u in list:
+		# Take bucket cur's whole list (a step costs at least 1: nothing joins it meanwhile).
+		var hb := cur & mask
+		var e := head[hb]
+		head[hb] = -1
+		while e >= 0:
+			var u := cel[e]
+			e = nxt[e]
 			pending -= 1
 			if g[u] != cur:
 				continue
+			# The eight neighbours, unrolled (the loop's own steps were a tenth of the time).
 			var base: int = u * 8
-			for k in 8:
-				var v := nb[base + k]
-				if v < 0:
-					continue
-				var ng := cur + nbc[base + k]
+			var v := 0
+			var ng := 0
+			v = nb[base]
+			if v >= 0:
+				ng = cur + nbc[base]
 				if ng < g[v]:
 					g[v] = ng
-					if not buckets.has(ng):
-						buckets[ng] = []
-					(buckets[ng] as Array).append(v)
+					if np == cap:
+						cap += cap >> 1
+						cel.resize(cap)
+						nxt.resize(cap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
 					pending += 1
-					maxg = maxi(maxg, ng)
-			if _links.has(u):
+			v = nb[base + 1]
+			if v >= 0:
+				ng = cur + nbc[base + 1]
+				if ng < g[v]:
+					g[v] = ng
+					if np == cap:
+						cap += cap >> 1
+						cel.resize(cap)
+						nxt.resize(cap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			v = nb[base + 2]
+			if v >= 0:
+				ng = cur + nbc[base + 2]
+				if ng < g[v]:
+					g[v] = ng
+					if np == cap:
+						cap += cap >> 1
+						cel.resize(cap)
+						nxt.resize(cap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			v = nb[base + 3]
+			if v >= 0:
+				ng = cur + nbc[base + 3]
+				if ng < g[v]:
+					g[v] = ng
+					if np == cap:
+						cap += cap >> 1
+						cel.resize(cap)
+						nxt.resize(cap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			v = nb[base + 4]
+			if v >= 0:
+				ng = cur + nbc[base + 4]
+				if ng < g[v]:
+					g[v] = ng
+					if np == cap:
+						cap += cap >> 1
+						cel.resize(cap)
+						nxt.resize(cap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			v = nb[base + 5]
+			if v >= 0:
+				ng = cur + nbc[base + 5]
+				if ng < g[v]:
+					g[v] = ng
+					if np == cap:
+						cap += cap >> 1
+						cel.resize(cap)
+						nxt.resize(cap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			v = nb[base + 6]
+			if v >= 0:
+				ng = cur + nbc[base + 6]
+				if ng < g[v]:
+					g[v] = ng
+					if np == cap:
+						cap += cap >> 1
+						cel.resize(cap)
+						nxt.resize(cap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			v = nb[base + 7]
+			if v >= 0:
+				ng = cur + nbc[base + 7]
+				if ng < g[v]:
+					g[v] = ng
+					if np == cap:
+						cap += cap >> 1
+						cel.resize(cap)
+						nxt.resize(cap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			if hl[u] != 0:
 				for ln in _links[u]:
 					var v2 := int(ln[0])
 					var ng2 := cur + sea
 					if ng2 < g[v2]:
 						g[v2] = ng2
-						if not buckets.has(ng2):
-							buckets[ng2] = []
-						(buckets[ng2] as Array).append(v2)
+						if np == cap:
+							cap += cap >> 1
+							cel.resize(cap)
+							nxt.resize(cap)
+						cel[np] = v2
+						nxt[np] = head[ng2 & mask]
+						head[ng2 & mask] = np
+						np += 1
 						pending += 1
 		cur += 1
 	_fields[key] = g

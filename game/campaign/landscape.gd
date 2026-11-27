@@ -27,9 +27,9 @@ const MapGen := preload("res://sim/mapgen.gd")
 const TownPlan := preload("res://game/campaign/town_plan.gd")
 
 const LIFT := 0.30             # the battle palettes are darker than a map should be
-const BLUR := 2                # cells, box blur applied twice (land only)
+const BLUR := 2                # old (20 px) cells, box blur applied twice (land only); x CGrid.s() cells (2026-11-26: the same blur in map px)
 const SAND := Color(0.86, 0.76, 0.52)
-const TREES_PER_CELL := 7.0    # at 100 % forest, before clustering
+const TREES_PER_CELL := 7.0    # per OLD (20 px) cell at 100 % forest, before clustering (a cell of this grid gets 1 / CGrid.m2(1) of it)
 const MAX_TREES := 4500
 const POOL := 2.5              # candidate trees for the wood patches, as many times today's count
 const SINGLES := 0.10          # share of a region's trees left alone in the open
@@ -237,7 +237,7 @@ static func _cell_ground(c: int, hilly: PackedByteArray, tones: Array) -> Color:
 		base = tones[1]
 	elif ov >= 0:
 		base = tones[2]
-	elif hilly[c] >= 7:
+	elif hilly[c] >= CGrid.m2(7):
 		base = tones[4]
 	else:
 		base = tones[3]
@@ -245,14 +245,16 @@ static func _cell_ground(c: int, hilly: PackedByteArray, tones: Array) -> Color:
 	# greener along the rivers (wider where the ground is flat).
 	var cls := GeoFields.cell_class(c)
 	var amp := 0.07
-	var n := _h(CGrid.cx(c), CGrid.cy(c), 1) - 0.5
+	var ox := CGrid.cx(c) / CGrid.s()   # (the grain and the dapple are hashed on old cells: the same ground in map px)
+	var oy := CGrid.cy(c) / CGrid.s()
+	var n := _h(ox, oy, 1) - 0.5
 	if cls == GeoFields.CLASS_PLAIN:
 		amp = 0.025
 	elif cls == GeoFields.CLASS_ROLLING:
-		amp = 0.07 + 0.05 * (_h(CGrid.cx(c) / 2, CGrid.cy(c) / 2, 2) - 0.5)
-		n += 0.8 * (_h(CGrid.cx(c) / 3, CGrid.cy(c) / 3, 3) - 0.5)
+		amp = 0.07 + 0.05 * (_h(ox / 2, oy / 2, 2) - 0.5)
+		n += 0.8 * (_h(ox / 3, oy / 3, 3) - 0.5)
 	if cls != GeoFields.CLASS_SEA and cls < GeoFields.CLASS_HILL:
-		var d := GeoFields.river_dist(c)
+		var d := _river_old(c)
 		var flat := 1.0 - clampf(float(GeoFields.cell_relief(c)) / 400.0, 0.0, 1.0)
 		var reach := 1.2 + 2.2 * flat
 		var gv := clampf(1.0 - d / reach, 0.0, 1.0) * (0.4 + 0.3 * flat)
@@ -263,11 +265,20 @@ static func _cell_ground(c: int, hilly: PackedByteArray, tones: Array) -> Color:
 	return base.lightened(n * amp) if n > 0.0 else base.darkened(-n * amp)
 
 
+## Old (20 px) cells from cell c's centre to the nearest river line (river_dist counts this grid's cells and stops at
+## 9.9 of them: a cell at that stop is as far as the 20 px game's own stop).
+static func _river_old(c: int) -> float:
+	var d := GeoFields.river_dist(c)
+	if d >= 9.85:
+		return 9.9
+	return d / float(CGrid.s())
+
+
 static func _bake_ground() -> void:
 	var w := CGrid.width()
 	var h := CGrid.height()
 	var n := w * h
-	# Hill / ridge cells within 2 cells (valley detection).
+	# Hill / ridge cells within 2 old cells of map distance (valley detection; the count is of this grid's cells).
 	var hilly := PackedByteArray()
 	hilly.resize(n)
 	for c in n:
@@ -275,12 +286,12 @@ static func _bake_ground() -> void:
 			continue
 		var x := CGrid.cx(c)
 		var y := CGrid.cy(c)
-		for dy in range(-2, 3):
-			for dx in range(-2, 3):
+		for dy in range(-CGrid.m(2), CGrid.m(2) + 1):
+			for dx in range(-CGrid.m(2), CGrid.m(2) + 1):
 				var xx := x + dx
 				var yy := y + dy
 				if xx >= 0 and yy >= 0 and xx < w and yy < h:
-					hilly[yy * w + xx] += 1
+					hilly[yy * w + xx] = mini(int(hilly[yy * w + xx]) + 1, 255)
 	var rr := PackedFloat32Array()
 	var gg := PackedFloat32Array()
 	var bb := PackedFloat32Array()
@@ -324,13 +335,13 @@ static func _blur(src: PackedFloat32Array, w: int, h: int, horiz: bool) -> Packe
 	for line in outer:
 		var base := line * ostride
 		var sum := 0.0
-		for k in mini(BLUR, inner):
+		for k in mini(BLUR * CGrid.s(), inner):
 			sum += src[base + k * stride]
 		for k in inner:
-			var add := k + BLUR
+			var add := k + BLUR * CGrid.s()
 			if add < inner:
 				sum += src[base + add * stride]
-			var sub := k - BLUR - 1
+			var sub := k - BLUR * CGrid.s() - 1
 			if sub >= 0:
 				sum -= src[base + sub * stride]
 			o[base + k * stride] = sum
@@ -389,7 +400,7 @@ static func _star(seg: int, rot: float) -> PackedVector2Array:
 
 static func _elev_at(x: float, y: float) -> float:
 	var w := GeoFields.fine_width()
-	var k := float(CGrid.cell_px()) / float(GeoFields.Relief.FS)
+	var k := GeoFields.sample_px()   # (map px a fine sample: the bake's 20 px cell / FS, not this grid's cell; 2026-11-26)
 	var ix := clampi(int(x / k), 0, w - 1)
 	var iy := clampi(int(y / k), 0, GeoFields.fine_height() - 1)
 	return _elev[iy * w + ix]
@@ -687,14 +698,27 @@ static func _bake_glyphs() -> void:
 	for ri in Geo.RIVERS.size():
 		for c in Geo.line_cells(Geo.river_line(ri), px, w, h):
 			clear[c] = 1
+	var sk := CGrid.s()
+	if sk > 1:
+		# (a road or a river clears the whole old cell it runs through, as at 20 px: the same bare strip in map px)
+		var blk := PackedByteArray()
+		blk.resize((w / sk + 1) * (h / sk + 1))
+		for c in w * h:
+			if clear[c] == 1:
+				blk[(c / w / sk) * (w / sk + 1) + (c % w) / sk] = 1
+		for c in w * h:
+			if blk[(c / w / sk) * (w / sk + 1) + (c % w) / sk] == 1:
+				clear[c] = 1
 	for r in (0 if clear_towns else CData.region_count()):   # (map-table style: the town plan clears its own ground)
 		for c0 in [CGrid.site(r), CGrid.port(r), CGrid.camp(r)]:
 			if c0 < 0:
 				continue
-			for dy in range(-1, 2):
-				for dx in range(-1, 2):
-					var xx: int = CGrid.cx(c0) + dx
-					var yy: int = CGrid.cy(c0) + dy
+			var bx: int = (CGrid.cx(c0) / sk) * sk   # (the old cell the site stands in and its eight neighbours)
+			var by: int = (CGrid.cy(c0) / sk) * sk
+			for dy in range(-sk, 2 * sk):
+				for dx in range(-sk, 2 * sk):
+					var xx: int = bx + dx
+					var yy: int = by + dy
 					if xx >= 0 and yy >= 0 and xx < w and yy < h:
 						clear[yy * w + xx] = 1
 	var trees_at: Array = []   # [x, y, kind, shade, radius, rot] collected, drawn by y
@@ -727,8 +751,8 @@ static func _bake_glyphs() -> void:
 		var pi := int(CData.REGIONS[r]["ground"])
 		var ov := CGrid.terrain_override(c)
 		var coastal := false
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
+		for dy in range(-sk, sk + 1):
+			for dx in range(-sk, sk + 1):
 				var xx := x + dx
 				var yy := y + dy
 				if xx < 0 or yy < 0 or xx >= w or yy >= h or _near[yy * w + xx] < 0:
@@ -744,7 +768,7 @@ static func _bake_glyphs() -> void:
 		var cls := GeoFields.cell_class(c)
 		if cls == GeoFields.CLASS_RIDGE:
 			continue
-		var rd := GeoFields.river_dist(c)
+		var rd := _river_old(c)
 		var wet := clampf(1.0 - (rd - 1.0) / 5.0, 0.0, 1.0)     # 1 within a cell of a river
 		var dens := float(CData.REGIONS[r]["forest"]) / 100.0
 		if CGrid.region(c) < 0:
@@ -753,9 +777,11 @@ static func _bake_glyphs() -> void:
 		var tf := (0.45 + 1.15 * wet) if low else (0.8 + 0.4 * wet)
 		if cls == GeoFields.CLASS_PLAIN and wet < 0.2:
 			tf *= 0.6          # dry plain far from water
-		var g := _h(x / 3, y / 3, 31) * 0.7 + _h(x / 2, y / 2, 32) * 0.3
+		var xo := x / sk   # (clusters hashed on old cells)
+		var yo := y / sk
+		var g := _h(xo / 3, yo / 3, 31) * 0.7 + _h(xo / 2, yo / 2, 32) * 0.3
 		var f := 0.0 if g < 0.3 else 0.6 + (g - 0.3) * 2.2
-		var want := dens * TREES_PER_CELL * f * tf
+		var want := dens * TREES_PER_CELL * f * tf / float(CGrid.m2(1))
 		var nt := int(want)
 		if _h(x, y, 33) < want - nt:
 			nt += 1
@@ -811,9 +837,12 @@ static func _bake_glyphs() -> void:
 		var sl := GeoFields.slope_pct(Vector2(ox + px * 0.5, oy + px * 0.5))
 		var steep := cls == GeoFields.CLASS_HILL or sl > 25.0
 		if steep or (rocky and cls != GeoFields.CLASS_PLAIN):
-			ns = 1 + int(_h(x, y, 41) * 2.0 * clampf(sl / 30.0, 0.4, 1.5))
+			var nsv := float(1 + int(_h(x, y, 41) * 2.0 * clampf(sl / 30.0, 0.4, 1.5))) / float(CGrid.m2(1))
+			ns = int(nsv)
+			if _h(x, y, 47) < nsv - ns:
+				ns += 1
 		elif cls != GeoFields.CLASS_VALLEY and (pi == MapGen.PAL_ARID or pi == MapGen.PAL_DRY):
-			var pr := 0.7 if pi == MapGen.PAL_ARID else 0.4
+			var pr := (0.7 if pi == MapGen.PAL_ARID else 0.4) / float(CGrid.m2(1))
 			if cls == GeoFields.CLASS_PLAIN:
 				pr *= 0.5
 			ns = 1 if _h(x, y, 42) < pr else 0

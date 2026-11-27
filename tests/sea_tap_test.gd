@@ -88,6 +88,7 @@ func _scan(want: Callable, step: float = 7.0) -> Vector2:
 func _main() -> void:
 	CData.use_pack("west")
 	MapGeo.use_pack("west")
+	px = float(CGrid.cell_px())   # (map px of a grid cell: 10 since the halving; distances below are in old cells = px * CGrid.s())
 	FogView.all_seeing = true
 	eng = CData.faction_index("england")
 	var st := CState.new_campaign("Tap", 11, [eng], {}, [], "west")
@@ -116,7 +117,7 @@ func _main() -> void:
 	_check(w1.x >= 0, "a drawn-water point on a land cell exists")
 	var o := _tap(w1, false)
 	var c1 := _cell_of(o) if not o.is_empty() else -1
-	_check(c1 >= 0 and CFleet.is_sea(c1) and w1.distance_to(MapOverlayCell(c1)) <= 2.5 * px and ok_plan.call(c1),
+	_check(c1 >= 0 and CFleet.is_sea(c1) and w1.distance_to(MapOverlayCell(c1)) <= 2.5 * px * CGrid.s() and ok_plan.call(c1),
 		"(1) drawn water over a land cell: an fmove to an open-sea cell within 2.5 cells, accepted by CFleet.plan")
 	# (2) the same with an army aboard
 	o = _tap(w1, true)
@@ -160,10 +161,10 @@ func _main() -> void:
 	_check(w5.x >= 0 and o.is_empty() and cs.hint.text.begins_with("No army aboard: board one first"), "(5) far inland, empty fleet: refused with the old message, no order (hint: %s)" % cs.hint.text.left(30))
 	# (6) a lake: other water no ship reaches
 	var lake := Vector2(-1, -1)
-	var mar := CGrid.at(126, 105)
-	for dy in range(-4, 5):
-		for dx in range(-4, 5):
-			var c := CGrid.at(126 + dx, 105 + dy)
+	var mar := CGrid.at(CGrid.m(126), CGrid.m(105))   # (Lake Maracaibo, old cells 126, 105 and 4 round it)
+	for dy in range(-CGrid.m(4), CGrid.m(4) + 1):
+		for dx in range(-CGrid.m(4), CGrid.m(4) + 1):
+			var c := CGrid.at(CGrid.m(126) + dx, CGrid.m(105) + dy)
 			if c < 0 or lake.x >= 0 or CFleet.is_sea(c) or CGrid.region(c) != -1:
 				continue
 			var pt := Vector2((CGrid.cx(c) + 0.5) * px, (CGrid.cy(c) + 0.5) * px)

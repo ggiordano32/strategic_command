@@ -2,7 +2,7 @@
 
 
 
-> **Formats below 10 were removed on 2026-11-26.** The game knows campaign format 10 only (`CState.MIN_VERSION` is 10): the region-hop rules, the old AI planning, `CState.as_format`, the migration steps and every branch on a format number below 10 are deleted; an online campaign or a local save of an older format is refused ("made by an older version of the game and cannot be continued"). Passages below that describe the older formats, `--format=5` and the like, are history.
+> **Formats below 11 were removed on 2026-11-26.** The game knows campaign format 11 only (`CState.MIN_VERSION` is 11): the region-hop rules, the old AI planning, `CState.as_format`, the migration steps and every branch on a format number below 11 are deleted; an online campaign or a local save of an older format (including format 10) is refused ("made by an older version of the game and cannot be continued"). Format 11 is format 10 on a grid of 10 px cells instead of 20 (`docs/design/campaign_rules.md`, "The switch to 10 px cells (stage 2, 2026-11-26)"). Passages below that describe the older formats, `--format=5` and the like, are history.
 Built 2026-10-05 (milestone 5, the live battle relay: section 17). The campaign server for online co-op, the web build's file
 server and the playtest telemetry endpoint, in one Go binary with SQLite.
 Code: `server/` (Go module), client side in `game/net/` and
@@ -392,7 +392,7 @@ discordapp / ptb / canary), is never returned to clients after being set
 
 ## 10. Versions and compatibility
 
-- **State format version** (`CState.VERSION`, now 7; the server reports the one it was built for as `state_version` in `/api/info`) must match exactly:
+- **State format version** (`CState.VERSION`, now 11; the server reports the one it was built for as `state_version` in `/api/info`) must match exactly:
   the server stores the creator's, refuses uploads of another, and a client
   of another format refuses to open the campaign ("update the game"). The
   client also compares `/api/info.state_version` with its own `CState.VERSION`

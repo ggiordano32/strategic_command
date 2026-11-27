@@ -91,7 +91,7 @@ static func blockade_info(st: Dictionary, me: int, r: int) -> Dictionary:
 ## reach, added to what lies there, beats the port's side ("" otherwise).
 static func second_fleet_tip(st: Dictionary, me: int, r: int, att_p: int, own_p: int) -> String:
 	var hb := CFleet.harbour(r)
-	var rad := CSea.k("BLOCKADE_CELLS", 3)
+	var rad := CGrid.m(CSea.k("BLOCKADE_CELLS", 3))
 	var best := {}
 	var best_t := 1 << 30
 	for fl in CFleet.fleets(st):
@@ -116,7 +116,7 @@ static func second_fleet_tip(st: Dictionary, me: int, r: int, att_p: int, own_p:
 static func fleet_blockade(st: Dictionary, me: int, fl: Dictionary, target: int = -1) -> Dictionary:
 	if fl.is_empty() or not st.has("fleets"):
 		return {}
-	var rad := CSea.k("BLOCKADE_CELLS", 3)
+	var rad := CGrid.m(CSea.k("BLOCKADE_CELLS", 3))
 	var best := -1
 	var bd := 1 << 30
 	if target >= 0:

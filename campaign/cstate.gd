@@ -11,13 +11,15 @@ extends RefCounted
 ## by the rules (JSON load does not keep key order). The state carries its own
 ## RNG ("rng", xorshift32) used by the rules and the AI.
 ##
-## Format (VERSION 10; version 10 adds trust, alliances and passage (repute, regard, gift,
+## Format (VERSION 11; version 11 (2026-11-26) is version 10 on the 10 px grid: every cell index, cell coordinate,
+## fleet route and storm position is a cell of grids of 10 map px (CGrid.s() = 2), so no state of an older format can
+## be read; version 10 adds trust, alliances and passage (repute, regard, gift,
 ## passage, fought, regard_log, optional aleaving and called, settings
 ## ai_alliances; campaign/cdip.gd);
 ## version 9 adds the breached walls (regions[r].breach, optional, absent = 0);
 ## version 8 adds the fog of war ("fog", factions[f].mem);
 ## version 7 adds the teams; versions 1-5 (city_seed, builder data, sieges, free movement, cells) came earlier.
-## Formats below 10 were removed on 2026-11-26: such a state is refused (MIN_VERSION), never migrated), all
+## Formats below 11 were removed on 2026-11-26: such a state is refused (MIN_VERSION), never migrated), all
 ## top-level keys:
 ##   format "strategic_command_campaign", version, name, seed, turn (0 =
 ##   280 BC summer), phase ("plan" | "battles" | "over"), rng,
@@ -100,10 +102,10 @@ const CGrid := preload("res://campaign/cgrid.gd")
 const UT := preload("res://sim/unit_types.gd")
 
 const FORMAT := "strategic_command_campaign"
-const VERSION := 10
-## Oldest format this build reads: formats below 10 were removed on 2026-11-26 (a save or an online campaign of an
-## older format is refused, never loaded).
-const MIN_VERSION := 10
+const VERSION := 11
+## Oldest format this build reads: formats below 11 were removed on 2026-11-26 (a save or an online campaign of an
+## older format is refused, never loaded; format 10 is the same rules on the 20 px grid, whose cells mean other places).
+const MIN_VERSION := 11
 
 const WAR := 0
 const PEACE := 1

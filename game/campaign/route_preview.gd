@@ -35,7 +35,8 @@ static func army(st: Dictionary, a: Dictionary, c: int, tgt: int = -1, join: int
 			out["detoured"] = 1 if rt["path"] != pl["path"] else 0
 	var left := int(rt["m"][int(out["now"]) - 1]) if int(out["now"]) > 0 else CState.mp(a)
 	if str(out["stop"]) != "":
-		out["stop"] = "Out of movement after %d cell%s: arrives in %d more turn%s" % [int(out["now"]), "" if int(out["now"]) == 1 else "s",
+		var nc := _old_cells(int(out["now"]))
+		out["stop"] = "Out of movement after %d cell%s: arrives in %d more turn%s" % [nc, "" if nc == 1 else "s",
 			int(rt["t"][-1]), "" if int(rt["t"][-1]) == 1 else "s"] if int(out["now"]) > 0 else "No movement left this turn: starts next turn"
 	out["left"] = left
 	return out
@@ -51,9 +52,15 @@ static func fleet(st: Dictionary, f: int, fid: int, c: int, tgt: int = -1) -> Di
 	out["detour"] = 0
 	if str(out["stop"]) != "":
 		var last := int(p["t"][-1])
-		out["stop"] = ("Out of sailing after %d cell%s: arrives in %d more turn%s" % [int(out["now"]), "" if int(out["now"]) == 1 else "s", last, "" if last == 1 else "s"]) \
+		var nc := _old_cells(int(out["now"]))
+		out["stop"] = ("Out of sailing after %d cell%s: arrives in %d more turn%s" % [nc, "" if nc == 1 else "s", last, "" if last == 1 else "s"]) \
 			if int(out["now"]) > 0 else "No sailing left this turn: starts next turn"
 	return out
+
+
+## Steps of the grid as the player's cells (the old 20 px cell the words always meant), a part of one counting as one.
+static func _old_cells(n: int) -> int:
+	return (n + CGrid.s() - 1) / CGrid.s()
 
 
 static func _read(path: Array, ts: Array) -> Dictionary:

@@ -81,7 +81,8 @@ func _pack(pack: String) -> void:
 	var counts := MapView.coast_counts()
 	print("%s: %d grid coast cells the map draws as sea, %d beach cells drawn (%d land_ok coast cells of faction 0), %d cliff cells drawn (%d by the rule), %d runs, built in %.0f ms" % [
 		pack, unseen.size(), counts[0], landable, counts[1], cliffs, counts[2], counts[3]])
-	_check(unseen.size() <= 8, pack + ": only a few coast cells are undrawn land (%d)" % unseen.size())
+	# (8 cells of 20 map px, 3200 px2 of grid land the map draws as sea: the bound is an area, so a cell of 10 px counts 1/4 of one)
+	_check(unseen.size() <= 8 * CGrid.s() * CGrid.s(), pack + ": only a few coast cells are undrawn land (%d)" % unseen.size())
 	_check(landable > 100, pack + ": landing coast exists")
 	_check(miss_beach == 0, pack + ": every landable coast cell has a beach (%d without)" % miss_beach)
 	_check(miss_cliff == 0, pack + ": every other coast cell has cliffs and no beach (%d wrong)" % miss_cliff)

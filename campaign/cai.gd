@@ -223,7 +223,7 @@ static func _merge(st: Dictionary, f: int) -> void:
 			var b: Dictionary = mine[j]
 			if CState.army_index(st, int(b["id"])) < 0 or int(b["busy"]) != 0:
 				continue
-			if CGrid.cheb(CState.cell(a), CState.cell(b)) > CGrid.m(1):
+			if not CGrid.touch(CState.cell(a), CState.cell(b)):
 				continue
 			if band and CRules.amphibious(st, a) != CRules.amphibious(st, b):
 				continue
@@ -1033,7 +1033,7 @@ static func _recruit_order(st: Dictionary, f: int, r: int, key: String, marching
 	var wet := band and UT.stat(UT.index_of(key), "amphib") != 0
 	var skipped := false
 	for a in st["armies"]:
-		if int(a["f"]) != f or int(a["busy"]) != 0 or CGrid.cheb(CState.cell(a), site) > CGrid.m(1):
+		if int(a["f"]) != f or int(a["busy"]) != 0 or not CGrid.touch(CState.cell(a), site):
 			continue
 		if band and CRules.amphibious(st, a) != wet:
 			skipped = true
@@ -2060,7 +2060,7 @@ static func _eta_d(d: int, full: int, left: int) -> int:
 
 
 static var _sf: Array = []
-static var _site_cost: Array[int] = []
+static var _site_cost: Array[int] = []  # per region: the cost of the s steps from the ring to the settlement ("reaches the ring": d - this)
 static var _sfw: Array = []  # the same over the coastal water (amphibious armies), built on first use
 
 
@@ -2089,6 +2089,55 @@ static func pack_reset() -> void:
 	_sf = []
 	_site_cost = []
 	_sfw = []
+	_warm_i = 0
+
+
+static var _warm_i := 0  # warm_next's next step
+
+
+## (2026-11-26) Warm-up, a step at a time before the first turn (the view calls it and counts the calls; no engine
+## time here): builds the next static table the rules otherwise build on first use, in a fixed order: the grid, the
+## sea tables, each settlement's land field (site_dist's), each one's field over the coastal water (a pack with
+## ships), each sea lane's route, each lane exit's. Returns false when every step is done. It only fills the memos
+## the rules fill lazily (pure functions of the pack), so a turn gives the same state after any number of steps.
+## (2026-11-26, later) The grid's tables, the sea tables and the water steps (before the first field over the coastal
+## water) are built in slices of about 8 ms (CGrid.build_step, CFleet.build_step, CGrid.water_step): a step stays
+## on its table until the slice that ends it; a rule between two slices ends the build at once (each builder hands
+## its tables over whole at its end).
+static func warm_next() -> bool:
+	var nr := CData.region_count()
+	var nw := nr if CData.ships_on() else 0
+	var nl := CData.SEA_LANES.size()
+	var i := _warm_i
+	if i >= 2 + nr + nw + nl + CData.SEA_LANE_EXITS.size():
+		return false
+	if i == 0:
+		if not CGrid.build_step(CGrid.BUILD_CELLS):
+			return true
+	elif i == 1:
+		if not CFleet.build_step(CFleet.BUILD_CELLS):
+			return true
+	elif i < 2 + nr:
+		CGrid.field(CGrid.site(i - 2), CGrid.m(FIELD_SEA))
+	elif i < 2 + nr + nw:
+		CFleet.ensure()
+		if i == 2 + nr and CGrid.water_pending():
+			CGrid.water_step(WATER_CELLS)
+			return true
+		CGrid.field(CGrid.site(i - 2 - nr), CGrid.m(FIELD_SEA), true)
+	elif i < 2 + nr + nw + nl:
+		if i == 2 + nr + nw and CLanes._stamp != CData.gen:
+			CLanes._ensure()  # (the lanes' tables on a step of their own, before the first lane's search)
+			return true
+		CLanes.lane(i - 2 - nr - nw)
+	else:
+		CLanes.exit_lane(i - 2 - nr - nw - nl)
+	_warm_i += 1
+	return true
+
+
+## Cells a warm-up slice of the water steps' build works through (about 8 ms on the desktop of 2026-11-26).
+const WATER_CELLS := 13000
 
 
 ## Static distance from cell c to region r's settlement (ring: next to it,
@@ -2097,10 +2146,10 @@ static func site_dist(c: int, r: int, ring: bool, water: bool = false) -> int:
 	if _sf.is_empty():
 		for k in CData.region_count():
 			_sf.append(CGrid.field(CGrid.site(k), CGrid.m(FIELD_SEA)))
-			_site_cost.append(CGrid.cost(CGrid.site(k)))
+			_site_cost.append(CGrid.cost(CGrid.site(k)) * CGrid.s())  # (U3, 2026-11-26: the ring is s cells out)
 	var d: int = ((_water_fields() if water else _sf)[r] as PackedInt32Array)[c]
 	if ring and d < CGrid.INF:
-		d = maxi(d - CGrid.cost(CGrid.site(r)), 0)
+		d = maxi(d - CGrid.cost(CGrid.site(r)) * CGrid.s(), 0)
 	return d
 
 
@@ -2482,7 +2531,7 @@ static func _defenders6(st: Dictionary, r: int) -> Array:
 		return out
 	var s := CGrid.site(r)
 	for a in st["armies"]:
-		if CState.friendly(st, int(a["f"]), o) and CGrid.cheb(CState.cell(a), s) <= CGrid.m(1):
+		if CState.friendly(st, int(a["f"]), o) and CGrid.touch(CState.cell(a), s):
 			out.append(a)
 	return out
 
@@ -2816,7 +2865,7 @@ static func _attack6(st: Dictionary, f: int, tg: Dictionary, _etas: Dictionary, 
 	for a in all:
 		var id := int(a["id"])
 		used[id] = 1
-		if CGrid.cheb(CState.cell(a), sc) > CGrid.m(1):
+		if not CGrid.touch(CState.cell(a), sc):
 			var dist := maxi(fld[CState.cell(a)] - fld[sc], 0)
 			if dist > CState.max_mp6(_default_of(a)) and dist <= CState.max_mp6({"units": a["units"], "stance": CData.ST_FORCED}) \
 					and CState.friendly(st, f, CState.owner(st, int(a["r"]))):

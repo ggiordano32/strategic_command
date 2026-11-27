@@ -1292,9 +1292,9 @@ func _j_setup() -> void:
 	var st := CState.new_campaign("Fleets", 3, [eng], {}, [], "west")
 	var CFleet := preload("res://campaign/cfleet.gd")
 	for c in CGrid.count():
-		if CFleet.is_sea(c) and CFleet.coast_dist(c) >= 3 and CGrid.cy(c) > 10 and CGrid.cx(c) > 60 and CGrid.cx(c) < 120:
+		if CFleet.is_sea(c) and CFleet.coast_dist(c) >= CGrid.m(3) and CGrid.cy(c) > CGrid.m(10) and CGrid.cx(c) > CGrid.m(60) and CGrid.cx(c) < CGrid.m(120):
 			var ok := true
-			for dx in range(-30, 31):
+			for dx in range(-CGrid.m(30), CGrid.m(30) + 1):
 				var j := CGrid.at(CGrid.cx(c) + dx, CGrid.cy(c))
 				if j < 0 or not CFleet.is_sea(j):
 					ok = false

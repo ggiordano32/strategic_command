@@ -14,7 +14,7 @@ t() { # name, expected exit, file
   printf '%-34s expect %s got %s  %s  %s\n' "$1" "$2" "$rc" "$r" "$(sed -n 2p "$T/out" | cut -c1-60)"
 }
 t "real summary" 0 "$S"
-for step in scr det cb ct pk bs ls tut inp sim10 simw10; do
+for step in scr det cb ct pk bs ls tut inp sim11 simw11; do
   grep -v "^== $step:" "$S" > "$T/m.txt"; t "line missing: $step" 1 "$T/m.txt"
   sed "s/^== $step:.*/== $step: /" "$S" > "$T/e.txt"; t "line empty: $step" 1 "$T/e.txt"
 done
@@ -26,10 +26,10 @@ t = open(sys.argv[1]).read()
 def flip(m):
     h = m.group(2)
     return m.group(1) + ("0" if h[0] != "0" else "1") + h[1:]
-t2 = re.sub(r"(^== simw10: )([0-9a-f]{8})", flip, t, count=1, flags=re.M)
+t2 = re.sub(r"(^== simw11: )([0-9a-f]{8})", flip, t, count=1, flags=re.M)
 open(sys.argv[2], "w").write(t2)
 PY
-t "one hash changed (simw10)" 1 "$T/h.txt"
+t "one hash changed (simw11)" 1 "$T/h.txt"
 grep -v '^VERIFY_DONE' "$S" > "$T/nd.txt"; t "no VERIFY_DONE" 1 "$T/nd.txt"
 sed 's/^== scr:.*/== scr: foo.gd:3 warning/' "$S" > "$T/sc.txt"; t "script check dirty" 1 "$T/sc.txt"
 : > "$T/empty.txt"; t "empty file" 1 "$T/empty.txt"

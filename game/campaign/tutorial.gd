@@ -364,7 +364,7 @@ func met(n: int) -> bool:
 				var t := str(o.get("t", ""))
 				if (t == "embark" and int(o.get("fleet", -1)) == fid) or (t == "move" and int(o.get("fleet", -1)) == fid):
 					boarded = true
-				if t == "fmove" and int(o.get("fleet", -1)) == fid and CGrid.cheb(CGrid.at(int(o.get("x", -1)), int(o.get("y", -1))), h) <= 6:
+				if t == "fmove" and int(o.get("fleet", -1)) == fid and CGrid.cheb(CGrid.at(int(o.get("x", -1)), int(o.get("y", -1))), h) <= CGrid.m(6):
 					sail = true
 			return boarded and sail
 		10:

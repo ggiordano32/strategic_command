@@ -209,7 +209,7 @@ static func act(st: Dictionary, f: int, moves: Array, fmoves: Array, cx_in: Dict
 		if CState.cell(a) != p:
 			moves.append([id, p, f, CData.MODE_SIEGE, 0, -1])
 		used[int(fl["id"])] = 1
-		if CGrid.cheb(CFleet.cell(fl), p) > 1:
+		if not CGrid.touch(CFleet.cell(fl), p):
 			var sea := _sea_by(st, fl, p)
 			if sea >= 0:
 				fmoves.append([int(fl["id"]), sea, f, 0, -1])
@@ -316,7 +316,7 @@ static func _merge(st: Dictionary, f: int) -> void:
 				if CFleet.fleet(st, int(b["id"])).is_empty() or int(b["moved"]) != 0 or not (b["carry"] as Array).is_empty() \
 						or CSea.is_flota(b) or b.has("sto"):
 					continue
-				if CGrid.cheb(CFleet.cell(a), CFleet.cell(b)) <= 1 and CFleet.coastal(a) == CFleet.coastal(b):
+				if CGrid.touch(CFleet.cell(a), CFleet.cell(b)) and CFleet.coastal(a) == CFleet.coastal(b):
 					CRules.apply_order(st, f, {"t": "fmerge", "fleet": int(b["id"]), "into": int(a["id"])})
 
 

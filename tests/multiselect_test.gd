@@ -76,8 +76,16 @@ var _ms_r := -1
 var _ms_mk := -1
 
 
+## A point that is army id's own to tap. On the 10 px grid the harbour cell, where this scene's fleets lie, is half an old
+## cell from the town's centre, so a fleet's marker can cover the top banner's centre and takes the tap first (fleet_at is
+## asked before army_at); the banner's own centre is used when it is free, else the nearest point of the banner that is.
 func _ms_pos(id: int) -> Vector2:
-	return cs.overlay.army_positions()[id]
+	var q: Vector2 = cs.overlay.army_positions()[id]
+	for off in [Vector2.ZERO, Vector2(20, 0), Vector2(-20, 0), Vector2(20, 14), Vector2(-20, 14), Vector2(0, 24), Vector2(0, -24)]:
+		var p: Vector2 = q + off
+		if cs.overlay.army_at(p) == id and cs.overlay.fleet_at(p) < 0:
+			return p
+	return q
 
 
 func _ms_fpos(id: int) -> Vector2:
@@ -228,11 +236,13 @@ func _ms_setup() -> bool:
 	# a fourth, in another region
 	var far := -1
 	for r in CData.region_count():
-		if r != port and CGrid.cheb(CGrid.site(r), site) >= 6 and CGrid.cheb(CGrid.site(r), site) <= 14 and CFleet.harbour(r) < 0:
+		if r != port and CGrid.cheb(CGrid.site(r), site) >= CGrid.m(6) and CGrid.cheb(CGrid.site(r), site) <= CGrid.m(14) and CFleet.harbour(r) < 0:
 			far = CGrid.site(r)
 			break
-	_ms_d = _ms_clone(src, far if far >= 0 else CGrid.at(CGrid.cx(site) + 8, CGrid.cy(site)))
-	cs.st["fleets"] = [_ms_fleet(7001, CFleet.harbour(port), 6), _ms_fleet(7002, CFleet.harbour(port), 3)]
+	_ms_d = _ms_clone(src, far if far >= 0 else CGrid.at(CGrid.cx(site) + CGrid.m(8), CGrid.cy(site)))
+	# (the fleets lie in the port's water, at its dock cell, as a launched fleet does; the harbour cell is a land cell)
+	var dockc := CFleet.dock(port) if CFleet.dock(port) >= 0 else CFleet.harbour(port)
+	cs.st["fleets"] = [_ms_fleet(7001, dockc, 6), _ms_fleet(7002, dockc, 3)]
 	cs.st["next_fleet"] = 7003
 	_ms_f1 = 7001
 	_ms_f2 = 7002
@@ -423,24 +433,34 @@ func _ms_run() -> void:
 			in2 += 1
 	_check(in1 == 2 and in2 == 1, "the Board button fills the first fleet then the next (%d, %d)" % [in1, in2])
 	# 7. Disembark all: the loaded fleets to a shore cell
-	var lc := -1
-	for k in 8:
-		var c3 := CGrid.at(CGrid.cx(site) + CGrid.DX[k], CGrid.cy(site) + CGrid.DY[k])
-		if c3 >= 0 and CGrid.passable(c3):
-			lc = c3
-			break
 	cs.select_set([], [_ms_f1, _ms_f2])
 	await process_frame
-	cs.tap(_ms_cellpt(site) if lc < 0 else _ms_cellpt(site))
+	# (the shore: the town's own cell at 20 px, but at 10 px the town stands up to two cells inland, so the landing goes to
+	# a coast land cell of the region the fleets can reach, other than the harbour cell they lie in; it is a cell or two from
+	# the fleets' markers, so the view zooms in until the tap clears them: a marker takes the taps near it)
+	var shore := -1
+	for c5 in CGrid.cells_of(_ms_r):
+		# (a coast land cell of the region another than the harbour cell, where the fleets' markers stand)
+		if CGrid.passable(c5) and CFleet._sea_next(c5) >= 0 and c5 != CFleet.harbour(_ms_r) \
+				and not CFleet.plan(cs.ps, cs.f, _ms_f1, c5).has("why"):
+			shore = c5
+			break
+	_check(shore >= 0, "a shore cell to land on")
+	cs.focus_region(_ms_r, 4.0)
+	await process_frame
+	await process_frame
+	cs.tap(_ms_cellpt(shore))
 	await process_frame
 	var fm := _ms_orders("fmove")
 	var land_ok := 0
 	for o in fm:
-		if CGrid.at(int(o["x"]), int(o["y"])) == site:
+		if CGrid.at(int(o["x"]), int(o["y"])) == shore:
 			land_ok += 1
 	_check(fm.size() == 2 and land_ok == 2, "Disembark all: a tap on the shore orders every loaded fleet to land (%d fmove orders)" % fm.size())
 	_check("land" in cs._toast_text() and "9 units" in cs._toast_text(), "the toast says the landing: '%s'" % cs._toast_text())
 	# a sea cell: fleets sail
+	cs.focus_region(_ms_r, 1.8)
+	await process_frame
 	_ms_reset()
 	cs.select_set([], [_ms_f1, _ms_f2])
 	var sc := -1

@@ -231,6 +231,6 @@ static func region_mismatches() -> Array:
 			for i in poly.size():
 				var q := Geometry2D.get_closest_point_to_segment(p, poly[i], poly[(i + 1) % poly.size()])
 				best = minf(best, p.distance_to(q))
-		if best > px:
+		if best > px * CGrid.s():   # (one old cell: 20 map px at any cell size)
 			out.append([c, r, pr, int(best)])
 	return out

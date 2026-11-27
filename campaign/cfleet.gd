@@ -134,6 +134,12 @@ static var _dock: Array[int] = []        # per region: the dock (sea cell beside
 static var _beach: Array[int] = []       # per region: the coast cell nearest the settlement (landings) or -1
 static var _cost_w: Array[int] = []      # step cost per direction with the wind
 static var _ccomp := PackedInt32Array()  # coastal water (within COASTAL_CELLS of land) component per sea cell, -1 other
+static var _fs_g := PackedInt32Array()     # find_path's scratch (n each): g (INF between searches), prev, the estimate
+static var _fs_prev := PackedInt32Array()
+static var _fs_hh := PackedInt32Array()
+static var _rg0 := PackedInt32Array()     # reach's starting costs (_reach_g0): every cell INF
+static var _rg0c := PackedInt32Array()    # the same for a coastal fleet: -1 beyond _rg0c_lim of land
+static var _rg0c_lim := -1
 static var _mlog: Array = []
 static var _att_won := false  # the attackers won the last sea battle resolved (resolve / _apply_fought)
 
@@ -172,6 +178,13 @@ static func pack_reset() -> void:
 	_beach = []
 	_cost_w = []
 	_ccomp = PackedInt32Array()
+	_fs_g = PackedInt32Array()
+	_fs_prev = PackedInt32Array()
+	_fs_hh = PackedInt32Array()
+	_rg0 = PackedInt32Array()
+	_rg0c = PackedInt32Array()
+	_rg0c_lim = -1
+	_fb_drop()
 
 
 # ------------------------------------------------------------ sea tables ---
@@ -179,95 +192,385 @@ static func pack_reset() -> void:
 static func ensure() -> void:
 	if not _sea.is_empty() or not CData.ships_on():
 		return
+	while not build_step(INF):
+		pass
+
+
+# (2026-11-26, the 10 px grid made fast: the same tables as before, cell by cell, built on a padded copy of the
+# grid (a border of land: no bounds tests) by its rows' runs of sea cells, a breadth-first fill from the coast for
+# the distance and a packed stack; see the notes at each step.)
+# (2026-11-26, the warm-up in slices) The build runs a phase at a time (build_step), the sea runs' pass in slices; its
+# arrays wait in the _fb_ statics between the calls and are handed to the tables only at the end, in the order the
+# one function set them, so a rule that calls ensure between two slices finishes the build and sees the same tables.
+static var _fb_phase := 0  # 0 the padded grid and the open sea, 1 the runs' pass, 2 the distance levels, 3 harbours, 4 costs and coastal components, 5 hand over
+static var _fb_ri := 0     # phase 1: the next run
+static var _fb_praw := PackedByteArray()
+static var _fb_psea := PackedByteArray()
+static var _fb_sea := PackedByteArray()
+static var _fb_rs := PackedInt32Array()
+static var _fb_re := PackedInt32Array()
+static var _fb_ry := PackedInt32Array()
+static var _fb_rcomp := PackedInt32Array()
+static var _fb_best := -1
+static var _fb_pcd := PackedByteArray()
+static var _fb_nb := PackedInt32Array()
+static var _fb_front := PackedInt32Array()
+static var _fb_levels: Array = []
+static var _fb_cd := PackedByteArray()
+static var _fb_wet := PackedByteArray()
+static var _fb_harb: Array[int] = []
+static var _fb_dock: Array[int] = []
+static var _fb_beach: Array[int] = []
+static var _fb_ccomp := PackedInt32Array()
+static var _fb_cost_w: Array[int] = []
+## Sea cells a warm-up slice of the runs' pass works through (about 8 ms on the desktop of 2026-11-26).
+const BUILD_CELLS := 15000
+
+
+## One phase (or a slice of the runs' pass: about `cells` sea cells, whole runs, at least one) of ensure's build.
+## True when the tables are built (by this call or before) or the pack has no ships.
+static func build_step(cells: int) -> bool:
+	if not _sea.is_empty() or not CData.ships_on():
+		return true
+	match _fb_phase:
+		0:
+			_fb_head()
+		1:
+			_fb_runs(cells)
+		2:
+			_fb_level_pass()
+		3:
+			_fb_harbours()
+		4:
+			_fb_costs()
+		_:
+			_sea = _fb_sea
+			_snb = _fb_nb
+			_cd = _fb_cd
+			CGrid.set_wet(_fb_wet)
+			_harb = _fb_harb
+			_dock = _fb_dock
+			_beach = _fb_beach
+			_ccomp = _fb_ccomp
+			_cost_w = _fb_cost_w
+			_fb_drop()
+			return true
+	return false
+
+
+## Drops ensure's build in progress (a pack change) or its scratch once handed over.
+static func _fb_drop() -> void:
+	_fb_phase = 0
+	_fb_ri = 0
+	_fb_praw = PackedByteArray()
+	_fb_psea = PackedByteArray()
+	_fb_sea = PackedByteArray()
+	_fb_rs = PackedInt32Array()
+	_fb_re = PackedInt32Array()
+	_fb_ry = PackedInt32Array()
+	_fb_rcomp = PackedInt32Array()
+	_fb_best = -1
+	_fb_pcd = PackedByteArray()
+	_fb_nb = PackedInt32Array()
+	_fb_front = PackedInt32Array()
+	_fb_levels = []
+	_fb_cd = PackedByteArray()
+	_fb_wet = PackedByteArray()
+	_fb_harb = []
+	_fb_dock = []
+	_fb_beach = []
+	_fb_ccomp = PackedInt32Array()
+	_fb_cost_w = []
+
+
+## Phase 0: the padded grid, its rows' runs of sea cells, the open sea; the arrays the runs' pass fills.
+static func _fb_head() -> void:
 	var n := CGrid.count()
 	var w := CGrid.width()
-	var raw := PackedByteArray()
-	raw.resize(n)
-	for i in n:
-		raw[i] = 1 if CGrid.region(i) == -1 else 0
-	# Distance to land (Chebyshev, this grid's cells, capped at 3 old cells: CGrid.m(3)).
-	_cd.resize(n)
-	for i in n:
-		if raw[i] == 0:
-			_cd[i] = 0
-			continue
-		var x := i % w
-		var y := i / w
-		var d := CGrid.m(3)
-		for r in range(1, CGrid.m(3)):
-			var hit := false
-			for dy in range(-r, r + 1):
-				for dx in range(-r, r + 1):
-					if maxi(absi(dx), absi(dy)) != r:
-						continue
-					var j := CGrid.at(x + dx, y + dy)
-					if j >= 0 and raw[j] == 0:
-						hit = true
-			if hit:
-				d = r
+	var h := CGrid.height()
+	var reg := CGrid.region_table()
+	var pw := w + 2
+	var pn := pw * (h + 2)
+	var praw := PackedByteArray()
+	praw.resize(pn)
+	praw.fill(0)
+	for y in h:
+		var i0 := y * w
+		var p0 := (y + 1) * pw + 1
+		for x in w:
+			if reg[i0 + x] == -1:
+				praw[p0 + x] = 1
+	# The runs of sea cells of each padded row ([padded start, padded end) in index order; the pad ends every row).
+	var rs := PackedInt32Array()
+	var re := PackedInt32Array()
+	var ry := PackedInt32Array()
+	var row0 := PackedInt32Array()  # per row y: its first run (row h: the end)
+	for y in h:
+		row0.append(rs.size())
+		var p := (y + 1) * pw + 1
+		var pend := (y + 1) * pw + 1 + w
+		while true:
+			p = praw.find(1, p)
+			if p < 0 or p >= pend:
 				break
-		_cd[i] = d
-	# Sea steps (8-connected; a diagonal needs one of its orthogonals at sea).
+			var q := praw.find(0, p)
+			rs.append(p)
+			re.append(q)
+			ry.append(y)
+			p = q
+	row0.append(rs.size())
+	var nrun := rs.size()
+	# The open sea: the largest connected water (lakes and lagoons are not). A diagonal step needs one of its
+	# orthogonal cells at sea, and that cell joins the two by straight steps: the components are those of the
+	# straight steps, so of the runs (one run joins the runs of the next row it overlaps). Numbered by their first
+	# cell in index order (the first run of each, runs in index order), the first with the most cells kept: as the
+	# old fill from each unnumbered cell in index order.
+	var par := PackedInt32Array()
+	par.resize(nrun)
+	for ri in nrun:
+		par[ri] = ri
+	for y in range(1, h):
+		var a := row0[y - 1]
+		var b := row0[y]
+		var a_end := row0[y]
+		var b_end := row0[y + 1]
+		while a < a_end and b < b_end:
+			var as_ := rs[a] + pw
+			var ae := re[a] + pw
+			if as_ < re[b] and rs[b] < ae:
+				# union (the root with the smaller index wins; only the sets matter)
+				var x := a
+				while par[x] != x:
+					x = par[x]
+				var z := b
+				while par[z] != z:
+					z = par[z]
+				if x < z:
+					par[z] = x
+				elif z < x:
+					par[x] = z
+				par[a] = mini(x, z)
+				par[b] = mini(x, z)
+			if ae < re[b]:
+				a += 1
+			else:
+				b += 1
+	var rcomp := PackedInt32Array()  # per run: its component's number
+	rcomp.resize(nrun)
+	var cnum := PackedInt32Array()  # per root run: its number, -1 not yet
+	cnum.resize(nrun)
+	cnum.fill(-1)
+	var ccnt := PackedInt32Array()
+	for ri in nrun:
+		var x := ri
+		while par[x] != x:
+			x = par[x]
+		if cnum[x] < 0:
+			cnum[x] = ccnt.size()
+			ccnt.append(0)
+		rcomp[ri] = cnum[x]
+		ccnt[cnum[x]] += re[ri] - rs[ri]
+	var best := -1
+	var best_n := 0
+	for c in ccnt.size():
+		if ccnt[c] > best_n:
+			best_n = ccnt[c]
+			best = c
+	# The open sea on the padded grid (praw without the other water) and on the grid.
+	var psea := praw.duplicate()
+	for ri in nrun:
+		if rcomp[ri] != best:
+			for p in range(rs[ri], re[ri]):
+				psea[p] = 0
+	var sea := PackedByteArray()
+	for y in h:
+		var p0 := (y + 1) * pw + 1
+		sea.append_array(psea.slice(p0, p0 + w))
+	# One pass over the water cells for two tables:
+	# Distance to land (Chebyshev, this grid's cells, capped at 3 old cells: CGrid.m(3)): the old scan of growing
+	# rings gave min(the Chebyshev distance to the nearest land cell on the grid, cap). A breadth-first fill over the
+	# 8 neighbours from the land gives the same (a king's walk between two cells of the grid stays inside it; the
+	# walk from a water cell to its nearest land passes water cells only, each one nearer); it starts from the
+	# water cells with a land cell on the grid among their 8 neighbours (distance 1), level by level up to cap - 1;
+	# every water cell not reached keeps the cap. On the padded grid a pad cell is neither water nor land (praw 0,
+	# told from land by the row and column).
+	# Sea steps (8-connected; a diagonal needs one of its orthogonals at sea), kept between cells of the open sea:
+	# the old table dropped every step into a cell not of it, and a step joins two cells of one component, so the
+	# cells of other water have none, and an open-sea cell's water neighbours are all open sea. A cell with water
+	# all round has its 8 steps.
+	var pcd := PackedByteArray()
+	pcd.resize(pn)
+	pcd.fill(0)
 	var nb := PackedInt32Array()
 	nb.resize(n * 8)
 	nb.fill(-1)
-	for i in n:
-		if raw[i] == 0:
-			continue
-		var x := i % w
-		var y := i / w
-		for k in 8:
-			var j := CGrid.at(x + CGrid.DX[k], y + CGrid.DY[k])
-			if j < 0 or raw[j] == 0:
+	var front := PackedInt32Array()
+	_fb_praw = praw
+	_fb_psea = psea
+	_fb_sea = sea
+	_fb_rs = rs
+	_fb_re = re
+	_fb_ry = ry
+	_fb_rcomp = rcomp
+	_fb_best = best
+	_fb_pcd = pcd
+	_fb_nb = nb
+	_fb_front = front
+	_fb_ri = 0
+	_fb_phase = 1
+
+
+## Phase 1, a slice: the runs from _fb_ri on, until `cells` sea cells are done (the distance's start and the steps).
+static func _fb_runs(cells: int) -> void:
+	var w := CGrid.width()
+	var h := CGrid.height()
+	var pw := w + 2
+	var cap := CGrid.m(3)
+	var off := PackedInt32Array([-pw, -pw + 1, 1, pw + 1, pw, pw - 1, -1, -pw - 1])
+	var goff := PackedInt32Array([-w, -w + 1, 1, w + 1, w, w - 1, -1, -w - 1])
+	var oa_off := PackedInt32Array([0, 1, 0, 1, 0, -1, 0, -1])     # a diagonal's orthogonal cells (padded)
+	var ob_off := PackedInt32Array([0, -pw, 0, pw, 0, pw, 0, -pw])
+	var praw := _fb_praw
+	var psea := _fb_psea
+	var rs := _fb_rs
+	var re := _fb_re
+	var ry := _fb_ry
+	var rcomp := _fb_rcomp
+	var best := _fb_best
+	var pcd := _fb_pcd
+	var nb := _fb_nb
+	var front := _fb_front
+	_fb_pcd = PackedByteArray()  # (taken while written: a packed array written while shared is copied)
+	_fb_nb = PackedInt32Array()
+	_fb_front = PackedInt32Array()
+	var nrun := rs.size()
+	var ri0 := _fb_ri
+	var ri1 := nrun
+	var done := 0
+	for ri in range(ri0, nrun):
+		var y := ry[ri]
+		var top_in := y > 0
+		var bot_in := y < h - 1
+		var p_first := (y + 1) * pw + 1
+		var p_last := p_first + w - 1
+		var open := rcomp[ri] == best
+		var dp := p_first - y * w  # padded cell - grid cell in this row
+		for p in range(rs[ri], re[ri]):
+			pcd[p] = cap
+			if (praw[p - pw - 1] & praw[p - pw] & praw[p - pw + 1] & praw[p + 1] & praw[p + pw + 1] & praw[p + pw] \
+					& praw[p + pw - 1] & praw[p - 1]) != 0:
+				if open:
+					var i := p - dp
+					var i8 := i * 8
+					nb[i8] = i - w
+					nb[i8 + 1] = i - w + 1
+					nb[i8 + 2] = i + 1
+					nb[i8 + 3] = i + w + 1
+					nb[i8 + 4] = i + w
+					nb[i8 + 5] = i + w - 1
+					nb[i8 + 6] = i - 1
+					nb[i8 + 7] = i - w - 1
 				continue
-			if k % 2 == 1:
-				var oa := CGrid.at(x + CGrid.DX[k], y)
-				var ob := CGrid.at(x, y + CGrid.DY[k])
-				if not ((oa >= 0 and raw[oa] != 0) or (ob >= 0 and raw[ob] != 0)):
-					continue
-			nb[i * 8 + k] = j
-	# The open sea: the largest connected water (lakes and lagoons are not).
-	var comp := PackedInt32Array()
-	comp.resize(n)
-	comp.fill(-1)
-	var best := -1
-	var best_n := 0
-	var nc := 0
-	for i in n:
-		if raw[i] == 0 or comp[i] >= 0:
-			continue
-		var stack: Array[int] = [i]
-		comp[i] = nc
-		var cnt := 0
-		while not stack.is_empty():
-			var u: int = stack.pop_back()
-			cnt += 1
+			var lnd := false
 			for k in 8:
-				var v := nb[u * 8 + k]
-				if v >= 0 and comp[v] < 0:
-					comp[v] = nc
-					stack.append(v)
-		if cnt > best_n:
-			best_n = cnt
-			best = nc
-		nc += 1
-	_sea.resize(n)
-	for i in n:
-		_sea[i] = 1 if raw[i] != 0 and comp[i] == best else 0
-	for i in n * 8:
-		if nb[i] >= 0 and _sea[nb[i]] == 0:
-			nb[i] = -1
-	_snb = nb
-	# Coastal water an amphibious army may paddle on (open sea within one cell of land).
+				var v := p + off[k]
+				if praw[v] != 0:
+					continue
+				# v is land unless it is a pad cell: above row 0, below the last row, or left / right of the row.
+				if (k == 7 or k == 0 or k == 1) and not top_in:
+					continue
+				if (k == 3 or k == 4 or k == 5) and not bot_in:
+					continue
+				if (k == 1 or k == 2 or k == 3) and p == p_last:
+					continue
+				if (k == 5 or k == 6 or k == 7) and p == p_first:
+					continue
+				lnd = true
+				break
+			if lnd:
+				front.append(p)
+			if open:
+				var i := p - dp
+				var i8 := i * 8
+				for k in 8:
+					if psea[p + off[k]] == 0:
+						continue
+					if k % 2 == 1 and psea[p + oa_off[k]] == 0 and psea[p + ob_off[k]] == 0:
+						continue
+					nb[i8 + k] = i + goff[k]
+		ri1 = ri + 1
+		done += re[ri] - rs[ri]
+		if done >= cells:
+			break
+	_fb_pcd = pcd
+	_fb_nb = nb
+	_fb_front = front
+	_fb_ri = ri1
+	if ri1 >= nrun:
+		_fb_phase = 2
+
+
+## Phase 2: the distance to land by levels, and the coastal water amphibious armies may paddle on.
+static func _fb_level_pass() -> void:
+	var n := CGrid.count()
+	var w := CGrid.width()
+	var h := CGrid.height()
+	var pw := w + 2
+	var cap := CGrid.m(3)
+	var off := PackedInt32Array([-pw, -pw + 1, 1, pw + 1, pw, pw - 1, -1, -pw - 1])
+	var psea := _fb_psea
+	var pcd := _fb_pcd
+	var front := _fb_front
+	_fb_pcd = PackedByteArray()
+	_fb_front = PackedInt32Array()
+	var levels: Array = []  # per distance d (1 ...): the padded cells first reached at d
+	for p in front:
+		pcd[p] = 1
+	levels.append(front)
+	var d := 2
+	while d < cap and not front.is_empty():
+		var nxt := PackedInt32Array()
+		for u in front:
+			for k in 8:
+				var v := u + off[k]
+				if pcd[v] == cap:  # (an unreached water cell: land and pad cells hold 0)
+					pcd[v] = d
+					nxt.append(v)
+		front = nxt
+		levels.append(front)
+		d += 1
+	var cd := PackedByteArray()
+	for y in h:
+		var p0 := (y + 1) * pw + 1
+		cd.append_array(pcd.slice(p0, p0 + w))
+	# Coastal water an amphibious army may paddle on (open sea within one cell of land): the open-sea cells of the
+	# fill's levels up to CGrid.m(1).
 	var wet := PackedByteArray()
 	wet.resize(n)
-	for i in n:
-		wet[i] = 1 if _sea[i] != 0 and _cd[i] <= CGrid.m(1) else 0
-	CGrid.set_wet(wet)
+	wet.fill(0)
+	var m1 := CGrid.m(1)
+	for li in mini(m1, levels.size()):
+		var lv: PackedInt32Array = levels[li]
+		for p in lv:
+			if psea[p] != 0:
+				var y := p / pw - 1
+				wet[y * w + p - (y + 1) * pw - 1] = 1
+	_fb_levels = levels
+	_fb_cd = cd
+	_fb_wet = wet
+	_fb_phase = 3
+
+
+## Phase 3: harbours, docks and beaches.
+static func _fb_harbours() -> void:
+	var w := CGrid.width()
+	var pw := w + 2
+	var psea := _fb_psea
+	var sea := _fb_sea
 	# Harbours, docks and beaches.
-	_harb = []
-	_dock = []
-	_beach = []
+	var harbs: Array[int] = []
+	var docks: Array[int] = []
+	var beaches: Array[int] = []
 	var hmax := int(CData.ship_const("HARBOUR_MAX", HARBOUR_MAX))  # (old cells: x CGrid.s() below)
 	var hfar: Dictionary = CData.ship_const("HARBOUR_FAR", {})
 	for r in CData.region_count():
@@ -275,56 +578,109 @@ static func ensure() -> void:
 		var hb := -1
 		var hd := INF
 		for c in CGrid.cells_of(r):
-			if _sea_next(c) < 0:
+			# (_sea_next(c) >= 0, inline: an open-sea cell among its 8 neighbours on the grid)
+			var pc := (c / w + 1) * pw + c % w + 1
+			if psea[pc - pw] == 0 and psea[pc - pw + 1] == 0 and psea[pc + 1] == 0 and psea[pc + pw + 1] == 0 \
+					and psea[pc + pw] == 0 and psea[pc + pw - 1] == 0 and psea[pc - 1] == 0 and psea[pc - pw - 1] == 0:
 				continue
 			var dd := CGrid.d2(c, s) + (1 << 20 if c == s else 0)  # (the settlement's own cell last)
 			if dd < hd:
 				hd = dd
 				hb = c
-		_beach.append(hb)
+		beaches.append(hb)
 		var port := CGrid.port(r)
-		if port >= 0 and _sea_next(port) >= 0:
+		if port >= 0 and _sea_next_in(sea, port) >= 0:
 			hb = port
 		if hb >= 0 and CGrid.cheb(hb, s) > CGrid.m(int(hfar.get(str(CData.REGIONS[r]["key"]), hmax))):
 			hb = -1
-		_harb.append(hb)
+		harbs.append(hb)
 		var dk := -1
 		if hb >= 0:
 			var bd := INF
 			for k in 8:
 				var j := CGrid.at(CGrid.cx(hb) + CGrid.DX[k], CGrid.cy(hb) + CGrid.DY[k])
-				if j >= 0 and _sea[j] != 0 and CGrid.d2(j, s) < bd:
+				if j >= 0 and sea[j] != 0 and CGrid.d2(j, s) < bd:
 					bd = CGrid.d2(j, s)
 					dk = j
-		_dock.append(dk)
+		docks.append(dk)
+	_fb_harb = harbs
+	_fb_dock = docks
+	_fb_beach = beaches
+	_fb_phase = 4
+
+
+## Phase 4: the step costs with the wind and the coastal water's components.
+static func _fb_costs() -> void:
+	var n := CGrid.count()
+	var w := CGrid.width()
+	var pw := w + 2
+	var cap := CGrid.m(3)
+	var psea := _fb_psea
+	var sea := _fb_sea
+	var nb := _fb_nb
+	var cd := _fb_cd
+	var levels := _fb_levels
 	# Step costs with the wind (per direction N, NE ... NW).
 	var to_deg := (int(CData.ship_const("WIND_FROM_DEG", 90)) + 180) % 360
 	var down := ((to_deg + 22) / 45) % 8
 	var pct: Array = CData.ship_const("WIND_PCT", [100, 100, 100, 100, 100])
 	# Coastal water's components (where canoes can go from where).
 	var lim := CGrid.m(int(CData.ship_const("COASTAL_CELLS", 2)))
-	_ccomp.resize(n)
-	_ccomp.fill(-1)
+	var ccomp := PackedInt32Array()
+	ccomp.resize(n)
+	ccomp.fill(-1)
 	var ncc := 0
-	for i in n:
-		if _sea[i] == 0 or _cd[i] > lim or _ccomp[i] >= 0:
+	var stack := PackedInt32Array()  # (a component's cells waiting; each pushed once, as it is numbered)
+	stack.resize(n)
+	# (the candidates in index order: the open-sea cells within lim, from the distance fill's levels, sorted; all the
+	# open sea when lim reaches the cap)
+	var cand := PackedInt32Array()
+	if lim < cap:
+		for li in mini(lim, levels.size()):
+			var lv: PackedInt32Array = levels[li]
+			for p in lv:
+				if psea[p] != 0:
+					var y := p / pw - 1
+					cand.append(y * w + p - (y + 1) * pw - 1)
+		cand.sort()
+	else:
+		for i in n:
+			if sea[i] != 0:
+				cand.append(i)
+	for i in cand:
+		if ccomp[i] >= 0:
 			continue
-		var stack2: Array[int] = [i]
-		_ccomp[i] = ncc
-		while not stack2.is_empty():
-			var u: int = stack2.pop_back()
+		stack[0] = i
+		var top := 1
+		ccomp[i] = ncc
+		while top > 0:
+			top -= 1
+			var u8: int = stack[top] * 8
 			for k in 8:
-				var v := nb[u * 8 + k]
-				if v >= 0 and _cd[v] <= lim and _ccomp[v] < 0:
-					_ccomp[v] = ncc
-					stack2.append(v)
+				var v := nb[u8 + k]
+				if v >= 0 and cd[v] <= lim and ccomp[v] < 0:
+					ccomp[v] = ncc
+					stack[top] = v
+					top += 1
 		ncc += 1
-	_cost_w = []
+	var cost_w: Array[int] = []
 	for k in 8:
 		var s2 := absi(k - down)
 		s2 = mini(s2, 8 - s2)
 		var base := 10 if k % 2 == 0 else 14
-		_cost_w.append(base * 100 / int(pct[s2]))
+		cost_w.append(base * 100 / int(pct[s2]))
+	_fb_ccomp = ccomp
+	_fb_cost_w = cost_w
+	_fb_phase = 5
+
+
+## _sea_next on the build's open sea (sea: the table _sea will be).
+static func _sea_next_in(sea: PackedByteArray, c: int) -> int:
+	for k in 8:
+		var j := CGrid.at(CGrid.cx(c) + CGrid.DX[k], CGrid.cy(c) + CGrid.DY[k])
+		if j >= 0 and sea[j] != 0:
+			return j
+	return -1
 
 
 ## A sea cell of the open sea next to land cell c (-1 none; neighbour order).
@@ -400,11 +756,23 @@ static func spared(st: Dictionary, a: int, b: int) -> bool:
 ## in index order.
 static func sink_afloat(st: Dictionary, f: int, c: int) -> void:
 	var gone: Array = []
+	ensure()
+	# (2026-11-26, made fast: afloat and the distance first, inline; the tests are pure, their order changes nothing)
+	var w := CGrid.width()
+	var cx := c % w
+	var cy := c / w
+	var lim := CGrid.lim_m(FLEET_ZONE)
 	for a in st["armies"]:
-		if int(a["busy"]) != 0 or not afloat(a) or not CState.at_war(st, f, int(a["f"])) or spared(st, f, int(a["f"])):
+		var ac := int(a["y"]) * w + int(a["x"])
+		if not CGrid.is_wet(ac):
 			continue
-		if CGrid.within_m(c, CState.cell(a), FLEET_ZONE):
-			gone.append(a)
+		var dx := cx - ac % w
+		var dy := cy - ac / w
+		if dx * dx + dy * dy > lim or int(a["busy"]) != 0:
+			continue
+		if not CState.at_war(st, f, int(a["f"])) or spared(st, f, int(a["f"])):
+			continue
+		gone.append(a)
 	for a in gone:
 		var was: int = _rules().siege_of(st, a)
 		_rules().event(st, {"k": "canoes_sunk", "f": int(a["f"]), "by": f, "army": int(a["id"]),
@@ -822,10 +1190,10 @@ static func embark_check(st: Dictionary, f: int, id: int, fid: int) -> String:
 static func near_fleet(a: Dictionary, fl: Dictionary) -> bool:
 	var ac := CState.cell(a)
 	var fc := cell(fl)
-	if CGrid.cheb(ac, fc) <= 1:
+	if CGrid.touch(ac, fc):
 		return true
 	var r := CGrid.site_region(ac)
-	return r >= 0 and harbour(r) >= 0 and CGrid.cheb(harbour(r), fc) <= 1
+	return r >= 0 and harbour(r) >= 0 and CGrid.touch(harbour(r), fc)
 
 
 ## The land cells an army may stand on to board fleet fl, ascending: the
@@ -839,7 +1207,7 @@ static func boarding_cells(_st: Dictionary, fl: Dictionary) -> PackedInt32Array:
 			seen[c] = 1
 	for r in CData.region_count():
 		var h := harbour(r)
-		if h >= 0 and CGrid.cheb(h, fc) <= 1 and CGrid.site(r) >= 0:
+		if h >= 0 and CGrid.touch(h, fc) and CGrid.site(r) >= 0:
 			seen[CGrid.site(r)] = 1
 	var out := PackedInt32Array()
 	for c in seen.keys():
@@ -871,12 +1239,7 @@ static func pickup_cells(_st: Dictionary, a: Dictionary) -> PackedInt32Array:
 
 ## Cell c and its eight neighbours that are on the grid.
 static func _ring1(c: int) -> Array:
-	var out: Array = [c]
-	for k in 8:
-		var j := CGrid.at(CGrid.cx(c) + CGrid.DX[k], CGrid.cy(c) + CGrid.DY[k])
-		if j >= 0:
-			out.append(j)
-	return out
+	return Array(CGrid.touch_cells(c))  # (the cells touching c: its 8 neighbours at 20 px; callers sort)
 
 
 ## A move order's "fleet" (board on arriving): "" if army a of faction f may
@@ -957,13 +1320,12 @@ static func landing_cell(st: Dictionary, f: int, fl: Dictionary, want: int) -> i
 	var fc := cell(fl)
 	if want >= 0 and docked(fl) >= 0 and want == CGrid.site(docked(fl)) and land_ok(st, f, want):
 		return want  # (Docking) into the city from the quay
-	if want >= 0 and CGrid.cheb(want, fc) <= 1 and land_ok(st, f, want):
+	if want >= 0 and CGrid.touch(want, fc) and land_ok(st, f, want):
 		return want
 	var best := -1
 	var bd := INF
-	for k in 8:
-		var j := CGrid.at(CGrid.cx(fc) + CGrid.DX[k], CGrid.cy(fc) + CGrid.DY[k])
-		if j < 0 or not land_ok(st, f, j):
+	for j in CGrid.touch_cells(fc):
+		if j == fc or not land_ok(st, f, j):
 			continue
 		var d := CGrid.d2(j, want) if want >= 0 else 0
 		if d < bd or (d == bd and j < best):
@@ -980,7 +1342,7 @@ static func _land_order(st: Dictionary, f: int, fid: int, id: int, c: int) -> St
 		return "nobody aboard"
 	var dr := docked(fl)
 	var into_city := dr >= 0 and c >= 0 and c == CGrid.site(dr)  # (Docking) straight into the settlement
-	if c < 0 or (CGrid.cheb(c, cell(fl)) > 1 and not into_city):
+	if c < 0 or (not CGrid.touch(c, cell(fl)) and not into_city):
 		return "not beside the fleet"
 	if not land_ok(st, f, c):
 		return "cannot land there"
@@ -1157,7 +1519,7 @@ static func _fmerge(st: Dictionary, f: int, fid: int, into: int) -> String:
 	var b := fleet(st, into)
 	if a.is_empty() or b.is_empty() or int(a["f"]) != f or int(b["f"]) != f or fid == into:
 		return "no such fleet"
-	if CGrid.cheb(cell(a), cell(b)) > 1:
+	if not CGrid.touch(cell(a), cell(b)):
 		return "too far apart"
 	if docked(a) >= 0 and docked(b) < 0 and cell(a) == cell(b):
 		b["in"] = a["in"]  # (Docking) the merged fleet lies docked where the one that was did
@@ -1196,14 +1558,23 @@ static func block_mask(st: Dictionary, f: int, tgt: int = -1, land_at: int = -1)
 	var m := PackedByteArray()
 	m.resize(CGrid.count())
 	m.fill(0)
+	for ec in _blockers(st, f, tgt, land_at):
+		for c in CGrid.disc_m(ec, FLEET_ZONE):
+			m[c] = 1
+	return m
+
+
+## The cells of the fleets whose zones block_mask marks (the same arguments; fleets' order). reach marks the same
+## zones straight into its search's array.
+static func _blockers(st: Dictionary, f: int, tgt: int, land_at: int) -> Array[int]:
+	var out: Array[int] = []
 	for e in fleets(st):
 		if int(e["id"]) == tgt or not CState.at_war(st, f, int(e["f"])) or docked(e) >= 0 or spared(st, f, int(e["f"])):
 			continue
 		if land_at >= 0 and CGrid.cheb(cell(e), land_at) <= CGrid.m(FLEET_ZONE + 1):
 			continue
-		for c in CGrid.disc_m(cell(e), FLEET_ZONE):
-			m[c] = 1
-	return m
+		out.append(cell(e))
+	return out
 
 
 ## A path of fleet fl from where it is to goal (adjacent: stop beside it, a
@@ -1236,14 +1607,20 @@ static func find_path(fl: Dictionary, goal: int, block: PackedByteArray, adjacen
 				open = true
 	if not open:
 		return {}
-	var g := PackedInt32Array()
-	g.resize(n)
-	g.fill(INF)
-	var prev := PackedInt32Array()
-	prev.resize(n)
-	prev.fill(-1)
-	var hh := PackedInt32Array()  # the estimate per cell, set when first reached
-	hh.resize(n)
+	# (2026-11-26, made fast) g starts at INF everywhere and is put back so after the search (the cells it set are
+	# the pushed ones); prev and hh are read only at cells this search reached (set then), so they are not cleared.
+	# The scratch arrays are taken from the statics while in use (a packed array written while shared is copied).
+	if _fs_g.size() != n:
+		_fs_g.resize(n)
+		_fs_g.fill(INF)
+		_fs_prev.resize(n)
+		_fs_hh.resize(n)
+	var g := _fs_g
+	var prev := _fs_prev
+	var hh := _fs_hh  # the estimate per cell, set when first reached
+	_fs_g = PackedInt32Array()
+	_fs_prev = PackedInt32Array()
+	_fs_hh = PackedInt32Array()
 	var gx := goal % w
 	var gy := goal / w
 	var m0 := full if int(fl.get("moved", 0)) == 0 else 0
@@ -1253,20 +1630,37 @@ static func find_path(fl: Dictionary, goal: int, block: PackedByteArray, adjacen
 	var dys := PackedInt32Array(CGrid.DY)
 	# Open cells in buckets by estimated total (integers, small): pushing and
 	# taking the cheapest are a few steps, not a heap's (LIFO in a bucket).
-	var bk: Array = []
+	# (2026-11-26, the 10 px grid made fast) Each bucket is a list linked in packed arrays (head[f]: its last entry;
+	# cel / nxt: an entry's cell and the entry pushed before it), taken from its end: the same LIFO order as the
+	# Arrays it replaces, and the same empty-bucket scan.
 	var cur := g[start] + _hs(start, gx, gy, w, cs)
 	hh[start] = cur - g[start]
-	bk.resize(cur + 1)
-	bk[cur] = [start]
+	var hsz := cur + 1
+	var head := PackedInt32Array()
+	head.resize(hsz)
+	head.fill(-1)
+	var pcap := 4096
+	var cel := PackedInt32Array()
+	var nxt := PackedInt32Array()
+	cel.resize(pcap)
+	nxt.resize(pcap)
+	cel[0] = start
+	nxt[0] = -1
+	head[cur] = 0
+	var np := 1
 	var found := -1
 	var nodes := 0
 	var cap := max_turns * full + full
+	var snb := _snb
+	var cd := _cd
 	while true:
-		while cur < bk.size() and (bk[cur] == null or (bk[cur] as Array).is_empty()):
+		while cur < hsz and head[cur] < 0:
 			cur += 1
-		if cur >= bk.size():
+		if cur >= hsz:
 			break
-		var u: int = (bk[cur] as Array).pop_back()
+		var e := head[cur]
+		head[cur] = nxt[e]
+		var u := cel[e]
 		var gu := g[u]
 		if cur != gu + hh[u]:
 			continue
@@ -1287,9 +1681,10 @@ static func find_path(fl: Dictionary, goal: int, block: PackedByteArray, adjacen
 		if gu > 0 and gu % full == 0:
 			t = gu / full - 1
 			left = 0
+		var u8 := u * 8
 		for k in 8:
-			var v := _snb[u * 8 + k]
-			if v < 0 or (has_block and block[v] != 0) or (coast and _cd[v] > lim):
+			var v := snb[u8 + k]
+			if v < 0 or (has_block and block[v] != 0) or (coast and cd[v] > lim):
 				continue
 			var c := cs[k]
 			var ng := gu + c if left >= c else (t + 1) * full + c
@@ -1309,16 +1704,38 @@ static func find_path(fl: Dictionary, goal: int, block: PackedByteArray, adjacen
 				g[v] = ng
 				prev[v] = u
 				var fv := ng + hh[v]
-				if fv >= bk.size():
-					bk.resize(fv + 64)
-				if bk[fv] == null:
-					bk[fv] = [v]
-				else:
-					(bk[fv] as Array).append(v)
+				if fv >= hsz:
+					var old := hsz
+					hsz = fv + 64
+					head.resize(hsz)
+					for i in range(old, hsz):
+						head[i] = -1
+				if np == pcap:
+					pcap *= 2
+					cel.resize(pcap)
+					nxt.resize(pcap)
+				cel[np] = v
+				nxt[np] = head[fv]
+				head[fv] = np
+				np += 1
 				if fv < cur:
 					cur = fv
-	if found < 0:
-		return {}
+	var res := {}
+	if found >= 0:
+		res = _fs_result(found, start, full, g, prev)
+	if np > 2048:
+		g.fill(INF)
+	else:
+		for i in np:
+			g[cel[i]] = INF
+	_fs_g = g
+	_fs_prev = prev
+	_fs_hh = hh
+	return res
+
+
+## find_path's result: the path to `found` and its turns and points left per cell.
+static func _fs_result(found: int, start: int, full: int, g: PackedInt32Array, prev: PackedInt32Array) -> Dictionary:
 	var path: Array = []
 	var c2 := found
 	while c2 != start:
@@ -1362,6 +1779,15 @@ static func _hcost(wind: bool) -> PackedInt32Array:
 
 ## Sea cells fleet fl reaches: per cell the turn (0 this turn ... max_t), -1
 ## never (Dijkstra on the find_path costs; the view's reach preview).
+## (2026-11-26, the 10 px grid made fast: 216 ms to about 60 West, 61 to about 18 Rome; the same array for every
+## input, tests/fleet_reach_ref_test.gd holds the old code as its reference.) What changed: a bucket queue on a ring
+## of packed lists for the binary heap of Arrays; the cells it may not enter (the enemy zones of block_mask, the open
+## water for a coastal fleet) are marked -1 in the search's own costs (no step can beat -1) from a template built once
+## per pack, so the step needs no mask lookups; the eight steps unrolled. Why the order cannot show: the result is
+## only each cell's turn, read from its final cost, and the final costs are the least over every way in; the step's
+## new cost never falls as the cost it starts from rises (a step that does not fit what is left this turn costs
+## the next turn's start plus the step, never less than fitting), so Dijkstra's costs are exact whichever of the
+## equal-cost cells is taken first (the heap broke ties by cell index; the buckets take them last in first out).
 static func reach(st: Dictionary, fl: Dictionary, max_t: int = 0) -> PackedInt32Array:
 	ensure()
 	var n := CGrid.count()
@@ -1371,39 +1797,197 @@ static func reach(st: Dictionary, fl: Dictionary, max_t: int = 0) -> PackedInt32
 	var full := speed(fl)
 	if full <= 0 or int(fl.get("moved", 0)) != 0:
 		return out
-	var block := block_mask(st, int(fl["f"]))
 	var wind := sails(fl)
-	var coast := coastal(fl)
 	var lim := CGrid.m(int(CData.ship_const("COASTAL_CELLS", 2)))
-	var g := PackedInt32Array()
-	g.resize(n)
-	g.fill(INF)
+	var g := _reach_g0(coastal(fl), lim).duplicate()  # INF, or -1 where the fleet may never go
+	for ec in _blockers(st, int(fl["f"]), -1, -1):
+		for c in CGrid.disc_m(ec, FLEET_ZONE):
+			g[c] = -1
 	var start := cell(fl)
 	g[start] = 0
-	var heap: Array[int] = [start]
+	var c0 := _cost_w[0] if wind else 10
+	var c1 := _cost_w[1] if wind else 14
+	var c2 := _cost_w[2] if wind else 10
+	var c3 := _cost_w[3] if wind else 14
+	var c4 := _cost_w[4] if wind else 10
+	var c5 := _cost_w[5] if wind else 14
+	var c6 := _cost_w[6] if wind else 10
+	var c7 := _cost_w[7] if wind else 14
+	var cmax := maxi(maxi(maxi(c0, c1), maxi(c2, c3)), maxi(maxi(c4, c5), maxi(c6, c7)))
+	# Buckets by cost on a ring of 2^k: a step adds at most full + cmax (the next turn's start), so every pending
+	# cost lies within the ring of the one being taken. Each bucket is a list linked through packed arrays.
+	var size := 1
+	while size <= full + cmax:
+		size <<= 1
+	var mask := size - 1
+	var head := PackedInt32Array()
+	head.resize(size)
+	head.fill(-1)
+	var pcap := 4096
+	var cel := PackedInt32Array()
+	var nxt := PackedInt32Array()
+	cel.resize(pcap)
+	nxt.resize(pcap)
+	cel[0] = start
+	nxt[0] = -1
+	head[0] = 0
+	var np := 1
+	var pending := 1
+	var cur := 0
 	var cap := (max_t + 1) * full
-	while not heap.is_empty():
-		var top: int = CGrid._pop(heap)
-		var u := top & CGrid.PACK_MASK
-		var gu := g[u]
-		if top >> CGrid.PACK_BITS != gu:
-			continue
-		var t := gu / full
-		var left := full - (gu - t * full)
-		if gu > 0 and gu % full == 0:
-			t -= 1
-			left = 0
-		out[u] = t
-		for k in 8:
-			var v := _snb[u * 8 + k]
-			if v < 0 or block[v] != 0 or (coast and _cd[v] > lim):
+	var snb := _snb
+	while pending > 0:
+		var hb := cur & mask
+		# One entry at a time from the bucket's head (a step of cost 0 would join it meanwhile).
+		while head[hb] >= 0:
+			var e := head[hb]
+			head[hb] = nxt[e]
+			pending -= 1
+			var u := cel[e]
+			if g[u] != cur:
 				continue
-			var c := _cost_w[k] if wind else (10 if k % 2 == 0 else 14)
-			var ng := gu + c if left >= c else (t + 1) * full + c
-			if ng <= cap and ng < g[v]:
-				g[v] = ng
-				CGrid._push(heap, ng * CGrid.PACK + v)
+			var t := cur / full
+			var left := full - (cur - t * full)
+			if cur > 0 and cur % full == 0:
+				t -= 1
+				left = 0
+			out[u] = t
+			var nt := (t + 1) * full
+			var base := u * 8
+			var v := 0
+			var ng := 0
+			v = snb[base]
+			if v >= 0:
+				ng = cur + c0 if left >= c0 else nt + c0
+				if ng <= cap and ng < g[v]:
+					g[v] = ng
+					if np == pcap:
+						pcap <<= 1
+						cel.resize(pcap)
+						nxt.resize(pcap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			v = snb[base + 1]
+			if v >= 0:
+				ng = cur + c1 if left >= c1 else nt + c1
+				if ng <= cap and ng < g[v]:
+					g[v] = ng
+					if np == pcap:
+						pcap <<= 1
+						cel.resize(pcap)
+						nxt.resize(pcap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			v = snb[base + 2]
+			if v >= 0:
+				ng = cur + c2 if left >= c2 else nt + c2
+				if ng <= cap and ng < g[v]:
+					g[v] = ng
+					if np == pcap:
+						pcap <<= 1
+						cel.resize(pcap)
+						nxt.resize(pcap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			v = snb[base + 3]
+			if v >= 0:
+				ng = cur + c3 if left >= c3 else nt + c3
+				if ng <= cap and ng < g[v]:
+					g[v] = ng
+					if np == pcap:
+						pcap <<= 1
+						cel.resize(pcap)
+						nxt.resize(pcap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			v = snb[base + 4]
+			if v >= 0:
+				ng = cur + c4 if left >= c4 else nt + c4
+				if ng <= cap and ng < g[v]:
+					g[v] = ng
+					if np == pcap:
+						pcap <<= 1
+						cel.resize(pcap)
+						nxt.resize(pcap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			v = snb[base + 5]
+			if v >= 0:
+				ng = cur + c5 if left >= c5 else nt + c5
+				if ng <= cap and ng < g[v]:
+					g[v] = ng
+					if np == pcap:
+						pcap <<= 1
+						cel.resize(pcap)
+						nxt.resize(pcap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			v = snb[base + 6]
+			if v >= 0:
+				ng = cur + c6 if left >= c6 else nt + c6
+				if ng <= cap and ng < g[v]:
+					g[v] = ng
+					if np == pcap:
+						pcap <<= 1
+						cel.resize(pcap)
+						nxt.resize(pcap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+			v = snb[base + 7]
+			if v >= 0:
+				ng = cur + c7 if left >= c7 else nt + c7
+				if ng <= cap and ng < g[v]:
+					g[v] = ng
+					if np == pcap:
+						pcap <<= 1
+						cel.resize(pcap)
+						nxt.resize(pcap)
+					cel[np] = v
+					nxt[np] = head[ng & mask]
+					head[ng & mask] = np
+					np += 1
+					pending += 1
+		cur += 1
 	return out
+
+
+## reach's starting costs (built once per pack and kind): INF on every cell, -1 where a fleet of this kind may never
+## go (coastal: the water farther than lim from land). Land cells stay INF: no sea step leads onto them.
+static func _reach_g0(coast: bool, lim: int) -> PackedInt32Array:
+	if not coast:
+		if _rg0.size() != CGrid.count():
+			_rg0.resize(CGrid.count())
+			_rg0.fill(INF)
+		return _rg0
+	if _rg0c.size() != CGrid.count() or _rg0c_lim != lim:
+		_rg0c.resize(CGrid.count())
+		_rg0c.fill(INF)
+		for c in CGrid.count():
+			if _cd[c] > lim:
+				_rg0c[c] = -1
+		_rg0c_lim = lim
+	return _rg0c
 
 
 ## The enemy fleet (at war with f) whose zone holds cell c, nearest first
@@ -1411,12 +1995,22 @@ static func reach(st: Dictionary, fl: Dictionary, max_t: int = 0) -> PackedInt32
 static func zone_owner(st: Dictionary, f: int, c: int) -> int:
 	var best := -1
 	var bd := INF
+	# (2026-11-26, made fast: the distance first, CGrid.d2 inline; the tests are pure, their order changes nothing)
+	var w := CGrid.width()
+	var cx := c % w
+	var cy := c / w
+	var lim := CGrid.lim_m(FLEET_ZONE)
 	for e in fleets(st):
+		var ce := int(e["y"]) * w + int(e["x"])
+		var dx := ce % w - cx
+		var dy := ce / w - cy
+		var dd := dx * dx + dy * dy
+		if dd > lim or dd >= bd:
+			continue
 		if not CState.at_war(st, f, int(e["f"])) or docked(e) >= 0 or spared(st, f, int(e["f"])):
 			continue
-		if CGrid.within_m(cell(e), c, FLEET_ZONE) and CGrid.d2(cell(e), c) < bd:
-			bd = CGrid.d2(cell(e), c)
-			best = int(e["id"])
+		bd = dd
+		best = int(e["id"])
 	return best
 
 
@@ -1730,7 +2324,7 @@ static func _join_pass(st: Dictionary) -> void:
 		if tf.is_empty() or int(tf["f"]) != int(fl["f"]) or tf.has("flota") or tid == id:
 			_drop_voyage(fl)
 			continue
-		if tf.has("busy") or CGrid.cheb(cell(fl), cell(tf)) > 1:
+		if tf.has("busy") or not CGrid.touch(cell(fl), cell(tf)):
 			continue
 		if _fmerge(st, int(fl["f"]), id, tid) == "":
 			_rules().event(st, {"k": "fleets_joined", "f": int(tf["f"]), "fleet": id, "into": tid})
@@ -2216,7 +2810,7 @@ static func end_of_turn(st: Dictionary) -> void:
 					break
 			if into.is_empty():
 				for fl in fleets(st):
-					if int(fl["f"]) == o and CGrid.cheb(cell(fl), dock(r)) <= 1 and not fl.has("sto"):
+					if int(fl["f"]) == o and CGrid.touch(cell(fl), dock(r)) and not fl.has("sto"):
 						into = fl  # (a story campaign's own fleets, "sto", take no new ships)
 						break
 			if into.is_empty():

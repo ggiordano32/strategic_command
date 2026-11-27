@@ -15,16 +15,24 @@ const CState := preload("res://campaign/cstate.gd")
 
 ## Per pack: crossings {key, name, water [[x, y], ...] (the corridor's cells whose centre is painted water, in order from
 ## side a to side b), a / b [x, y] (the landing cells: the nearest cells of the corridor on painted land; the stage
-## stands there, the ferry's lane runs between their centres)}. Cells the audit holds beside these (isolated painted-water
-## specks further along the corridor: Illyria 103,17 105,19 106,19; Mauretania 18,55) are not part of a crossing.
+## stands there, the ferry's lane runs between their centres)}. Cells of the 10 px grid (2026-11-26: regenerated from the
+## corridors of the new grid data, the same crossings on the map as the 20 px cells' Adriatic [86, 7] - [101, 16] and
+## Algerian [41, 54] - [19, 55]). Cells the audit holds beside these (isolated painted-water specks further along the
+## corridor: Illyria 205,35; Mauretania 37,111 36,111) are not part of a crossing.
 const PACKS := {
 	"rome": [
-		{"key": "adriatic", "name": "the Adriatic", "a": [86, 7], "b": [101, 16],
-			"water": [[87, 8], [88, 8], [88, 9], [89, 9], [90, 9], [90, 10], [91, 10], [91, 11], [92, 11], [93, 11], [93, 12],
-				[94, 12], [95, 12], [95, 13], [96, 13], [97, 13], [98, 14], [98, 15], [99, 15], [100, 16]]},
-		{"key": "algerian", "name": "the Algerian coast", "a": [41, 54], "b": [19, 55],
-			"water": [[40, 54], [39, 54], [38, 54], [37, 54], [36, 54], [35, 54], [34, 54], [34, 55], [33, 55], [32, 55], [31, 55],
-				[30, 55], [29, 55], [28, 55], [27, 55], [26, 55], [25, 55], [24, 55], [23, 55], [22, 55], [21, 55], [20, 55]]},
+		{"key": "adriatic", "name": "the Adriatic", "a": [173, 16], "b": [203, 33],
+			"water": [[174, 16], [174, 17], [175, 17], [176, 17], [176, 18], [177, 18], [177, 19], [178, 19], [179, 19],
+				[179, 20], [180, 20], [181, 20], [181, 21], [182, 21], [183, 21], [183, 22], [184, 22], [184, 23],
+				[185, 23], [186, 23], [186, 24], [187, 24], [188, 24], [188, 25], [189, 25], [189, 26], [190, 26],
+				[191, 26], [191, 27], [192, 27], [193, 27], [193, 28], [194, 28], [195, 28], [196, 29], [196, 30],
+				[197, 30], [198, 30], [198, 31], [199, 31], [200, 32], [201, 33], [202, 33]]},
+		{"key": "algerian", "name": "the Algerian coast", "a": [81, 109], "b": [39, 111],
+			"water": [[80, 109], [79, 109], [78, 109], [77, 109], [76, 109], [75, 109], [74, 109], [73, 109], [72, 109],
+				[71, 109], [70, 109], [69, 109], [68, 109], [68, 110], [67, 110], [66, 110], [65, 110], [64, 110],
+				[63, 110], [62, 110], [61, 110], [60, 110], [59, 110], [58, 110], [57, 110], [56, 110], [55, 110],
+				[54, 110], [53, 110], [52, 110], [52, 111], [51, 111], [50, 111], [49, 111], [48, 111], [47, 111],
+				[46, 111], [45, 111], [44, 111], [43, 111], [42, 111], [41, 111], [40, 111]]},
 	],
 	"west": [],
 }

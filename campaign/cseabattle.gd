@@ -220,21 +220,63 @@ static func troop_kits(fl: Dictionary) -> Array:
 	return out
 
 
-## The water of a battle at sea cell c: a coast on the sides where the
-## neighbouring cells are land (dir bit i: toward sim angle i x 128, 0 east,
-## 2 south, 4 west, 6 north), else open sea and (seeded) an island.
-static func land_of(c: int, rs: int) -> Dictionary:
-	var dirs := 0
-	var dxy := [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]]
-	var x := CGrid.cx(c)
-	var y := CGrid.cy(c)
+## (Hemmed-in cells, 2026-11-26) The most sides of a sea battle map that may be coast: a cell in an inlet with land within
+## m(1) on seven or eight sides would make a map that is more than half land (tests/sea_lanes_test.gd: 53 % at 7 sides, 46 %
+## at 6 at most).
+const MAX_LAND_SIDES := 6
+
+
+## The number of set bits of the side mask d (bit i: side i).
+static func _sides(d: int) -> int:
+	var n := 0
+	for i in 8:
+		n += (d >> i) & 1
+	return n
+
+
+## The sides kept for a cell at (x, y) hemmed in by land on more than MAX_LAND_SIDES sides (`dirs`, found within m(1)):
+## the nearest land only, one cell out on every side, when that leaves 1 to MAX_LAND_SIDES sides; else, of `dirs`, the
+## diagonal sides (1, 3, 5, 7) are cleared in index order and then the straight ones (0, 2, 4, 6) until MAX_LAND_SIDES remain.
+static func _inlet_dirs(x: int, y: int, dirs: int, dxy: Array) -> int:
+	var near := 0
 	for i in 8:
 		var nx := x + int(dxy[i][0])
 		var ny := y + int(dxy[i][1])
 		if nx < 0 or ny < 0 or nx >= CGrid.width() or ny >= CGrid.height():
 			continue
 		if not CFleet.is_sea(CGrid.at(nx, ny)):
-			dirs |= 1 << i
+			near |= 1 << i
+	var n := _sides(near)
+	if n >= 1 and n <= MAX_LAND_SIDES:
+		return near
+	var keep := dirs
+	for i in [1, 3, 5, 7, 0, 2, 4, 6]:
+		if _sides(keep) <= MAX_LAND_SIDES:
+			break
+		keep &= ~(1 << int(i))
+	return keep
+
+
+## The water of a battle at sea cell c: a coast on the sides where a cell within m(1) (one old cell) is
+## land (dir bit i: toward sim angle i x 128, 0 east,
+## 2 south, 4 west, 6 north), else open sea and (seeded) an island.
+static func land_of(c: int, rs: int) -> Dictionary:
+	var dirs := 0
+	var dxy := [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]]
+	var x := CGrid.cx(c)
+	var y := CGrid.cy(c)
+	# (U7, 2026-11-26) each side looks m(1) cells out (one old cell: 20 map px), not only at the next cell
+	for i in 8:
+		for k in range(1, CGrid.m(1) + 1):
+			var nx := x + int(dxy[i][0]) * k
+			var ny := y + int(dxy[i][1]) * k
+			if nx < 0 or ny < 0 or nx >= CGrid.width() or ny >= CGrid.height():
+				break
+			if not CFleet.is_sea(CGrid.at(nx, ny)):
+				dirs |= 1 << i
+				break
+	if _sides(dirs) > MAX_LAND_SIDES:
+		dirs = _inlet_dirs(x, y, dirs, dxy)
 	if dirs != 0:
 		return {"kind": 2, "dirs": dirs, "mseed": rs % 100000}
 	var pct := int(CData.ship_const("SEA_ISLAND_PCT", 25))

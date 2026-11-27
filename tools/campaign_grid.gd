@@ -4,9 +4,10 @@ extends SceneTree
 ## the regions' territories) and writes it as static data to
 ## campaign/data/grid_data.gd (a GDScript file of constants, so it is
 ## exported and loads without parsing or floats).
-##   godot --headless --script res://tools/campaign_grid.gd [-- --cell=20 --check]
+##   godot --headless --script res://tools/campaign_grid.gd [-- --cell=10 --check] (default 10 px since 2026-11-26)
 ##
-## Cells are square on the map: CELL map pixels (20 = 0.2 deg of latitude,
+## Cells are square on the map: CELL map pixels (10 = 0.1 deg of latitude, 20 before 2026-11-26 =
+## 0.2 deg of latitude,
 ## 0.26 deg of longitude). Per cell: sea, unclaimed land (the map's phantom
 ## areas: impassable) or a region (by majority of 3 x 3 samples of the
 ## territory polygons). A cell is land when at least 2 of its 9 samples are
@@ -55,7 +56,10 @@ var OUT := "res://campaign/data/grid_data.gd"
 const WIDE_CROSSINGS: Array[String] = ["Delta ferry", "Empire ferry", "Venice ferry", "Pilottown ferry"]
 const SEA := "."
 const WILD := ","
-var cell := 20
+var cell := 10
+## Old (20 px) cells per cell side (2 at 10 px): every distance or area below that was written for 20 px cells keeps
+## its map size through it (the switch to 10 px cells, 2026-11-26).
+var osc := 2
 var pack := "rome"
 var w := 0
 var h := 0
@@ -64,6 +68,8 @@ var mass: PackedInt32Array = []  # landmass of land cells, -1 sea
 var cand_mass: PackedInt32Array = []  # landmass of a cell that is painted water at its centre but has 2 of 9 land samples
 var cand_reg: PackedInt32Array = []   # ... and its region (the old rule's vote; -2 none)
 var _pm: Dictionary = {}          # the painted land mask (tools/grid_audit.gd)
+var speck := PackedByteArray()  # 1: a decoration island's or a sliver's cell
+var _keep := {}                  # port and camp cells (a river sliver is never one of them)
 var _open_m := PackedByteArray()   # the open sea (_open_cells), built when the ports are chosen
 var joined: Array = []           # [cell, region] taken back as land by _reconnect (the audit's allow-list)
 var terr: PackedByteArray = []   # terrain override: 0 none, 1 hill, 2 ridge
@@ -179,6 +185,7 @@ func _idx(x: int, y: int) -> int:
 
 
 func build() -> String:
+	osc = maxi(1, 20 / cell)
 	w = int(ceil(Geo.SIZE.x / cell))
 	h = int(ceil(Geo.SIZE.y / cell))
 	var n := w * h
@@ -186,6 +193,8 @@ func build() -> String:
 	mass.resize(n)
 	reg.fill(-1)
 	mass.fill(-1)
+	speck.resize(n)
+	speck.fill(0)
 	var lands: Array = Geo.lands()
 	var nreg := CData.region_count()
 	# Region polygons with bounding boxes for quick rejection.
@@ -250,6 +259,7 @@ func build() -> String:
 				continue
 			if land_n == 0:
 				reg[i] = -2   # a decoration island (painted, in no landmass polygon): unclaimed, impassable
+				speck[i] = 1
 				continue
 			mass[i] = _argmax(mvotes)
 			# A region needs at least one sample; wild only if no region sample.
@@ -262,7 +272,7 @@ func build() -> String:
 			if best >= 0 and int(CData.REGIONS[best]["land"]) != mass[i]:
 				best = -2
 			reg[i] = best
-	# Slivers: a land component of fewer than 4 cells (the tip of a thin
+	# Slivers: a land component of fewer than 4 old cells' area (the tip of a thin
 	# peninsula, a tiny island next to the coast) is not playable ground.
 	var comp0 := _components()
 	var csize := {}
@@ -271,11 +281,40 @@ func build() -> String:
 			csize[comp0[i]] = int(csize.get(comp0[i], 0)) + 1
 	var slivers := 0
 	for i in n:
-		if comp0[i] >= 0 and int(csize[comp0[i]]) < 4:
+		if comp0[i] >= 0 and int(csize[comp0[i]]) < 4 * osc * osc:
 			reg[i] = -2   # (painted land, so unclaimed and impassable, not sea: a ship does not sail over it; was sea before 2026-11-12)
+			speck[i] = 1
 			slivers += 1
 	if slivers > 0:
-		print("%d sliver cells (components under 4 cells) made unclaimed land" % slivers)
+		print("%d sliver cells (components under 4 old cells) made unclaimed land" % slivers)
+	# Specks (2026-11-26, 10 px cells): a single cell of painted land in no landmass or of a sliver, with the sea on all
+	# four sides and a landmass cell among its 8 neighbours (in a channel by a coast), is sea: a dot of paint under the grid's resolution (a rock in the Strait of Messina closed the strait
+	# at 10 px). Recorded in HELD (painted land, grid sea).
+	var nspeck := 0
+	for i in n:
+		if speck[i] == 0 or reg[i] != -2:
+			continue
+		var all_sea := true
+		var by_land := false   # (only a speck beside a landmass cell, in a channel: one out at sea stays an island)
+		for d in 8:
+			var qx := i % w + DX[d]
+			var qy := i / w + DY[d]
+			if qx >= 0 and qy >= 0 and qx < w and qy < h and reg[_idx(qx, qy)] >= 0:
+				by_land = true
+		if not by_land:
+			continue
+		for d in range(0, 8, 2):
+			var nx := i % w + DX[d]
+			var ny := i / w + DY[d]
+			if nx < 0 or ny < 0 or nx >= w or ny >= h or reg[_idx(nx, ny)] != -1 or speck[_idx(nx, ny)] != 0:
+				all_sea = false
+				break
+		if all_sea:
+			reg[i] = -1
+			mass[i] = -1
+			nspeck += 1
+	if nspeck > 0:
+		print("%d specks (one cell of painted land in no landmass, the sea all round) made sea" % nspeck)
 	_force_sites()
 	_force_roads()
 	_force_crossings()
@@ -361,6 +400,8 @@ func build() -> String:
 				cnt += 1
 		counts.append(cnt)
 	print("grid %d x %d cells of %d px; land cells per region: %s" % [w, h, cell, str(counts)])
+	for c in ports + camps:
+		_keep[int(c)] = 1
 	if not _terrain():
 		return ""
 	return _emit(sites, ports, camps)
@@ -398,6 +439,14 @@ func _force_roads() -> void:
 	var taken := 0
 	for ri in Geo.ROADS.size():
 		for c in Geo.line_cells(Geo.road_line(ri), float(cell), w, h):
+			if reg[c] == -1 and cand_mass[c] < 0:
+				# (10 px cells, 2026-11-26: a road cell over painted water with fewer than 2 of 9 samples on land, the
+				# road drawn along a shore within a cell of it: the landmass of its first land neighbour, 8 in order)
+				for d in 8:
+					var q := _idx(clampi(c % w + DX[d], 0, w - 1), clampi(c / w + DY[d], 0, h - 1))
+					if reg[q] >= 0:
+						cand_mass[c] = mass[q]
+						break
 			if reg[c] == -1 and cand_mass[c] >= 0:
 				var r := cand_reg[c]
 				if r < 0:
@@ -424,7 +473,7 @@ func _force_crossings() -> void:
 			var p := Geo.project(float(cr[2]), float(cr[3]))
 			var cx := int(p.x / cell)
 			var cy := int(p.y / cell)
-			var rad := 2 if WIDE_CROSSINGS.has(str(cr[0])) else 1
+			var rad := (2 if WIDE_CROSSINGS.has(str(cr[0])) else 1) * osc
 			for dy in range(-rad, rad + 1):
 				for dx in range(-rad, rad + 1):
 					var x := clampi(cx + dx, 0, w - 1)
@@ -700,7 +749,7 @@ func _open_cells() -> PackedByteArray:
 				if reg[q] == -1 and seen[q] == 0:
 					seen[q] = 1
 					comp.append(q)
-		if comp.size() >= 300:
+		if comp.size() >= 300 * osc * osc:
 			for u in comp:
 				open[u] = 1
 	return open
@@ -774,6 +823,7 @@ func _camp(r: int, s: int) -> int:
 				continue
 			steps[j] = int(steps[c]) + 1
 			q.append(j)
+	# (distances and the score in old cells: the same map choice at any cell size)
 	for min_d in [3, 2, 1]:
 		var best := -1
 		var bd := 1e9
@@ -782,9 +832,10 @@ func _camp(r: int, s: int) -> int:
 				continue
 			var cheb := maxi(absi(i % w - s % w), absi(i / w - s / w))
 			var dist: int = int(steps[i]) if steps.has(i) else cheb
-			if dist < min_d:
+			if dist < min_d * osc:
 				continue
-			var d := (i % w - cxm) * (i % w - cxm) + (i / w - cym) * (i / w - cym) + dist * 0.5 + maxf(float(dist - 3), 0.0) * 1.5
+			var dold := float(dist) / osc
+			var d := ((i % w - cxm) * (i % w - cxm) + (i / w - cym) * (i / w - cym)) / float(osc * osc) + dold * 0.5 + maxf(dold - 3.0, 0.0) * 1.5
 			if d < bd:
 				bd = d
 				best = i
@@ -904,15 +955,7 @@ func _terrain() -> bool:
 	var chains: Array = []
 	var nroad := 0
 	for ri in Geo.ROADS.size():
-		var cs := Geo.line_cells(Geo.road_line(ri), float(cell), w, h)
-		chains.append(cs)
-		for c in cs:
-			if reg[c] == -1:
-				printerr("road %s: cell (%d, %d) is sea" % [Geo.ROADS[ri][0], c % w, c / w])
-				ok = false
-			elif reg[c] >= 0 and road[c] == 0:
-				road[c] = 1
-				nroad += 1
+		chains.append(Geo.line_cells(Geo.road_line(ri), float(cell), w, h))
 	# Rivers: lines run on to the sea (or across the river they join).
 	var lines: Array = []
 	for vi in Geo.RIVERS.size():
@@ -961,6 +1004,89 @@ func _terrain() -> bool:
 			e_east[i] = _river_between(_centre(i), _centre(i + 1), lines, bbs)
 		if y + 1 < h:
 			e_south[i] = _river_between(_centre(i), _centre(i + w), lines, bbs)
+	# A road along a river bank (2026-11-26, 10 px cells): a road cell cut off by the same river from both its
+	# neighbours on the chain (the road and the river drawn within a cell of each other) is replaced by the cell
+	# beside both neighbours on their side, so the road does not cross the river twice without a crossing.
+	var swapped := 0
+	for ri in chains.size():
+		var cs: PackedInt32Array = chains[ri]
+		# (a chain that steps over the river and straight back, a b a, drops the b a)
+		var k0 := 1
+		while k0 < cs.size() - 1:
+			if cs[k0 - 1] == cs[k0 + 1] and _orth(cs[k0 - 1], cs[k0], e_east, e_south) >= 0:
+				cs.remove_at(k0 + 1)
+				cs.remove_at(k0)
+				swapped += 1
+			else:
+				k0 += 1
+		for k in range(1, cs.size() - 1):
+			var a := cs[k - 1]
+			var b := cs[k]
+			var c := cs[k + 1]
+			if absi(a - b) != 1 and absi(a - b) != w or absi(b - c) != 1 and absi(b - c) != w:
+				continue
+			var r1 := _orth(a, b, e_east, e_south)
+			if r1 < 0 or r1 != _orth(b, c, e_east, e_south) or a % w == c % w or a / w == c / w:
+				continue
+			# the other corner of the 2 x 2 block of a, b, c
+			var alt := _idx(a % w + c % w - b % w, a / w + c / w - b / w)
+			if _pass(alt) and _orth(a, alt, e_east, e_south) < 0 and _orth(alt, c, e_east, e_south) < 0:
+				cs[k] = alt
+				swapped += 1
+		chains[ri] = cs
+	if swapped > 0:
+		print("roads: %d road cells moved to the bank of their neighbours" % swapped)
+	# A road ending by a town (2026-11-26, 10 px cells): a road cell within one old cell of a settlement's cell is joined
+	# to it by a straight run of road cells, as the 20 px cell holding both did.
+	var sites2 := _site_cells()
+	for r in CData.region_count():
+		var sc2 := int(sites2[r])
+		# the road cells within one old cell, nearest first (chain order among equals); the first one a straight run
+		# (x then y, else y then x) joins without a river edge (Mompox, on its island in the Magdalena: the nearest
+		# road cell is across an arm of the river, the next one beside the town on its own bank)
+		var cands: Array = []
+		var on_road := false
+		for ri in chains.size():
+			for c in chains[ri]:
+				var dd := maxi(absi(c % w - sc2 % w), absi(c / w - sc2 / w))
+				if dd == 0:
+					on_road = true
+				if reg[c] >= 0 and dd <= osc:
+					cands.append([dd, cands.size(), c])
+		if on_road or cands.is_empty():
+			continue
+		cands.sort()
+		for cand in cands:
+			var best2 := int(cand[2])
+			var linked := false
+			for x_first in [true, false]:
+				var link := PackedInt32Array([best2])
+				var cx2 := best2 % w
+				var cy2 := best2 / w
+				while cx2 != sc2 % w or cy2 != sc2 / w:
+					if (x_first or cy2 == sc2 / w) and cx2 != sc2 % w:
+						cx2 += signi(sc2 % w - cx2)
+					else:
+						cy2 += signi(sc2 / w - cy2)
+					link.append(_idx(cx2, cy2))
+				var ok2 := true
+				for k in range(1, link.size()):
+					if not _pass(link[k]) or mass[link[k]] != mass[link[0]] or _orth(link[k - 1], link[k], e_east, e_south) >= 0:
+						ok2 = false
+				if ok2:
+					chains.append(link)
+					linked = true
+					break
+			if linked:
+				break
+	for ri in chains.size():
+		for c in chains[ri]:
+			if reg[c] == -1:
+				printerr("road %s: cell (%d, %d) is sea" % [Geo.ROADS[ri][0], c % w, c / w])
+				ok = false
+			elif reg[c] >= 0 and road[c] == 0:
+				road[c] = 1
+				nroad += 1
 	# Crossings.
 	var road_step := {}  # a * n + b (a < b) -> 1: a step of a road chain
 	for cs in chains:
@@ -987,7 +1113,7 @@ func _terrain() -> bool:
 							continue
 						var dd := (_centre(i) + _centre(j)) * 0.5 - p
 						var dist := dd.length()
-						if dist > (2.0 if pass_road else 2.5) * cell:
+						if dist > (2.0 if pass_road else 2.5) * cell * osc:
 							continue
 						if dist < bd - 0.001:
 							bd = dist
@@ -1046,10 +1172,39 @@ func _terrain() -> bool:
 			var b4 := cs[k]
 			if _pass(a4) and _pass(b4) and mass[a4] == mass[b4] and _orth(a4, b4, e_east, e_south) >= 0 \
 					and not _cross_key.has(a4 * n + b4):
-				printerr("road %s crosses the %s at (%d, %d) - (%d, %d) without a crossing" % [Geo.ROADS[ri][0],
+				printerr("road %s crosses the %s at (%d, %d) - (%d, %d) without a crossing" % [Geo.ROADS[ri][0] if ri < Geo.ROADS.size() else "link",
 					Geo.RIVERS[_orth(a4, b4, e_east, e_south)]["name"], a4 % w, a4 / w, b4 % w, b4 / w])
 				ok = false
 	var comp := _components_rivers()
+	# River slivers (2026-11-26, 10 px cells): a piece of land the river edges and the coast cut off, smaller than 4 old
+	# cells and holding no settlement (a cell between a river mouth and the sea), is unclaimed land like any sliver.
+	var rsize := {}
+	for i in n:
+		if comp[i] >= 0:
+			rsize[comp[i]] = int(rsize.get(comp[i], 0)) + 1
+	var site_comp := {}
+	for sc0 in _site_cells() + _keep.keys():
+		if int(sc0) >= 0 and comp[int(sc0)] >= 0:
+			site_comp[comp[int(sc0)]] = 1
+	var rsl := 0
+	for i in n:
+		if comp[i] >= 0 and int(rsize[comp[i]]) < 4 * osc * osc and not site_comp.has(comp[i]) and road[i] == 0:
+			reg[i] = -2
+			mass[i] = -1
+			terr[i] = 0
+			rsl += 1
+	if rsl > 0:
+		for i in n:
+			if reg[i] < 0:
+				rmask[i] = 0
+				continue
+			for k2 in 8:
+				var nx2 := i % w + DX[k2]
+				var ny2 := i / w + DY[k2]
+				if nx2 >= 0 and ny2 >= 0 and nx2 < w and ny2 < h and reg[_idx(nx2, ny2)] < 0:
+					rmask[i] &= ~(1 << k2)
+		print("%d river sliver cells (cut off by a river, under 4 old cells) made unclaimed land" % rsl)
+		comp = _components_rivers()
 	for k in 8:
 		var seen := {}
 		for i in n:
@@ -1072,16 +1227,33 @@ func _terrain() -> bool:
 
 
 ## River index whose line separates points a and b (the first by index), -1.
+## (2026-11-26) Separates: the line crosses the segment a-b an odd number of times. A vertex exactly on the segment
+## counts on one side only (half-open: on the line is the negative side), so a line that only touches the segment, or
+## runs along it, or crosses it and comes back, leaves a and b on one bank. Before, any touch counted: at 10 px the
+## Tagus runs along row 73's centre line west of Norba and a vertex at (306.4, 735.0) made a river step between two
+## cells of the south bank, which Norba's bridge took (the real step had no crossing, so the bridge led nowhere).
 func _river_between(a: Vector2, b: Vector2, lines: Array, bbs: Array) -> int:
 	var sb := Rect2(a, Vector2.ZERO).expand(b)
 	for vi in lines.size():
 		if not (bbs[vi] as Rect2).intersects(sb):
 			continue
 		var line: PackedVector2Array = lines[vi]
+		var hits := 0
 		for k in line.size() - 1:
-			if Geometry2D.segment_intersects_segment(a, b, line[k], line[k + 1]) != null:
-				return vi
+			var p := line[k]
+			var q := line[k + 1]
+			if (_orient(a, b, p) > 0.0) == (_orient(a, b, q) > 0.0):
+				continue
+			if _orient(p, q, a) * _orient(p, q, b) <= 0.0:
+				hits += 1
+		if hits % 2 == 1:
+			return vi
 	return -1
+
+
+## Twice the signed area of the triangle o, p, q (positive: q left of o -> p).
+func _orient(o: Vector2, p: Vector2, q: Vector2) -> float:
+	return (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x)
 
 
 ## River on the orthogonal step a <-> b (-1 none).

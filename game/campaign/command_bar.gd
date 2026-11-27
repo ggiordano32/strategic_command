@@ -577,7 +577,7 @@ func _build_army(id: int) -> void:
 	stats.append(_stat("men", "%d" % CState.men(a), "Men in the army"))
 	stats.append(_stat("units", "%d/%d%s" % [CState.unit_count(a), CData.ARMY_MAX, " +%d" % arriving.size() if not arriving.is_empty() else ""],
 		"Units of %d the army can hold%s" % [CData.ARMY_MAX, " (recruits arriving at the end of the turn)" if not arriving.is_empty() else ""]))
-	stats.append(_stat("move", "%d/%d" % [CState.mp(a), CState.full_mp(ps, a)], "Movement points left this turn / in a full turn"))
+	stats.append(_stat("move", "%d/%d" % [CState.mp(a) / CGrid.s(), CState.full_mp(ps, a) / CGrid.s()], "Movement points left this turn / in a full turn"))
 	stats.append(_stat(str(Panels.STANCE_ICONS.get(cur, "stance_default")), str(STANCE_SHORT.get(cur, "March")),
 		"Stance: %s" % str(CData.STANCE_NAMES.get(cur, "Default"))))
 	if mine:
@@ -1146,7 +1146,7 @@ func _station(fl: Dictionary) -> String:
 		for lane in CLanes.count():
 			if rt.has(lane) and int((rt[lane] as Dictionary)["id"]) == fid:
 				return SeaRead.raider_line(ps, fl, lane)   # "Raiding Havana - Veracruz: +18 a turn, cutting Spain 24"
-	var rad := CSea.k("BLOCKADE_CELLS", 3)
+	var rad := CGrid.m(CSea.k("BLOCKADE_CELLS", 3))
 	for r in CData.region_count():
 		if CSea.blockader(ps, r) == int(fl["f"]) and CFleet.harbour(r) >= 0 and CGrid.cheb(CFleet.cell(fl), CFleet.harbour(r)) <= rad:
 			return "Blockading %s: +%d a turn" % [CData.REGIONS[r]["city"], CSea.blockade_take(ps, r)]
@@ -1246,7 +1246,7 @@ func _build_fleet(id: int) -> void:
 				break
 		var first_join := -1
 		for o in CFleet.fleets_of(ps, s.f):
-			if int(o["id"]) != id and not CSea.is_flota(o) and CGrid.cheb(CFleet.cell(o), CFleet.cell(fl)) <= 1:
+			if int(o["id"]) != id and not CSea.is_flota(o) and CGrid.touch(CFleet.cell(o), CFleet.cell(fl)):
 				var oid := int(o["id"])
 				acts.append(_action("merge", "Join", "Join the fleet alongside (%d ships)" % (o["ships"] as Array).size(), func():
 					s.join_fleet(id, oid), "", "join" if first_join < 0 else "join_%d" % oid))

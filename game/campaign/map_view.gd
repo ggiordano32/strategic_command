@@ -87,7 +87,7 @@ const COL_RIDGE := Color(0.2, 0.13, 0.05, 0.3)
 ## Relief shading (2026-10-10): an elevation field from the grid (ridge 2,
 ## hill 1, else 0), blurred, lit from the north-west, baked once into an
 ## image of the grid's size and drawn bilinear over the land fill.
-const SHADE_BLUR := 2          # box blur radius in cells, applied twice
+const SHADE_BLUR := 2          # box blur radius in samples (2 old cells' worth on the grid: x CGrid.s()), applied twice
 const SHADE_SLOPE := 3.0       # slope gain
 const SHADE_ALPHA := 0.5       # opacity of the shade at full slope
 const SHADE_HEIGHT_A := 0.10   # opacity of the warm height tint per elevation unit
@@ -827,12 +827,7 @@ func set_reach(rt: PackedInt32Array, uni: PackedInt32Array = PackedInt32Array())
 	union_loops = []
 	if uni.size() == CGrid.count():
 		# a set of armies: the cells ANY of them reaches this turn, drawn faint under the cells ALL reach (rt)
-		var anyn := PackedByteArray()
-		anyn.resize(uni.size())
-		for c in uni.size():
-			if uni[c] == 0:
-				anyn[c] = 1
-		union_loops = outline(anyn)
+		union_loops = outline(mask_turns(uni, 1))
 		for lp in union_loops:
 			if _area(lp) > 0.0 and not Geometry2D.triangulate_polygon(lp).is_empty():
 				union_fill.append(lp)
@@ -846,16 +841,8 @@ func set_reach(rt: PackedInt32Array, uni: PackedInt32Array = PackedInt32Array())
 		_redraw_reach()
 		return
 	var px := float(CGrid.cell_px())
-	var now := PackedByteArray()
-	var two := PackedByteArray()
-	now.resize(rt.size())
-	two.resize(rt.size())
-	for c in rt.size():
-		if rt[c] == 0:
-			now[c] = 1
-			reach_rects.append(Rect2(CGrid.cx(c) * px, CGrid.cy(c) * px, px, px))
-		if rt[c] >= 0:
-			two[c] = 1
+	var now := mask_turns(rt, 1)
+	var two := mask_turns(rt, -1)
 	reach_loops = outline(now)
 	next_loops = outline(two)
 	reach_fill = []
@@ -866,8 +853,11 @@ func set_reach(rt: PackedInt32Array, uni: PackedInt32Array = PackedInt32Array())
 				ok = false
 			else:
 				reach_fill.append(lp)
-	if ok:
-		reach_rects = []  # the smooth shapes fill it
+	if not ok:
+		var c := now.find(1)   # (a fill the smooth shapes cannot give: the cells' own squares)
+		while c >= 0:
+			reach_rects.append(Rect2(CGrid.cx(c) * px, CGrid.cy(c) * px, px, px))
+			c = now.find(1, c + 1)
 	_redraw_reach()
 
 
@@ -905,55 +895,166 @@ func refresh_state() -> void:
 ## Outlines of a set of cells (1 in `on`): the boundary edges chained into
 ## loops (map pixels), corners cut twice (Chaikin) so they read smooth.
 static func outline(on: PackedByteArray) -> Array:
+	var t_edges := ZProf.begin()
 	var w := CGrid.width()
 	var h := CGrid.height()
 	var px := float(CGrid.cell_px())
-	var nxt := {}  # start vertex key -> Array of end vertex keys
 	var vw := w + 1
-	for c in on.size():
-		if on[c] == 0:
-			continue
-		var x := c % w
-		var y := c / w
-		# Clockwise edges (screen y down); only those facing outside.
-		if y == 0 or on[c - w] == 0:
-			_edge(nxt, y * vw + x, y * vw + x + 1)
-		if x == w - 1 or on[c + 1] == 0:
-			_edge(nxt, y * vw + x + 1, (y + 1) * vw + x + 1)
-		if y == h - 1 or on[c + w] == 0:
-			_edge(nxt, (y + 1) * vw + x + 1, (y + 1) * vw + x)
-		if x == 0 or on[c - 1] == 0:
-			_edge(nxt, (y + 1) * vw + x, y * vw + x)
+	# (2026-11-26, packed arrays: a vertex has at most two edges leaving it. Edges leaving a vertex are kept in
+	# the order they were added; the last added is taken first, as the Array of ends it replaced did.)
+	var out0 := PackedInt32Array()
+	var out1 := PackedInt32Array()
+	out0.resize(vw * (h + 1))
+	out1.resize(vw * (h + 1))   # (0 = none, else the end vertex + 1)
+	var starts := PackedInt32Array()
+	# Row by row in runs of cells (the arrays' own searches find them), so the work follows the outline's edges and
+	# not the area: a run's ends are its vertical edges, the cells of a run the row above (below) does not have
+	# are its top (bottom) edges. Of the two edges that can leave one vertex, the slot is fixed by the kind of edge
+	# (bottom and left edges first, top and right edges last: what the cells' order gave), so the loops come out
+	# as they did when every cell was looked at.
+	var prev := PackedInt32Array()   # (the runs of the row above: x0, x1 pairs)
+	var y := 0
+	while y <= h:
+		var cur := PackedInt32Array()
+		var rs := y * w
+		var re := rs + w
+		var s := on.find(1, rs) if y < h else -1
+		if s >= re or s < 0:
+			if prev.is_empty():
+				if s < 0 or y >= h:
+					break
+				y = s / w   # (nothing here or above: on to the next row with cells)
+				continue
+		else:
+			while s >= 0 and s < re:
+				var e := on.find(0, s)
+				if e < 0 or e > re:
+					e = re
+				cur.append(s - rs)
+				cur.append(e - rs)
+				if e >= re:
+					break
+				s = on.find(1, e)
+		var vy := y * vw
+		for i in range(0, cur.size(), 2):
+			_edge(out0, starts, vy + vw + cur[i], vy + cur[i], 0)             # left
+			_edge(out1, starts, vy + cur[i + 1], vy + vw + cur[i + 1], 1)     # right
+		for x in _runs_minus(cur, prev):
+			_edge(out1, starts, vy + x, vy + x + 1, 1)                        # top
+		for x in _runs_minus(prev, cur):
+			_edge(out0, starts, vy + x + 1, vy + x, 0)                        # bottom of the row above
+		prev = cur
+		y += 1
+	ZProf.add("p_ol_edges", t_edges)
+	var t_chain := ZProf.begin()
 	var loops: Array = []
-	var starts := nxt.keys()
 	starts.sort()
 	for s0 in starts:
-		while nxt.has(s0) and not (nxt[s0] as Array).is_empty():
+		while out0[s0] != 0 or out1[s0] != 0:
 			var pts := PackedVector2Array()
 			var v: int = s0
 			for guard in 100000:
 				pts.append(Vector2((v % vw) * px, (v / vw) * px))
-				var outs: Array = nxt.get(v, [])
-				if outs.is_empty():
+				var nv := 0
+				if out1[v] != 0:
+					nv = out1[v]
+					out1[v] = 0
+				elif out0[v] != 0:
+					nv = out0[v]
+					out0[v] = 0
+				else:
 					break
-				var nv: int = outs.pop_back()
-				v = nv
+				v = nv - 1
 				if v == s0:
 					break
 			if pts.size() >= 3:
 				# Edge midpoints turn the cells' staircases into diagonals;
 				# then two rounds of corner cutting.
 				var mids := PackedVector2Array()
-				for i in pts.size():
-					mids.append((pts[i] + pts[(i + 1) % pts.size()]) * 0.5)
-				loops.append(_smooth(_smooth(mids)))
+				var np := pts.size()
+				mids.resize(np)
+				for i in np:
+					mids[i] = (pts[i] + pts[(i + 1) % np]) * 0.5
+				var q := _smooth(_presmooth(mids))
+				# (finer cells make twice the points a 20 px cell's outline had, and every consumer (the fill's
+				# triangulation, the lines' tessellation, the labels) pays for each: the second round keeps the
+				# points at three quarters of each segment only, back to the old spacing, within a quarter px of the line)
+				loops.append(_smooth_late(q) if CGrid.s() >= 2 else _smooth(q))
+	ZProf.add("p_ol_chain_smooth", t_chain)
 	return loops
 
 
-static func _edge(nxt: Dictionary, a: int, b: int) -> void:
-	if not nxt.has(a):
-		nxt[a] = []
-	(nxt[a] as Array).append(b)
+## (2026-11-26, 10 px cells) The rounding of an outline keeps its radius in map px, not in cells: Chaikin's corner
+## cutting reaches about three segments, so on cells a half as long the same softness needs a wider reach first. A
+## closed polygon is averaged with its neighbours (weights 1 2 1: the spread of half a segment squared; weights 1 1:
+## a quarter) until the spread added equals what a 20 px cell's segments had on their own: 0.25 (s^2 - 1) segments
+## squared (0 at 20 px, 0.75 at 10 px: one 1 2 1 pass and one 1 1 pass). The 10 px outline stays the finer truth.
+static func _presmooth(pts: PackedVector2Array) -> PackedVector2Array:
+	var need := 0.25 * float(CGrid.s() * CGrid.s() - 1)
+	while need >= 0.5 - 0.001:
+		pts = _avg(pts, false)
+		need -= 0.5
+	if need >= 0.25 - 0.001:
+		pts = _avg(pts, true)
+	return pts
+
+
+static func _avg(pts: PackedVector2Array, pair: bool) -> PackedVector2Array:
+	var n := pts.size()
+	var out := PackedVector2Array()
+	out.resize(n)
+	for i in n:
+		if pair:
+			out[i] = (pts[i] + pts[(i + 1) % n]) * 0.5
+		else:
+			out[i] = (pts[(i + n - 1) % n] + pts[i] * 2.0 + pts[(i + 1) % n]) * 0.25
+	return out
+
+
+static func _edge(slot: PackedInt32Array, starts: PackedInt32Array, a: int, b: int, _k: int) -> void:
+	slot[a] = b + 1
+	starts.append(a)
+
+
+## The cells of the runs a (x0, x1 pairs) that no run of b covers.
+static func _runs_minus(a: PackedInt32Array, b: PackedInt32Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var nb := b.size()
+	var j := 0
+	for i in range(0, a.size(), 2):
+		var x := a[i]
+		var x1 := a[i + 1]
+		while j < nb and b[j + 1] <= x:
+			j += 2
+		var k := j
+		while x < x1:
+			if k >= nb or b[k] >= x1:
+				for xx in range(x, x1):
+					out.append(xx)
+				break
+			for xx in range(x, b[k]):
+				out.append(xx)
+			x = maxi(x, b[k + 1])
+			k += 2
+	return out
+
+
+## The cells of rt (a reach: turns, -1 not) reached within n turns (rt 0 .. n - 1), n < 0 any turn: a byte per cell.
+## Found with the array's own searches, so the cost follows the cells reached, not the grid.
+static func mask_turns(rt: PackedInt32Array, n: int = 1) -> PackedByteArray:
+	var m := PackedByteArray()
+	m.resize(rt.size())
+	var want := rt.size() - rt.count(-1) if n < 0 else -1
+	var found := 0
+	var v := 0
+	while v < 1000 and ((n < 0 and found < want) or (n >= 0 and v < n)):
+		var c := rt.find(v)
+		while c >= 0:
+			m[c] = 1
+			found += 1
+			c = rt.find(v, c + 1)
+		v += 1
+	return m
 
 
 ## Shoelace sum (positive: an outer outline, negative: a hole).
@@ -973,6 +1074,16 @@ static func _smooth(pts: PackedVector2Array) -> PackedVector2Array:
 		var b := pts[(i + 1) % n]
 		out.append(a.lerp(b, 0.25))
 		out.append(a.lerp(b, 0.75))
+	return out
+
+
+## The points of a Chaikin pass that lie three quarters along each segment (half the points of `_smooth`).
+static func _smooth_late(pts: PackedVector2Array) -> PackedVector2Array:
+	var n := pts.size()
+	var out := PackedVector2Array()
+	out.resize(n)
+	for i in n:
+		out[i] = pts[i].lerp(pts[(i + 1) % n], 0.75)
 	return out
 
 
@@ -1540,8 +1651,8 @@ static func _build_coast_dressing() -> void:
 		var best: Array = []
 		var bd := INF
 		for want_kind in [k, 0]:
-			for dy in range(-2, 3):
-				for dx in range(-2, 3):
+			for dy in range(-CGrid.m(2), CGrid.m(2) + 1):   # (two old cells of map distance)
+				for dx in range(-CGrid.m(2), CGrid.m(2) + 1):
 					var bc2 := CGrid.at(CGrid.cx(c) + dx, CGrid.cy(c) + dy)
 					for e in buckets.get(bc2, []):
 						var run: Array = _coast_runs[int(e[0])]
@@ -1825,15 +1936,24 @@ static func geometry_lines() -> void:
 	var px := float(CGrid.cell_px())
 	var hills := PackedVector2Array()
 	var ridges := PackedVector2Array()  # (packed arrays are values: one variable each)
+	# (2026-11-26: a hatch is one old cell's mark: drawn once for each old cell's block of cells, at the block's centre and
+	# the old size; a ridge cell in the block makes it a ridge)
+	var sk := CGrid.s()
+	var opx := px * float(sk)
+	var blocks := {}
 	for c in CGrid.count():
 		var ov := CGrid.terrain_override(c)
 		if ov < 0:
 			continue
-		var ctr := Vector2((CGrid.cx(c) + 0.5) * px, (CGrid.cy(c) + 0.5) * px)
-		if ov == CData.RIDGE:
-			ridges.append_array(hill_mark(ctr, px, 1))
+		var bk := (CGrid.cy(c) / sk) * (CGrid.width() / sk + 1) + CGrid.cx(c) / sk
+		blocks[bk] = maxi(int(blocks.get(bk, 0)), 2 if ov == CData.RIDGE else 1)
+	for bk in blocks:
+		var bw := CGrid.width() / sk + 1
+		var ctr := (Vector2(float(int(bk) % bw), float(int(bk) / bw)) + Vector2(0.5, 0.5)) * opx
+		if int(blocks[bk]) == 2:
+			ridges.append_array(hill_mark(ctr, opx, 1))
 		else:
-			hills.append_array(hill_mark(ctr, px, 0))
+			hills.append_array(hill_mark(ctr, opx, 0))
 	_hill_segs = [hills, ridges]
 	var t0 := Time.get_ticks_usec()
 	var elev := PackedFloat32Array()
@@ -1841,7 +1961,7 @@ static func geometry_lines() -> void:
 	for c in CGrid.count():
 		var ov2 := CGrid.terrain_override(c)
 		elev[c] = 2.0 if ov2 == CData.RIDGE else (1.0 if ov2 >= 0 else 0.0)
-	_shade_tex = ImageTexture.create_from_image(shade_image(elev, CGrid.width(), CGrid.height()))
+	_shade_tex = ImageTexture.create_from_image(shade_image(elev, CGrid.width(), CGrid.height(), SHADE_BLUR * CGrid.s(), float(CGrid.s())))   # (blur and slope per map px: samples are a cell wide)
 	_shade_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	var w := CGrid.width()
 	for ri in Geo.ROADS.size():
@@ -1858,7 +1978,7 @@ static func geometry_lines() -> void:
 					continue
 			pts.append(Vector2((c % w + 0.5) * px, (c / w + 0.5) * px))
 		if pts.size() >= 2:
-			_road_lines.append(road_curve(pts, ri))
+			_road_lines.append(road_curve(_thin(pts), ri))   # (the waver and the curve's vertices at the old cells' spacing)
 	_track_lines = _cut_at_towns(_road_lines)
 	_build_lanes()
 	_build_coast_dressing()
@@ -1976,6 +2096,7 @@ static func _sea_line(a: Vector2, b: Vector2, clear: float, skip: float) -> bool
 	return true
 
 
+static var _lane_skip := 60.0   # map px at a port that the lane being smoothed does not check (lane_curve)
 static var _port_pts: Array = []   # the two port points of the lane being smoothed
 
 
@@ -2004,8 +2125,12 @@ static func lane_curve(cells: PackedInt32Array, idx: int) -> PackedVector2Array:
 		raw.append(_cell_pt(c))
 	if raw.size() < 2:
 		return raw
-	var px := float(CGrid.cell_px())
-	var skip := px * 3.0
+	var px := float(CGrid.cell_px() * CGrid.s())   # (2026-11-26: lane constants are map px of the 20 px cell the picture was tuned on)
+	# (2026-11-26) the port's free stretch is three old cells, but at most a quarter of the lane's chord: a lane between
+	# two ports 5 old cells apart (San Juan - San German, round the west end of Puerto Rico) had no stretch left to
+	# check, and its curve ran straight over the cape
+	var skip := minf(px * 3.0, raw[0].distance_to(raw[raw.size() - 1]) * 0.25)
+	_lane_skip = skip
 	_port_pts = [raw[0], raw[raw.size() - 1]]
 	var clear := px * 0.45
 	# Sight-line simplification.
@@ -2051,21 +2176,45 @@ static func lane_curve(cells: PackedInt32Array, idx: int) -> PackedVector2Array:
 			side = -side
 		if _curve_ok(pts, 0.0):
 			return pts
-		return _chaikin(raw, 2)
+		return _chaikin(_thin(raw), 2)
 	for passes in [3, 2]:
 		var sm := _chaikin(pts, passes)
 		if _curve_ok(sm, clear * 0.5):
 			return sm
+	# (a smaller radius before the cells' own line: the corners of the sight-line route, cut once or twice, with and
+	# without the clearance; then the route's cells at the old spacing, whose rounding is the 20 px game's)
+	for passes in [3, 2, 1]:
+		var sm := _chaikin(pts, passes)
+		if _curve_ok(sm, 0.0):
+			return sm
+	var thin := _thin(raw)
 	for passes in [3, 2]:
+		var sm := _chaikin(thin, passes)
+		if _curve_ok(sm, 0.0):
+			return sm
+	for passes in [2, 1]:
 		var sm := _chaikin(raw, passes)
 		if _curve_ok(sm, 0.0):
 			return sm
-	return raw
+	return _chaikin(thin, 1) if _curve_ok(_chaikin(thin, 1), 0.0) else raw
+
+
+## A route's cell points at the old cells' spacing (every CGrid.s()th, the last kept), so the corner cutting of a
+## fallback rounds over the same map distance as at 20 px.
+static func _thin(raw: PackedVector2Array) -> PackedVector2Array:
+	var k := CGrid.s()
+	if k <= 1 or raw.size() <= k + 1:
+		return raw
+	var out := PackedVector2Array()
+	for i in range(0, raw.size() - 1, k):
+		out.append(raw[i])
+	out.append(raw[raw.size() - 1])
+	return out
 
 
 ## Every point of the curve lies in open sea (but near the ports), `clear` px to either side.
 static func _curve_ok(curve: PackedVector2Array, clear: float) -> bool:
-	var skip := float(CGrid.cell_px()) * 3.0
+	var skip := _lane_skip
 	var step := maxi(curve.size() / 120, 1)
 	var k := 0
 	while k < curve.size():
@@ -2078,7 +2227,16 @@ static func _curve_ok(curve: PackedVector2Array, clear: float) -> bool:
 				if not _sea_at(p + nrm) or not _sea_at(p - nrm):
 					return false
 		k += step
-	# (a coarse sample can step over a one-cell spit: the segments between samples are short, a few px)
+	# Along every segment too (2026-11-26, 10 px cells): a corner the smoothing cuts can be 100 px long, and the land
+	# under it (La Habana - Port Royal over Cuba's south coast, 4 old cells) lay between two samples.
+	for j in curve.size() - 1:
+		var a := curve[j]
+		var b := curve[j + 1]
+		var n := int(a.distance_to(b) / 4.0)
+		for t in range(1, n):
+			var q := a.lerp(b, float(t) / n)
+			if not _near_port(q, skip) and not _sea_at(q):
+				return false
 	return true
 
 
@@ -2156,7 +2314,7 @@ static func _smooth_open(pts: PackedVector2Array) -> PackedVector2Array:
 ## Relief image of an elevation field (w x h floats): blurred, lit from the
 ## north-west; transparent on flat ground, dark on south-east slopes, light
 ## on north-west ones, a faint warm tint with height.
-static func shade_image(elev: PackedFloat32Array, w: int, h: int) -> Image:
+static func shade_image(elev: PackedFloat32Array, w: int, h: int, blur := SHADE_BLUR, slope_k := 1.0) -> Image:
 	var e := elev
 	for _pass in 2:
 		for horiz in 2:
@@ -2166,7 +2324,7 @@ static func shade_image(elev: PackedFloat32Array, w: int, h: int) -> Image:
 				for x in w:
 					var sum := 0.0
 					var n := 0
-					for d in range(-SHADE_BLUR, SHADE_BLUR + 1):
+					for d in range(-blur, blur + 1):
 						var xx := x + d if horiz == 0 else x
 						var yy := y if horiz == 0 else y + d
 						if xx >= 0 and yy >= 0 and xx < w and yy < h:
@@ -2180,7 +2338,7 @@ static func shade_image(elev: PackedFloat32Array, w: int, h: int) -> Image:
 		for x in w:
 			var dx := (e[y * w + mini(x + 1, w - 1)] - e[y * w + maxi(x - 1, 0)]) * 0.5
 			var dy := (e[mini(y + 1, h - 1) * w + x] - e[maxi(y - 1, 0) * w + x]) * 0.5
-			var nrm := Vector3(-dx * SHADE_SLOPE, -dy * SHADE_SLOPE, 1.0).normalized()
+			var nrm := Vector3(-dx * SHADE_SLOPE * slope_k, -dy * SHADE_SLOPE * slope_k, 1.0).normalized()
 			var sh := clampf((nrm.dot(light) - light.z) * 2.2, -1.0, 1.0)
 			var ht := clampf(e[y * w + x], 0.0, 2.0)
 			var col := SHADE_LIGHT if sh > 0.0 else SHADE_DARK

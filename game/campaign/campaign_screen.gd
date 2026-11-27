@@ -35,6 +35,7 @@ const CData := preload("res://campaign/cdata.gd")
 const CState := preload("res://campaign/cstate.gd")
 const CRules := preload("res://campaign/crules.gd")
 const CDip := preload("res://campaign/cdip.gd")
+const CAI := preload("res://campaign/cai.gd")
 const CTurn := preload("res://campaign/cturn.gd")
 const CBattle := preload("res://campaign/cbattle.gd")
 const UT := preload("res://sim/unit_types.gd")
@@ -306,6 +307,7 @@ func open(p_data: Dictionary, p_slot: String) -> void:
 	PackView.use_state(p_data.get("state", {}))
 	data = p_data
 	slot = p_slot
+	_warm_done = false   # (another campaign: the warm-up runs again; CAI keeps what is built)
 	if is_inside_tree():
 		_load_data()
 
@@ -424,7 +426,7 @@ func _apply_debug_args() -> void:
 			if int(v) < mine.size():
 				select_army(int(mine[int(v)]["id"]))
 		elif a.begins_with("--plan-cell="):
-			# --plan-cell=N:x:y (version 6): the player's Nth army marches to cell (x, y).
+			# --plan-cell=N:x:y (version 6): the player's Nth army marches to cell (x, y) of this grid (10 px cells since 2026-11-26).
 			var mine10 := CState.armies_of(ps, f)
 			var k10 := int(v.get_slice(":", 0))
 			if k10 < mine10.size():
@@ -436,7 +438,7 @@ func _apply_debug_args() -> void:
 			if k11 < mine11.size():
 				set_move6(int(mine11[k11]["id"]), CGrid.site(CData.region_index(v.get_slice(":", 1))), -1)
 		elif a.begins_with("--camp-place="):
-			# --camp-place=N:x:y (version 6): put the player's Nth army on cell (x, y).
+			# --camp-place=N:x:y (version 6): put the player's Nth army on cell (x, y) of this grid (10 px cells since 2026-11-26).
 			var mine12 := CState.armies_of(st, f)
 			var k12 := int(v.get_slice(":", 0))
 			if k12 < mine12.size():
@@ -2194,7 +2196,7 @@ func set_join(army: int, target: int, quiet: bool = false) -> bool:
 	if a.is_empty() or t.is_empty():
 		return false
 	merge_tap = -1
-	if CGrid.cheb(CState.cell(a), CState.cell(t)) <= CGrid.m(1) and CRules.merge_check(ps, f, army, target) == "":
+	if CGrid.touch(CState.cell(a), CState.cell(t)) and CRules.merge_check(ps, f, army, target) == "":
 		if add_order({"t": "merge", "army": army, "into": target}) == "":
 			_t("campaign_input", {"what": "merge"})
 			if not quiet:
@@ -2338,7 +2340,7 @@ func _merge_tap_at(id: int) -> void:
 	elif why != "":
 		show_toast("Cannot merge into that army now: %s." % why, [sel_it])
 	else:
-		var near := CGrid.cheb(CState.cell(sa), CState.cell(t)) <= CGrid.m(1)
+		var near := CGrid.touch(CState.cell(sa), CState.cell(t))
 		show_toast("Merge into army (%d units)%s. Tap it again, or Merge." % [CState.unit_count(t),
 			": they stand together, at once" if near else ": the army marches to it and merges on arrival"],
 			[["Merge", func(): _merge_tap_at(other)], sel_it])
@@ -2440,7 +2442,7 @@ func _refresh_map6() -> void:
 			if not FogView.army_seen(st, e):
 				continue   # (fog: no zone round an army out of sight)
 			var zr := CRules.zone_r(ps, e)
-			zones.append([MapOverlay.cell_point(CState.cell(e)), (sqrt(float(zr * zr + zr)) * CGrid.s() + 0.5) * px])
+			zones.append([MapOverlay.cell_point(CState.cell(e)), CGrid.radius_m(zr) * px])
 		var lk := CRules.links_of(ps, sa, rt6)
 		ZProf.add("m6_zones_links", t_zl)
 		for id in lk["support"]:
@@ -2482,16 +2484,20 @@ func _refresh_map6() -> void:
 						sea_rt[c] = -1
 		overlay.set_sea_reach(sea_rt)
 		if not sfl.is_empty() and int(sfl["f"]) == f:
+			var t_pm := ZProf.begin()
 			overlay.port_marks = port_marks_of(sfl)
+			ZProf.add("p_port_marks", t_pm)
 			if raid_mode == sel_fleet:
 				overlay.raid_marks = _raid_marks_cached(sfl)
 		if not sfl.is_empty():
 			var px2 := float(CGrid.cell_px())
 			for e in CFleet.fleets(ps):
 				if CState.at_war(ps, int(sfl["f"]), int(e["f"])) and FogView.fleet_seen(st, e):
-					zones.append([MapOverlay.cell_point(CFleet.cell(e)), (sqrt(float(CFleet.FLEET_ZONE * CFleet.FLEET_ZONE + CFleet.FLEET_ZONE)) * CGrid.s() + 0.5) * px2])
+					zones.append([MapOverlay.cell_point(CFleet.cell(e)), CGrid.radius_m(CFleet.FLEET_ZONE) * px2])
 	var lfl := CFleet.fleet(ps, sel_fleet) if CFleet.on(ps) and sel_fleet >= 0 else {}
+	var t_sl := ZProf.begin()
 	var land_changed := overlay.set_landing(ps, f, lfl, CState.army(ps, sel_army) if sel_army >= 0 else {})
+	ZProf.add("p_set_landing", t_sl)
 	ZProf.add("m6_fleets", t_fl)
 	# A new state (an order, a resolved turn, another planner) draws the overlay again, and the map when an owner
 	# changed; a selection on the same state only the overlay parts it shows (paths with zones / links, fleets,
@@ -2554,7 +2560,7 @@ func merge_why(sa: Dictionary, id: int) -> String:
 	if sa.is_empty() or t.is_empty():
 		return "no such army"
 	var why := CRules.join_check(ps, sa, id)
-	if why == "" and CGrid.cheb(CState.cell(sa), CState.cell(t)) <= CGrid.m(1):
+	if why == "" and CGrid.touch(CState.cell(sa), CState.cell(t)):
 		why = CRules.merge_check(ps, f, int(sa["id"]), id)
 	elif why == "":
 		why = CRules._can_move6(ps, sa, CState.cell(t), -1, CData.MODE_SIEGE, true, id)
@@ -2578,9 +2584,9 @@ func _merge_marks(sa: Dictionary, rt6: PackedInt32Array) -> Array:
 		var ef := int(e["f"])
 		var ec := CState.cell(e)
 		if ef == f:
-			var near := CGrid.cheb(c0, ec) <= CGrid.m(1)
+			var near := CGrid.touch(c0, ec)
 			if not near and rt6.size() == CGrid.count():
-				for k in CGrid.ring_cells(ec):
+				for k in CGrid.touch_cells(ec):
 					if rt6[k] == 0:
 						near = true
 						break
@@ -2814,7 +2820,9 @@ var _rm: Array = []
 func _sea_reach_cached(fl: Dictionary) -> PackedInt32Array:
 	var id := int(fl["id"])
 	if _sr_id != id or not is_same(_sr_ps, ps):
+		var t_cr := ZProf.begin()
 		_sr_rt = CFleet.reach(ps, fl, 10)
+		ZProf.add("p_cfleet_reach", t_cr)
 		_sr_id = id
 		_sr_ps = ps
 	return _sr_rt
@@ -3155,7 +3163,7 @@ func voyage_intent(id: int) -> Dictionary:
 			kind = "raid"   # (a stored voyage ending on a lane at war: the raid it was for)
 			lane = _hostile_lane_at(c)
 		else:
-			var rad := CSea.k("BLOCKADE_CELLS", 3)
+			var rad := CGrid.m(CSea.k("BLOCKADE_CELLS", 3))
 			var bd := 1 << 30
 			for q in CData.region_count():
 				var hb := CFleet.harbour(q)
@@ -3354,7 +3362,7 @@ func join_fleet(id: int, into: int, quiet: bool = false) -> void:
 	var b := CFleet.fleet(ps, into)
 	if a.is_empty() or b.is_empty():
 		return
-	if CGrid.cheb(CFleet.cell(a), CFleet.cell(b)) <= 1:
+	if CGrid.touch(CFleet.cell(a), CFleet.cell(b)):
 		if add_order({"t": "fmerge", "fleet": id, "into": into}) != "":
 			return   # (add_order flashed why)
 		if not quiet:
@@ -3481,9 +3489,56 @@ func toggle_shore(id: int) -> void:
 		_t("campaign_input", {"what": "fleet_shore"})
 
 
+# Warm-up (2026-11-26): the first AI turn builds static tables of the pack (88 steps on Rome, 144 on West, the slowest
+# 294 ms on a desktop); one step of CAI.warm_next() runs per frame while the map is idle, so End turn does not pay.
+const WARM_IDLE_MS := 400      # no input and no camera move for this long
+var _last_input_ms := 0
+var _cam_ms := 0
+var _warm_done := false
+var _warm_pack := ""
+var warm_steps := 0            # (steps run; for the tests and the measuring)
+var warm_max_ms := 0.0         # (the longest step)
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and (event as InputEventMouseMotion).button_mask == 0:
+		return   # (a hover is not a finger or a button)
+	_last_input_ms = Time.get_ticks_msec()
+
+
+## Nothing is going on: no finger, button, drag, camera move, animation, dialog, battle, or resolving turn (here or
+## online), and the last input is a while ago.
+func _warm_idle() -> bool:
+	if not _g() or _blocked() or _resolving or _resolver != null or _map6_next:
+		return false
+	if online != null and (online._resolving or not online.resolve_barrier.is_null()):
+		return false
+	if not _touches.is_empty() or _dragging or _multi or _mouse_pan or _rmb_down or Input.get_mouse_button_mask() != 0:
+		return false
+	if not replay.is_empty() or not _replay_q.is_empty():
+		return false
+	var now := Time.get_ticks_msec()
+	return now - _last_input_ms >= WARM_IDLE_MS and now - _cam_ms >= WARM_IDLE_MS
+
+
+func _warm_tick() -> void:
+	if CData.pack != _warm_pack:
+		_warm_pack = CData.pack
+		_warm_done = false   # (a pack change: CAI starts its steps again)
+	if _warm_done or not _warm_idle():
+		return
+	var t0 := Time.get_ticks_usec()
+	if CAI.warm_next():
+		warm_steps += 1
+		warm_max_ms = maxf(warm_max_ms, float(Time.get_ticks_usec() - t0) / 1000.0)
+	else:
+		_warm_done = true
+
+
 func _process(delta: float) -> void:
 	var t0 := ZProf.begin()
 	_tick(delta)
+	_warm_tick()
 	ZProf.add("screen_process", t0)
 
 
@@ -3507,6 +3562,7 @@ func _tick(delta: float) -> void:
 	var xf := Transform2D(0.0, Vector2(zoom, zoom), 0.0, offset)
 	table_frame.update_view(xf, _vp())
 	if xf != overlay.xform:
+		_cam_ms = Time.get_ticks_msec()
 		overlay.set_view(xf, map_view.heavy_pending())
 		# line widths follow the zoom: the map's own drawing is redone when the zoom moved 3 %, not on every pan or frame
 		# (while the zoom is moving only a 35 % change redraws; the rest waits until it settles)
@@ -4564,7 +4620,7 @@ func _own_fleet_beside(c: int) -> int:
 	if c < 0 or not CFleet.is_sea(c):
 		return -1
 	for fl in CFleet.fleets_of(ps, f):
-		if CGrid.cheb(CFleet.cell(fl), c) <= 1:
+		if CGrid.touch(CFleet.cell(fl), c):
 			return int(fl["id"])
 	return -1
 

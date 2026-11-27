@@ -44,7 +44,7 @@ func _state() -> Dictionary:
 	var st := CState.new_campaign("SeaScreenTest", 11, [eng], {}, [], "west")
 	var open := -1
 	for c in CGrid.count():
-		if CFleet.is_sea(c) and CFleet.coast_dist(c) >= 3 and CGrid.cy(c) > 20 and CGrid.cx(c) > 60 and CGrid.cx(c) < 120:
+		if CFleet.is_sea(c) and CFleet.coast_dist(c) >= CGrid.m(3) and CGrid.cy(c) > CGrid.m(20) and CGrid.cx(c) > CGrid.m(60) and CGrid.cx(c) < CGrid.m(120):
 			open = c
 			break
 	var e1 := {"id": 900, "f": eng, "x": CGrid.cx(open) + 4, "y": CGrid.cy(open), "ships": [{"t": "frigate", "h": 100, "c": 100},

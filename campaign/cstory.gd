@@ -1473,7 +1473,7 @@ static func _units(st: Dictionary, f: int, key: String, count: int, r: int) -> v
 	var site := CGrid.site(r)
 	var into := {}
 	for a in st["armies"]:
-		if int(a["f"]) == f and int(a["busy"]) == 0 and CGrid.cheb(CState.cell(a), site) <= CGrid.m(1) \
+		if int(a["f"]) == f and int(a["busy"]) == 0 and CGrid.touch(CState.cell(a), site) \
 				and CState.unit_count(a) + count <= CData.ARMY_MAX:
 			into = a
 			break
@@ -1783,7 +1783,7 @@ static func _weaken(st: Dictionary, r: int, pct: int) -> void:
 		return
 	var o := CState.owner(st, r)
 	for x in st["armies"]:
-		if int(x["f"]) != o or o < 0 or CGrid.cheb(CState.cell(x), CGrid.site(r)) > CGrid.m(1):
+		if int(x["f"]) != o or o < 0 or not CGrid.touch(CState.cell(x), CGrid.site(r)):
 			continue
 		for u in x["units"]:
 			u["n"] = maxi(1, int(u["n"]) * (100 - pct) / 100)
@@ -1964,7 +1964,7 @@ static func end_turn(st: Dictionary) -> void:
 		var target := int(_c(st, "HAVEN_BASE", 40)) + int(_c(st, "HAVEN_WALL", 15)) * CState.walls(st, hr) \
 			- attention(st) / int(_c(st, "HAVEN_ATT_DIV", 4))
 		for a in st["armies"]:
-			if captains(st).has(int(a["f"])) and CGrid.cheb(CState.cell(a), CGrid.site(hr)) <= CGrid.m(1):
+			if captains(st).has(int(a["f"])) and CGrid.touch(CState.cell(a), CGrid.site(hr)):
 				target += int(_c(st, "HAVEN_ARMY", 15))
 				break
 		var step := int(_c(st, "HAVEN_STEP", 5))

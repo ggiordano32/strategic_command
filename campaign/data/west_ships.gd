@@ -151,9 +151,9 @@ const SEA_TRADE_PCT := 100
 const BLOCKADE_CELLS := 3
 ## A settlement is a port when a coast cell lies within HARBOUR_MAX (1) of its
 ## site (CFleet.ensure); HARBOUR_FAR gives the real ports whose site sits back
-## from the water (Nouvelle-Orleans on its river).
+## from the water (Nouvelle-Orleans on its river). A negative value means "never a port".
 const HARBOUR_MAX := 1
-const HARBOUR_FAR := {"new_orleans": 2}
+const HARBOUR_FAR := {"new_orleans": 2, "puerto_principe": 2, "calusa": 2, "talamanca": 2}  # the last three: their beach is 3 to 4 cells off the site on the 10 px grid
 const BLOCKADE_CUT_PCT := 75
 const BLOCKADE_TAKE_PCT := 40
 const PIRATE_TAKE_PCT := 80

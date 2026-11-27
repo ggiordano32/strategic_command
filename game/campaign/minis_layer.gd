@@ -34,7 +34,7 @@ static var _label_lift := 0.0
 static var _headings := {}   # fleet id -> last heading 0..7
 
 const SITE_MIN_ZOOM := 0.55
-const SPOT_MAX_CELLS := 3.0   # cells: a docked fleet is drawn at the town plan's water spot only this near the port's dock cell
+const SPOT_MAX_CELLS := 3.0   # old (20 px) cells, times CGrid.s(): a docked fleet is drawn at the town plan's water spot only this near the port's dock cell
 const SHIP_MIN_ZOOM := 0.35
 const TILE_M := 58.0           # a base tile's width in metres (the sprites' scale)
 const SHIP_RANK := ["ship_of_the_line", "galleon", "quinquereme", "quinquereme_p", "frigate", "corbita", "trireme", "brigantine", "sloop",
@@ -156,7 +156,7 @@ static func fleet_spot_map(r: int, site: Vector2, side: float) -> Vector2:
 		var cpx := float(CGrid.cell_px())
 		dock_pt = Vector2((CGrid.cx(dk) + 0.5) * cpx, (CGrid.cy(dk) + 0.5) * cpx)
 	if not i.is_empty() and (i["water"] as Vector2) != Vector2.ZERO:
-		if dk < 0 or (i["water"] as Vector2).distance_to(dock_pt) <= SPOT_MAX_CELLS * float(CGrid.cell_px()):
+		if dk < 0 or (i["water"] as Vector2).distance_to(dock_pt) <= SPOT_MAX_CELLS * float(CGrid.cell_px() * CGrid.s()):
 			return i["water"]
 	if dk >= 0:
 		return dock_pt

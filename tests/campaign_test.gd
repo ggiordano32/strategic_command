@@ -254,16 +254,17 @@ func _inside(st: Dictionary, r: int) -> void:
 			CState.place(a, CGrid.site(r))
 
 
-## A passable cell of region r, d cells from its settlement (a march of one turn onto the settlement).
+## A passable cell of region r, d OLD cells from its settlement (a march of one turn onto the settlement; m(d) cells).
 func _far(r: int, d: int = 4) -> int:
 	var site := CGrid.site(r)
-	for c in CGrid.disc(site, d):
-		if CGrid.region(c) == r and CGrid.cheb(c, site) == d and CGrid.passable(c):
+	var dm := CGrid.m(d)
+	for c in CGrid.disc(site, dm):
+		if CGrid.region(c) == r and CGrid.cheb(c, site) == dm and CGrid.passable(c):
 			return c
 	return CState.ring_cell(r, 0)
 
 
-## Army a stands d cells from the settlement of region r.
+## Army a stands d old cells (m(d) cells) from the settlement of region r.
 func _stage(a: Dictionary, r: int, d: int = 4) -> void:
 	CState.place(a, _far(r, d))
 
@@ -1036,7 +1037,12 @@ func _sieges() -> void:
 			and CState.siege_at(s5, co).is_empty() and _events(s5, "siege_lifted").filter(func(e): return int(e["r"]) == co).size() == 1,
 			"a failed assault: the besiegers fall back and the siege is lifted")
 	# Lifting by marching away: one leaves (the siege stays), then the last.
-	var l1 := CTurn.resolve_turn(s2, _sub(s2, rome, [{"t": "move", "army": aid, "to": _r("etruria")}]))
+	# (10 px cells: both besiegers stand on Corsica's port cell, where they stood at 20 px: they arrive on another
+	# cell of the wider ring, and a sea lane is taken from the port cell with the whole turn's points, U1.)
+	var s2p := CState.copy(s2)
+	CState.place(CState.army(s2p, aid), CGrid.port(co))
+	CState.place(CState.army(s2p, bid), CGrid.port(co))
+	var l1 := CTurn.resolve_turn(s2p, _sub(s2p, rome, [{"t": "move", "army": aid, "to": _r("etruria")}]))
 	_check(not CState.siege_at(l1, co).is_empty() and CRules.besiegers(l1, co).size() == 1, "one army leaves: the siege goes on")
 	var l2 := CTurn.resolve_turn(l1, _sub(l1, rome, [{"t": "move", "army": bid, "to": _r("etruria")}]))
 	_check(CState.siege_at(l2, co).is_empty() and _events(l2, "siege_lifted").filter(func(e): return int(e["r"]) == co).size() == 1,
@@ -1151,7 +1157,7 @@ func _siege_battles() -> void:
 		sim.setup(built["scenario"], int(built["seed"]))
 		_check(sim.n_units == (built["map"] as Array).size(), "the sally scenario sets up (%d units)" % sim.n_units)
 		var won := CTurn.apply_battle(s1, int(b["id"]), {"winner": 1, "mode": "fought", "units": [], "garrison_pct": 70})
-		_check(CState.siege_at(won, sa).is_empty() and CGrid.cheb(CState.cell(CState.army(won, eid)), CGrid.site(sa)) > 1
+		_check(CState.siege_at(won, sa).is_empty() and CGrid.cheb(CState.cell(CState.army(won, eid)), CGrid.site(sa)) > CGrid.s()
 			and int(CState.army(won, iid)["r"]) == sa and int(won["regions"][sa]["gar"]) == 70,
 			"a won sally lifts the siege: the besiegers fall back off the ring, the Romans stay home")
 		var lost := CTurn.apply_battle(s1, int(b["id"]), {"winner": 0, "mode": "fought", "units": [], "garrison_pct": 40})
@@ -1178,12 +1184,22 @@ func _siege_battles() -> void:
 				gs = int(m["side"])
 		_check(gs == 1 and int(bb["sim_side"][1]) == 0, "the garrison rides out with the relief (Rome at the bottom)")
 		var w := CTurn.apply_battle(r1, int(rb["id"]), {"winner": 1, "mode": "fought", "units": [], "garrison_pct": 90})
-		_check(CState.siege_at(w, sa).is_empty() and not CState.army(w, rid).is_empty() and CGrid.cheb(CState.cell(CState.army(w, eid)), CGrid.site(sa)) > 1,
+		_check(CState.siege_at(w, sa).is_empty() and not CState.army(w, rid).is_empty() and CGrid.cheb(CState.cell(CState.army(w, eid)), CGrid.site(sa)) > CGrid.s(),
 			"a won relief lifts the siege; the relief army lives and the besiegers fall back off the ring")
 		var l := CTurn.apply_battle(r1, int(rb["id"]), {"winner": 0, "mode": "fought", "units": [], "garrison_pct": 30})
-		_check(not CState.siege_at(l, sa).is_empty() and int(CState.army(l, rid)["r"]) == _r("latium")
+		# (2026-11-26, the 10 px grid) The relief no longer has to end in Latium: with the land search's weight 130 it
+		# marches by the road through Campania and meets the besiegers from the south (190,58 against 191,55), so the
+		# farthest friendly cell within its retreat reach is in Samnium's own far corner, not back in Latium
+		# (tests/relief_probe.gd prints the candidates). What the rule promises is checked: it lives, it stands in
+		# friendly land clear of the besiegers, the siege goes on, the army inside and the garrison's losses stand.
+		var la := CState.army(l, rid)
+		var la_r := int(la.get("r", -1))
+		_check(not CState.siege_at(l, sa).is_empty() and not la.is_empty()
+			and CState.friendly(l, rome, CState.owner(l, la_r))
+			and not CGrid.touch(CState.cell(la), CState.cell(CState.army(l, eid)))
+			and CGrid.cheb(CState.cell(la), CState.cell(CState.army(l, eid))) >= CGrid.m(2)
 			and int(CState.army(l, iid)["r"]) == sa and int(l["regions"][sa]["gar"]) == 30,
-			"a lost relief: the relief falls back to Latium, the siege goes on, the garrison's losses stand")
+			"a lost relief: the relief falls back clear of the besiegers into friendly land (region %d), the siege goes on, the garrison's losses stand" % la_r)
 		# (A beaten army's retreat over land, with nowhere to go or far from home, is _overland_retreat's and _rout_rules'.)
 		var r2 := CTurn.resolve_turn(st2, _sub(st2, rome, [{"t": "move", "army": rid, "to": sa}]))
 		_check(CState.state_hash(r1) == CState.state_hash(r2), "relief resolves deterministically")
@@ -1307,6 +1323,11 @@ func _empty6() -> Dictionary:
 
 
 ## A new army of faction f on cell c.
+## Cell a is next to cell b: on its ring (cheb 1 to s; 2026-11-26, the ring keeps its 20 px at 10 px cells).
+func _next_to(a: int, b: int) -> bool:
+	return a != b and CGrid.touch(a, b)  # (the rules' contact: touch)
+
+
 func _put(st: Dictionary, f: int, c: int, units: Array) -> Dictionary:
 	var id := CRules.new_army_id(st, f)
 	st["factions"][f]["next_army"] = int(st["factions"][f]["next_army"]) + 1
@@ -1322,18 +1343,24 @@ func _put(st: Dictionary, f: int, c: int, units: Array) -> Dictionary:
 ## A row of n passable cells of region r (left to right), away from its
 ## settlement, on grid row from_y or below; [] if none.
 func _row(r: int, n: int, from_y: int = 0) -> Array:
+	# (2026-11-26, 10 px cells: n and from_y are OLD cells; the row's entries are s cells apart, every cell between them
+	# passable and stepped, so row[k] is k old cells along as before)
 	var site := CGrid.site(r)
+	var sc := CGrid.s()
 	for c in CGrid.cells_of(r):
-		if CGrid.cy(c) < from_y:
+		if CGrid.cy(c) < CGrid.m(from_y):
 			continue
 		var ok := true
 		var out: Array = []
-		for k in n:
+		var prev := -1
+		for k in (n - 1) * sc + 1:
 			var d := CGrid.at(CGrid.cx(c) + k, CGrid.cy(c))
-			if d < 0 or CGrid.region(d) != r or CGrid.cheb(d, site) < 2 or (k > 0 and CGrid.step_cost(out[-1], d) <= 0):
+			if d < 0 or CGrid.region(d) != r or CGrid.cheb(d, site) < CGrid.m(2) or (k > 0 and CGrid.step_cost(prev, d) <= 0):
 				ok = false
 				break
-			out.append(d)
+			prev = d
+			if k % sc == 0:
+				out.append(d)
 		if ok:
 			return out
 	return []
@@ -1399,7 +1426,7 @@ func _grid_paths() -> void:
 	var foot := _put(st, rome, CState.field_cell(_r("latium")), ["heavy", "heavy", "spear"])
 	var cav := _put(st, rome, CState.field_cell(_r("latium")), ["cav", "cav"])
 	var art := _put(st, rome, CState.field_cell(_r("latium")), ["heavy", "bolt"])
-	_check(CState.max_mp6(foot) == CData.MP6_FOOT and CState.max_mp6(cav) == CData.MP6_CAV and CState.max_mp6(art) == CData.MP6_ART,
+	_check(CState.max_mp6(foot) == CGrid.m(CData.MP6_FOOT) and CState.max_mp6(cav) == CGrid.m(CData.MP6_CAV) and CState.max_mp6(art) == CGrid.m(CData.MP6_ART),
 		"points by the slowest arm (%d, %d, %d)" % [CState.max_mp6(foot), CState.max_mp6(cav), CState.max_mp6(art)])
 	var tar := CGrid.site(_r("apulia"))
 	# Since the roads (2026-10-09) the Via Appia takes foot from Latium to
@@ -1420,7 +1447,7 @@ func _grid_paths() -> void:
 	_check(not pf.has("why") and int(pf["t"][-1]) == 1 and str(pf["aim"]["kind"]) == "siege",
 		"foot from Venetia reaches Tarentum's walls next turn (%d cells): Italy in two turns" % (pf.get("path", []) as Array).size())
 	_check(not pc.has("why") and int(pc["t"][-1]) == 0, "cavalry gets there this turn")
-	_check(CGrid.cheb(int(pf["path"][-1]), tar) == 1, "the march ends next to the city (its ring), not in it")
+	_check(_next_to(int(pf["path"][-1]), tar), "the march ends next to the city (its ring), not in it")
 	var p2 := CRules.plan_path(st, foot_e, tar)
 	_check(str(p2["path"]) == str(pf["path"]), "the path search is deterministic")
 	# An enemy army across the way: the path goes round its zone of control,
@@ -1440,7 +1467,7 @@ func _grid_paths() -> void:
 				clear = false
 	_check(clear, "a march past an enemy army keeps out of its zone of control (%d cells)" % (pa.get("path", []) as Array).size())
 	var pt := CRules.plan_path(st2, a, CState.cell(e), int(e["id"]))
-	_check(not pt.has("why") and str(pt["aim"]["kind"]) == "attack" and CGrid.cheb(int(pt["path"][-1]), CState.cell(e)) == 1,
+	_check(not pt.has("why") and str(pt["aim"]["kind"]) == "attack" and _next_to(int(pt["path"][-1]), CState.cell(e)),
 		"a march on the enemy army goes straight at it and ends next to it")
 	_check(CRules._can_move6(st2, a, row[4]) != "", "a cell inside an enemy's zone is not a destination: " + CRules._can_move6(st2, a, row[4]))
 
@@ -1453,11 +1480,11 @@ func _grid_turns() -> void:
 	var tar := CGrid.site(_r("apulia"))
 	var s1 := CTurn.resolve_turn(st, [CTurn.submission(st, rome, [_move6(foot, tar)])])
 	var a1 := CState.army(s1, id)
-	_check(CGrid.cheb(CState.cell(a1), tar) > 1 and int(a1["dest_x"]) == CGrid.cx(tar) and int(a1["mp"]) == CState.max_mp6(a1),
+	_check(CGrid.cheb(CState.cell(a1), tar) > CGrid.s() and int(a1["dest_x"]) == CGrid.cx(tar) and int(a1["mp"]) == CState.max_mp6(a1),
 		"after one turn the march is under way: destination kept, points back to full")
 	var s2 := CTurn.resolve_turn(s1, [CTurn.submission(s1, rome, [])])
 	var a2 := CState.army(s2, id)
-	_check(CGrid.cheb(CState.cell(a2), tar) == 1 and not CState.siege_at(s2, _r("apulia")).is_empty() and int(a2["dest_x"]) == -1,
+	_check(_next_to(CState.cell(a2), tar) and not CState.siege_at(s2, _r("apulia")).is_empty() and int(a2["dest_x"]) == -1,
 		"the second turn it arrives without a new order and lays siege to Tarentum")
 	var s3 := CTurn.resolve_turn(s1, [CTurn.submission(s1, rome, [{"t": "cancel_move", "army": id}])])
 	_check(CState.cell(CState.army(s3, id)) == CState.cell(a1) and int(CState.army(s3, id)["dest_x"]) == -1, "cancel_move stops it")
@@ -1512,7 +1539,7 @@ func _grid_terrain() -> void:
 	if ford >= 0:
 		var fa := int(CGrid.crossing(ford)[0])
 		var fb := int(CGrid.crossing(ford)[1])
-		_check(CGrid.step_cost(fa, fb) == CGrid.cost(fb) + CData.GRID_FORD and CGrid.step_cost(fb, fa) == CGrid.cost(fa) + CData.GRID_FORD,
+		_check(CGrid.step_cost(fa, fb) == CGrid.cost(fb) + CGrid.m(CData.GRID_FORD) and CGrid.step_cost(fb, fa) == CGrid.cost(fa) + CGrid.m(CData.GRID_FORD),
 			"a ford passes at the cell's cost + %d (%d, %d)" % [CData.GRID_FORD, CGrid.step_cost(fa, fb), CGrid.cost(fb)])
 		_check(CGrid.crossing_at(fa, fb) == ford and CGrid.crossing_at(fb, fa) == ford and CGrid.crossing_at(fa, fa) == -1,
 			"crossing_at finds the ford both ways")
@@ -1641,7 +1668,7 @@ func _grid_contact() -> void:
 		and str(b.get("kind", "")) == "field", "converging: the army that attacks is the attacker of the field battle")
 	if not b.is_empty():
 		var bc := CGrid.at(int(b["x"]), int(b["y"]))
-		_check(bc == CState.cell(CState.army(s1, int(e["id"]))) and CGrid.cheb(CState.cell(CState.army(s1, int(a["id"]))), bc) == 1,
+		_check(bc == CState.cell(CState.army(s1, int(e["id"]))) and _next_to(CState.cell(CState.army(s1, int(a["id"]))), bc),
 			"the battle is on the defender's cell, the attacker next to it")
 		_check(int(b["r"]) == _r("gallaecia") and CGrid.region(bc) == int(b["r"]), "the battle's region is its cell's")
 	# The marching Epirotes did not walk into Rome's zone (they were not
@@ -1649,9 +1676,18 @@ func _grid_contact() -> void:
 	var ea := CState.army(s1, int(e["id"]))
 	_check(not ea.is_empty(), "the defender is there")
 	# Head-on: both target each other; the lower id moves first and attacks.
+	# (10 px cells: contact is m(1) = 2 cells, and the army that closes it attacks. At 20 px the 10 cells between them
+	# left the first mover the closing step (9 steps); 20 cells and contact at 2 leave it to the second (18 steps): the
+	# Epirotes start one 10 px cell nearer, 19 cells, so the first mover closes as before.)
 	var st2 := _empty6()
 	var a2 := _put(st2, rome, row[0], ["heavy", "heavy"])
-	var e2 := _put(st2, ep, row[10], ["spear", "spear"])
+	# (2026-11-26, contact is CGrid.touch: along a row it reaches rc cells, 1 at 20 px, 3 at 10 px; the first mover
+	# closes it when the gap less rc is odd, so the Epirotes start one cell nearer only when it is even)
+	var rc := 0
+	while CGrid.touch_d(rc + 1, 0):
+		rc += 1
+	var gap0 := CGrid.cx(row[10]) - CGrid.cx(row[0])
+	var e2 := _put(st2, ep, CGrid.at(CGrid.cx(row[10]) - (1 if (gap0 - rc) % 2 == 0 else 0), CGrid.cy(row[10])), ["spear", "spear"])
 	var mv := [[int(a2["id"]), CState.cell(e2), rome, 0, 0, int(e2["id"])], [int(e2["id"]), CState.cell(a2), ep, 0, 0, int(a2["id"])]]
 	var h1 := CState.copy(st2)
 	CRules.execute_moves6(h1, mv)
@@ -1666,7 +1702,7 @@ func _grid_contact() -> void:
 	# Zones: a march that is not an attack stops at the edge of an enemy
 	# zone that moves into its way (its path was planned round the zones as
 	# the phase began).
-	var n3 := CGrid.at(CGrid.cx(row[3]), CGrid.cy(row[3]) - 3)
+	var n3 := CGrid.at(CGrid.cx(row[3]), CGrid.cy(row[3]) - CGrid.m(3))
 	if CGrid.passable(n3) and CGrid.region(n3) == _r("gallaecia"):
 		var st3 := _empty6()
 		var a3 := _put(st3, rome, n3, ["heavy"])
@@ -1685,14 +1721,14 @@ func _grid_siege() -> void:
 	var ap := _r("apulia")
 	var site := CGrid.site(ap)
 	var start := -1
-	for c in CGrid.disc(site, 4):
-		if CGrid.region(c) == ap and CGrid.cheb(c, site) == 4 and CGrid.passable(c):
+	for c in CGrid.disc(site, CGrid.m(4)):
+		if CGrid.region(c) == ap and CGrid.cheb(c, site) == CGrid.m(4) and CGrid.passable(c):
 			start = c
 			break
 	var a := _put(st, rome, start, ["heavy", "heavy", "heavy", "spear"])
 	var s1 := CTurn.resolve_turn(st, [CTurn.submission(st, rome, [_move6(a, site)])])
 	var a1 := CState.army(s1, int(a["id"]))
-	_check(not CState.siege_at(s1, ap).is_empty() and CGrid.cheb(CState.cell(a1), site) == 1 and CRules.siege_role(s1, a1) == 1,
+	_check(not CState.siege_at(s1, ap).is_empty() and _next_to(CState.cell(a1), site) and CRules.siege_role(s1, a1) == 1,
 		"moving onto Tarentum lays siege: the army stops on the ring and besieges it")
 	_check((s1["battles"] as Array).is_empty(), "no battle the turn the siege is laid")
 	var s2 := CTurn.resolve_turn(st, [CTurn.submission(st, rome, [_move6(a, site, {"mode": CData.MODE_ASSAULT})])])
@@ -1725,8 +1761,8 @@ func _breached_walls() -> void:
 	var ap := _r("apulia")
 	var site := CGrid.site(ap)
 	var start := -1
-	for c in CGrid.disc(site, 4):
-		if CGrid.region(c) == ap and CGrid.cheb(c, site) == 4 and CGrid.passable(c):
+	for c in CGrid.disc(site, CGrid.m(4)):
+		if CGrid.region(c) == ap and CGrid.cheb(c, site) == CGrid.m(4) and CGrid.passable(c):
 			start = c
 			break
 	var a := _put(st, rome, start, ["heavy", "heavy", "heavy", "spear"])
@@ -1869,8 +1905,8 @@ func _grid_two_army_attacks() -> void:
 	CRules.start_siege(st6, ap2, q1, -1)
 	var q2 := _put(st6, rome, CState.ring_cell(ap2, 1), ["heavy", "heavy"])
 	var tc6 := -1
-	for c in CGrid.disc(CState.cell(q1), 1):
-		if tc6 < 0 and CGrid.passable(c) and CGrid.site_region(c) < 0 and CGrid.cheb(c, CGrid.site(ap2)) == 2 and CGrid.cheb(c, CState.cell(q2)) <= 1:
+	for c in CGrid.square(CState.cell(q1), CGrid.s()):
+		if tc6 < 0 and CGrid.passable(c) and CGrid.site_region(c) < 0 and CGrid.cheb(c, CGrid.site(ap2)) == CGrid.s() + 1 and CGrid.near(c, CState.cell(q2)):
 			tc6 = c
 	if tc6 >= 0:
 		var e6 := _put(st6, CState.owner(st6, ap2), tc6, ["spear", "spear"])
@@ -1923,8 +1959,8 @@ func _grid_two_army_attacks() -> void:
 			continue
 		var o1 := CState.owner(stx, CGrid.region(c))
 		var o2 := CState.owner(stx, CGrid.region(c2))
-		if (o1 == rome or o1 == ep) and (o2 == rome or o2 == ep) and CGrid.cheb(c, CGrid.site(CGrid.region(c))) >= 3 \
-				and CGrid.cheb(c2, CGrid.site(CGrid.region(c2))) >= 3:
+		if (o1 == rome or o1 == ep) and (o2 == rome or o2 == ep) and CGrid.cheb(c, CGrid.site(CGrid.region(c))) >= CGrid.m(3) \
+				and CGrid.cheb(c2, CGrid.site(CGrid.region(c2))) >= CGrid.m(3):
 			bx0 = c
 			break
 	if bx0 >= 0:
@@ -1948,7 +1984,7 @@ func _grid_two_army_attacks() -> void:
 		var bz: Dictionary = sz["battles"][0] if (sz["battles"] as Array).size() == 1 else {}
 		_check(why_z == "" and not bz.is_empty() and (bz["att"] as Array).has(int(az["id"])) and (bz["def"] as Array).has(int(xz["id"])),
 			"an army next to an enemy army attacks another army past it ('%s', %s)" % [why_z, str(sz["battles"])])
-		var off := CGrid.at(CGrid.cx(rg[8]), CGrid.cy(rg[8]) + 3)
+		var off := CGrid.at(CGrid.cx(rg[8]), CGrid.cy(rg[8]) + CGrid.m(3))
 		if off >= 0 and CGrid.passable(off):
 			var stz2 := _empty6()
 			var yz := _put(stz2, ep, rg[7], ["spear", "spear"])
@@ -1971,7 +2007,7 @@ func _grid_two_army_attacks() -> void:
 				var pp := CRules.plan_path(stz2, CState.army(stz2, int(az2["id"])), off)
 				var adj := false
 				for c in pp.get("path", []):
-					if CGrid.cheb(int(c), rg[7]) <= 1:
+					if CGrid.near(int(c), rg[7]):
 						adj = true
 				_check(not adj, "marching clear, it never steps next to that army")
 	# A field battle of ours in the region this turn: the assault is refused, with the reason.
@@ -1980,7 +2016,7 @@ func _grid_two_army_attacks() -> void:
 	CRules.start_siege(st3, ap, bs, -1)
 	var far := -1
 	for c in CGrid.cells_of(ap):
-		if CGrid.cheb(c, CGrid.site(ap)) >= 4 and CGrid.passable(c) and CGrid.passable(c + 1) and CGrid.region(c + 1) == ap:
+		if CGrid.cheb(c, CGrid.site(ap)) >= CGrid.m(4) and CGrid.passable(c) and CGrid.passable(c + 1) and CGrid.region(c + 1) == ap:
 			far = c
 			break
 	var foe := _put(st3, CState.owner(st3, ap), far, ["spear", "spear"])
@@ -2135,7 +2171,7 @@ func _grid_support() -> void:
 	var st := _empty6()
 	var a := _put(st, rome, row[0], ["heavy", "heavy"])
 	var e := _put(st, ep, row[3], ["spear", "spear"])
-	var near := _put(st, rome, CGrid.at(CGrid.cx(row[3]), CGrid.cy(row[3]) - 3), ["heavy"]) if CGrid.passable(CGrid.at(CGrid.cx(row[3]), CGrid.cy(row[3]) - 3)) else {}
+	var near := _put(st, rome, CGrid.at(CGrid.cx(row[3]), CGrid.cy(row[3]) - CGrid.m(3)), ["heavy"]) if CGrid.passable(CGrid.at(CGrid.cx(row[3]), CGrid.cy(row[3]) - CGrid.m(3))) else {}
 	var far := _put(st, rome, row[10], ["heavy"])
 	var efar := _put(st, ep, row[7], ["javelin"])
 	CRules.execute_moves6(st, [[int(a["id"]), CState.cell(e), rome, 0, 0, int(e["id"])]])
@@ -3717,7 +3753,13 @@ func _ai_skilled() -> void:
 	# and is destroyed when shattered far from friendly ground, a faction with no region lives on its melting armies;
 	# were 9721c81f / 1316599387 and, Easy, e90eb693 / 3749643915.)
 	# (Moved 2026-11-15 with Rome's stall under the walls, docs/AI.md 89; was 1a070bef, rng 2843325009.)
-	_check(CState.hash_text(g) == "530b1dd0" and int(g["rng"]) == 2245296929,
+	# (Moved 2026-11-26 with the 10 px cells, format 11: the grid data regenerated; was 530b1dd0, rng 2245296929.)
+	# (Moved 2026-11-26, later: the relief's bearing and the river edges counting a crossing; was acb80bd9, rng 1131295785.)
+	# (Moved 2026-11-26, later: the land search's weight CGrid.H_PCT 130 on the 10 px grid; was 627509c3, rng 2602892306.)
+	# (Moved 2026-11-26, later: contact, boarding and landing by the disc CGrid.touch; was be2645fb, rng 2423354977.)
+	# (Moved 2026-11-26 at the merge of the 10 px grid with the tier prices of the same day: the AI buys at other prices;
+	# was 0ff16a5f on the branch, the same rng.)
+	_check(CState.hash_text(g) == "586988d7" and int(g["rng"]) == 2423354977,
 		"Average plays and draws the RNG exactly as before step 4 (%s, rng %d)" % [CState.hash_text(g), int(g["rng"])])
 	var ge := CState.new_campaign("test", 4242, [])
 	ge["factions"][_f("macedon")]["ai_skill"] = CP.EASY
@@ -3734,8 +3776,13 @@ func _ai_skilled() -> void:
 	# (Moved 2026-11-09 with the overland retreat; was b4041bcf, rng 1610855359.)
 	# (Moved 2026-11-12 with rout losses, shattered and landless armies; was e90eb693, rng 3749643915.)
 	# (Moved 2026-11-15 with Rome's stall under the walls, docs/AI.md 89; was 5992a8b2, rng 1206756149.)
-	# (Moved 2026-11-26 with the tier prices: the AI buys at other prices; was 59a1f1a7, rng 2602892306.)
-	_check(CState.hash_text(ge) == "d40064a1" and int(ge["rng"]) == 3955059168,
+	# (Moved 2026-11-26 with the 10 px cells, format 11: the grid data regenerated; was 59a1f1a7, rng 2602892306.)
+	# (Moved 2026-11-26, later: the relief's bearing and the river edges counting a crossing; was c88ac131, rng 2677152631.)
+	# (Moved 2026-11-26, later: the land search's weight CGrid.H_PCT 130 on the 10 px grid; was 7727ce27, rng 1047140856.)
+	# (Moved 2026-11-26, later: contact, boarding and landing by the disc CGrid.touch; was 8ea3f181, rng 3484818203.)
+	# (Moved 2026-11-26 with the tier prices: the AI buys at other prices; on the 20 px grid d40064a1, rng 3955059168.)
+	# (Moved 2026-11-26 at the merge of the 10 px grid with the tier prices; was 9860cc17, rng 3395375836 on the branch.)
+	_check(CState.hash_text(ge) == "f944fcbe" and int(ge["rng"]) == 1047140856,
 		"an Easy faction plays exactly as before step 4 (%s, rng %d)" % [CState.hash_text(ge), int(ge["rng"])])
 	CAI.no_beasts = false
 	CBattle.old_walls = false
@@ -4079,7 +4126,8 @@ func _team_battles() -> void:
 
 ## A passable land cell (not a settlement) at Chebyshev distance d from
 ## cell c, not in avoid (-1 none).
-func _cell_at_d(c: int, d: int, avoid: Array) -> int:
+func _cell_at_d(c: int, d0: int, avoid: Array) -> int:
+	var d := CGrid.m(d0)   # (d0 in old cells)
 	for dy in range(-d, d + 1):
 		for dx in range(-d, d + 1):
 			var k := CGrid.at(CGrid.cx(c) + dx, CGrid.cy(c) + dy)
@@ -4558,10 +4606,10 @@ func _detour_rule() -> void:
 	var xmax := 0
 	for c in ph["path"]:
 		xmax = maxi(xmax, CGrid.cx(int(c)))
-	_check(not ph.has("why") and xmax <= CGrid.cx(home) and (ph["path"] as Array).size() <= 6,
+	_check(not ph.has("why") and xmax <= CGrid.cx(home) and (ph["path"] as Array).size() <= CGrid.m(6),
 		"West start: the Veracruz army reaches Orizaba without leaving its west side (%s)" % _path_text(home, ph["path"]))
 	# North-west of Veracruz: the road loop and the rule.
-	CState.place(a, CGrid.at(8, 58))
+	CState.place(a, CGrid.at_old(8, 58))
 	var start := CState.cell(a)
 	CGrid.detour_rule = false
 	var p0 := CRules.plan_path(st, a, goal)
@@ -4572,9 +4620,9 @@ func _detour_rule() -> void:
 	var near0 := false
 	var near1 := false
 	for c in p0["path"]:
-		near0 = near0 or CGrid.cheb(int(c), vsite) <= 2
+		near0 = near0 or CGrid.cheb(int(c), vsite) <= CGrid.m(2)
 	for c in p1["path"]:
-		near1 = near1 or CGrid.cheb(int(c), vsite) <= 2
+		near1 = near1 or CGrid.cheb(int(c), vsite) <= CGrid.m(2)
 	_check(near0 and not near1, "West (8,58) -> Orizaba: the cheapest route skirts Veracruz's gate, the rule's does not")
 	_check(int(p1["t"].back()) <= int(p0["t"].back()), "West (8,58) -> Orizaba: no later with the rule (%d, was %d)" % [int(p1["t"].back()), int(p0["t"].back())])
 	_check(CGrid._path_len(start, p0["path"]) * 100 > CGrid._path_len(start, p1["path"]) * (100 + CGrid.DETOUR_PCT),
@@ -5472,7 +5520,7 @@ func _amphibious() -> void:
 	# Ends the turn afloat, then lands.
 	var s1 := CState.copy(st)
 	var a1 := CState.army(s1, int(canoes["id"]))
-	a1["mp"] = 140
+	a1["mp"] = CGrid.m(140)   # (points are a map distance: m() of the 20 px budget; a step's cost is not scaled)
 	CRules.execute_moves6(s1, [[int(a1["id"]), goal, eng, CData.MODE_MARCH, 1, -1, -1]])
 	_check(CGrid.is_wet(CState.cell(a1)) and CRules.afloat(a1) and CFleet.afloat(a1) and int(a1["mp"]) < 20 and CState.cell(a1) != goal,
 		"amphibious: with few points left it ends its turn afloat on a coastal sea cell (%d, %d)" % [CGrid.cx(CState.cell(a1)), CGrid.cy(CState.cell(a1))])
@@ -5587,7 +5635,7 @@ func _sight() -> void:
 				nb = int(e[0])
 	_check(nb >= 0 and _all_cells(base, nb), "a land neighbour of an own region in sight (every cell; %d)" % nb)
 	# An army far away: radius 1 around it, not 2.
-	var c := _dark_cell(base, 2, false)
+	var c := _dark_cell(base, CGrid.m(2), false)
 	var scout: Dictionary = CState.copy({"a": CState.armies_of(st, rome)[0]})["a"]
 	scout["id"] = rome * 100000 + 999
 	CState.place(scout, c)
@@ -5596,16 +5644,17 @@ func _sight() -> void:
 	var v1 := Sight.compute(withs, rome)
 	var x := CGrid.cx(c)
 	var y := CGrid.cy(c)
-	_check(c >= 0 and v1[c] == 1 and v1[CGrid.at(x + 1, y + 1)] == 1 and v1[CGrid.at(x - 1, y)] == 1,
+	var so1 := CGrid.m(1)   # (2026-11-26: sight radii are old cells; one beyond them is m(r) + 1)
+	_check(c >= 0 and v1[c] == 1 and v1[CGrid.at(x + so1, y + so1)] == 1 and v1[CGrid.at(x - so1, y)] == 1,
 		"an army sees the cells next to it")
-	_check(v1[CGrid.at(x + 2, y)] == 0 and v1[CGrid.at(x, y - 2)] == 0 and v1[CGrid.at(x - 2, y + 2)] == 0,
+	_check(v1[CGrid.at(x + so1 + 1, y)] == 0 and v1[CGrid.at(x, y - so1 - 1)] == 0 and v1[CGrid.at(x - so1 - 1, y + so1 + 1)] == 0,
 		"two cells away from an army: not in sight")
-	var hc := _dark_cell(base, 3, true)
+	var hc := _dark_cell(base, CGrid.m(3), true)
 	CState.place(scout, hc)
 	var v2 := Sight.compute(withs, rome)
 	var hx := CGrid.cx(hc)
 	var hy := CGrid.cy(hc)
-	_check(hc >= 0 and v2[CGrid.at(hx + 2, hy)] == 1 and v2[CGrid.at(hx - 2, hy - 2)] == 1 and v2[CGrid.at(hx + 3, hy)] == 0,
+	_check(hc >= 0 and v2[CGrid.at(hx + CGrid.m(2), hy)] == 1 and v2[CGrid.at(hx - CGrid.m(2), hy - CGrid.m(2))] == 1 and v2[CGrid.at(hx + CGrid.m(2) + 1, hy)] == 0,
 		"an army on a hill / ridge sees 2 cells, not 3 (cell %d)" % hc)
 	# Team union.
 	var ccap := CData.region_index(str(CData.FACTIONS[carth]["capital"]))
@@ -5745,11 +5794,14 @@ func _sight() -> void:
 		if not CFleet.is_sea(q):
 			continue
 		var clear := true
-		for dy in range(-6, 7):
-			for dx in range(-6, 7):
+		for dy in range(-CGrid.m(6), CGrid.m(6) + 1):   # (6 old cells: m(6) at 10 px)
+			for dx in range(-CGrid.m(6), CGrid.m(6) + 1):
 				var d := CGrid.at(CGrid.cx(q) + dx, CGrid.cy(q) + dy)
 				if d < 0 or dark[d] != 0:
 					clear = false
+					break
+			if not clear:
+				break
 		if clear:
 			fsc = q
 			break
@@ -5759,8 +5811,9 @@ func _sight() -> void:
 		proto["y"] = CGrid.cy(fsc)
 		(wf["fleets"] as Array).append(proto)
 		var vfl := Sight.compute(wf, wf0)
-		_check(vfl[CGrid.at(CGrid.cx(fsc) + 5, CGrid.cy(fsc) - 5)] == 1 and vfl[CGrid.at(CGrid.cx(fsc) - 5, CGrid.cy(fsc))] == 1
-				and vfl[CGrid.at(CGrid.cx(fsc) + 6, CGrid.cy(fsc))] == 0 and vfl[CGrid.at(CGrid.cx(fsc), CGrid.cy(fsc) + 6)] == 0,
+		var f5 := CGrid.m(5)
+		_check(vfl[CGrid.at(CGrid.cx(fsc) + f5, CGrid.cy(fsc) - f5)] == 1 and vfl[CGrid.at(CGrid.cx(fsc) - f5, CGrid.cy(fsc))] == 1
+				and vfl[CGrid.at(CGrid.cx(fsc) + f5 + 1, CGrid.cy(fsc))] == 0 and vfl[CGrid.at(CGrid.cx(fsc), CGrid.cy(fsc) + f5 + 1)] == 0,
 			"a fleet at sea sees 5 cells round it, not 6")
 	var wp := _play(CState.copy(w), 4, 2)
 	_check(CState.state_hash(wp) == CState.state_hash(_play(CState.copy(w), 4, -1)) and _plain(wp), "West: 4 turns with the fog, deterministic, plain data")
@@ -6251,7 +6304,15 @@ func _port_landing() -> void:
 	s2["turn"] = int(lw_keep[0]) + 2
 	CFleet.end_of_turn(s2)
 	var s3 := CState.copy(stn)
-	CFleet.place(CFleet.fleet(s3, int(tfn["id"])), CFleet.dock(bf))
+	# (10 px cells: the fleet may have landed them from the dock cell itself; then it sails off to a sea cell an old cell
+	# away instead)
+	var off_c := CFleet.dock(bf)
+	if off_c == int(lw_keep[2]):
+		for j in CGrid.disc(off_c, CGrid.m(2)):
+			if CFleet.is_sea(j) and CGrid.cheb(j, off_c) == CGrid.m(1):
+				off_c = j
+				break
+	CFleet.place(CFleet.fleet(s3, int(tfn["id"])), off_c)
 	CFleet.end_of_turn(s3)
 	_check(CFleet.fleet(s1, int(tfn["id"])).has("lw") and not CFleet.fleet(s2, int(tfn["id"])).has("lw") and not CFleet.fleet(s3, int(tfn["id"])).has("lw"),
 		"port landing: the mark lasts through the next turn's resolution, and goes when the fleet sails off")
@@ -6329,8 +6390,9 @@ func _dk_fleet(st: Dictionary, f: int, c: int, keys: Array, r: int = -1) -> Dict
 
 ## A sea cell at least `away` cells from cell c (within 8) that fleet fl can sail to.
 func _dk_far(st: Dictionary, f: int, fl: Dictionary, c: int, away: int) -> int:
-	for j in CGrid.disc(c, away + 2):
-		if CFleet.is_sea(j) and CGrid.cheb(j, c) >= away and CFleet.coast_dist(j) >= 1 \
+	# (away is in old cells: m(away) at 10 px)
+	for j in CGrid.disc(c, CGrid.m(away + 2)):
+		if CFleet.is_sea(j) and CGrid.cheb(j, c) >= CGrid.m(away) and CFleet.coast_dist(j) >= 1 \
 				and not CFleet.plan(st, f, int(fl["id"]), j).has("why"):
 			return j
 	return -1
@@ -6567,16 +6629,16 @@ func _sortie() -> void:
 	var hb := CFleet.harbour(port)
 	var dk := CFleet.dock(port)
 	var rad := CSea.k("BLOCKADE_CELLS", 3)
-	# A sea cell lying off the port (2 from the harbour) and one passing (rad + 1).
+	# A sea cell lying off the port (2 from the harbour) and one passing (rad + 1); old cells, m() of them (10 px cells).
 	var off := -1
 	var pass_c := -1
-	for j in CGrid.disc(hb, rad + 2):
+	for j in CGrid.disc(hb, CGrid.m(rad + 2)):
 		if not CFleet.is_sea(j):
 			continue
 		var d := CGrid.cheb(j, hb)
-		if d == 2 and off < 0:
+		if d == CGrid.m(2) and off < 0:
 			off = j
-		if d == rad + 1 and pass_c < 0:
+		if d == CGrid.m(rad + 1) and pass_c < 0:
 			pass_c = j
 	var tri := {"t": "trireme", "h": 100, "c": 100}
 	var ours := {"id": 960, "f": syr, "x": CGrid.cx(dk), "y": CGrid.cy(dk), "in": port,
@@ -7219,10 +7281,10 @@ func _diplomacy() -> void:
 	var n := CState.nf()
 	var base := _new6([rome])
 	base["turn"] = 10
-	_check(int(base["version"]) == 10 and (base["regard"] as Array).size() == n * n and (base["repute"] as Array).size() == n
+	_check(int(base["version"]) == CState.VERSION and (base["regard"] as Array).size() == n * n and (base["repute"] as Array).size() == n
 		and (base["regard_log"] as Array).size() == n * n and (base["fought"] as Array).size() == n * n
 		and (base["gift"] as Array).size() == n * n and (base["passage"] as Array).size() == n * n,
-		"format 10: the trust arrays are in a new state")
+		"format %d: the trust arrays are in a new state" % CState.VERSION)
 	var allzero := true
 	for i in n * n:
 		if int(base["regard"][i]) != 0:
@@ -8745,6 +8807,7 @@ func _rt_state(pack: String, f: int, g: int, own: Array) -> Dictionary:
 ## the settlement (the enemy's); [mine, enemy's] or [] none. coast: the army's cell borders the sea.
 func _rt_pair(r: int, d: int, coast: bool) -> Array:
 	var s := CGrid.site(r)
+	d = CGrid.m(d)   # (d in old cells)
 	for c in CGrid.cells_of(r):
 		if CGrid.cheb(c, s) != d:
 			continue
@@ -8846,7 +8909,7 @@ func _overland_retreat() -> void:
 			var ev := _rt_retreat_ev(s2, pid)
 			var c2 := CState.cell(a2) if not a2.is_empty() else -1
 			_check(not a2.is_empty() and c2 != start and reach_c[c2] != 0 and int(a2["r"]) != dar and CGrid.region(c2) == int(a2["r"])
-				and CRules._line_dry(start, c2) and CGrid.cheb(c2, start) <= CRules.RETREAT_R and str(ev.get("how", "")) == "land",
+				and CRules._line_dry(start, c2) and CGrid.cheb(c2, start) <= CGrid.m(CRules.RETREAT_R) and str(ev.get("how", "")) == "land",
 				"overland retreat: beaten at %s the army falls back over land near where it fought, not to Yaviza (%d,%d -> %s, how %s)" % [key,
 				CGrid.cx(start), CGrid.cy(start), "%d,%d %s" % [CGrid.cx(c2), CGrid.cy(c2), CData.REGIONS[int(a2["r"])]["key"]] if c2 >= 0 else "gone",
 				str(ev.get("how", ""))])
@@ -8860,7 +8923,7 @@ func _overland_retreat() -> void:
 		var p := _rt_put(st, en, int(pr[0]), 6)
 		var e := _rt_put(st, tf, int(pr[1]), 12)
 		var start := CState.cell(p)
-		for c in CGrid.disc(start, CRules.RETREAT_R + 2):
+		for c in CGrid.disc(start, CGrid.m(CRules.RETREAT_R + 2)):
 			if c != start and c != int(pr[1]) and CGrid.passable(c) and CGrid.cheb(c, start) % 3 == 0 and CGrid.site_region(c) < 0:
 				_rt_put(st, tf, c, 1)
 		var fid := -1
@@ -9231,7 +9294,7 @@ func _sail_and_arrive() -> void:
 		var near := 0
 		for q in [fid, second]:
 			var qf := CFleet.fleet(sb, q)
-			if not qf.is_empty() and CGrid.cheb(CFleet.cell(qf), CFleet.harbour(port)) <= CSea.k("BLOCKADE_CELLS", 3):
+			if not qf.is_empty() and CGrid.cheb(CFleet.cell(qf), CFleet.harbour(port)) <= CGrid.m(CSea.k("BLOCKADE_CELLS", 3)):
 				near += 1
 		_check(near == 2 and CSea.blockader(sb, port) == eng, "sail and blockade: two fleets ordered at one port both lie off it, one blockader (England)")
 	# Dock: an English fleet ordered to our own port docks on arriving.
@@ -9319,9 +9382,10 @@ func _grid_painting() -> void:
 				stale += 1
 		_check(got.size() == held.size() and stale == 0,
 			"grid audit %s: the cells that disagree with the painting (%d) are exactly the grid's HELD list (%d, %d stale)" % [pack, got.size(), held.size(), stale])
-		_check(held.size() <= int(held_cap[pack]), "grid audit %s: HELD stays short (%d of at most %d)" % [pack, held.size(), int(held_cap[pack])])
+		# (the cap is cells along coasts and corridors: a length, m() since the 10 px cells, 2026-11-26)
+		_check(held.size() <= CGrid.m(int(held_cap[pack])), "grid audit %s: HELD stays short (%d of at most %d)" % [pack, held.size(), CGrid.m(int(held_cap[pack]))])
 		var rm := GridAudit.region_mismatches()
-		_check(rm.size() <= (0 if pack == "west" else 70), "grid audit %s: land cells more than a cell from their region's painted territory (%d; Rome's are the corridors between land routes)" % [pack, rm.size()])
+		_check(rm.size() <= (0 if pack == "west" else CGrid.m(70)), "grid audit %s: land cells more than a cell from their region's painted territory (%d; Rome's are the corridors between land routes)" % [pack, rm.size()])
 		var pr := GridAudit.ports_report()
 		_check((pr["problems"] as Array).is_empty(), "grid audit %s: every port has open sea beside it and a blockade station, every lane runs over open sea (%s)" % [pack, str(pr["problems"])])
 		for row in pr["regions"]:
@@ -9334,25 +9398,26 @@ func _grid_painting() -> void:
 		if pack == "west":
 			# Lake Maracaibo and its narrows as painted: the lake is sea but not open sea, the bay is open sea, the dry
 			# ground east of the narrows (where the owner saw a fleet) is land.
-			var lake := [CGrid.at(126, 105), CGrid.at(127, 106), CGrid.at(127, 107)]
+			var lake := [CGrid.at_old(126, 105), CGrid.at_old(127, 106), CGrid.at_old(127, 107)]
 			var all_lake := true
 			for c in lake:
 				all_lake = all_lake and CGrid.region(c) == -1 and not CLanes.is_open(c)
 			_check(all_lake, "Maracaibo: the lake's cells are sea, not open sea")
-			_check(CGrid.region(CGrid.at(126, 103)) == -1 and CLanes.is_open(CGrid.at(126, 103)) and CGrid.region(CGrid.at(127, 102)) == -1,
+			_check(CGrid.region(CGrid.at_old(126, 103)) == -1 and CLanes.is_open(CGrid.at_old(126, 103)) and CGrid.region(CGrid.at_old(127, 102)) == -1,
 				"Maracaibo: the narrows' mouth is open sea")
 			var east_ok := true
-			for c in [CGrid.at(129, 105), CGrid.at(130, 105), CGrid.at(129, 104), CGrid.at(130, 106)]:
-				east_ok = east_ok and CGrid.region(c) >= 0 and GridAudit.land_at(pm, Vector2((CGrid.cx(c) + 0.5) * 20.0, (CGrid.cy(c) + 0.5) * 20.0))
+			for c in [CGrid.at_old(129, 105), CGrid.at_old(130, 105), CGrid.at_old(129, 104), CGrid.at_old(130, 106)]:
+				east_ok = east_ok and CGrid.region(c) >= 0 and GridAudit.land_at(pm, Vector2((CGrid.cx(c) + 0.5) * CGrid.cell_px(), (CGrid.cy(c) + 0.5) * CGrid.cell_px()))
 			_check(east_ok, "Maracaibo: the cells east of the narrows are land, as painted")
 			# The Gulf of Uraba's head: no cell of x 100, y 115-117 belongs to Cartagena or Mompox (the painting: water,
 			# and a thin tip of land the grid leaves unclaimed).
 			var car := CData.region_index("cartagena") if CData.region_index("cartagena") >= 0 else -9
 			var mom := CData.region_index("mompox") if CData.region_index("mompox") >= 0 else -9
 			var uraba_ok := true
-			for y in range(115, 118):
-				var rg := CGrid.region(CGrid.at(100, y))
-				uraba_ok = uraba_ok and rg != car and rg != mom and rg < 0
+			for y in range(CGrid.m(115), CGrid.m(118)):
+				for x in range(CGrid.m(100), CGrid.m(101)):
+					var rg := CGrid.region(CGrid.at(x, y))
+					uraba_ok = uraba_ok and rg != car and rg != mom and rg < 0
 			_check(uraba_ok, "Uraba: the head of the gulf (x 100, y 115-117) is sea or unclaimed, no region's land")
 	CData.use_pack("west")
 	Geo.use_pack("west")
@@ -9368,19 +9433,19 @@ func _grid_repair() -> void:
 	CData.use_pack("west")
 	var en := _f("england")
 	var st := _rt_state("west", en, _f("new_spain"), [_r("havana")])
-	var land := CGrid.at(129, 105)
-	var lake := CGrid.at(127, 106)
+	var land := CGrid.at_old(129, 105)   # (old-cell coordinates, 2026-11-26)
+	var lake := CGrid.at_old(127, 106)
 	_check(CGrid.passable(land) and CGrid.region(lake) == -1 and not CFleet.is_sea(lake), "repair: the test cells are land and lake")
 	var f1 := _dk_fleet(st, en, land, ["frigate"])
 	var f2 := _dk_fleet(st, en, lake, ["frigate"])
-	var good := CGrid.at(100, 90)
+	var good := CGrid.at_old(100, 90)
 	var f3 := _dk_fleet(st, en, good, ["frigate"])
 	f3["dest_x"] = CGrid.cx(land)
 	f3["dest_y"] = CGrid.cy(land)
-	var f4 := _dk_fleet(st, en, CGrid.at(110, 90), ["frigate"])
-	f4["dest_x"] = CGrid.cx(CGrid.at(111, 90))
-	f4["dest_y"] = CGrid.cy(CGrid.at(111, 90))
-	var open_far := CGrid.at(100, 100)
+	var f4 := _dk_fleet(st, en, CGrid.at_old(110, 90), ["frigate"])
+	f4["dest_x"] = CGrid.cx(CGrid.at_old(111, 90))
+	f4["dest_y"] = CGrid.cy(CGrid.at_old(111, 90))
+	var open_far := CGrid.at_old(100, 100)
 	var land_far := -1
 	for c in CGrid.cells_of(_r("havana")):
 		land_far = c
@@ -9438,7 +9503,7 @@ func _grid_repair() -> void:
 	var h4_fixed := false
 	for e in fx:
 		h4_fixed = h4_fixed or int(e["fleet"]) == int(f4["id"])
-	_check(CFleet.is_sea(CGrid.at(111, 90)) and not h4_fixed, "repair: a fleet with a voyage to open sea is left alone")
+	_check(CFleet.is_sea(CGrid.at_old(111, 90)) and not h4_fixed, "repair: a fleet with a voyage to open sea is left alone")
 	var b2 := CState.army(s2, int(a2["id"]))
 	var b3 := CState.army(s2, int(a3["id"]))
 	_check(CGrid.passable(CState.cell(b2)) and CGrid.region(CState.cell(b2)) == _r("havana") and int(b2["r"]) == _r("havana"), "repair: an army on open sea goes to the nearest land of its own region")

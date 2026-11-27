@@ -1,7 +1,7 @@
 extends SceneTree
 ## godot --headless --script res://tools/map_agree.gd -- --pack=west [--out=path.md]
 ## (2026-11-25) Audit of the rules grid's ports and lanes against the painted towns: for every region the painted
-## town's position (Geo.site), its SITE / PORT / CAMP cells, harbour and dock, the distance in cells from the town to
+## town's position (Geo.site), its SITE / PORT / CAMP cells, harbour and dock, the distance in old (20 px) cells from the town to
 ## its port and whether the port lies on the town's own painted landmass (a flood fill of the painted land from the
 ## town reaches within one cell of the port cell's centre); for every sea lane, exit and trade lane where its drawn
 ## ends fall against the ports of the towns it names. Reads the cell size from the grid; no literal 20.
@@ -16,9 +16,21 @@ const Minis := preload("res://game/campaign/minis_layer.gd")
 const TownPlan := preload("res://game/campaign/town_plan.gd")
 const CState := preload("res://campaign/cstate.gd")
 
-const LANE_LAND := 1.5  # cells: a drawn lane over painted land farther than this from both its ends is a mismatch
-const LANE_RUN := 1.5   # cells: the longest stretch of a drawn lane over painted land the tests allow (capes and islets its grid cells call sea)
-const NEAR := 3.0      # cells: a port farther than this from its painted town is a mismatch
+const LANE_LAND := 1.5  # old (20 px) cells: a drawn lane over painted land farther than this from both its ends is a mismatch
+const LANE_RUN := 1.5   # old (20 px) cells: the longest stretch of a drawn lane over painted land the tests allow (capes and islets its grid cells call sea)
+const NEAR := 3.0      # old (20 px) cells: a port farther than this from its painted town is a mismatch
+## (2026-11-26) Regions whose port may lie farther than NEAR from the painted town (old cells), used by the PORT, LANE
+## end and DRAWN LANE checks of that region only. etruria: Arretium is an inland town; the painted coast is about 65 px
+## from it, so its port is 3.5 old cells away and that is the truth of the map (the 20 px grid passed only because its
+## coarse coast cell reached into the sea). No other region gets an entry.
+const NEAR_AT := {"etruria": 3.6}
+
+
+## The distance (old cells) region r's port and lane ends may lie from its painted town.
+static func near_of(r: int) -> float:
+	if r < 0:
+		return NEAR
+	return float(NEAR_AT.get(str(CData.REGIONS[r]["key"]), NEAR))
 var pack := "west"
 var out_path := ""
 
@@ -110,6 +122,7 @@ static var last_hard: Array = []
 static func report(pk: String) -> Array:
 	var pm := Audit.painted_mask()
 	var px := float(CGrid.cell_px())
+	var opx := px * CGrid.s()   # distances are reported and judged in old (20 px) cells: the same map distance at any cell size
 	var lines: Array = []
 	var bad: Array = []
 	last_hard = []
@@ -128,19 +141,19 @@ static func report(pk: String) -> Array:
 		var dist := -1.0
 		var own := "-"
 		if pc >= 0:
-			dist = tp.distance_to(cpt(pc)) / px
-			own = "yes" if near_land(pm, lm, cpt(pc), px) else "NO"
+			dist = tp.distance_to(cpt(pc)) / opx
+			own = "yes" if near_land(pm, lm, cpt(pc), opx) else "NO"   # (within one old cell: the same map radius at any cell size)
 		var dk := CFleet.dock(r)
 		var dw := "-"
 		if dk >= 0:
 			dw = "yes" if not Audit.land_at(pm, cpt(dk)) else "LAND"
 		lines.append("| %s | %d,%d | %s | %s | %s | %s | %s | %s | %s | %s |" % [key, int(tp.x), int(tp.y), xy(CGrid.site(r)), xy(pc), xy(CGrid.camp(r)), xy(CFleet.harbour(r)), xy(dk), "-" if pc < 0 else "%.1f" % dist, own, dw])
-		if pc >= 0 and (dist > NEAR or own == "NO"):
+		if pc >= 0 and (dist > near_of(r) or own == "NO"):
 			bad.append("PORT %s: %.1f cells from its town, own coast %s" % [key, dist, own])
 		if dk >= 0 and dw == "LAND":
 			bad.append("DOCK %s: dock cell %s centre is painted land" % [key, xy(dk)])
 		# the town itself against its SITE cell
-		var sd := tp.distance_to(cpt(CGrid.site(r))) / px
+		var sd := tp.distance_to(cpt(CGrid.site(r))) / opx
 		if sd > NEAR:
 			bad.append("SITE %s: SITE cell %.1f cells from its painted town" % [key, sd])
 	lines.append("")
@@ -159,18 +172,18 @@ static func report(pk: String) -> Array:
 			continue
 		var ca := cells[0]
 		var cb := cells[cells.size() - 1]
-		var da := Geo.site(ra).distance_to(cpt(ca)) / px
-		var dpa := cpt(CGrid.port(ra)).distance_to(cpt(ca)) / px
+		var da := Geo.site(ra).distance_to(cpt(ca)) / opx
+		var dpa := cpt(CGrid.port(ra)).distance_to(cpt(ca)) / opx
 		var sdb := "-"
 		var sdp := "-"
 		if rb >= 0:
-			var db := Geo.site(rb).distance_to(cpt(cb)) / px
-			var dpb := cpt(CGrid.port(rb)).distance_to(cpt(cb)) / px
+			var db := Geo.site(rb).distance_to(cpt(cb)) / opx
+			var dpb := cpt(CGrid.port(rb)).distance_to(cpt(cb)) / opx
 			sdb = "%.1f" % db
 			sdp = "%.1f" % dpb
-			if db > NEAR:
+			if db > near_of(rb):
 				bad.append("LANE %s: end at %s is %.1f cells from %s" % [nm, xy(cb), db, CData.REGIONS[rb]["city"]])
-		if da > NEAR:
+		if da > near_of(ra):
 			bad.append("LANE %s: end at %s is %.1f cells from %s" % [nm, xy(ca), da, CData.REGIONS[ra]["city"]])
 		lines.append("| %s | %s | %s | %.1f | %.1f | %s | %s | %s | %d |" % [nm, "exit" if CLanes.is_exit(id) else "lane", xy(ca), da, dpa, xy(cb), sdb, sdp, cells.size()])
 	lines.append("")
@@ -185,15 +198,15 @@ static func report(pk: String) -> Array:
 			continue
 		var e2 := CLanes.ends(id)
 		var nm2 := CLanes.lane_name(id)
-		var d0 := poly[0].distance_to(Geo.site(int(e2[0]))) / px
-		var d1 := (poly[poly.size() - 1].distance_to(Geo.site(int(e2[1]))) / px) if int(e2[1]) >= 0 else -1.0
+		var d0 := poly[0].distance_to(Geo.site(int(e2[0]))) / opx
+		var d1 := (poly[poly.size() - 1].distance_to(Geo.site(int(e2[1]))) / opx) if int(e2[1]) >= 0 else -1.0
 		var ns := 0
 		var nl := 0
 		var run := 0.0
 		var best_run := 0.0
 		for i in poly.size():
 			var q: Vector2 = poly[i]
-			if q.distance_to(poly[0]) < LANE_LAND * px or q.distance_to(poly[poly.size() - 1]) < LANE_LAND * px:
+			if q.distance_to(poly[0]) < LANE_LAND * opx or q.distance_to(poly[poly.size() - 1]) < LANE_LAND * opx:
 				continue
 			ns += 1
 			if Audit.land_at(pm, q):
@@ -202,12 +215,12 @@ static func report(pk: String) -> Array:
 				best_run = maxf(best_run, run)
 			else:
 				run = 0.0
-		lines.append("| %s | %.1f | %s | %d | %d | %.1f |" % [nm2, d0, "-" if d1 < 0.0 else "%.1f" % d1, ns, nl, best_run / px])
-		if d0 > NEAR or d1 > NEAR:
+		lines.append("| %s | %.1f | %s | %d | %d | %.1f |" % [nm2, d0, "-" if d1 < 0.0 else "%.1f" % d1, ns, nl, best_run / opx])
+		if d0 > near_of(int(e2[0])) or d1 > near_of(int(e2[1])):
 			bad.append("DRAWN LANE %s: ends %.1f / %.1f cells from its towns" % [nm2, d0, d1])
 		if nl > 0:
-			bad.append("DRAWN LANE %s: %d of %d samples over painted land (longest run %.1f cells)" % [nm2, nl, ns, best_run / px])
-			if best_run / px > LANE_RUN:
+			bad.append("DRAWN LANE %s: %d of %d samples over painted land (longest run %.1f cells)" % [nm2, nl, ns, best_run / opx])
+			if best_run / opx > LANE_RUN:
 				last_hard.append(bad[-1])
 	lines.append("")
 	lines.append("### docked fleets: where a fleet docked at a port is drawn (the town plan's water spot, else beside the model) against its dock cell and the painted town")
@@ -221,13 +234,13 @@ static func report(pk: String) -> Array:
 		var pl: Dictionary = TownPlan.plan(st, r, true)
 		var w: Vector2 = pl["water"]
 		if w == Vector2.ZERO:
-			lines.append("| %s | %s | none: the dock cell is drawn | 0.0 | %.1f | no |" % [CData.REGIONS[r]["key"], xy(dk2), cpt(dk2).distance_to(Geo.site(r)) / px])
+			lines.append("| %s | %s | none: the dock cell is drawn | 0.0 | %.1f | no |" % [CData.REGIONS[r]["key"], xy(dk2), cpt(dk2).distance_to(Geo.site(r)) / opx])
 			continue
-		var dd2 := w.distance_to(cpt(dk2)) / px
+		var dd2 := w.distance_to(cpt(dk2)) / opx
 		if dd2 > float(Minis.SPOT_MAX_CELLS):
 			w = cpt(dk2)   # (Minis.fleet_spot: a plan spot this far from the dock cell is not used: the dock cell is drawn)
 			dd2 = 0.0
-		var dt2 := w.distance_to(Geo.site(r)) / px
+		var dt2 := w.distance_to(Geo.site(r)) / opx
 		var onl := Audit.land_at(pm, w)
 		lines.append("| %s | %s | %d,%d | %.1f | %.1f | %s |" % [CData.REGIONS[r]["key"], xy(dk2), int(w.x), int(w.y), dd2, dt2, "LAND" if onl else "no"])
 		if dd2 > float(Minis.SPOT_MAX_CELLS) or onl:
@@ -239,8 +252,8 @@ static func report(pk: String) -> Array:
 		if hb < 0:
 			continue
 		var tp2 := Geo.site(r)
-		var dh := tp2.distance_to(cpt(hb)) / px
-		var dd := tp2.distance_to(cpt(CFleet.dock(r))) / px if CFleet.dock(r) >= 0 else -1.0
+		var dh := tp2.distance_to(cpt(hb)) / opx
+		var dd := tp2.distance_to(cpt(CFleet.dock(r))) / opx if CFleet.dock(r) >= 0 else -1.0
 		lines.append("- %s: harbour %s %.1f cells, dock %s %.1f cells" % [CData.REGIONS[r]["key"], xy(hb), dh, xy(CFleet.dock(r)), dd])
 		if dh > NEAR + 1.0 or dd > NEAR + 2.0:
 			bad.append("HARBOUR %s: harbour %.1f / dock %.1f cells from the town" % [CData.REGIONS[r]["key"], dh, dd])

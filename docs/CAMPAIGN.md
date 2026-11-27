@@ -2,7 +2,8 @@
 
 
 
-> **Formats below 10 were removed on 2026-11-26.** The game knows campaign format 10 only (`CState.MIN_VERSION` is 10): the region-hop rules, the old AI planning, `CState.as_format`, the migration steps and every branch on a format number below 10 are deleted; an online campaign or a local save of an older format is refused ("made by an older version of the game and cannot be continued"). Passages below that describe the older formats, `--format=5` and the like, are history.
+> **Formats below 11 were removed on 2026-11-26.** The game knows campaign format 11 only (`CState.MIN_VERSION` is 11): the region-hop rules, the old AI planning, `CState.as_format`, the migration steps and every branch on a format number below 11 are deleted; an online campaign or a local save of an older format (including format 10) is refused ("made by an older version of the game and cannot be continued"). Format 11 is format 10 on a grid of 10 px cells instead of 20 (`docs/design/campaign_rules.md`, "The switch to 10 px cells (stage 2, 2026-11-26)"). Passages below that describe the older formats, `--format=5` and the like, are history.
+> **Cells in this file.** Unless a passage says otherwise, a distance, radius, reach or cell count written in cells below was written for 20 px cells ("old cells", 20 map px); the grid is now 10 px, and the code multiplies such a number by `CGrid.s()` (2) through `CGrid.m()` (a distance), `m2()` (an area) or `within_m` / `disc_m` (a radius): every rule keeps its map distance.
 Design agreed with the user on 2026-10-05; built 2026-10-05; the continuous
 overworld (state format 6) built 2026-10-06. This file is the
 campaign's design intent plus the rules and numbers as they are in the code.
@@ -121,7 +122,7 @@ states are migrated on load (`CState.migrate`, called by `from_json` and
 `default_city_seed(r)` and the version becomes 2. **Online campaigns are
 not migrated**: the server pins a campaign's format when it is created and
 refuses uploads of another format, so a format-1 online campaign stays
-format 1; this build reads formats 1-3 (`MIN_VERSION`..`VERSION`) and the
+format 1; at that stage this build read formats 1-3 (`MIN_VERSION`..`VERSION`; since 2026-11-26 only format 11) and the
 rules read seeds through `CState.city_seed(st, r)`, which falls back to the
 same default, so a format-1 state plays exactly like its migrated copy (the
 determinism check and live-battle scenario hash agree on every device). New
@@ -1079,8 +1080,8 @@ contact, sieges, sally / relief, support, stances, raiding, retreats),
 
 - **Nav grid** (`tools/campaign_grid.gd` -> `campaign/data/grid_data.gd`, a
   GDScript file of constants: exported with the game, no parsing, no
-  floats). Cells are 20 map pixels, square on the map (0.2 deg of latitude,
-  0.26 of longitude): 138 x 70. A cell is land when 2 of its 3 x 3 samples
+  floats). Cells are 10 map pixels since 2026-11-26 (20 before: an "old cell"), square on the map (0.1 deg of latitude,
+  0.13 of longitude): Rome 276 x 140 (it was 138 x 70), West 376 x 235. A cell is land when 2 of its 3 x 3 samples
   fall on a landmass polygon; its region is the majority of the samples'
   territories (the Voronoi cells of `map_geo.gd`); cells whose samples are
   only in the unclaimed "phantom" areas (Dalmatia, the Alps, the Sahara...)
@@ -1117,7 +1118,7 @@ contact, sieges, sally / relief, support, stances, raiding, retreats),
 - **Paths** (`CGrid.find_path`, `CRules.plan_path`): A* on g = turn x full
   + (full - points left), so positions order by (turn reached, most points
   left), with a step that costs more than the points left waiting for the
-  next turn; octile heuristic at 150 % (a little greedy: a path within a
+  next turn; octile heuristic at 130 % (150 % at 20 px; a little greedy: a path within a
   few points of the cheapest, far fewer cells searched; deterministic, ties
   by cell index). A path never enters: lands at peace with the mover,
   hostile settlement cells (a march on a city stops on its ring), the cell
@@ -1126,7 +1127,7 @@ contact, sieges, sally / relief, support, stances, raiding, retreats),
   target's (`move_aim`: an army target and its side's armies standing with
   it; for a hostile city the owner's side's field armies near it). A
   destination inside a non-target zone is refused. A one-turn search (the
-  AI's moves) looks two turns ahead and at most 800 cells; a player's march
+  AI's moves) looks two turns ahead and at most 800 old cells (the node cap is an area, `m2`); a player's march
   (persist) twelve turns.
 - **Aims** (`CRules.move_aim`): a destination cell is a plain march; your
   own settlement's cell: inside the walls; a hostile settlement's cell: lay
@@ -1137,13 +1138,13 @@ contact, sieges, sally / relief, support, stances, raiding, retreats),
 - **Rounds and contact** (`CRules.execute_moves6`, `_step6`). Each phase's
   paths are computed as the phase starts (players' moves, step 3; the AI's,
   step 5); then every moving army takes one step a round, armies by id. A
-  step next to (Chebyshev 1) an enemy army in the field (not inside walls,
+  step next to (in contact with: `CGrid.touch`, the disc of one old cell's reach, the 8 neighbours at 20 px) an enemy army in the field (not inside walls,
   not in a battle) is contact: a field battle on that army's cell, the
   stepping army attacking, the enemy's side's armies standing next to it
   defending (event "intercepted"); an army on a forced march stops instead.
   A step into an enemy army's zone from outside it stops the army where it
   is (no battle) unless that army is its target: the zone is a circle of
-  `CData.ZOC` 2 cells (dx^2 + dy^2 <= r^2 + r, 21 cells), 3 fortified, none
+  `CData.ZOC` 2 old cells (at 20 px dx^2 + dy^2 <= r^2 + r, 21 cells; at 10 px `CGrid.disc_m`, 89 cells), 3 fortified, none
   on a forced march, inside walls or in a battle. One battle per region: a
   contact (or a step next to a battle's cell) where a battle started this
   turn joins it on its side (past 24 field units a side as reinforcements). With
@@ -1167,7 +1168,7 @@ contact, sieges, sally / relief, support, stances, raiding, retreats),
   field battle (the garrison rides out too). Siege equipment built over
   turns (ladders and towers after 2-3 turns) is later.
 - **Support** (`CRules._support6`): any army (either side) in the field
-  within `CData.SUPPORT` 4 cells of a battle's cell (6 fortified), not in a
+  within `CData.SUPPORT` 4 old cells (`CGrid.m(4)` cells) of a battle's cell (6 fortified), not in a
   battle or a siege, not on a forced march, not inside walls, joins it
   (past 24 field units a side as reinforcements), moving or not; its map edge is its
   bearing from the battle (`CGrid.sector`, 8 sectors), turned relative to

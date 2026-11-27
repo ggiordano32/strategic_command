@@ -65,8 +65,18 @@ def api(base, method, path, token=None, body=None):
     if body is not None:
         data = json.dumps(body).encode()
         req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, data, timeout=30) as r:
-        return json.loads(r.read())
+    # The server limits each seat token to 10 requests a second (burst 40, server.go tokLimit). Client B's
+    # full chain check just before the walk below is a tight loop of two requests per step (a real client
+    # verifies one version per sync, never the whole history), so its bucket can be empty when the test starts
+    # reading: wait the Retry-After the server names and ask again, like the game's own client does.
+    for attempt in range(8):
+        try:
+            with urllib.request.urlopen(req, data, timeout=30) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 7:
+                raise
+            time.sleep(float(e.headers.get("Retry-After", "2")))
 
 
 def canon(v):
@@ -266,6 +276,7 @@ def main():
         forced_turns = []
         turn_versions = [v for v in hist if v["kind"] == "turn"]
         for v in turn_versions:
+            time.sleep(0.15)  # pace the walk (under 10 a second); real play never reads the history in a loop
             d = api(base, "GET", "/api/c/%s/history/%d?state=0" % (cid, v["version"]), tok)
             inp = d["inputs"]
             t = inp["turn"]

@@ -1360,3 +1360,69 @@ houses beyond the wall. `tests/town_wall_rule_test.gd` works `short`, `curl` and
 
 **Open.** A straight landward wall with a gate across the spit was considered and not built. Attica's wall at level 0 is a
 41 px stub beside the acropolis and is left as it was.
+
+## Cell size, stage 3: the view
+
+The campaign grid went from 20 px to 10 px cells (`CGrid.cell_px()` 10, `CGrid.s()` 2). The view keeps its drawing choices
+in map px (the picture the 20 px game drew) and draws what follows the rules (reach, fog and zone edges, the coast, where a
+tap lands) from the finer grid, smoothly. This stage was view only (nothing under `campaign/` or `sim/` changed); what the rules did is in `campaign_rules.md`, "The switch to 10 px cells (stage 2, 2026-11-26)".
+
+- **Scaled to keep their size in map px** (old, new): fleet tap snaps `SNAP_WATER` 5, `SNAP_LAND` 1.5, `SNAP_SHORE` 4 old cells,
+  times `CGrid.s()` (10, 3, 8 cells); `LANE_END_CELLS` 3 old cells (60 px); the lane smoothing's port skip and clearance
+  (`lane_curve`, `_curve_ok`: 60 px and 9 px, were 3 and 0.45 of a cell); `SHADE_BLUR` 2 samples to 4 and the slope gain
+  times `s` (the relief shade's blur and strength per map px); the coast dressing's bucket search of 2 old cells (`range(-m(2), m(2) + 1)`);
+  `landscape.gd` `BLUR` (2 old cells, times `s`), `TREES_PER_CELL` (per old cell: a cell gets 1 / `m2(1)`), the speck rates (same),
+  the valley window (+-2 old cells) and its count threshold `m2(7)`, the ground grain and the tree clusters (hashed on old
+  cells), the river reach (`river_dist` in old cells), the bare strip round roads, rivers and towns (whole old cells),
+  the coast test (+-1 old cell); the fog blur (radius `s` cells, the same softness in px); the landing / boarding squares
+  (the old cell's size, one per old cell's block of cells, at the block's centre); hill hatches (old size, one per block);
+  roads (cell points thinned to the old spacing before the waver and the curve); the blockade ring and radius
+  (`CGrid.m(BLOCKADE_CELLS)`: the view compared the raw number with `cheb`), the "In the harbour" list (`m(PORT_CELLS)`),
+  the ferry stage offset, the story rings.
+- **Left finer, drawn smoothly**: the outlines of reach, rings, the fog's zone and the unions (`MapView.outline`): the cells'
+  edge midpoints, then a pre-smoothing that adds the spread a 20 px cell's segments had (one 1-2-1 pass and one 1-1 pass at
+  `s` 2: `_presmooth`), then the two Chaikin rounds as before, so the rounding radius is the same in px and the line is the
+  10 px truth. The lane smoothing falls back through smaller radii and the route thinned to the old spacing
+  before the cells' own line. A lane's port skip is three old cells (60 px) but at most a quarter of the lane's chord
+  (`MapView._lane_skip`, read by `_curve_ok` too): the lane San Juan - San German has its ports 98 px apart, so the whole curve
+  had gone unchecked and ran straight over the west end of Puerto Rico (the lane's cells do not change).
+- **Texts keep the player's unit, the old cell** (about 20 px): movement points are shown divided by `s`; "Out of movement
+  after N cells" and "Out of sailing after N cells" count old cells (a part of one counts as one: `RoutePreview._old_cells`); "within N cells of its
+  harbour", "Canoes keep within N cells" and the story's "within 3 cells" show the data's old-cell numbers (they are what
+  `CGrid.m` multiplies). No new word.
+- **The view mirrors the contact disc (2026-11-26).** Every test in `game/campaign/` that mirrors a "next to" rule calls
+  `CGrid.touch` (or `touch_cells`), as the rules do: the merge and join taps and their toasts, `merge_why`, the merge marks
+  (an army touching a cell the march reaches: `touch_cells`), an army at a town (the recruit and retrain rings, `siege_of`, the
+  city card's armies list, the withdraw test, the autoplay), the Join action between fleets, `join_fleet`, and `_own_fleet_beside`
+  (landing beside a fleet, as `CFleet.landing_cell`). The view draws no ring of an enemy's zone; the march is planned by the
+  rules (`held_zones`). Left: reaches above 1 (`PORT_CELLS`, blockade radii, `m(6)` in the tutorial), `map_overlay` army grouping
+  (`< CGrid.s()`, drawing), nearest-army sorts, and the autoplay's "fleet already within a cell of the aim" (movement).
+  Proof: `tests/touch_view_test.gd` (a window). Open: the wider merge reach has not been looked at on the map by eye; a docked
+  fleet's marker can sit on the garrison's banners where town plans are off; two tap rows snap far (an island or lagoon in Rome, one
+  West place).
+- Proof tools: `tests/cell_reach_shots.gd` (`--tag=scenesX` takes eight scenes by map position; `--only=`, `--wait=`),
+  `tests/cell_tap_table.gd` (taps along the coasts of each pack).
+
+- **Selection time, stage 3b (2026-11-26).** Selecting a fleet or an army cost 2 to 4 times what it did at 20 px (West fleet 88 ms
+  to 322 ms). Profiled (`tests/hv_profile.gd`, same scenes as `cell_reach_shots`; ZProf keys `p_*`): most of it was the rules'
+  `CFleet.reach` (it follows the cells reached, about 4 times the cells), the view's own part was the outlines (`MapView.outline`:
+  a pass over every cell of the grid, a Dictionary of edges, 3 outlines per fleet), the masks built with a loop over the whole
+  reach, the triangulation (the fill is checked once at set time and again at every draw) and, at draw, the lines' tessellation of
+  twice the points. Done in the view, the picture the same to a quarter px: `outline` finds the runs of cells with the array's own
+  searches (`find`) and makes edges only along the outline's rim (a vertex's two possible edges take fixed slots, so loops come out
+  as before: checked on 60 random masks against the old code, equal to the point), masks are made by `MapView.mask_turns`
+  (searches by value, not a loop over the grid), the outline's last Chaikin round keeps only the points at 3/4 of each segment
+  (`_smooth_late`: the old spacing of 5 px, a quarter of the points of 10 px cells), the fleet's fill is triangulated once
+  (`_sea_reach_idx`, `OvBatch.draw_triangulated`). Select plus refresh in ms (20 px / 10 px before / 10 px after, measured at 3b;
+  the view's own part after in brackets): West fleet 84 / 322 / 258 (37; 30 at 20 px), Rome fleet 27 / 105 / 78 (16; 16), West army
+  5 / 37 / 4, Rome army 5 / 24 / 8. The first redraw after a fleet is selected: reach part 270 ms to 117 (107 at 20 px). What was
+  left at 3b was the rules' `CFleet.reach` (216 ms West and 61 ms Rome at 10 px); stage 2s made it about 60 and 18 ms
+  (`campaign_rules.md`, "Speed on the fine grid"), so a fleet selection is now faster than these 3b figures, which were not
+  measured again. An army's reach fill is still triangulated at every draw.
+- **Warm-up while the map is idle.** The campaign screen calls `CAI.warm_next()` once a frame (`_warm_tick`) when nothing is
+  going on: a map loaded, no dialog, battle, replay or resolving turn (also online: `online._resolving`), no touch, button, drag
+  or camera move, and `WARM_IDLE_MS` (400 ms) since the last input or camera move. It stops when the call returns false and starts
+  again for another campaign or pack. The first End turn on West took 556 ms cold and 296 ms warmed (Rome 467 / 181), measured at
+  3b. Since stage 2s every build step of the grid, the sea tables and the water steps is a slice of about 8 ms (West 173 steps,
+  Rome 105), so the first water field no longer hitches the frame (it was 70 ms West, 45 ms Rome); the steps still above 16 ms are
+  the sea lanes' (`campaign/clanes.gd`, up to 175 ms West), about five times that on a phone, not yet split.

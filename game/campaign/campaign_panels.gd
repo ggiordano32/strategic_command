@@ -145,7 +145,7 @@ func region_panel(box: VBoxContainer, r: int) -> void:
 	var here := CState.armies_in(ps, r)
 	here = []
 	for a in ps["armies"]:
-		if CGrid.cheb(CState.cell(a), CGrid.site(r)) <= CGrid.m(1) and FogView.army_seen(s.st, a):
+		if CGrid.touch(CState.cell(a), CGrid.site(r)) and FogView.army_seen(s.st, a):
 			here.append(a)
 	if not here.is_empty():
 		box.add_child(Kit.section("Armies at %s" % rd["city"]))
@@ -1196,7 +1196,7 @@ func _city_chars(box: VBoxContainer, r: int) -> void:
 	box.add_child(sec)
 	var armies: Array = []
 	for a in ps["armies"]:
-		if int(a["f"]) == f and int(a["busy"]) == 0 and CGrid.cheb(CState.cell(a), CGrid.site(r)) <= CGrid.m(1):
+		if int(a["f"]) == f and int(a["busy"]) == 0 and CGrid.touch(CState.cell(a), CGrid.site(r)):
 			armies.append(a)
 	for c in list:
 		box.add_child(_char_row(c, true, false))
@@ -3821,7 +3821,7 @@ func _blockade_note(box: VBoxContainer, r: int) -> void:
 ## The siege the army stands round (its region), -1 if none.
 func _siege_of(ps: Dictionary, a: Dictionary) -> int:
 	for sg in ps.get("sieges", []):
-		if CGrid.cheb(CState.cell(a), CGrid.site(int(sg["r"]))) <= CGrid.m(1):
+		if CGrid.touch(CState.cell(a), CGrid.site(int(sg["r"]))):
 			return int(sg["r"])
 	return -1
 
@@ -3883,7 +3883,7 @@ func _army_orders6(box: VBoxContainer, a: Dictionary) -> void:
 			when = " - cannot march there now: %s" % str(rt["why"])
 		elif not (rt.get("t", []) as Array).is_empty():
 			var last := int(rt["t"][-1])
-			when = " (arrives this turn, %d points left)" % int(rt["left"]) if last == 0 else (" (arrives next turn)" if last == 1 else " (arrives in %d turns)" % (last + 1))
+			when = " (arrives this turn, %d points left)" % (int(rt["left"]) / CGrid.s()) if last == 0 else (" (arrives next turn)" if last == 1 else " (arrives in %d turns)" % (last + 1))
 		if bool(p6["stored"]):
 			when += ", marching on from an earlier turn"
 		var fnote := Ferries.route_note(rt.get("path", []) as Array)
@@ -3900,8 +3900,8 @@ func _army_orders6(box: VBoxContainer, a: Dictionary) -> void:
 
 func _movement_rows6(box: VBoxContainer, a: Dictionary) -> void:
 	var ps: Dictionary = s.ps
-	var full := CState.full_mp(ps, a)
-	var left := CState.mp(a)
+	var full := CState.full_mp(ps, a) / CGrid.s()   # (U9, 2026-11-26: points are shown per old cell, the numbers the player knows)
+	var left := CState.mp(a) / CGrid.s()
 	var base := CState.max_mp(a)
 	var pace := "cavalry only" if base == CData.MP_CAV else ("artillery sets the pace" if base == CData.MP_ART else "on foot")
 	var ml := Kit.label("Movement %d of %d points this turn (%s). A cell of open ground costs %d, hills %d, ridges %d, heavy woods +%d (diagonals 1.4x), roads %d, fords +%d, bridges nothing extra; rivers cannot be crossed elsewhere; a sea lane takes a whole turn.%s" % [
@@ -4050,7 +4050,7 @@ func _withdrawing(mine: Array, r: int) -> bool:
 		return false
 	for a in mine:
 		var p6: Dictionary = s.plan6(int(a["id"]))
-		if p6.is_empty() or CGrid.cheb(int(p6["cell"]), CGrid.site(r)) <= CGrid.m(1):
+		if p6.is_empty() or CGrid.touch(int(p6["cell"]), CGrid.site(r)):
 			return false
 	return true
 
@@ -4059,7 +4059,7 @@ func _cancel_withdraw(mine: Array, r: int) -> void:
 	var ids: Array = []
 	for a in mine:
 		var p6: Dictionary = s.plan6(int(a["id"]))
-		if not p6.is_empty() and CGrid.cheb(int(p6["cell"]), CGrid.site(r)) > CGrid.m(1):
+		if not p6.is_empty() and not CGrid.touch(int(p6["cell"]), CGrid.site(r)):
 			ids.append(int(a["id"]))
 	if not ids.is_empty():
 		s.remove_orders(func(x): return str(x["t"]) == "move" and ids.has(int(x["army"])))
@@ -4102,7 +4102,7 @@ func fleet_panel(box: VBoxContainer, id: int) -> void:
 		box.add_child(tl)
 	_captain_rows(box, fl)
 	var info := Kit.label("%d ship%s, power %d, upkeep %d. Pace %d cells a turn on a beam reach%s." % [ships.size(),
-		"" if ships.size() == 1 else "s", CFleet.power(fl), up, CFleet.speed(fl) / 10,
+		"" if ships.size() == 1 else "s", CFleet.power(fl), up, CFleet.speed(fl) / (10 * CGrid.s()),
 		"; rowed, the wind does not matter" if not CFleet.sails(fl) else ""], Kit.FONT_SMALL, Kit.COL_DIM, true)
 	info.name = "fleet_info"
 	box.add_child(info)
@@ -4339,7 +4339,7 @@ func _ship_tab(v: VBoxContainer, r: int) -> void:
 		v.add_child(sr)
 	var fl_here: Array = []
 	for fl in CFleet.fleets(ps):
-		if CGrid.cheb(CFleet.cell(fl), CFleet.harbour(r)) <= CFleet.PORT_CELLS:
+		if CGrid.cheb(CFleet.cell(fl), CFleet.harbour(r)) <= CGrid.m(CFleet.PORT_CELLS):
 			fl_here.append(fl)
 	if not fl_here.is_empty():
 		v.add_child(Kit.section("In the harbour", "ship"))

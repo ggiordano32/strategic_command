@@ -91,7 +91,8 @@ func _main() -> void:
 	await _stale(st)
 	await _auto(st)
 	await _pack(st)
-	await _old_format(st)
+	await _old_format(st, 9)
+	await _old_format(st, 10)   # (format 10: the 20 px grid, 2026-11-26)
 	_walk()
 	print("online_stale_test: %s" % ("PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails > 0 else 0)
@@ -177,10 +178,10 @@ func _pack(st: Dictionary) -> void:
 	api.queue_free()
 
 
-## A campaign whose server summary says format 9 is refused with the older-version sentence.
-func _old_format(st: Dictionary) -> void:
+## A campaign whose server summary says format 9 or 10 (the 20 px grid) is refused with the older-version sentence.
+func _old_format(st: Dictionary, fmt: int) -> void:
 	var api := FakeApi.new()
-	api.fmt = 9
+	api.fmt = fmt
 	get_root().add_child(api)
 	var oc: OnlineCampaign = OnlineCampaign.new()
 	oc.setup(api, "cid", 0, "tok", "rules1", "build1")
@@ -188,9 +189,9 @@ func _old_format(st: Dictionary) -> void:
 	get_root().add_child(oc)
 	api.st = st
 	api.st_hash = CState.hash_text(st)
-	_eq("old format: sync refused", await oc.sync(), false)
-	_eq("old format: the refusal", oc.refused, "This campaign was made by an older version of the game and cannot be continued.")
-	_eq("old format: state not adopted", oc.st.is_empty(), true)
+	_eq("old format %d: sync refused" % fmt, await oc.sync(), false)
+	_eq("old format %d: the refusal" % fmt, oc.refused, "This campaign was made by an older version of the game and cannot be continued.")
+	_eq("old format %d: state not adopted" % fmt, oc.st.is_empty(), true)
 	oc.queue_free()
 	api.queue_free()
 

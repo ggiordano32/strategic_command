@@ -7,8 +7,8 @@ extends SceneTree
 ## the longest), interceptions, raids and field battles; at the end a pacing
 ## table (largest faction at turns 15 / 30 / 60, eliminations, the first turn a
 ## faction holds 20 regions with 3 key cities). It plays the current format only
-## (CState.VERSION, 10; --format=10 is accepted, any other value is refused: the
-## formats below 10 were removed on 2026-11-26); --twice plays every seed again
+## (CState.VERSION, 11 since 2026-11-26: the 10 px grid; --format=11 is accepted, any other value is refused: the
+## formats below 11 were removed on 2026-11-26); --twice plays every seed again
 ## and compares the final hashes. It also reports contact battles, zone stops are not counted, and the moves
 ## refused as "mustering" (an army taking recruits that turn). Each seed also
 ## prints the campaign AI's competency counters (campaign/cai_profile.gd).
@@ -65,6 +65,7 @@ var every := 5
 var fmt := CState.VERSION
 var twice := false
 var pack := "rome"             # --pack=west: the content pack played (CData.use_pack)
+var warm := false              # --warm: the view's idle warm-up (CAI.warm_next) run to its end before the first turn; the pins must not move
 var pacing: Array = []
 var sg := {}
 var short: Array = []
@@ -119,6 +120,8 @@ func _init() -> void:
 				push_error("campaign_sim plays format %d only (the older formats were removed on 2026-11-26)" % CState.VERSION)
 				quit(1)
 				return
+		elif a == "--warm":
+			warm = true
 		elif a.begins_with("--pack="):
 			pack = a.get_slice("=", 1)
 		elif a == "--twice":
@@ -170,6 +173,11 @@ func _init() -> void:
 			var lk := v.get_slice("=", 0)
 			knobs.append([_level(lk.get_slice(":", 0)), int(lk.get_slice(":", 1)), int(v.get_slice("=", 1))])
 	CData.use_pack(pack)
+	if warm:
+		var steps := 0
+		while CAI.warm_next():
+			steps += 1
+		print("warm: %d steps" % steps)
 	if _trace_key != "":
 		trace = _faction(_trace_key)
 	for f in CData.FACTIONS:
