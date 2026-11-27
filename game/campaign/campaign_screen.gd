@@ -4497,7 +4497,7 @@ func _marker_toast(mk: Dictionary) -> void:
 ## now (fmerge), else a voyage to it that merges on arriving); with our
 ## fleet selected a tap on the sea or a coast is a voyage.
 ## Returns true when the tap was the fleets'.
-func _tap_fleets(p: Vector2) -> bool:
+func _tap_fleets(p: Vector2, order: bool = false) -> bool:   # (order: the right click, or a tap with Dock / Blockade armed: an army's banner on a town does not hide it from the fleet's order)
 	var fid := overlay.fleet_at(p)
 	var sf := CFleet.fleet(ps, sel_fleet) if sel_fleet >= 0 else {}
 	var mine_f := not sf.is_empty() and int(sf["f"]) == f
@@ -4527,7 +4527,7 @@ func _tap_fleets(p: Vector2) -> bool:
 		select_fleet(fid)
 		_t("campaign_input", {"what": "select_fleet"})
 		return true
-	if mine_f and overlay.army_at(p) < 0:
+	if mine_f and (overlay.army_at(p) < 0 or ((order or dock_mode == sel_fleet or blockade_mode == sel_fleet) and overlay.settlement_at(p) >= 0)):
 		var c := MapOverlay.cell_of_point(_map_point(p))
 		var tsr := overlay.settlement_at(p)
 		# (Sea lanes) an enemy harbour with no troops aboard: blockade it; a lane we could raid: raid it.
@@ -4699,7 +4699,7 @@ func _right_order(p: Vector2) -> void:
 	var sf := CFleet.fleet(ps, sel_fleet) if sel_fleet >= 0 and CFleet.on(ps) else {}
 	if not sf.is_empty():
 		if int(sf["f"]) == f:
-			_tap_fleets(p)
+			_tap_fleets(p, true)
 		return
 	var sa := CState.army(ps, sel_army) if sel_army >= 0 else {}
 	if not sa.is_empty() and int(sa["f"]) == f and int(sa["busy"]) == 0:

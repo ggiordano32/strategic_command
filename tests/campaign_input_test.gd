@@ -4875,6 +4875,17 @@ func _r_raise_x() -> void:
 ## voyage to its station (fblockade) with an anchor and a label "Blockade Havana, arrives ..." at the path's end; at peace the
 ## tap explains; the Blockade button asks "Tap an enemy port" and takes the next port tap; anchors mark the ports in reach; an
 ## own port orders fdock; hovering says how far.
+## An own army's banner on region r's port (when none stands there): the planned state is rebuilt by every replan, so call it again after one.
+func _j_banner(r: int, fac: int, at: Vector2) -> bool:
+	if cs.overlay.army_at(cs.overlay.to_screen(at)) >= 0:
+		return false
+	var pc := CGrid.site(r)
+	cs.ps["armies"].append({"id": 299999, "f": fac, "r": r, "units": [{"t": "musketeers", "n": 10}], "from": -1, "moved": 0, "busy": 0, "mp": 300,
+		"mode": 0, "stance": 0, "idle": 0, "x": CGrid.cx(pc), "y": CGrid.cy(pc), "dest_x": -1, "dest_y": -1, "tgt": -1})
+	cs._refresh_map()
+	return true
+
+
 func _j_sail_arrive() -> void:
 	hold = true
 	cs.no_bar = true
@@ -4980,6 +4991,10 @@ func _j_sail_arrive() -> void:
 		if str(m["kind"]) == "dock":
 			docks += 1
 	_check(docks > 0, "sail and dock: %d dock marks over our ports" % docks)
+	# A banner stands on the port (the garrison of the full run's start is gone by now, a lone section has it): the order still goes.
+	_j_banner(pr, eng, pp)
+	await process_frame
+	_check(cs.overlay.army_at(cs.overlay.to_screen(pp)) >= 0, "sail and dock: an army banner stands on Port Royal")
 	cs._right_order(cs.overlay.to_screen(pp))
 	await process_frame
 	await process_frame
@@ -4993,6 +5008,33 @@ func _j_sail_arrive() -> void:
 			dlab = str(fp.get("label", ""))
 	_check(dord and dlab.begins_with("Dock at"), "sail and dock: a right-click on our port orders fdock, '%s'" % dlab)
 	cs.undo()
+	# The same banner, a tap with Dock armed (the touch way): the order goes, the army is not selected instead; a plain tap still selects the army.
+	cs.orders = []
+	cs._replan()
+	cs.dock_mode = -1   # (no mode armed: the full run leaves Dock armed from an earlier step)
+	cs.blockade_mode = -1
+	cs.select_fleet(900)
+	_j_banner(pr, eng, pp)
 	await process_frame
+	await create_timer(0.7).timeout
+	cs.tap(cs.overlay.to_screen(pp))
+	await process_frame
+	await process_frame
+	_check(cs.sel_army >= 0 and cs.dock_order(900) < 0, "sail and dock: a plain tap on the garrisoned port selects the army, orders nothing")
+	cs.orders = []
+	cs._replan()
+	cs.select_fleet(900)
+	_j_banner(pr, eng, pp)
+	cs.start_dock(900)
+	await create_timer(0.7).timeout
+	cs.tap(cs.overlay.to_screen(pp))
+	await process_frame
+	await process_frame
+	_check(cs.dock_order(900) == pr and cs.sel_fleet == 900, "sail and dock: a tap with Dock armed on the garrisoned port orders fdock")
+	cs.orders = []
+	cs._replan()
+	cs.dock_mode = -1
+	cs.select_fleet(900)
+	await process_frame   # (the replan above rebuilt the planned state: the lent banner is gone)
 	cs.deselect_all()
 	hold = false
