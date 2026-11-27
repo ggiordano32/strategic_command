@@ -31,8 +31,6 @@ const CGrid := preload("res://campaign/cgrid.gd")
 const CFleet := preload("res://campaign/cfleet.gd")
 const CTown := preload("res://campaign/ctown.gd")
 const GeoFields := preload("res://game/campaign/geo_fields.gd")
-const WATER_SHADER := preload("res://game/sea_water.gdshader")
-const LAND_SHADER := preload("res://game/sea_land.gdshader")
 const WATER3D_SHADER := preload("res://game/sea_water3d.gdshader")
 const LAND3D_SHADER := preload("res://game/sea_coast3d.gdshader")
 
@@ -77,9 +75,7 @@ var sht := PackedFloat32Array()        # per texel: shoal or land, smooth
 var fld_tex: ImageTexture
 var fld2_tex: ImageTexture
 var cell_tex: ImageTexture
-var water_mat: ShaderMaterial
-var land_mat: ShaderMaterial
-var water3d_mat: ShaderMaterial        # the 3D view's spatial twins (materials3d), same uniforms
+var water3d_mat: ShaderMaterial        # the 3D view's water and land materials (built by _materials, kept in step by tick())
 var land3d_mat: ShaderMaterial
 var trees: Array = []                  # [x, y, piece index, scale, tint]
 var forts: Array = []                  # [x, y, piece index (Atlas2), yaw, scale]
@@ -130,24 +126,6 @@ func setup(sim, seed_v: int, scn: Dictionary, cell: Vector2i, region: int) -> vo
 	build_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	_wind_vis = _wind_angle(sim)
 	wind_base = _wind_vis
-
-
-## The spatial twins of the two canvas materials for the 3D sea view (game/sea_view3d.gd): the same shader body, every uniform copied
-## from the 2D materials (the baked textures included), and kept in step by tick().
-func materials3d() -> void:
-	water3d_mat = _twin(water_mat, WATER3D_SHADER)
-	land3d_mat = _twin(land_mat, LAND3D_SHADER)
-
-
-static func _twin(src: ShaderMaterial, shader: Shader) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = shader
-	for u in src.shader.get_shader_uniform_list():
-		var nm: String = u["name"]
-		var v = src.get_shader_parameter(nm)
-		if v != null:
-			m.set_shader_parameter(nm, v)
-	return m
 
 
 static func _wind_angle(sim) -> float:
@@ -390,7 +368,7 @@ func _noise_cells(feature_m: float, salt: int) -> PackedFloat32Array:
 
 
 ## The woods' density 0 .. 1 at inland distance `im` (metres from the middle of the drawn shore band),
-## noise n, palm noise pn, steepness st: the formula of sea_land.gdshader.
+## noise n, palm noise pn, steepness st: the formula of sea_land_body.gdshaderinc.
 static func wood_formula(im: float, n: float, pn: float, st: float) -> float:
 	if im <= 0.0:
 		return 0.0
@@ -467,26 +445,26 @@ func _textures() -> void:
 		cb[c] = 255 if cland[c] != 0 else 0
 	fld2_tex = ImageTexture.create_from_image(Image.create_from_data(gw, gh, false, Image.FORMAT_RGBA8, b2))
 	cell_tex = ImageTexture.create_from_image(Image.create_from_data(gw, gh, false, Image.FORMAT_L8, cb))
-	water_mat.set_shader_parameter("fld", fld_tex)
-	water_mat.set_shader_parameter("fld2", fld2_tex)
-	land_mat.set_shader_parameter("fld", fld_tex)
-	land_mat.set_shader_parameter("fld2", fld2_tex)
-	land_mat.set_shader_parameter("cells", cell_tex)
+	water3d_mat.set_shader_parameter("fld", fld_tex)
+	water3d_mat.set_shader_parameter("fld2", fld2_tex)
+	land3d_mat.set_shader_parameter("fld", fld_tex)
+	land3d_mat.set_shader_parameter("fld2", fld2_tex)
+	land3d_mat.set_shader_parameter("cells", cell_tex)
 
 
 func _materials() -> void:
 	var gm := Vector2(gw, gh) * float(SeaSim.CELL_M)
-	water_mat = ShaderMaterial.new()
-	water_mat.shader = WATER_SHADER
-	land_mat = ShaderMaterial.new()
-	land_mat.shader = LAND_SHADER
-	for m in [water_mat, land_mat]:
+	water3d_mat = ShaderMaterial.new()
+	water3d_mat.shader = WATER3D_SHADER
+	land3d_mat = ShaderMaterial.new()
+	land3d_mat.shader = LAND3D_SHADER
+	for m in [water3d_mat, land3d_mat]:
 		m.set_shader_parameter("grid_m", gm)
 		m.set_shader_parameter("field_m", field)
 		m.set_shader_parameter("shore_lo", SHORE_MIN)
 		m.set_shader_parameter("shore_amp", SHORE_AMP)
 		BattleLook.apply(m)
-	water_mat.set_shader_parameter("hi", 0.0 if low else 1.0)
+	water3d_mat.set_shader_parameter("hi", 0.0 if low else 1.0)
 	# The water of its place (game/water_look.gd): the palette from the pack, the region (key and area) and the ground, the sky from the weather.
 	var rk := ""
 	var area := ""
@@ -495,25 +473,25 @@ func _materials() -> void:
 		area = str(CData.REGIONS[_region].get("area", ""))
 	var wspec: Dictionary = Weather.spec(str(_scn_weather))
 	water_key = WaterLook.choose("west" if tropic else "rome", palette, WaterLook.SEA, rk, area, float(wspec["cover"]) > 0.0)
-	WaterLook.apply_sea(water_mat, water_key)
-	WaterLook.apply_sky(water_mat, wspec)
+	WaterLook.apply_sea(water3d_mat, water_key)
+	WaterLook.apply_sky(water3d_mat, wspec)
 	var pal := GroundPalette.get_palette(palette)
-	land_mat.set_shader_parameter("low", low)
-	land_mat.set_shader_parameter("base_col", _v3(pal["base"]))
+	land3d_mat.set_shader_parameter("low", low)
+	land3d_mat.set_shader_parameter("base_col", _v3(pal["base"]))
 	var lush: Vector3 = pal["lush"]
 	var dry: Vector3 = pal["dry"]
-	land_mat.set_shader_parameter("patch_a", lush)
-	land_mat.set_shader_parameter("patch_b", dry)
-	land_mat.set_shader_parameter("rock_col", _v3((pal["rock"] as Color).lerp(pal["base"], 0.18)))
-	land_mat.set_shader_parameter("sand_col", _v3(pal["sand"]) if tropic else Vector3(0.84, 0.80, 0.68))   # (pale limestone shore, R2)
+	land3d_mat.set_shader_parameter("patch_a", lush)
+	land3d_mat.set_shader_parameter("patch_b", dry)
+	land3d_mat.set_shader_parameter("rock_col", _v3((pal["rock"] as Color).lerp(pal["base"], 0.18)))
+	land3d_mat.set_shader_parameter("sand_col", _v3(pal["sand"]) if tropic else Vector3(0.84, 0.80, 0.68))   # (pale limestone shore, R2)
 	var wc := (pal["trees"][2] as Color)
-	land_mat.set_shader_parameter("wood_col", Vector3(wc.r, wc.g, wc.b) * 0.9)
+	land3d_mat.set_shader_parameter("wood_col", Vector3(wc.r, wc.g, wc.b) * 0.9)
 	var dryg := palette == 1 or palette == 2
-	land_mat.set_shader_parameter("grass_mean", Vector3(0.62, 0.565, 0.335) if dryg else Vector3(0.39, 0.49, 0.235))
+	land3d_mat.set_shader_parameter("grass_mean", Vector3(0.62, 0.565, 0.335) if dryg else Vector3(0.39, 0.49, 0.235))
 	if not low:
-		land_mat.set_shader_parameter("tile_grass", _tile("dry" if dryg else "grass"))
-		land_mat.set_shader_parameter("tile_sand", _tile("sand"))
-		land_mat.set_shader_parameter("tile_rock", _tile("rock"))
+		land3d_mat.set_shader_parameter("tile_grass", _tile("dry" if dryg else "grass"))
+		land3d_mat.set_shader_parameter("tile_sand", _tile("sand"))
+		land3d_mat.set_shader_parameter("tile_rock", _tile("rock"))
 
 
 static func _v3(c: Color) -> Vector3:
@@ -541,13 +519,9 @@ func tick(clock: float, sim) -> void:
 	var cur := _wind_angle(sim)
 	var d := angle_difference(wind_base, cur)
 	_wind_vis = wind_base + d * 0.35
-	water_mat.set_shader_parameter("t", clock)
-	water_mat.set_shader_parameter("wdir", Vector2(cos(_wind_vis), sin(_wind_vis)))
-	water_mat.set_shader_parameter("wstr", clampf(float(sim.w_str) / 100.0, 0.1, 1.0))
-	if water3d_mat != null:
-		water3d_mat.set_shader_parameter("t", clock)
-		water3d_mat.set_shader_parameter("wdir", Vector2(cos(_wind_vis), sin(_wind_vis)))
-		water3d_mat.set_shader_parameter("wstr", clampf(float(sim.w_str) / 100.0, 0.1, 1.0))
+	water3d_mat.set_shader_parameter("t", clock)
+	water3d_mat.set_shader_parameter("wdir", Vector2(cos(_wind_vis), sin(_wind_vis)))
+	water3d_mat.set_shader_parameter("wstr", clampf(float(sim.w_str) / 100.0, 0.1, 1.0))
 
 
 ## The water's wind direction and strength as the shader has them now (the CPU twin of the waves reads these: the 3D view's bob).

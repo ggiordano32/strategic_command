@@ -2059,9 +2059,9 @@ The sea screen has one view, the 3D one (`game/sea_view3d.gd`, `SeaBattle.v3`, a
   branch (the camera helpers `_frame_fleet`, `_world`, `world_to_screen`, `_cam_center`, `_zoom_at`, `_pan_px`, `_center_on_ship` go straight to
   `v3`). From `game/sea_look.gd`: `draw_props`, `draw_wake`, the foam and soft blob textures and the prop atlases they loaded.
   `SeaHud.build_sea` lost its `v3` flag (the map and follow chits are always built).
-- **Kept though it looked flat-only.** `sea_look.gd`'s `water_mat` / `land_mat` canvas materials and `game/sea_water.gdshader`,
-  `game/sea_land.gdshader`, `sea_shore.gdshaderinc`: the 3D twins (`water3d_mat`, `land3d_mat`) copy every uniform from them (`_twin`), so
-  they are still loaded; folding them into the 3D materials is a later clean-up. `SeaBattle._wake` (the 3D wakes read it), `_draw_pos`,
+- **Kept though it looked flat-only.** `sea_shore.gdshaderinc` (the 3D shaders include it; the canvas materials and shaders `sea_water.gdshader`,
+  `sea_land.gdshader` were folded into the 3D materials on 2026-11-27, see "The flat sea materials folded into the 3D ones").
+  `SeaBattle._wake` (the 3D wakes read it), `_draw_pos`,
   `order_labels`, `course_points`, the deck-melee inset, `_gs` / `_fx` (the 3D effects read them).
 - **Tests.** `sea_select_test`, `sea_orders_test`, `sea_hud_test`, `sea3d_test`, `sea_screen_test`, `sea_galley_view_test`, `sea_fx_test`,
   `sea_fx_shots`, `sea_shot`, `ui_sea_shot` lost their flat-view flags and branches (`sea_select_test` and `sea_orders_test` ran flat by default
@@ -2182,3 +2182,7 @@ Still without weather at sea (this list replaces the one in the section above):
 - the AI's Douse judges a fire's growth at the dry rate (`_think_douse`), so in rain it douses a little sooner than it needs.
 
 The closing paragraph of the section above ("The AI still sends a fire ship at her mark in rain ...") is out of date since this piece: she is not sent.
+
+## The flat sea materials folded into the 3D ones (as built, 2026-11-27)
+
+The sea battle is drawn in 3D only, but `SeaLook` still built a canvas `water_mat` and `land_mat` (shaders `sea_water.gdshader`, `sea_land.gdshader`) and `materials3d()` copied every uniform from them into the spatial `water3d_mat` and `land3d_mat` (`_twin`). Now `SeaLook._materials` makes the two 3D materials (`sea_water3d.gdshader`, `sea_coast3d.gdshader`) and fills them with the same code: the field sizes, the shore constants and `BattleLook.apply` on both; the water's `hi`, `WaterLook.apply_sea` and `apply_sky`; the land's palette, tile textures and means. `_textures` sets `fld`, `fld2` and `cells` on them; `tick` sets `t`, `wdir` and `wstr` on the water (one copy, not two). `materials3d()` and the call in `SeaView3D.setup` are gone; the materials exist from `SeaLook.setup`. The canvas shaders are deleted; the includes `sea_water_body`, `sea_land_body` and `sea_shore` stay (the 3D shaders include them) and their comments no longer name the canvas shaders. The look does not change: no uniform, palette or shader body was edited.

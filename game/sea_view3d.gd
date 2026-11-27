@@ -91,7 +91,6 @@ func setup(p_host: Node) -> void:
 	var r := Table3D.build_env(self, false)
 	env = r["env"]
 	lamp = r["lamp"]
-	look.materials3d()
 	Swell.read_args()
 	bob_on = not look.low
 	_build_board()

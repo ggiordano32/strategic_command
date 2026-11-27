@@ -1,4 +1,4 @@
-// Shared by sea_water.gdshader and sea_land.gdshader (the sea battle's look, game/sea_look.gd):
+// Shared by sea_water_body.gdshaderinc and sea_land_body.gdshaderinc (the sea battle's look, game/sea_look.gd):
 // value noise and the shore's refinement. The sim's land is a grid of 20 m cells; the baked
 // signed distance to its edge (`sdf`, metres, sea positive) is smooth, and the drawn shore
 // lies shore_e() metres INSIDE the sim's land (5 to 14 m), ragged by two noise scales: the

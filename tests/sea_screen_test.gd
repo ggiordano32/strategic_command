@@ -129,7 +129,7 @@ func _process(_d: float) -> bool:
 			# The look (game/sea_look.gd): the drawn shore stays inside the sim's land, the props are placed.
 			var lk = _sb._look
 			_check(lk != null and lk.shore_ok(), "the drawn shore lies inside the sim's land cells")
-			_check(lk != null and lk.trees.size() <= lk.TREE_CAP and lk.fld_tex != null and lk.water_mat != null,
+			_check(lk != null and lk.trees.size() <= lk.TREE_CAP and lk.fld_tex != null and lk.water3d_mat != null,
 				"the look is baked (%d trees, %d forts, %.0f ms)" % [lk.trees.size(), lk.forts.size(), lk.build_ms])
 			_check(_sb.v3 != null, "the view is the 3D one")
 			_shot("sea_campaign")

@@ -81,7 +81,7 @@ func _initialize() -> void:
 	_check(rocks > 0 and towers <= 1, "Mediterranean (R3): rocks among the scrub (%d), at most one ruined tower (%d)" % [rocks, towers])
 	var wl := _look(Checks.scenario("frigates"), 7)   # (no land: nothing to place)
 	_check((wl[1] as SeaLook).trees.is_empty(), "Mediterranean: open water has no props")
-	_check((ml.water_mat.get_shader_parameter("c_deep") as Vector3).z < 0.45, "Mediterranean: the deep water is the deeper blue")
+	_check((ml.water3d_mat.get_shader_parameter("c_deep") as Vector3).z < 0.45, "Mediterranean: the deep water is the deeper blue")
 	# Graphics Low (fewer trees, the same fields).
 	var lowr := _low_look()
 	_check(lowr, "Graphics Low: the same coast, no more than %d trees" % SeaLook.TREE_CAP_LOW)

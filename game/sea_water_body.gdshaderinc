@@ -1,5 +1,5 @@
-// The sea battle's water, the fragment as a function of the world point (metres), shared by the canvas shader (sea_water.gdshader, the
-// 2D sea screen) and the spatial wrapper (sea_water3d.gdshader, the 3D sea view: game/sea_view3d.gd). Included, as terrain_body is.
+// The sea battle's water, the fragment as a function of the world point (metres), included by the spatial wrapper
+// (sea_water3d.gdshader, the 3D sea view: game/sea_view3d.gd), as terrain_body is.
 // The sea battle's water (game/sea_look.gd; 2026-10-22, owner: "make the naval battle shader look more
 // like water"). One full-field pass in world metres (1 px = 1 m at zoom 1).
 //  - depth colouring: a baked field (`fld`: R signed distance to the coast, G depth, B steepness,

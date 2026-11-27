@@ -1,8 +1,8 @@
-// The sea battle's land, the fragment as a function of the world point (metres), shared by the canvas shader (sea_land.gdshader, the
-// 2D sea screen) and the spatial wrapper (sea_land3d.gdshader, the 3D sea view: game/sea_view3d.gd). Included, as terrain_body is.
+// The sea battle's land, the fragment as a function of the world point (metres), included by the spatial wrapper
+// (sea_coast3d.gdshader, the 3D sea view: game/sea_view3d.gd), as terrain_body is.
 // The sea battle's land (game/sea_look.gd; 2026-10-22, owner: the land in the ocean battles was low
 // quality and its shoreline poor beside the rest of the game). The land maps' ground, drawn in one
-// pass over the field from the same baked fields as sea_water.gdshader:
+// pass over the field from the same baked fields as sea_water_body.gdshaderinc:
 //  - the ground palette of the campaign region (game/ground_palette.gd: base, lush / dry patches,
 //    the grass tile), darker under the woods the tree sprites stand in;
 //  - a sand beach band (wet and dark at the water, the sand tile), ragged by noise, in place of a
