@@ -5679,7 +5679,7 @@ Open:
 - The town storm's marches (survey rows S1, S2, S4): the shooters' two marches are built switched off (section 96);
   `_breach_go` and the melee foot keep plain marches.
 
-## 96. The storm's shooters march on an attack-move (as built, 2026-11-27; the knob 0 until measured)
+## 96. The storm's shooters march on an attack-move (as built and measured, 2026-11-27; on for Average and Skilled in open towns with no works)
 
 `sim/siege_ai.gd` (`_storm`, `_storm_adv`, `ADV_HOLD`, `ADV_ARRIVE`, `STORM_ADV_SAME`), `sim/battle_ai.gd`
 (`storm_hold`), `sim/ai_profile.gd` (`S_ADV_HOLD` 380, N_KNOBS 381), `sim/battle_sim.gd` (`u_shold`, `shold_used`,
@@ -5695,9 +5695,11 @@ The rule as built:
    `_bound_storm` or any other march.
 2. *Who* (`_storm_adv`, false: the caller gives the plain order as before): the side's allowance above 0
    (`BattleAI.storm_hold`); `u_cls == CLS_MISSILE`, `u_ammo > 0`, `u_fire != 0`; its halted ticks (`u_shold`) below
-   the allowance; the place: an open town with no works (`n_outer == 0` and the city's `wwalls` 0, read as
-   `_att_missile` reads it; a West town's works have no outer gates, so `n_outer` alone would not cover them), or
-   inside the houses (its anchor on urban ground); its anchor farther than `ADV_ARRIVE` (15 m) from the march's point. Melee foot keep
+   the allowance; the place: an open town with no works only (`n_outer == 0` and the city's `wwalls` 0, read as
+   `_att_missile` reads it; a West town's works have no outer gates, so `n_outer` alone would not cover them); in a
+   town with an outer wall or with works every storm march stays a plain move, inside the houses too (the measure of
+   2026-11-27 below; the first build also gave the attack-move to a shooter whose anchor stood on urban ground in
+   such a town); its anchor farther than `ADV_ARRIVE` (15 m) from the march's point. Melee foot keep
    plain marches.
 3. *The order* (`_storm_adv`, true): none while the sim falls it back (`BattleAI.skirm_back` or `SKM_BACK`) or while
    it holds after its 3rd fall-back (`SKM_HELD` within `SKIRM_MOVE_WIN`), as `BattleAI._advance`; none when it is on an
@@ -5715,8 +5717,8 @@ The rule as built:
    counted (`shold_used`), in the snapshot as every script variable.
 5. *The storm's own rule wins inside 45 m*: the search and `_attack` are unchanged; that order ends an attack-move as
    any order does, and with no defender that near any more the march is given again by point 2.
-6. *Knob and switch.* `AP.S_ADV_HOLD` (ticks; 0 the marches stay plain moves): `[S_ADV_HOLD, 0, 0, 0]` until
-   measured. Scenario "ai_shold" [side 0, side 1]: -1 (default, also absent) the knob, else the allowance (0 to
+6. *Knob and switch.* `AP.S_ADV_HOLD` (ticks; 0 the marches stay plain moves): `[S_ADV_HOLD, 0, 600, 600]`
+   (Easy the plain march, Average and Skilled 600 ticks; the measure of 2026-11-27 below). Scenario "ai_shold" [side 0, side 1]: -1 (default, also absent) the knob, else the allowance (0 to
    6000); `BattleSim.ai_shold`, hashed only when not [-1, -1].
 
 Left the brief: (a) `_storm_adv` takes one more argument than the brief's signature, `ground`, so each site's
@@ -5724,7 +5726,8 @@ ORDER_ADVANCE carries the plain order's fields exactly (the mouth's `_move` send
 (b) the halted ticks are counted as one think period at each storm think (the period is one knob per side); a think
 skipped for the unit (`_skirm_back`, a watchdog step, resupply) counts nothing.
 
-With the row at 0 all 12 lines of `tests/sim_hash_trace.gd` equal main (the change is inert).
+With the row at 0 all 12 lines of `tests/sim_hash_trace.gd` equalled main. With the row `[0, 600, 600]` and the place as above only the line
+bench_west_muskets (an open West town, walls 0, AI against AI at Average) moved: 1811 -> 3171 ticks, final d16024e3 -> 2a0cb911.
 
 Tests: `tests/ai_storm_test.gd` (West attackers, the AI, against a human side standing in the plaza with its fire
 held, Cartagena's plan at level 1): gives_fire (allowance 600: both seeds a musket unit on an attack-move, 3 halts a
@@ -5732,21 +5735,73 @@ battle, 25-26 shots before it stood within 45 m; allowance 0: adv_used 0), goes_
 against a 150-pike block: the count reaches 100 at 80 s, u_adv 0 two thinks on, no attack-move after, at the plaza
 12.6 s later, the count never above 100), not_them (the pike unit and a musket unit with no shot left get none, the
 other musket unit does; `_storm_adv` false with fire held or no shot; the generated Latin town with walls 1, n_outer
-3: no attack-move to a shooter outside the houses; Cartagena's West plan at walls 1, n_outer 0, wwalls 1: `_storm_adv`
-false for a musket unit outside the houses), same (two runs, and a snapshot taken while a unit is halted on its
+3: no attack-move to a shooter, and `_storm_adv` false for one outside the houses and for one whose anchor is set onto urban ground
+farther than 40 m from the point; Cartagena's West plan at walls 1, n_outer 0, wwalls 1: `_storm_adv` false for a musket unit outside
+the houses and with its anchor set onto such urban ground; with the first build's guard put back both urban checks fail; 15 checks), same (two runs, and a snapshot taken while a unit is halted on its
 storm attack-move restored and run on, end on one hash).
 
-The measure (plan `tools/balance/plans/ai_storm.json`, probe town_balance, pack west; not yet run): skill 1 Havana,
-Cartagena, Veracruz, Santo Domingo at walls 0 and 1, allowances 0, 300, 600, 1200, 12 seeds a cell (384 battles);
-skill 0 and skill 2 Havana and Cartagena, walls 0 and 1, the same allowances, 8 seeds a cell (128 battles each). The
-rule: per level, of the allowances 300, 600, 1200 those with (a) the attackers' shooters' kills a battle above
+The rule fixed before the measure: per level, of the allowances 300, 600, 1200 those with (a) the attackers' shooters' kills a battle above
 allowance 0's, (b) the attackers' share of wins not more than 3 points under allowance 0's and (c) the median length
 not above 115 % of allowance 0's; of these the one with the highest share of wins (a tie: the smaller); none: the knob
 stays 0.
 
+The measure (2026-11-27): plan `tools/balance/plans/ai_storm.json` (probe town_balance, pack west, 640 battles: skill 1 Havana, Cartagena, Veracruz, Santo Domingo; skill 0 and 2 Havana and Cartagena; walls 0 and 1; allowances 0, 300, 600, 1200), run with the place of the first build (the attack-move also inside the houses of a town with works). Attackers took 63 % of the 640 battles, 73 % in towns with no works, 54 % with works. Attackers' share of wins (a draw counts half), median length and the shooters' kills a battle, per level and allowance:
+
+| level | allowance | battles | att_share_pct | draws | median_s | mis_kills_pb | mis_lost_pb | adv_halts_pb |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 0 | 32 | 62.5 | 0 | 352.0 | 154.4 | 144.5 | 0.0 |
+| 0 | 300 | 32 | 78.1 | 0 | 417.5 | 184.5 | 142.4 | 14.5 |
+| 0 | 600 | 32 | 84.4 | 0 | 389.5 | 174.3 | 132.0 | 20.7 |
+| 0 | 1200 | 32 | 82.8 | 1 | 399.6 | 184.4 | 127.4 | 24.6 |
+| 1 | 0 | 96 | 68.2 | 5 | 524.0 | 199.6 | 150.4 | 0.0 |
+| 1 | 300 | 96 | 62.5 | 8 | 508.0 | 203.0 | 151.1 | 7.4 |
+| 1 | 600 | 96 | 66.7 | 6 | 543.0 | 200.2 | 149.7 | 11.4 |
+| 1 | 1200 | 96 | 64.1 | 7 | 597.5 | 194.5 | 149.5 | 15.6 |
+| 2 | 0 | 32 | 75.0 | 2 | 586.0 | 212.1 | 156.8 | 0.0 |
+| 2 | 300 | 32 | 45.3 | 1 | 436.0 | 190.5 | 148.5 | 7.9 |
+| 2 | 600 | 32 | 59.4 | 2 | 498.0 | 197.0 | 142.5 | 12.4 |
+| 2 | 1200 | 32 | 53.1 | 4 | 533.5 | 197.7 | 152.2 | 16.8 |
+
+Per level, walls and allowance:
+
+| level | walls | allowance | battles | att_share_pct | draws | median_s | mis_kills_pb | mis_lost_pb | adv_halts_pb |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | 0 | 0 | 16 | 56.2 | 0 | 345.0 | 157.4 | 144.1 | 0.0 |
+| 0 | 0 | 300 | 16 | 81.2 | 0 | 435.0 | 208.7 | 130.1 | 16.6 |
+| 0 | 0 | 600 | 16 | 87.5 | 0 | 400.0 | 208.9 | 110.1 | 23.0 |
+| 0 | 0 | 1200 | 16 | 90.6 | 1 | 402.6 | 218.9 | 106.9 | 27.1 |
+| 0 | 1 | 0 | 16 | 68.8 | 0 | 355.5 | 151.5 | 144.9 | 0.0 |
+| 0 | 1 | 300 | 16 | 75.0 | 0 | 393.5 | 160.2 | 154.8 | 12.3 |
+| 0 | 1 | 600 | 16 | 81.2 | 0 | 380.5 | 139.8 | 153.9 | 18.4 |
+| 0 | 1 | 1200 | 16 | 75.0 | 0 | 396.5 | 149.9 | 147.9 | 22.1 |
+| 1 | 0 | 0 | 48 | 68.8 | 2 | 453.0 | 218.9 | 137.1 | 0.0 |
+| 1 | 0 | 300 | 48 | 71.9 | 5 | 476.6 | 228.8 | 141.2 | 8.4 |
+| 1 | 0 | 600 | 48 | 78.1 | 3 | 498.5 | 222.6 | 135.2 | 13.2 |
+| 1 | 0 | 1200 | 48 | 80.2 | 5 | 542.0 | 212.3 | 134.2 | 18.8 |
+| 1 | 1 | 0 | 48 | 67.7 | 3 | 729.1 | 180.3 | 163.7 | 0.0 |
+| 1 | 1 | 300 | 48 | 53.1 | 3 | 663.6 | 177.2 | 160.9 | 6.4 |
+| 1 | 1 | 600 | 48 | 55.2 | 3 | 708.0 | 177.7 | 164.2 | 9.6 |
+| 1 | 1 | 1200 | 48 | 47.9 | 2 | 683.6 | 176.7 | 164.8 | 12.4 |
+| 2 | 0 | 0 | 16 | 68.8 | 0 | 450.5 | 236.7 | 146.9 | 0.0 |
+| 2 | 0 | 300 | 16 | 65.6 | 1 | 417.5 | 234.6 | 142.4 | 9.8 |
+| 2 | 0 | 600 | 16 | 87.5 | 0 | 495.5 | 232.2 | 126.9 | 15.9 |
+| 2 | 0 | 1200 | 16 | 84.4 | 3 | 534.5 | 231.2 | 139.9 | 22.5 |
+| 2 | 1 | 0 | 16 | 81.2 | 2 | 837.0 | 187.5 | 166.7 | 0.0 |
+| 2 | 1 | 300 | 16 | 25.0 | 0 | 439.0 | 146.4 | 154.6 | 6.0 |
+| 2 | 1 | 600 | 16 | 31.2 | 2 | 507.0 | 161.8 | 158.1 | 8.9 |
+| 2 | 1 | 1200 | 16 | 21.9 | 1 | 533.5 | 164.2 | 164.5 | 11.0 |
+
+Read by the rule of this section (a: shooters' kills above allowance 0's, b: share not more than 3 points under, c: median not above 115 %), pooled over both wall levels, Average passes at 600 only (66.7 against 68.2, kills 200.2 against 199.6, median 543.0 against a limit of 602.6); Skilled passes none, and Easy passes 600 and 1200 but not 300. The pooled rows hid the split: in towns with no works Average gains at every allowance (68.8 -> 71.9 / 78.1 / 80.2 %), Skilled at 600 and 1200 (68.8 -> 87.5 / 84.4 %), Easy at all (56.2 -> 81.2 / 87.5 / 90.6 %); in towns with West works the halting hurts the attack (Average 67.7 -> 53.1 / 55.2 / 47.9 %, Skilled 81.2 -> 25.0 / 31.2 / 21.9 %). The main session's decision: (1) the place is an open town with no works only: the clause "or its anchor inside the houses" goes, so with an outer wall or with works every storm march stays a plain march; (2) the row is `[S_ADV_HOLD, 0, 600, 600]`: Easy keeps the plain march (as with the missile screen, Easy keeps its mistakes); Average 600 by the rule applied to the corrected place (over walls 0 and 1 as before the change, pooled 68.2 -> 72.9 %, the shooters' kills 199.6 -> 201.5 a battle, the median 524.0 -> 589.5 s against a limit of 602.6); Skilled 600 as Average (pooled 75.0 -> 84.4 %, the median 586.0 -> 633.8 s; the rule's test "the shooters' kills above allowance 0's" fails by 2.3 kills in 212, 1 %, and is set aside: a Skilled side that marches mute where Average shoots would make no sense).
+
+How sure: a cell's interval is wide (48 battles: about 13 points either way; 16: about 22), so no single cell's gain is beyond it. Average and
+Skilled together in open towns went 68.8 -> 80.5 % at 600 (64 battles a side of the comparison, about 10 to 11 points either way: a difference of
+1.5 standard errors, suggestive and not established). The shooters do not kill more in open towns on Average and Skilled (218.9 -> 222.6 and
+236.7 -> 232.2 a battle); they lose fewer (137.1 -> 135.2, 146.9 -> 126.9) and the storm is about a tenth longer (453 -> 498.5 s, 450.5 -> 495.5 s).
+Open towns were already above the siege target of 55 to 60 % for the attackers before the switch: the balance of sieges takes it from here.
+
 Open:
-- The measure and the row.
+- Why halting inside a town with works costs the attack (Skilled 81 -> 25 to 31 %) was not looked into.
 - A musket unit walking behind its own pikes in the same street halts only a few seconds at a time: the pikes block
   its line, `_adv_shot` finds no target and it marches on 3 s later (test goes_in uses muskets alone for that reason).
 - In the test's walled town (generated Latin, walls 1, no ram or ladders) no storm shooter came inside the houses in
-  800 s, so the walled case shows only the guard, not an attack-move inside.
+  800 s, so the walled case shows only the guard (since the measure the guard covers the houses too).

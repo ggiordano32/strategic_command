@@ -3104,8 +3104,8 @@ static func _storm(sim, u: int) -> void:
 
 ## The storm's march of unit u to (x, y) on an attack-move (docs/AI.md 96, AP.S_ADV_HOLD): false when u does not
 ## qualify (the caller gives its plain order): its side's allowance is 0, it is not a shooter with shot left and fire
-## at will on, it has spent its allowance of halted ticks (u_shold), the town has an outer wall or West works (wwalls)
-## and it stands outside the houses, or its anchor is within ADV_ARRIVE of the point. Else true, and the order: none while the sim falls it back
+## at will on, it has spent its allowance of halted ticks (u_shold), the town has an outer wall or West works (wwalls:
+## only an open town with no works gives the attack-move), or its anchor is within ADV_ARRIVE of the point. Else true, and the order: none while the sim falls it back
 ## (BattleAI.skirm_back, or SKM_BACK) or while it holds after its third fall-back (SKM_HELD, as BattleAI._advance);
 ## none when it is on an attack-move to within STORM_ADV_SAME of (x, y) (the facing not compared: the storm computes it
 ## afresh at every think, and an order given again makes a halted unit step on and clears the sim's fall-back count);
@@ -3115,9 +3115,8 @@ static func _storm_adv(sim, u: int, x: int, y: int, face: int, run: int, k: int,
 	if hold <= 0 or sim.u_cls[u] != UT.CLS_MISSILE or sim.u_ammo[u] <= 0 or sim.u_fire[u] == 0 \
 			or sim.u_shold[u] >= hold:
 		return false
-	var open: bool = sim.n_outer == 0 and int(sim.map_info.get("city", {}).get("wwalls", 0)) == 0
-	if not open and (sim.veg_bits(sim.u_ax[u], sim.u_ay[u]) & MapGen.V_URBAN) == 0:
-		return false
+	if sim.n_outer != 0 or int(sim.map_info.get("city", {}).get("wwalls", 0)) != 0:
+		return false  # (a town with an outer wall or with works: plain marches, docs/AI.md 96, the measure of 2026-11-27)
 	if BattleAI._d(sim.u_ax[u] - x, sim.u_ay[u] - y) <= ADV_ARRIVE:
 		return false
 	if BattleAI.skirm_back(sim, u) or (sim.u_pmn[u] & BattleAI.SKM_BACK) != 0:

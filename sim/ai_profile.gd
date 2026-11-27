@@ -446,7 +446,7 @@ const S_TOWER_HIT := 377       # 1: a besieging battery in the storm, with a bre
 const S_BATTER_POOL := 378     # > 0: the batter rule's "enough shot to breach it" (SiegeAI._batter_for) counts the shot of every battering battery of the side (they focus on one stretch) and this % of it hitting (an aimed stone hits a stretch 70-85 % of the time at 120 m, the volley probe); 0: this battery's alone at BATTER_HIT_PCT 40 %, as before (with the walls' share per blow of 2026-11-07 one battery never passes it at walls 2-3)
 # The missile screen marches on an attack-move (docs/AI.md 95, 2026-11-27): id 379.
 const ADV_SCREEN := 379        # 1: in the field advance BattleAI._issue_line marches the line's missile screen (CLS_MISSILE, not a line gun, shot left, its slot not a cover spot, no part in a play) to its slot on an attack-move (ORDER_ADVANCE: it halts and shoots what comes in reach, the sim counts its skirmish fall-backs as a human's); 0 plain moves, as before (scenario "ai_adv" overrides per side: BattleAI.adv_on)
-const S_ADV_HOLD := 380        # ticks: in a town storm SiegeAI._storm marches a storming shooter (CLS_MISSILE, shot left, fire at will on, an open town with no works or its anchor inside the houses) to its street mouth and into the plaza on an attack-move (ORDER_ADVANCE: it halts and shoots what comes in reach) until it has stood halted on it this many ticks in the battle (BattleSim.u_shold), then on plain moves; 0 plain moves, as before (scenario "ai_shold" overrides per side: BattleAI.storm_hold)
+const S_ADV_HOLD := 380        # ticks: in a town storm SiegeAI._storm marches a storming shooter (CLS_MISSILE, shot left, fire at will on, an open town with no works) to its street mouth and into the plaza on an attack-move (ORDER_ADVANCE: it halts and shoots what comes in reach) until it has stood halted on it this many ticks in the battle (BattleSim.u_shold), then on plain moves; 0 plain moves, as before (scenario "ai_shold" overrides per side: BattleAI.storm_hold)
 const N_KNOBS := 381
 ## Knob ids with no row (reserved ranges between the competencies' blocks):
 ## [first, last + 1); they read 0.
@@ -860,8 +860,8 @@ const KNOBS: Array = [
 	[SK_SC_COVER, 0, 0, 35],
 	# The missile screen marches on an attack-move (docs/AI.md 95).
 	[ADV_SCREEN, 0, 1, 1],   # (2026-11-27, the ai_screen plan, mirrored armies: the ON side won 43 % of 144 on Easy, 67 % of 288 on Average, 68 % of 144 on Skilled; Easy below 45 % stays off)
-	# The storm's shooters march on an attack-move (docs/AI.md 96): off until the ai_storm plan is measured.
-	[S_ADV_HOLD, 0, 0, 0],
+	# The storm's shooters march on an attack-move (docs/AI.md 96), in open towns with no works only.
+	[S_ADV_HOLD, 0, 600, 600],   # (2026-11-27, the ai_storm plan, open towns with no works, allowance 0 -> 600: Average attackers' share 68.8 -> 78.1 % of 48, Skilled 68.8 -> 87.5 % of 16; Easy keeps the plain march)
 ]
 
 ## Personality offsets [knob, CAUTIOUS, BALANCED, AGGRESSIVE], added to the

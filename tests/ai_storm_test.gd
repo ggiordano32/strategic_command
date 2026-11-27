@@ -1,6 +1,6 @@
 extends SceneTree
 ## The storm's shooters march on an attack-move (docs/AI.md 96, 2026-11-27): in a town storm SiegeAI._storm gives a
-## storming shooter (CLS_MISSILE, shot left, fire at will on; an open town, or its anchor inside the houses) its two
+## storming shooter (CLS_MISSILE, shot left, fire at will on; an open town with no works only) its two
 ## marches, to its street mouth and into the plaza, as an ORDER_ADVANCE (SiegeAI._storm_adv) until it has stood
 ## halted on its attack-move the side's allowance of ticks (BattleSim.u_shold; scenario "ai_shold", else
 ## AIProfile.S_ADV_HOLD), then plain moves. West attackers (the AI) against a West town on Cartagena's plan at level 1
@@ -18,8 +18,8 @@ extends SceneTree
 ## not_them: the pike unit and a musket unit with no shot left are never given an attack-move by the storm; a shooter
 ##   with fire held, or with no shot left, gets the plain order from _storm_adv (false); in a walled town (walls 1:
 ##   the generated Latin town of the same seed, since a West town's works have no outer gates) no attack-move is
-##   given to a shooter whose anchor stands outside the houses; in a West town with works (walls 1, n_outer 0,
-##   wwalls 1) _storm_adv is false for a shooter outside the houses.
+##   given to a shooter, outside or inside the houses; in a West town with works (walls 1, n_outer 0, wwalls 1) and in
+##   the walled town _storm_adv is false for a shooter outside the houses and for one whose anchor is set onto urban ground.
 ## same: one battle with the allowance 600 run twice ends on the same state_hash; a snapshot taken while a unit is
 ##   halted on its storm attack-move, restored into a second sim and run on, ends on the same hash.
 const BattleSim := preload("res://sim/battle_sim.gd")
@@ -141,6 +141,23 @@ func _gap(sim, u: int) -> int:
 	for o in sim.n_units:
 		if sim.u_side[o] == 1 and sim.u_state[o] == BattleSim.U_READY:
 			best = mini(best, BattleAI._d(sim.u_cx[o] - sim.u_cx[u], sim.u_cy[o] - sim.u_cy[u]))
+	return best
+
+
+## The cell of urban ground (MapGen.V_URBAN) nearest the plaza among those farther than 40 m from it (BattleAI._d), as
+## [x, y] in sim units; [-1, -1] if none (so the spot is beyond SiegeAI.ADV_ARRIVE of the plaza and the arrival test cannot decide).
+func _urban_spot(sim) -> Array:
+	var best := [-1, -1]
+	var bd := -1
+	for j in sim.veg_h:
+		for i in sim.veg_w:
+			var x: int = (i << 12) + 2048
+			var y: int = (j << 12) + 2048
+			if (sim.veg_bits(x, y) & MapGen.V_URBAN) != 0:
+				var d: int = BattleAI._d(x - int(sim.plaza[0]), y - int(sim.plaza[1]))
+				if d > 40 * 1024 and (bd < 0 or d < bd):
+					bd = d
+					best = [x, y]
 	return best
 
 
@@ -323,6 +340,16 @@ func _case_not_them() -> void:
 		s4.n_outer, ww, urb, a4])
 	_check(s4.n_outer == 0 and ww == 1 and not urb and not a4,
 		"not_them: in a West town with works (walls 1) a shooter outside the houses gets the plain order (_storm_adv false)")
+	# The same unit with its anchor on urban ground (set for the direct call): still false (works: plain marches).
+	var sp4: Array = _urban_spot(s4)
+	s4.u_ax[m4] = int(sp4[0])
+	s4.u_ay[m4] = int(sp4[1])
+	var urb4: bool = (s4.veg_bits(s4.u_ax[m4], s4.u_ay[m4]) & MapGen.V_URBAN) != 0 and int(sp4[0]) >= 0
+	var d4: int = BattleAI._d(s4.u_ax[m4] - int(s4.plaza[0]), s4.u_ay[m4] - int(s4.plaza[1]))
+	var a4u: bool = SiegeAI._storm_adv(s4, m4, s4.plaza[0], s4.plaza[1], 0, 0, 2, 0)
+	print("West works: the same unit with its anchor inside the houses (urban %s, %d m from the point): _storm_adv %s" % [urb4, d4 / 1024, a4u])
+	_check(urb4 and d4 > SiegeAI.ADV_ARRIVE and not a4u,
+		"not_them: in a West town with works (walls 1) a shooter whose anchor stands inside the houses gets the plain order too")
 	# A walled town (walls 1): no attack-move to a shooter outside the houses.
 	var s3 = RecSim.new()
 	s3.setup(_town(1, [["musketeers", 40]], 600), 1)
@@ -343,7 +370,26 @@ func _case_not_them() -> void:
 			plain_out += 1
 	print("walls 1 (n_outer %d): attack-moves outside the houses %d, inside %d; plain moves from outside %d" % [
 		s3.n_outer, outside, inside, plain_out])
-	_check(s3.n_outer > 0 and outside == 0, "not_them: in a walled town no attack-move goes to a shooter outside the houses")
+	_check(s3.n_outer > 0 and outside == 0 and inside == 0,
+		"not_them: in a walled town no attack-move goes to a shooter, outside or inside the houses")
+	# The helper in the walled town, a shooter outside the houses and then with its anchor on urban ground.
+	var m3: int = _musk(s3)[0]
+	s3.u_ammo[m3] = maxi(1, s3.u_ammo[m3])
+	s3.u_fire[m3] = 1
+	s3.u_shold[m3] = 0
+	var sp3: Array = _urban_spot(s3)
+	s3.u_ax[m3] = 0
+	s3.u_ay[m3] = 0
+	var o3: bool = (s3.veg_bits(s3.u_ax[m3], s3.u_ay[m3]) & MapGen.V_URBAN) == 0
+	var a3o: bool = SiegeAI._storm_adv(s3, m3, s3.plaza[0], s3.plaza[1], 0, 0, 2, 0)
+	s3.u_ax[m3] = int(sp3[0])
+	s3.u_ay[m3] = int(sp3[1])
+	var u3: bool = (s3.veg_bits(s3.u_ax[m3], s3.u_ay[m3]) & MapGen.V_URBAN) != 0 and int(sp3[0]) >= 0
+	var d3: int = BattleAI._d(s3.u_ax[m3] - int(s3.plaza[0]), s3.u_ay[m3] - int(s3.plaza[1]))
+	var a3u: bool = SiegeAI._storm_adv(s3, m3, s3.plaza[0], s3.plaza[1], 0, 0, 2, 0)
+	print("walled town (n_outer %d): _storm_adv outside the houses (%s) %s, on urban ground (%s, %d m from the point) %s" % [s3.n_outer, o3, a3o, u3, d3 / 1024, a3u])
+	_check(o3 and u3 and d3 > SiegeAI.ADV_ARRIVE and not a3o and not a3u,
+		"not_them: in a walled town _storm_adv is false for a shooter outside the houses and for one whose anchor is on urban ground")
 
 
 func _case_same() -> void:

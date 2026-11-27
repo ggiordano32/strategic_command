@@ -4342,9 +4342,10 @@ width, pace and bounds for the marches on. The order preview predicts it through
    order changes the pace of its later marches). An order the sim itself gives (an attack after a climb, a
    withdrawal) ends it too. Ability orders do not go through the unit's order and keep it.
 7. The AI gives it to two kinds of march: the field line's missile screen to its slot in the advance (docs/AI.md 95,
-   2026-11-27; `BattleAI._advance`, knob `ADV_SCREEN`, scenario "ai_adv") and, built switched off until measured, the
-   town storm's shooters to their street mouth and into the plaza up to an allowance of halted ticks (docs/AI.md 96,
-   2026-11-27; `SiegeAI._storm_adv`, knob `S_ADV_HOLD`, scenario "ai_shold"). A unit never given it has no new state
+   2026-11-27; `BattleAI._advance`, knob `ADV_SCREEN`, scenario "ai_adv") and the
+   town storm's shooters of Average and Skilled sides, in an open town with no works only, to their street mouth and into
+   the plaza up to an allowance of 600 halted ticks (docs/AI.md 96, 2026-11-27; `SiegeAI._storm_adv`, knob `S_ADV_HOLD`
+   `[0, 600, 600]`, scenario "ai_shold"). A unit never given it has no new state
    and nothing changes: `tests/sim_hash_trace.gd` lines equal to main where no AI screen marches (see docs/AI.md 95
    for the lines that moved).
 
@@ -4390,8 +4391,9 @@ weightier word does and its summary "Attack-move: marching / halted to fight / c
 
 **Open, for later pieces:**
 - *The AI using it* (stage 4 of the town module): the field's missile screen marches on it (docs/AI.md 95,
-  2026-11-27); the town storm's shooters' marches to the street mouth and into the plaza are built on it, switched
-  off until measured (docs/AI.md 96, 2026-11-27, knob `S_ADV_HOLD` 0); `_breach_go` and the storm's melee foot keep
+  2026-11-27); the town storm's shooters' marches to the street mouth and into the plaza are built on it, on for Average and
+  Skilled in open towns with no works, an allowance of 600 ticks (docs/AI.md 96, 2026-11-27, knob `S_ADV_HOLD`
+  `[0, 600, 600]`; in a town with an outer wall or works the marches stay plain: halting there cost the attack); `_breach_go` and the storm's melee foot keep
   plain marches.
 - *A column in a street halting to fire:* a unit halts where it stands; in a street its column's front men see the
   enemy and the rest stand behind them (Take cover spreads them to spots near the halt; Line keeps the column).
