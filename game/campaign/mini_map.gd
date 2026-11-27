@@ -233,9 +233,17 @@ func _view_centre_screen() -> Vector2:
 	return Vector2(right * 0.5, (screen.TOP_H + vp.y - screen._bar_lift()) * 0.5)
 
 
+## The state is the loaded pack's (the overlay holds the other pack's state for a frame after a switch).
+static func _state_fits(state: Dictionary) -> bool:
+	var rs = state.get("regions", null)
+	return rs is Array and (rs as Array).size() == CData.region_count()
+
+
 func _owner_sig(state: Dictionary) -> PackedInt32Array:
-	var n := CData.region_count()
 	var o := PackedInt32Array()
+	if not _state_fits(state):
+		return o
+	var n := CData.region_count()
 	o.resize(n)
 	for r in n:
 		o[r] = -2 if FogView.never(r) else FogView.shown_owner(state, r)
@@ -244,7 +252,7 @@ func _owner_sig(state: Dictionary) -> PackedInt32Array:
 
 func _update_texture() -> void:
 	var state: Dictionary = screen.overlay.state
-	if state.is_empty() or not state.has("regions"):
+	if state.is_empty() or not _state_fits(state):
 		return
 	var o := _owner_sig(state)
 	var want := 128
@@ -280,7 +288,7 @@ func _update_texture() -> void:
 func refresh_marks() -> void:
 	_marks = []
 	var state: Dictionary = screen.overlay.state
-	if state.is_empty():
+	if state.is_empty() or not _state_fits(state):
 		return
 	var me: int = screen.f
 	for a in state.get("armies", []):

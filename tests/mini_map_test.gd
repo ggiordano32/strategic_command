@@ -128,10 +128,13 @@ func _main() -> void:
 	MiniMap.pref_path = CFG
 	Tips.in_tests = true
 	Tips.reset()
+	CState.new_campaign("pack", 1, [], {}, [], "rome")
+	var st_other := CState.new_campaign("other", 3, [CData.faction_index("rome")], {}, [], "rome")   # (fewer regions than the West)
 	CState.new_campaign("pack", 1, [], {}, [], "west")
 	var B := CData.faction_index("brethren")
 	var st_w := CState.new_campaign("mini", 56954, [B], {}, [], "west")
 	await _pack("west", st_w, B)
+	_stale_state(st_other)
 	CState.new_campaign("pack", 1, [], {}, [], "rome")   # (the pack first: faction indexes are the pack's)
 	var R := CData.faction_index("rome")
 	var st_r := CState.new_campaign("mini", 3, [R], {}, [], "rome")
@@ -139,6 +142,25 @@ func _main() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(CFG))
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
+
+
+## The overlay holds the other pack's (smaller) state for a frame after a switch: nothing is read by region index.
+func _stale_state(other: Dictionary) -> void:
+	var good: Dictionary = cs.overlay.state
+	_check((other["regions"] as Array).size() < CData.region_count(), "stale: the other pack's state has fewer regions than the loaded pack")
+	var rb := _mini().rebuilds
+	cs.overlay.state = other
+	_mini()._built_sig = []
+	_mini().refresh_marks()
+	_mini()._update_texture()
+	_check(_mini()._owner_sig(other).is_empty(), "stale: no owner signature is read from the other pack's state")
+	_check(_mini().rebuilds == rb, "stale: nothing is redrawn from the other pack's state")
+	_check(_mini().drawn().is_empty(), "stale: nothing is drawn from the other pack's state")
+	cs.overlay.state = good
+	_mini().refresh_marks()
+	_mini()._update_texture()
+	_check(_mini().rebuilds == rb + 1, "stale: the right state draws the texture again")
+	_check(not _mini().drawn().is_empty(), "stale: the right state draws its marks again")
 
 
 func _pack(pack: String, st: Dictionary, me: int) -> void:

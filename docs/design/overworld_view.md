@@ -1477,3 +1477,6 @@ Open: the town curtains, their towers, gates and bastions are the Spanish set in
 painted shadow; the parade's ground is the same in every manner; a harbour fort's star (0.74 of the trace) holds the
 same keep as the citadel's; the market, the tavern and the shed by the slipway are the Spanish set; the havens have one
 manner.
+
+## The mini map reads only a state of the loaded pack (as built, 2026-11-26, view only)
+After a switch of map pack the map overlay holds the other pack's state for a frame. The mini map checks `MiniMap._state_fits` (the state's "regions" array has CData.region_count() entries) before it reads anything by region index: `_owner_sig` returns an empty signature, `_update_texture` and `refresh_marks` return early, so it draws nothing new until the state is the loaded pack's.

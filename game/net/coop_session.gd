@@ -511,6 +511,16 @@ func _drain() -> void:
 		_request_snapshot("backlog")
 
 
+## The frame of the last C_ADMIT for `who` among the queue entries from index `from` on (-1 if none).
+static func admit_in_tail(queue: Array, from: int, who: int) -> int:
+	var f := -1
+	for i in range(maxi(from, 0), queue.size()):
+		var d: Dictionary = queue[i]
+		if int(d.get("type", 0)) == Lockstep.C_ADMIT and int(d.get("who", -1)) == who:
+			f = maxi(f, int(d.get("f", -1)))
+	return f
+
+
 func _apply_item(it: Dictionary) -> void:
 	var t := str(it.get("t", ""))
 	var s := int(it.get("s", 0))
@@ -533,17 +543,16 @@ func _apply_item(it: Dictionary) -> void:
 	if ls == null:
 		return
 	if t == "in":
+		var q0: int = ls.queue.size()
 		var r: String = ls.receive(it)
 		if r == "gap":
 			_request_snapshot("gap")
 			return
-		var its_o = it.get("o", [])
-		for o in (its_o if its_o is Array else []):
-			if not (o is Dictionary) or not Lockstep.input_ok(o):
-				continue  # (malformed: refused by the lockstep too)
-			if int(o.get("type", 0)) == Lockstep.C_ADMIT and int(o.get("who", -1)) == me:
-				admitted_at = maxi(admitted_at, int(o.get("f", -1)))
-				_ready_at = -1.0
+		# Admission is read from what the lockstep queued by this call, never from the raw message.
+		var fa := admit_in_tail(ls.queue, q0, me)
+		if fa >= 0:
+			admitted_at = maxi(admitted_at, fa)
+			_ready_at = -1.0
 	elif t == "drop":
 		ls.receive_event(it)
 		stats["drops"] = int(stats["drops"]) + 1
