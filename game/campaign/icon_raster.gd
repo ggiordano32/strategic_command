@@ -32,6 +32,7 @@ static var _row_h := 0
 static var _full := false
 static var _flush_on := false
 static var _hooked := false
+static var _role_script: Script = null   # game/role_badge.gd, loaded at the first bake (it preloads this file: no cyclic preload)
 
 const SHADER := """
 shader_type canvas_item;
@@ -79,6 +80,57 @@ static func draw_rid(rid: RID, icon: String, rect: Rect2, col: Color, who: Objec
 
 static func draw_icon(ci: CanvasItem, icon: String, rect: Rect2, col: Color) -> void:
 	draw_rid(ci.get_canvas_item(), icon, rect, col, ci)
+
+
+## A second source of drawings beside UiIcons: names "role:<glyph>" are RoleBadge.draw_glyph's glyphs, baked as draw_badge
+## draws them in a badge rect of px x px (radius min * 0.42, white), then drawn tinted. Draws ONE quad from the atlas and
+## returns true when the key is ready; else asks for the key, remembers ci as draw_rid does (told once when it is
+## ready) and returns false: the caller draws its vectors this once. Nothing is asked when disabled or out of range.
+static func draw_baked(ci: CanvasItem, name: String, rect: Rect2, col: Color) -> bool:
+	var side := minf(rect.size.x, rect.size.y)
+	var px := ceili(side * screen_scale() - 0.01)
+	if not enabled or px < 4 or px > MAX_PX:
+		return false
+	var key := "%s@%d" % [name, px]
+	if not _ready.has(key):
+		if not _slots.has(key):
+			_request(key, name, px)
+		if _slots.has(key):
+			var d: Dictionary = _stale.get(key, {})
+			if not d.has(ci.get_instance_id()):
+				d[ci.get_instance_id()] = weakref(ci)
+				_stale[key] = d
+		return false
+	var reg: Rect2 = _slots[key]
+	# Snapped to the device pixel grid: exactly px x px device pixels at a whole device position, so one texel covers one
+	# pixel (a quad at a fractional position is filtered across two rows and a thin stroke goes grey). The glyph may sit
+	# up to half a device pixel off the tile's centre.
+	var dst := snap_dst(ci, rect, px)
+	if dst.size == Vector2.ZERO:
+		return false
+	RenderingServer.canvas_item_add_texture_rect_region(ci.get_canvas_item(), dst, _vp.get_texture().get_rid(), reg, col)
+	return true
+
+
+## The quad's destination in ci's local space: px x px device pixels at a whole device position (top-left rounded), centred
+## on rect as nearly as that allows. An empty Rect2 when the item's scale is degenerate. Values only, nothing allocated.
+static func snap_dst(ci: CanvasItem, rect: Rect2, px: int) -> Rect2:
+	var xf := (Engine.get_main_loop() as SceneTree).root.get_final_transform() * ci.get_global_transform_with_canvas()
+	var xs := xf.get_scale()
+	if absf(xs.x) < 0.01 or absf(xs.y) < 0.01:
+		return Rect2()
+	var tl := (xf * rect.get_center() - Vector2(px, px) * 0.5).round()
+	return Rect2(xf.affine_inverse() * tl, Vector2(px / absf(xs.x), px / absf(xs.y)))
+
+
+## What a queued key draws into its atlas region (white).
+static func _bake(nd: CanvasItem, ic: String, reg: Rect2) -> void:
+	if ic.begins_with("role:"):
+		if _role_script == null:
+			_role_script = load("res://game/role_badge.gd")
+		_role_script.call("draw_glyph", nd, ic.substr(5), reg.get_center(), minf(reg.size.x, reg.size.y) * 0.42, Color.WHITE)
+	else:
+		UiIcons.draw_rid(nd.get_canvas_item(), ic, reg, Color.WHITE)
 
 
 ## The icon as a texture of px x px logical pixels for a Button / TextureRect (drawn from the atlas once ready).
@@ -157,7 +209,7 @@ static func _flush() -> void:
 		nd.material = _mat
 		var ic: String = q[1]
 		var reg: Rect2 = q[3]
-		nd.draw.connect(func(): UiIcons.draw_rid(nd.get_canvas_item(), ic, reg, Color.WHITE))
+		nd.draw.connect(func(): _bake(nd, ic, reg))
 		_vp.add_child(nd)
 		_rendering.append(q[0])
 	_queued = []

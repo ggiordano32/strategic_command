@@ -5,6 +5,7 @@ extends RefCounted
 ## battle lists and the Keys page. View only.
 
 const UT := preload("res://sim/unit_types.gd")
+const IconRaster := preload("res://game/campaign/icon_raster.gd")
 
 
 static func colour(role: String) -> Color:
@@ -18,16 +19,45 @@ static func plays(role: String) -> String:
 
 ## A tile of the role's colour (rect) with its glyph in white.
 static func draw_badge(ci: CanvasItem, role: String, rect: Rect2, dim: bool = false) -> void:
-	var info: Dictionary = UT.ROLES.get(role, {})
-	if info.is_empty():
+	draw_tile(ci, role, rect, dim)
+	draw_badge_glyph(ci, role, rect, dim)
+
+
+## The tile alone: the fill and the rim (five filled rects, they batch).
+static func draw_tile(ci: CanvasItem, role: String, rect: Rect2, dim: bool = false) -> void:
+	if not UT.ROLES.has(role):
 		return
 	var col := colour(role)
 	if dim:
 		col = col.darkened(0.5)
 	ci.draw_rect(rect, Color(col.darkened(0.45), 0.95))
-	ci.draw_rect(rect, col, false, 1.0)
+	_rim(ci, rect, col)
+
+
+## The badge's glyph alone, in white over a tile of that rect: from the icon atlas (one textured quad) once baked,
+## as vectors the one time it is not there yet.
+static func draw_badge_glyph(ci: CanvasItem, role: String, rect: Rect2, dim: bool = false) -> void:
+	var info: Dictionary = UT.ROLES.get(role, {})
+	if info.is_empty():
+		return
+	var gcol := Color(1, 1, 1, 0.55 if dim else 0.95)
+	if IconRaster.draw_baked(ci, "role:" + str(info["glyph"]), rect, gcol):
+		return
 	var s := minf(rect.size.x, rect.size.y) * 0.42
-	draw_glyph(ci, str(info["glyph"]), rect.get_center(), s, Color(1, 1, 1, 0.55 if dim else 0.95))
+	draw_glyph(ci, str(info["glyph"]), rect.get_center(), s, gcol)
+
+
+## The 1 px rim as four filled rects (half a pixel either side of the edge: top and bottom over the full width plus
+## the corners, left and right between them): the same band as draw_rect(rect, col, false, 1.0), and they batch.
+static func _rim(ci: CanvasItem, rect: Rect2, col: Color) -> void:
+	var x0 := rect.position.x - 0.5
+	var y0 := rect.position.y - 0.5
+	var w := rect.size.x + 1.0
+	var h := rect.size.y + 1.0
+	ci.draw_rect(Rect2(x0, y0, w, 1.0), col)
+	ci.draw_rect(Rect2(x0, y0 + h - 1.0, w, 1.0), col)
+	ci.draw_rect(Rect2(x0, y0 + 1.0, 1.0, h - 2.0), col)
+	ci.draw_rect(Rect2(x0 + w - 1.0, y0 + 1.0, 1.0, h - 2.0), col)
 
 
 ## The glyph alone, in a circle of radius s around c.

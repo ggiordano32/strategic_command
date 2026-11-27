@@ -3386,6 +3386,38 @@ class CardFace extends Control:
 		else:
 			Kit.UiIcons.draw_icon(self, gname, rc, col)
 
+	func _init() -> void:
+		set_notify_transform(true)   # the baked role glyph is snapped to the device pixel grid when drawn: redraw when the card moves
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_TRANSFORM_CHANGED:
+			queue_redraw()
+
+	## Line 2's rects: the role badge's tile (and with `with_glyph` its glyph), the colour band along the foot, the headcount bar.
+	## Returns the bar's (x, width) after the badge and the lead.
+	func _line2_rects(bx0: float, bw0: float, by: float, bar: Color, with_glyph: bool) -> Vector2:
+		var sz := size
+		var bx := bx0
+		var bw := bw0
+		if role != "":
+			# The role badge beside the count (the bar and the count move over), and the colour band along the foot.
+			if not dbg_skip.has("badge"):
+				var brc := Rect2(bx, by - 1, 14, 14)
+				RoleBadge.draw_tile(self, role, brc, state == ST_GONE)
+				if with_glyph:
+					RoleBadge.draw_badge_glyph(self, role, brc, state == ST_GONE)
+			if not dbg_skip.has("roleband"):
+				draw_rect(Rect2(0, sz.y - 2, sz.x, 2), Color(RoleBadge.colour(role), 0.5 if state == ST_GONE else 0.9))
+			bx += 16.0
+			bw -= 16.0
+		bx += lead
+		bw -= lead
+		var frac := clampf(float(alive) / maxf(count0, 1), 0.0, 1.0)
+		if not dbg_skip.has("bars"):
+			draw_rect(Rect2(bx, by, bw, 12), Color(1, 1, 1, 0.1))
+			draw_rect(Rect2(bx, by, bw * frac, 12), Color(bar, 0.55))
+		return Vector2(bx, bw)
+
 	func _draw() -> void:
 		var sz := size
 		var bg := Color(0.13, 0.15, 0.13, 0.92)
@@ -3428,6 +3460,18 @@ class CardFace extends Control:
 		var disc := Color(1.0, 0.9, 0.3) if state == ST_ROUT else (Color(0.45, 0.45, 0.45) if state == ST_GONE else side_col)
 		var font := ThemeDB.fallback_font
 		var x0 := r * 2 + 6
+		# Line 2's geometry, and on a wide card its rects (the badge's tile, the colour band, the bars) now, with the card's
+		# other rects, so they batch: nothing of line 1 lies under them (the marker's disc ends at x0 - 3, the name's text
+		# above y 18, the state glyphs and marks above y 15). A narrow card's marker does overlap the tile: it keeps the order.
+		var bx := 3.0 if narrow else x0
+		var bw := sz.x - bx - 3
+		var by := sz.y - 14
+		var bars_done := false
+		if not narrow:
+			bars_done = true
+			var bb := _line2_rects(bx, bw, by, bar, false)
+			bx = bb.x
+			bw = bb.y
 		# The state strip: up to three 11 px glyphs at the top right (one on a narrow card), left of the general's mark.
 		var nglyph := mini(glyphs.size(), 1 if narrow else 3) if state != ST_GONE else 0
 		var strip_w := nglyph * 11.0
@@ -3459,6 +3503,8 @@ class CardFace extends Control:
 		else:
 			if not dbg_skip.has("marker"):
 				_marker(Vector2(r + 3, sz.y * 0.5), r, disc, glyph)
+			if role != "" and not dbg_skip.has("badge"):
+				RoleBadge.draw_badge_glyph(self, role, Rect2(x0, by - 1, 14, 14), state == ST_GONE)   # (textures together; the tile is drawn)
 			var ntxt := txt if (ak < 0 or state != ST_OK) else txt.lerp(Traits.ammo_color(ak), 0.45)   # (a special arrow: the name tinted)
 			if not dbg_skip.has("name"):
 				draw_string(font, Vector2(x0, 14), name_text, HORIZONTAL_ALIGNMENT_LEFT, sz.x - x0 - 2 - strip_w, 13, ntxt)
@@ -3471,23 +3517,10 @@ class CardFace extends Control:
 					draw_string(font, Vector2(nx, 14), adj, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(Traits.ammo_color(ak), 0.9))
 		# Line 2: headcount bar with the count and state word; ammunition
 		# (artillery: shots + reserve) at its right end.
-		var bx := 3.0 if narrow else x0
-		var bw := sz.x - bx - 3
-		var by := sz.y - 14
-		if role != "":
-			# The role badge beside the count (the bar and the count move over), and the colour band along the foot.
-			if not dbg_skip.has("badge"):
-				RoleBadge.draw_badge(self, role, Rect2(bx, by - 1, 14, 14), state == ST_GONE)
-			if not dbg_skip.has("roleband"):
-				draw_rect(Rect2(0, sz.y - 2, sz.x, 2), Color(RoleBadge.colour(role), 0.5 if state == ST_GONE else 0.9))
-			bx += 16.0
-			bw -= 16.0
-		bx += lead
-		bw -= lead
-		var frac := clampf(float(alive) / maxf(count0, 1), 0.0, 1.0)
-		if not dbg_skip.has("bars"):
-			draw_rect(Rect2(bx, by, bw, 12), Color(1, 1, 1, 0.1))
-			draw_rect(Rect2(bx, by, bw * frac, 12), Color(bar, 0.55))
+		if not bars_done:
+			var bb2 := _line2_rects(bx, bw, by, bar, true)
+			bx = bb2.x
+			bw = bb2.y
 		if bld_pm >= 0:
 			# The building it holds: a thin stone bar over the headcount, red below a third.
 			var bf := clampf(bld_pm / 1000.0, 0.0, 1.0)

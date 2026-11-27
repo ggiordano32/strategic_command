@@ -12,7 +12,13 @@ var role := ""
 func _init(r: String = "", px: float = 22.0) -> void:
 	custom_minimum_size = Vector2(px, px)
 	mouse_filter = Control.MOUSE_FILTER_PASS
+	set_notify_transform(true)   # the baked glyph is snapped to the device pixel grid when drawn: redraw when the tile moves
 	set_role(r)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSFORM_CHANGED:
+		queue_redraw()
 
 
 func set_role(r: String) -> void:
