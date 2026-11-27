@@ -1330,3 +1330,33 @@ Port Royal, Leogane and Port of Spain have room for neither.
 **Open.** The forts, the walls, the market, the tavern and the shed by the slipway are the Spanish set in every
 nation's town. The shadow a church or a great house casts on the town's ground is the Spanish piece's height. The
 havens have one manner.
+
+## A ring squeezed onto a spit is not drawn (as built, 2026-11-26, view only)
+
+`TownPlan._walls` lays a loop round the town, pulls every vertex in off the coast and opens the edges that have no room.
+On a spit of sand the loop shrinks and what stays closed is a tight curl of grey crenellated curtain: a fan beside the
+houses (Port Royal and Sevilla la Nueva). The rule (`TownPlan._wall_verdict`, pure geometry, called once in `_walls`
+before the Rome branch): a stretch is a maximal run of closed edges of the final `open` array, after the gate is placed
+(it may wrap past vertex 0). Only the longest stretch (the first in loop order on a tie) can be drawn; every other stretch
+is opened. With `len` its length in px, `share = len / perimeter` and `bend = len / (edges * TAU / N)` (the radius of the
+arc it would be of a circle), the verdict says `short` when `len < 30` (`WALL_MIN_LEN`) and `curl` when `share < 0.70`
+(`WALL_MIN_SHARE`) and `bend < 20` (`WALL_MIN_BEND`). `_walls` hides a ring that is `short` (any pack, any kind), and a
+ring that is a `curl` only when it is the West kit's masonry curtain (kind stone or bast, not laid by `_ancient`). The
+Rome pack's walls (`_ancient`) and the palisades are exempt from the curl test: in pictures with every ring drawn they read
+as the place's wall at the same numbers (Olisipo, Corinthus, Capua, Rhegium, Cabo Gracias a Dios). A ring that is not drawn
+leaves nothing: no curtain, gate, tower or cut circle; a loop with no open edge is never touched; the fort, star forts,
+sea walls, Campeche's bastions and the Rome citadel at walls 3 are not the ring and stay.
+
+Hidden (24 of 690 rings, five West towns): Port Royal and Sevilla la Nueva at levels 0 to 2, walls 2 and 3 (curls);
+Pensacola level 0, walls 2 and 3 (curl, 46 px, share 0.60, bend 18.8); San German level 0, walls 2 and 3 (short);
+Port of Spain levels 0 and 1 at every walls and level 2 at walls 2 and 3 (short, 7 to 27 px). The Rome pack hides nothing;
+it changes only where a second stretch of 3 px is opened (Attica, levels 0 to 2, walls 2 and 3). The town's fort stands for
+its defences where there is one (the star forts of Port Royal's neighbourhood, Pensacola, San German, Port of Spain).
+
+Measured and ruled out: the share of its intended radius that the ring keeps after the coast pull-in (Port Royal keeps
+0.95, Olisipo 0.90, Sevilla la Nueva level 2 0.99, Attica level 2 0.63) does not separate the cases, nor does the count of
+houses beyond the wall. `tests/town_wall_rule_test.gd` works `short`, `curl` and the drawing out again from the probe
+(`TownPlan.wall_probe`) for every region, level and walls of both packs.
+
+**Open.** A straight landward wall with a gate across the spit was considered and not built. Attica's wall at level 0 is a
+41 px stub beside the acropolis and is left as it was.

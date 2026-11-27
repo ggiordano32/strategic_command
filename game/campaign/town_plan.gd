@@ -71,6 +71,10 @@ const ORCHARD_MAX := 12
 const WALL_COLS := ["wh", "oc", "bl", "co", "wh", "bl", "oc", "co"]
 
 static var _gen := -1
+static var wall_probe = null   # a script may set an Array: _walls appends {loop, open, c, walls, kind, draw} (measurement only)
+const WALL_MIN_LEN := 30.0     # a ring whose longest closed stretch is shorter than this many px is not drawn (any pack, any kind)
+const WALL_MIN_SHARE := 0.70   # the West's masonry curtain with a stretch under this share of the perimeter is hidden if it is also a tight curl
+const WALL_MIN_BEND := 20.0    # the radius (px) of the circle the stretch would be an arc of, below which it is a tight curl
 static var _sites := {}
 static var _plans := {}
 static var _kmpx := 1.0       # px a km on the coast field
@@ -2785,8 +2789,25 @@ static func _walls(s: Dictionary, sc: float, walls: int, style: String, harbour:
 		loop = l2
 		open = o2
 		ga += da * float(j0)
+	# a ring squeezed onto a spit is not drawn; only the longest closed stretch of a ring that is drawn is
+	var verdict := _wall_verdict(loop, open)
+	var is_ancient := CData.pack == "rome" and style == "roman" and walls >= 2
+	# the tight-curl test hides only the West kit's drawn masonry curtain (a fan of grey curtain beside the houses on a spit);
+	# the Rome walls of _ancient and the palisades read as the place's wall at the same numbers (seen in pictures), so only "short" hides them
+	var masonry := (kind == "stone" or kind == "bast") and not is_ancient
+	var ring_drawn := not bool(verdict["short"]) and not (bool(verdict["curl"]) and masonry)
+	if wall_probe != null:
+		(wall_probe as Array).append({"loop": loop, "open": open.duplicate(), "c": c, "walls": walls, "draw": ring_drawn, "short": bool(verdict["short"]), "curl": bool(verdict["curl"]), "masonry": masonry, "kind": kind if not (CData.pack == "rome" and style == "roman" and walls >= 2) else ("stone" if walls == 2 else "stone_hi")})
+	if open.has(1):
+		var keep_first := int(verdict["first"])
+		var keep_edges := int(verdict["edges"]) if ring_drawn else 0
+		open.fill(1)
+		for k in keep_edges:
+			open[(keep_first + k) % N] = 0
 	if CData.pack == "rome" and style == "roman" and walls >= 2:
-		_ancient(s, walls, loop, open, ga, items, out, wrings)
+		_ancient(s, walls, loop, open, ga, items, out, wrings, ring_drawn)
+		return
+	if not ring_drawn:
 		return
 	# the gate and the towers: sprites on the loop; the ring ends at their body
 	var wkit: Dictionary = (WALL_KIT["rome" if CData.pack == "rome" else "west"] as Dictionary).get(kind, (WALL_KIT["west"] as Dictionary)[kind])
@@ -2822,6 +2843,48 @@ static func _walls(s: Dictionary, sc: float, walls: int, style: String, harbour:
 		items.append(o)
 
 
+## The verdict on a wall ring: its longest stretch of closed edges (a maximal run on the loop, which may wrap past vertex
+## 0; the first in loop order on a tie). {first: its first edge, edges, len, perim (px), share (len / perim), bend (len /
+## (edges * TAU / N): the radius of the arc it would be of a circle), short: len < WALL_MIN_LEN, curl: share <
+## WALL_MIN_SHARE and bend < WALL_MIN_BEND}. A loop with no open edge is neither short nor a curl. Pure geometry; `_walls`
+## decides which rings the curl test applies to.
+static func _wall_verdict(loop: PackedVector2Array, open: PackedByteArray) -> Dictionary:
+	var n := loop.size()
+	var perim := 0.0
+	for e in n:
+		perim += loop[e].distance_to(loop[(e + 1) % n])
+	var res := {"first": 0, "edges": n, "len": perim, "perim": perim, "share": 1.0, "bend": 0.0, "short": false, "curl": false}
+	if n == 0 or open.size() != n or not open.has(1):
+		return res
+	var best_len := -1.0
+	var best_first := 0
+	var best_edges := 0
+	for e in n:
+		if open[e] != 0 or open[(e + n - 1) % n] == 0:
+			continue
+		var cnt := 0
+		var ln := 0.0
+		while cnt < n and open[(e + cnt) % n] == 0:
+			ln += loop[(e + cnt) % n].distance_to(loop[(e + cnt + 1) % n])
+			cnt += 1
+		if ln > best_len:
+			best_len = ln
+			best_first = e
+			best_edges = cnt
+	if best_edges == 0:
+		best_len = 0.0
+	var share := best_len / maxf(perim, 0.001)
+	var bend := best_len / (float(best_edges) * TAU / float(n)) if best_edges > 0 else 0.0
+	res["first"] = best_first
+	res["edges"] = best_edges
+	res["len"] = best_len
+	res["share"] = share
+	res["bend"] = bend
+	res["short"] = best_len < WALL_MIN_LEN
+	res["curl"] = share < WALL_MIN_SHARE and bend < WALL_MIN_BEND
+	return res
+
+
 static func _gate_bad(loop: PackedVector2Array, open: PackedByteArray, j: int, gname: String) -> bool:
 	var n := loop.size()
 	var jm := posmod(j - 1, n)
@@ -2855,7 +2918,7 @@ static func _arc_from(loop: PackedVector2Array, j: int, dist: float, dir: int) -
 ## at the trace's corners and every `every` metres, a gate flanked by two towers on the landward road (level 3: on every
 ## road that leaves the town) and, at level 3, a citadel: an inner walled enclosure with corner towers on the highest
 ## ground. No bastions, no star. The trace, its openings at the harbour and in the sea are `_walls`'.
-static func _ancient(s: Dictionary, walls: int, loop: PackedVector2Array, open: PackedByteArray, ga: float, items: Array, out: Array, wrings: Array) -> void:
+static func _ancient(s: Dictionary, walls: int, loop: PackedVector2Array, open: PackedByteArray, ga: float, items: Array, out: Array, wrings: Array, ring_drawn: bool = true) -> void:
 	var c: Vector2 = s["c"]
 	var N := loop.size()
 	var kind := "stone" if walls == 2 else "stone_hi"
@@ -2870,6 +2933,13 @@ static func _ancient(s: Dictionary, walls: int, loop: PackedVector2Array, open: 
 	var da := TAU / float(N)
 	var mine: Array = []
 	var circles: Array = []
+	if not ring_drawn:   # the ring is not drawn (_wall_verdict): no gate, tower or curtain; the citadel of level 3 is its own
+		if walls >= 3:
+			_arx(s, kit, loop, mine, wrings, items)
+		for o in mine:
+			out.append(o)
+			items.append(o)
+		return
 	# the gates: the main street's end (vertex 0) and at level 3 every road that leaves the town
 	var gates: Array = [0]
 	if walls >= 3:
