@@ -5669,4 +5669,77 @@ Open:
   fall-backs on the march are from horse.
 - Easy: on west_line the ON side lost (15 / 40 / 17) although its buccaneers killed twice as many and lost fewer; not
   looked into.
-- The town storm's marches (survey rows S1, S2, S4).
+- The town storm's marches (survey rows S1, S2, S4): the shooters' two marches are built switched off (section 96);
+  `_breach_go` and the melee foot keep plain marches.
+
+## 96. The storm's shooters march on an attack-move (as built, 2026-11-27; the knob 0 until measured)
+
+`sim/siege_ai.gd` (`_storm`, `_storm_adv`, `ADV_HOLD`, `ADV_ARRIVE`, `STORM_ADV_SAME`), `sim/battle_ai.gd`
+(`storm_hold`), `sim/ai_profile.gd` (`S_ADV_HOLD` 380, N_KNOBS 381), `sim/battle_sim.gd` (`u_shold`, `shold_used`,
+scenario key "ai_shold"). The owner on the town fight: "The units should be able to flow through the streets before
+shaping up at their formation ... Then we need to add an attack move too". Before, a storming unit attacked a defender
+within `S_STORM_R` (45 m) and otherwise marched to its street mouth and then into the plaza on plain moves; a unit on
+a move does not shoot, so a musket line or a bow unit walked mute past defenders inside its range (a gun line's volley
+reach is 84 m) but beyond 45 m (the survey's rows S1, S2).
+
+The rule as built:
+1. *Which marches.* Only the two at the end of `_storm`: to the unit's street mouth (`BattleAI._move` before) and into
+   the plaza (`_go_run` before). Not `_breach_go`, the fort's parade, the gathering before a shut citadel,
+   `_bound_storm` or any other march.
+2. *Who* (`_storm_adv`, false: the caller gives the plain order as before): the side's allowance above 0
+   (`BattleAI.storm_hold`); `u_cls == CLS_MISSILE`, `u_ammo > 0`, `u_fire != 0`; its halted ticks (`u_shold`) below
+   the allowance; the place: an open town with no works (`n_outer == 0` and the city's `wwalls` 0, read as
+   `_att_missile` reads it; a West town's works have no outer gates, so `n_outer` alone would not cover them), or
+   inside the houses (its anchor on urban ground); its anchor farther than `ADV_ARRIVE` (15 m) from the march's point. Melee foot keep
+   plain marches.
+3. *The order* (`_storm_adv`, true): none while the sim falls it back (`BattleAI.skirm_back` or `SKM_BACK`) or while
+   it holds after its 3rd fall-back (`SKM_HELD` within `SKIRM_MOVE_WIN`), as `BattleAI._advance`; none when it is on an
+   attack-move whose point is within `STORM_ADV_SAME` 6 m of the march's point (the facing is not compared: the storm
+   computes it afresh from the unit's place each think, and a fresh order makes a halted unit step on and clears the
+   sim's fall-back count); else `ORDER_ADVANCE` with the site's fields (the mouth's with "ground" 1 as `_move` gave
+   it, the plaza's without, as `_go_run`) and the site's `_order` key (4 and 2).
+4. *The allowance.* At the top of `_storm`, before its returns, with the allowance above 0: a unit halted on its
+   attack-move (`u_adv == ADV_HOLD`) adds the side's unit think period (`AP.UNIT_THINK`, 10 ticks on Average and
+   Skilled, 30 on Easy) to `u_shold` while the count is below the allowance (so it never passes it by more than one
+   period). With the count at the allowance and nobody on it hand to hand (`u_fighting == 0`) it presses on: the
+   plain move to the attack-move's own point (`u_advx`, `u_advy`, `u_advf`, `u_advw`, run bit 0 of `u_advr`; the
+   mouth's order when `u_ai_x == 0` in an open town, else the plaza's), which ends the attack-move; from then on
+   point 2 keeps it on plain marches for the rest of the battle. `u_shold` is in `state_hash()` once some tick was
+   counted (`shold_used`), in the snapshot as every script variable.
+5. *The storm's own rule wins inside 45 m*: the search and `_attack` are unchanged; that order ends an attack-move as
+   any order does, and with no defender that near any more the march is given again by point 2.
+6. *Knob and switch.* `AP.S_ADV_HOLD` (ticks; 0 the marches stay plain moves): `[S_ADV_HOLD, 0, 0, 0]` until
+   measured. Scenario "ai_shold" [side 0, side 1]: -1 (default, also absent) the knob, else the allowance (0 to
+   6000); `BattleSim.ai_shold`, hashed only when not [-1, -1].
+
+Left the brief: (a) `_storm_adv` takes one more argument than the brief's signature, `ground`, so each site's
+ORDER_ADVANCE carries the plain order's fields exactly (the mouth's `_move` sends "ground" 1, `_go_run` does not);
+(b) the halted ticks are counted as one think period at each storm think (the period is one knob per side); a think
+skipped for the unit (`_skirm_back`, a watchdog step, resupply) counts nothing.
+
+With the row at 0 all 12 lines of `tests/sim_hash_trace.gd` equal main (the change is inert).
+
+Tests: `tests/ai_storm_test.gd` (West attackers, the AI, against a human side standing in the plaza with its fire
+held, Cartagena's plan at level 1): gives_fire (allowance 600: both seeds a musket unit on an attack-move, 3 halts a
+battle, 25-26 shots before it stood within 45 m; allowance 0: adv_used 0), goes_in (allowance 100, two musket units
+against a 150-pike block: the count reaches 100 at 80 s, u_adv 0 two thinks on, no attack-move after, at the plaza
+12.6 s later, the count never above 100), not_them (the pike unit and a musket unit with no shot left get none, the
+other musket unit does; `_storm_adv` false with fire held or no shot; the generated Latin town with walls 1, n_outer
+3: no attack-move to a shooter outside the houses; Cartagena's West plan at walls 1, n_outer 0, wwalls 1: `_storm_adv`
+false for a musket unit outside the houses), same (two runs, and a snapshot taken while a unit is halted on its
+storm attack-move restored and run on, end on one hash).
+
+The measure (plan `tools/balance/plans/ai_storm.json`, probe town_balance, pack west; not yet run): skill 1 Havana,
+Cartagena, Veracruz, Santo Domingo at walls 0 and 1, allowances 0, 300, 600, 1200, 12 seeds a cell (384 battles);
+skill 0 and skill 2 Havana and Cartagena, walls 0 and 1, the same allowances, 8 seeds a cell (128 battles each). The
+rule: per level, of the allowances 300, 600, 1200 those with (a) the attackers' shooters' kills a battle above
+allowance 0's, (b) the attackers' share of wins not more than 3 points under allowance 0's and (c) the median length
+not above 115 % of allowance 0's; of these the one with the highest share of wins (a tie: the smaller); none: the knob
+stays 0.
+
+Open:
+- The measure and the row.
+- A musket unit walking behind its own pikes in the same street halts only a few seconds at a time: the pikes block
+  its line, `_adv_shot` finds no target and it marches on 3 s later (test goes_in uses muskets alone for that reason).
+- In the test's walled town (generated Latin, walls 1, no ram or ladders) no storm shooter came inside the houses in
+  800 s, so the walled case shows only the guard, not an attack-move inside.

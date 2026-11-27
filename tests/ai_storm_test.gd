@@ -1,0 +1,380 @@
+extends SceneTree
+## The storm's shooters march on an attack-move (docs/AI.md 96, 2026-11-27): in a town storm SiegeAI._storm gives a
+## storming shooter (CLS_MISSILE, shot left, fire at will on; an open town, or its anchor inside the houses) its two
+## marches, to its street mouth and into the plaza, as an ORDER_ADVANCE (SiegeAI._storm_adv) until it has stood
+## halted on its attack-move the side's allowance of ticks (BattleSim.u_shold; scenario "ai_shold", else
+## AIProfile.S_ADV_HOLD), then plain moves. West attackers (the AI) against a West town on Cartagena's plan at level 1
+## (the West town set of tests/town_balance.gd), the defenders a human side standing in the plaza; every case with
+## "ai_shold" set explicitly; PASS / FAIL per point, then RESULT.
+##   godot --headless --path . -s tests/ai_storm_test.gd
+## gives_fire: a pike unit and two musket units storm an open town (walls 0); a musket unit holding its fire stands in
+##   the plaza: with the allowance 600 a musket unit is on an attack-move while it storms, halts (stat_adv_halt) and
+##   has shot before it first stands within 45 m of the defender; with 0 no attack-move is given (adv_used 0).
+## goes_in: the allowance 100, two musket units storm with no pike unit (with one, the pikes walk ahead in the same
+##   street and block the muskets' line, so their halts are short) against a big pike block in the plaza (it does
+##   not shoot back or break in that time): a musket unit's count reaches the allowance, it
+##   is then on a plain move (u_adv 0), is never given an attack-move again, and comes within 45 m of the defender or
+##   into the plaza (the storm's own hunt radius round it: plaza[3] + S_PLAZA_HUNT) within GO_IN_T ticks; its count never passes the allowance by more than one think period.
+## not_them: the pike unit and a musket unit with no shot left are never given an attack-move by the storm; a shooter
+##   with fire held, or with no shot left, gets the plain order from _storm_adv (false); in a walled town (walls 1:
+##   the generated Latin town of the same seed, since a West town's works have no outer gates) no attack-move is
+##   given to a shooter whose anchor stands outside the houses; in a West town with works (walls 1, n_outer 0,
+##   wwalls 1) _storm_adv is false for a shooter outside the houses.
+## same: one battle with the allowance 600 run twice ends on the same state_hash; a snapshot taken while a unit is
+##   halted on its storm attack-move, restored into a second sim and run on, ends on the same hash.
+const BattleSim := preload("res://sim/battle_sim.gd")
+const BattleAI := preload("res://sim/battle_ai.gd")
+const SiegeAI := preload("res://sim/siege_ai.gd")
+const AP := preload("res://sim/ai_profile.gd")
+const Scenarios := preload("res://sim/scenarios.gd")
+const MapGen := preload("res://sim/mapgen.gd")
+const Terrain := preload("res://sim/terrain.gd")
+const CData := preload("res://campaign/cdata.gd")
+const CState := preload("res://campaign/cstate.gd")
+const CTown := preload("res://campaign/ctown.gd")
+const UT := preload("res://sim/unit_types.gd")
+const M := 1024
+const STORM_R := 45 * M
+const GO_IN_T := 1200   # ticks from the allowance spent to within 45 m of the defender or into the plaza (the plaza
+						# is about 120 m from where the muskets halt; a walk of 1 m/s with the turns of the streets)
+const N_TICKS := 4000   # a battle's ticks in these cases (the muskets go in at about 100 s, past SP_BAND_T)
+const ATT := [["w_pikemen", 80], ["musketeers", 60], ["musketeers", 60]]
+
+
+## A sim that records every AI order as it is queued: tick, unit, type, and whether the unit's anchor is in the houses.
+class RecSim extends "res://sim/battle_sim.gd":
+	var rec: Array = []
+
+	func queue_order(o: Dictionary) -> void:
+		if int(o.get("player", 0)) >= 100 and o.has("unit"):
+			var u := int(o["unit"])
+			rec.append({"tick": tick, "unit": u, "type": int(o["type"]),
+				"urban": 1 if (veg_bits(u_ax[u], u_ay[u]) & MapGen.V_URBAN) != 0 else 0})
+		super.queue_order(o)
+
+
+var fails := 0
+var _tp_cache := {}
+
+
+func _init() -> void:
+	_case_gives_fire()
+	_case_goes_in()
+	_case_not_them()
+	_case_same()
+	print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
+	quit(0)
+
+
+func _check(ok: bool, what: String) -> void:
+	print("%s %s" % ["PASS" if ok else "FAIL", what])
+	if not ok:
+		fails += 1
+
+
+## The plan of Cartagena at level 1 (tests/town_balance.gd's west_town), walls w; attackers side 0 the AI, the
+## defenders side 1 a human side, every defending unit set in the plaza (side by side) with its fire held.
+func _town(walls: int, dfn_l: Array, shold: int, att_l: Array = ATT, works: bool = false) -> Dictionary:
+	var att: Array = []
+	for e in att_l:
+		att.append([UT.index_of(str(e[0])), int(e[1])])
+	var dfn: Array = []
+	for e in dfn_l:
+		dfn.append([UT.index_of(str(e[0])), int(e[1])])
+	var terr := {"kind": Terrain.K_ROLLING, "seed": 12 * 7 + 3, "forest": MapGen.PALETTE_FOREST[MapGen.PAL_GREEN] + 20,
+		"ground": MapGen.PAL_GREEN}
+	var city := {"seed": 12, "level": 1, "walls": walls, "bld": [1, 2, 4], "plan": MapGen.CUL_LATIN, "coast": 1,
+		"founder": MapGen.CUL_LATIN, "west": 1, "tp": _tp(walls)}
+	if walls > 0 and not works:
+		# (A West town's works have no outer gates, n_outer 0: the walled case is the generated Latin town with a wall
+		# round it, the same seed and ground.)
+		city = {"seed": 12, "level": 1, "walls": walls, "bld": [1, 2, 4], "plan": MapGen.CUL_LATIN, "coast": 0,
+			"founder": MapGen.CUL_LATIN}
+	var sc: Dictionary = Scenarios.settlement(city, terr, att, dfn, 1, [0], {})["scenario"]
+	sc["ai_shold"] = [shold, -1]
+	var probe := BattleSim.new()
+	probe.setup(sc, 1)
+	var px: int = probe.plaza[0] / M
+	var py: int = probe.plaza[1] / M
+	var k := 0
+	var orders: Array = []
+	for i in (sc["units"] as Array).size():
+		var ud: Dictionary = sc["units"][i]
+		if int(ud["side"]) == 1:
+			ud["x_m"] = px + k * 16 - (dfn_l.size() - 1) * 8
+			ud["y_m"] = py
+			orders.append(BattleSim.make_fire_order(0, i, 0))
+			k += 1
+	sc["orders"] = orders
+	return sc
+
+
+func _tp(walls: int) -> Dictionary:
+	if _tp_cache.has(walls):
+		return _tp_cache[walls]
+	CData.use_pack("west")
+	var st := CState.new_campaign("bal", 5, [], {}, [], "west")
+	var r := CData.region_index("cartagena")
+	st["regions"][r]["level"] = 1
+	var got := false
+	for sl in st["regions"][r]["slots"]:
+		if int(sl[0]) == CData.WALLS:
+			sl[1] = walls
+			got = true
+	if not got:
+		st["regions"][r]["slots"].append([CData.WALLS, walls])
+	_tp_cache[walls] = CTown.battle_plan(st, r)
+	return _tp_cache[walls]
+
+
+func _ammo(sim, u: int) -> int:
+	var n := 0
+	var b: int = sim.u_slot_base[u]
+	for s in sim.u_alive[u]:
+		n += sim.ammo[sim.slot_soldier[b + s]]
+	return n
+
+
+## Distance between unit u's middle and the nearest ready defender's.
+func _gap(sim, u: int) -> int:
+	var best := 1 << 30
+	for o in sim.n_units:
+		if sim.u_side[o] == 1 and sim.u_state[o] == BattleSim.U_READY:
+			best = mini(best, BattleAI._d(sim.u_cx[o] - sim.u_cx[u], sim.u_cy[o] - sim.u_cy[u]))
+	return best
+
+
+func _musk(sim) -> Array:
+	var out: Array = []
+	for u in sim.n_units:
+		if sim.u_side[u] == 0 and UT.TYPES[sim.u_type[u]]["key"] == "musketeers":
+			out.append(u)
+	return out
+
+
+func _case_gives_fire() -> void:
+	print("\n== gives_fire: the storm's musket units shoot on their way in (open town)")
+	print("allowance | seed | unit | attack-move while storming | shots before 45 m | first within 45 m (s) | halts | adv_used")
+	for hold in [600, 0]:
+		var ok := false
+		var used := 0
+		var halts := 0
+		for sd in [1, 2]:
+			var sim = RecSim.new()
+			sim.setup(_town(0, [["musketeers", 40]], hold), sd)
+			var mk := _musk(sim)
+			var seen := {}
+			var shots := {}
+			var near := {}
+			for u in mk:
+				seen[u] = false
+				shots[u] = 0
+				near[u] = -1
+			for t in N_TICKS:
+				var am: Array = []
+				for u in mk:
+					am.append(_ammo(sim, u))
+				sim.step()
+				for i in mk.size():
+					var u: int = mk[i]
+					if sim.u_adv[u] != 0 and sim.u_ai[u] == SiegeAI.A_STORM:
+						seen[u] = true
+					if near[u] < 0:
+						shots[u] += maxi(int(am[i]) - _ammo(sim, u), 0)
+						if _gap(sim, u) < STORM_R:
+							near[u] = sim.tick
+				if sim.winner >= 0:
+					break
+			for u in mk:
+				print("%d | %d | %d | %s | %d | %.1f | %d | %d" % [hold, sd, u, seen[u], shots[u], near[u] / 10.0,
+					sim.stat_adv_halt, sim.adv_used])
+				if seen[u] and shots[u] > 0:
+					ok = true
+			used += sim.adv_used
+			halts += sim.stat_adv_halt
+		if hold > 0:
+			_check(ok and halts >= 1, "gives_fire: allowance 600, a musket unit on an attack-move while storming has shot before it stands within 45 m (halts %d)" % halts)
+		else:
+			_check(used == 0, "gives_fire: allowance 0, no attack-move is given (adv_used 0)")
+
+
+func _case_goes_in() -> void:
+	print("\n== goes_in: the allowance spent, the unit goes in on plain moves")
+	const HOLD := 100
+	var period := 0
+	var reached := 0
+	var bad_after := 0
+	var not_plain := 0
+	var late := 0
+	var over := 0
+	print("seed | unit | count reached (s) | max count | attack-moves after | u_adv at +2 thinks | in (s)")
+	for sd in [1, 2]:
+		var sim = RecSim.new()
+		sim.setup(_town(0, [["w_pikemen", 150]], HOLD, [["musketeers", 60], ["musketeers", 60]]), sd)
+		period = AP.of(sim, 0)[AP.UNIT_THINK]
+		# ("Into the plaza": the storm's own reading, SiegeAI._storm's hunt radius round it.)
+		var hunt_r: int = sim.plaza[3] + AP.of(sim, 0)[AP.S_PLAZA_HUNT]
+		var mk := _musk(sim)
+		var t_reach := {}
+		var t_in := {}
+		var mx := {}
+		var adv_at := {}
+		for u in mk:
+			t_reach[u] = -1
+			t_in[u] = -1
+			mx[u] = 0
+			adv_at[u] = -1
+		for t in N_TICKS:
+			sim.step()
+			for u in mk:
+				mx[u] = maxi(int(mx[u]), sim.u_shold[u])
+				if t_reach[u] < 0 and sim.u_shold[u] >= HOLD:
+					t_reach[u] = sim.tick
+				if t_reach[u] >= 0 and sim.tick == int(t_reach[u]) + 2 * period + 1:
+					adv_at[u] = sim.u_adv[u]
+				if t_reach[u] >= 0 and t_in[u] < 0 and (_gap(sim, u) < STORM_R \
+						or BattleAI._d(sim.u_cx[u] - sim.plaza[0], sim.u_cy[u] - sim.plaza[1]) < hunt_r):
+					t_in[u] = sim.tick
+			if sim.winner >= 0:
+				break
+		for u in mk:
+			var after := 0
+			for r in sim.rec:
+				if int(r["unit"]) == u and int(r["type"]) == BattleSim.ORDER_ADVANCE and t_reach[u] >= 0 and int(r["tick"]) >= int(t_reach[u]):
+					after += 1
+			print("%d | %d | %.1f | %d | %d | %d | %.1f" % [sd, u, t_reach[u] / 10.0, mx[u], after, adv_at[u], t_in[u] / 10.0])
+			if t_reach[u] < 0:
+				continue
+			reached += 1
+			bad_after += after
+			if adv_at[u] != 0:
+				not_plain += 1
+			if t_in[u] < 0 or int(t_in[u]) - int(t_reach[u]) > GO_IN_T:
+				late += 1
+			if int(mx[u]) > HOLD + period:
+				over += 1
+	_check(reached >= 1, "goes_in: a musket unit's count reaches the allowance 100 (%d units)" % reached)
+	_check(reached >= 1 and not_plain == 0, "goes_in: then it is off its attack-move (u_adv 0 two thinks on)")
+	_check(reached >= 1 and bad_after == 0, "goes_in: it is never given an attack-move again (%d)" % bad_after)
+	_check(reached >= 1 and late == 0, "goes_in: it comes within 45 m of the defender or into the plaza within %d ticks (%d late)" % [GO_IN_T, late])
+	_check(reached >= 1 and over == 0, "goes_in: its count never passes the allowance by more than one think period (%d)" % period)
+
+
+func _case_not_them() -> void:
+	print("\n== not_them: who is never given an attack-move by the storm")
+	# A battle: the pike unit, and the second musket unit with no shot left.
+	var sim = RecSim.new()
+	sim.setup(_town(0, [["musketeers", 40]], 600), 1)
+	var pike := -1
+	var dry := -1
+	for u in sim.n_units:
+		if sim.u_side[u] == 0 and UT.TYPES[sim.u_type[u]]["key"] == "w_pikemen":
+			pike = u
+	dry = _musk(sim)[1]
+	sim.u_ammo[dry] = 0
+	var b: int = sim.u_slot_base[dry]
+	for s in sim.u_alive[dry]:
+		sim.ammo[sim.slot_soldier[b + s]] = 0
+	var pike_adv := 0
+	var dry_adv := 0
+	var other_adv := 0
+	var dry_storm := false
+	for t in N_TICKS:
+		sim.step()
+		if sim.u_ai[dry] == SiegeAI.A_STORM:
+			dry_storm = true
+		if sim.winner >= 0:
+			break
+	for r in sim.rec:
+		if int(r["type"]) != BattleSim.ORDER_ADVANCE:
+			continue
+		if int(r["unit"]) == pike:
+			pike_adv += 1
+		elif int(r["unit"]) == dry:
+			dry_adv += 1
+		else:
+			other_adv += 1
+	print("pike %d, musket with no shot (stormed %s) %d, the other musket unit %d attack-moves" % [pike_adv, dry_storm, dry_adv, other_adv])
+	_check(pike_adv == 0 and dry_storm and dry_adv == 0 and other_adv > 0,
+		"not_them: the pike unit and a storming musket unit with no shot left are never given one (the other musket unit is)")
+	# The helper itself: a storming shooter that qualifies, then with fire held, then with no shot left.
+	var s2 = RecSim.new()
+	s2.setup(_town(0, [["musketeers", 40]], 600), 1)
+	var m: int = _musk(s2)[0]
+	var px: int = s2.plaza[0]
+	var py: int = s2.plaza[1]
+	var a0: bool = SiegeAI._storm_adv(s2, m, px, py, 0, 0, 2, 0)
+	s2.u_fire[m] = 0
+	var a1: bool = SiegeAI._storm_adv(s2, m, px, py, 0, 0, 2, 0)
+	s2.u_fire[m] = 1
+	s2.u_ammo[m] = 0
+	var a2: bool = SiegeAI._storm_adv(s2, m, px, py, 0, 0, 2, 0)
+	print("_storm_adv to the plaza: fire at will on %s, fire held %s, no shot %s" % [a0, a1, a2])
+	_check(a0 and not a1 and not a2, "not_them: a shooter with fire held or no shot left gets the plain order (_storm_adv false)")
+	# A West town with works (walls 1, Cartagena's plan as tests/town_balance.gd builds it): a shooter outside the
+	# houses gets the plain order.
+	var s4 = RecSim.new()
+	s4.setup(_town(1, [["musketeers", 40]], 600, ATT, true), 1)
+	var m4: int = _musk(s4)[0]
+	var ww := int(s4.map_info.get("city", {}).get("wwalls", 0))
+	var urb: bool = (s4.veg_bits(s4.u_ax[m4], s4.u_ay[m4]) & MapGen.V_URBAN) != 0
+	var a4: bool = SiegeAI._storm_adv(s4, m4, s4.plaza[0], s4.plaza[1], 0, 0, 2, 0)
+	print("West works (n_outer %d, wwalls %d): a musket unit outside the houses (urban %s): _storm_adv %s" % [
+		s4.n_outer, ww, urb, a4])
+	_check(s4.n_outer == 0 and ww == 1 and not urb and not a4,
+		"not_them: in a West town with works (walls 1) a shooter outside the houses gets the plain order (_storm_adv false)")
+	# A walled town (walls 1): no attack-move to a shooter outside the houses.
+	var s3 = RecSim.new()
+	s3.setup(_town(1, [["musketeers", 40]], 600), 1)
+	for t in 2 * N_TICKS:
+		s3.step()
+		if s3.winner >= 0:
+			break
+	var outside := 0
+	var inside := 0
+	var plain_out := 0
+	for r in s3.rec:
+		if int(r["type"]) == BattleSim.ORDER_ADVANCE:
+			if int(r["urban"]) == 0:
+				outside += 1
+			else:
+				inside += 1
+		elif int(r["type"]) == BattleSim.ORDER_MOVE and int(r["urban"]) == 0:
+			plain_out += 1
+	print("walls 1 (n_outer %d): attack-moves outside the houses %d, inside %d; plain moves from outside %d" % [
+		s3.n_outer, outside, inside, plain_out])
+	_check(s3.n_outer > 0 and outside == 0, "not_them: in a walled town no attack-move goes to a shooter outside the houses")
+
+
+func _case_same() -> void:
+	print("\n== same: determinism and snapshot / restore")
+	var sc := _town(0, [["musketeers", 40]], 600)
+	var hs: Array = []
+	var snap := PackedByteArray()
+	var snap_t := -1
+	var snap_step := 0
+	for run in 2:
+		var sim := BattleSim.new()
+		sim.setup(sc, 3)
+		for t in N_TICKS:
+			sim.step()
+			if run == 0 and snap_t < 0:
+				for u in sim.n_units:
+					if sim.u_adv[u] == BattleSim.ADV_HOLD and sim.u_ai[u] == SiegeAI.A_STORM and sim.u_shold[u] > 0:
+						snap = sim.snapshot()
+						snap_t = sim.tick
+						snap_step = t
+						break
+		hs.append(sim.state_hash())
+	var rs_h := 0
+	if snap_t >= 0:
+		var b := BattleSim.new()
+		b.setup(sc, 3)
+		if b.restore(snap):
+			for k in N_TICKS - 1 - snap_step:
+				b.step()
+			rs_h = b.state_hash()
+	print("runs end on %d / %d; snapshot at %.1f s (a storming unit halted on its attack-move), restored and run on: %d" % [
+		hs[0], hs[1], snap_t / 10.0, rs_h])
+	_check(hs[0] == hs[1], "same: one battle with the allowance 600 run twice ends on the same state_hash")
+	_check(snap_t >= 0 and rs_h == hs[0], "same: a snapshot taken while a unit is halted on its storm attack-move, restored and run on, ends on the same hash")

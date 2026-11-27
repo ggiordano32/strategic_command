@@ -4321,10 +4321,12 @@ width, pace and bounds for the marches on. The order preview predicts it through
    forage, a waypoint) ends it at once; run, fire at will, skirmish, stance, ammunition, deploy and drop keep it (a run
    order changes the pace of its later marches). An order the sim itself gives (an attack after a climb, a
    withdrawal) ends it too. Ability orders do not go through the unit's order and keep it.
-7. The AI gives it to one march only: the field line's missile screen to its slot in the advance (docs/AI.md 95,
-   2026-11-27; `BattleAI._advance`, knob `ADV_SCREEN`, scenario "ai_adv"). A unit never given it has no new state and
-   nothing changes: `tests/sim_hash_trace.gd` lines equal to main where no AI screen marches (see docs/AI.md 95 for
-   the lines that moved).
+7. The AI gives it to two kinds of march: the field line's missile screen to its slot in the advance (docs/AI.md 95,
+   2026-11-27; `BattleAI._advance`, knob `ADV_SCREEN`, scenario "ai_adv") and, built switched off until measured, the
+   town storm's shooters to their street mouth and into the plaza up to an allowance of halted ticks (docs/AI.md 96,
+   2026-11-27; `SiegeAI._storm_adv`, knob `S_ADV_HOLD`, scenario "ai_shold"). A unit never given it has no new state
+   and nothing changes: `tests/sim_hash_trace.gd` lines equal to main where no AI screen marches (see docs/AI.md 95
+   for the lines that moved).
 
 **Decisions the code forced** (beyond the brief):
 - *Fire at will off:* a unit with a missile weapon and ammunition but fire at will held neither halts nor charges: the
@@ -4368,7 +4370,9 @@ weightier word does and its summary "Attack-move: marching / halted to fight / c
 
 **Open, for later pieces:**
 - *The AI using it* (stage 4 of the town module): the field's missile screen marches on it (docs/AI.md 95,
-  2026-11-27); the town storm's marches (siege_ai `_storm`, `_go_run`, `_breach_go`) do not yet.
+  2026-11-27); the town storm's shooters' marches to the street mouth and into the plaza are built on it, switched
+  off until measured (docs/AI.md 96, 2026-11-27, knob `S_ADV_HOLD` 0); `_breach_go` and the storm's melee foot keep
+  plain marches.
 - *A column in a street halting to fire:* a unit halts where it stands; in a street its column's front men see the
   enemy and the rest stand behind them (Take cover spreads them to spots near the halt; Line keeps the column).
 - *A firefight at the edge of range in a town can last minutes:* buccaneers in cover at 92 m from 12 musketeers (who

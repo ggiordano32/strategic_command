@@ -1112,6 +1112,10 @@ var ai_plays: PackedInt32Array = PackedInt32Array([-1, -1])
 ## The AI's missile screen on an attack-move per side (docs/AI.md 95; scenario "ai_adv", for measuring): -1 the
 ## profile's ADV_SCREEN knob decides (the default), 0 off, 1 on (BattleAI.adv_on). Hashed when not -1 on both sides.
 var ai_adv: PackedInt32Array = PackedInt32Array([-1, -1])
+## The storm's shooters' allowance of halted ticks on their attack-move per side (docs/AI.md 96; scenario "ai_shold",
+## for measuring): -1 the profile's S_ADV_HOLD knob decides (the default), else the ticks (0 off; BattleAI.storm_hold).
+## Hashed when not -1 on both sides.
+var ai_shold: PackedInt32Array = PackedInt32Array([-1, -1])
 ## (2026-11-12, the campaign's rule "one retreat a turn": docs/design/campaign_rules.md "Rout losses, shattered armies,
 ## landless armies") 1 = the side's AI stands: it never orders the army's withdrawal (BattleAI._army_think), since
 ## beaten it is destroyed whether it withdraws or not (scenario "ai_stand"; 0 both when absent). Hashed when not 0.
@@ -1932,6 +1936,12 @@ var stat_adv_charge: int = 0
 var stat_adv_resume: int = 0
 var stat_adv_leash: int = 0
 var stat_adv_done: int = 0
+# The storm's shooters on an attack-move (docs/AI.md 96, SiegeAI._storm, knob S_ADV_HOLD): per unit the ticks it has
+# stood halted on its attack-move while storming (the AI adds its think period at each storm think it finds the unit
+# ADV_HOLD); at the allowance it goes on by plain moves. Hashed once some entry was counted (shold_used); in the
+# snapshot as every script variable.
+var u_shold := PackedInt32Array()
+var shold_used: int = 0
 # Cover, piece 6 (CS_TURNS_ON): per slot 1 when _cover_places laid it on a tall cover's spot (an edge, a lee or a row
 # behind one; 0 a low wall's spot or row, or none); per man the tick he last changed slots at the edge (0 never).
 # Hashed once an exchange was made (xch_used); in the snapshot as every script variable.
@@ -2659,6 +2669,8 @@ var stat_clr: int = 0             # diagnostics (not hashed): men pushed off a h
 ##     (sim/plays.gd bits; default Plays.ALL = -1, every bit),
 ##   "ai_adv": [side 0, side 1]   # optional: the AI's missile screen on an attack-move (BattleAI.adv_on): -1 the
 ##     profile's ADV_SCREEN decides (default), 0 off, 1 on
+##   "ai_shold": [side 0, side 1]   # optional: the storm's shooters' allowance of halted ticks on an attack-move
+##     (BattleAI.storm_hold, docs/AI.md 96): -1 the profile's S_ADV_HOLD decides (default), else 0 to 6000 ticks
 ##   "ai_stand": [side 0, side 1]   # optional: 1 = that AI side never withdraws (the campaign: beaten it is destroyed anyway)
 ##   "units": [{"side", "type", "count", "x_m", "y_m", "facing", "files", optional
 ##     "wall", "morale_pct" (starts with that % of its morale)}, ...],
@@ -2697,6 +2709,10 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	var av: Array = scenario.get("ai_adv", [])
 	for s in mini(av.size(), 2):
 		ai_adv[s] = clampi(int(av[s]), -1, 1)
+	ai_shold = PackedInt32Array([-1, -1])
+	var shv: Array = scenario.get("ai_shold", [])
+	for s in mini(shv.size(), 2):
+		ai_shold[s] = -1 if int(shv[s]) < 0 else mini(int(shv[s]), 6000)
 	ai_stand = PackedInt32Array([0, 0])
 	var sd: Array = scenario.get("ai_stand", [])
 	for s in mini(sd.size(), 2):
@@ -2935,6 +2951,9 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	u_advi.fill(-1)
 	adv_used = 0
 	_adv_in = 0
+	u_shold.resize(n_units)
+	u_shold.fill(0)
+	shold_used = 0
 	smv_used = 0
 	for arr in [u_pmx, u_pmy, u_pmf, u_pmn, u_pmt]:
 		arr.resize(n_units)
@@ -26037,6 +26056,8 @@ func state_hash() -> int:
 		ctx.update(ai_plays.to_byte_array())
 	if ai_adv[0] != -1 or ai_adv[1] != -1:
 		ctx.update(ai_adv.to_byte_array())
+	if ai_shold[0] != -1 or ai_shold[1] != -1:
+		ctx.update(ai_shold.to_byte_array())
 	if ai_stand[0] != 0 or ai_stand[1] != 0:
 		ctx.update(ai_stand.to_byte_array())
 	if strk_used != 0:
@@ -26060,6 +26081,9 @@ func state_hash() -> int:
 		# Attack-move (2026-11-25): only once one was given.
 		for arr in _adv_arrays():
 			ctx.update((arr as PackedInt32Array).to_byte_array())
+	if shold_used != 0:
+		# The storm's shooters on an attack-move (docs/AI.md 96): only once a halted tick was counted.
+		ctx.update(u_shold.to_byte_array())
 	if smv_used != 0:
 		# Skirmishers resume a move (2026-11-26): only once one kept a move or counted a fall-back.
 		for arr in [u_pmx, u_pmy, u_pmf, u_pmn, u_pmt]:

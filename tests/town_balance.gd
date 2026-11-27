@@ -19,6 +19,11 @@ extends SceneTree
 ## the native siege) the Miskito's torch raiders are warriors and the poles are not placed: they storm bare.
 ## --kit=full|arrival|none and --att-x=N (West only; 2026-11-14, the walls measure): the plan's kit; no siege kit but
 ## the army's own guns; no kit and no guns; every attacking unit N times. The JSON line adds fort_held, kit, att_x.
+## --skill=0|1|2 (both sides' "ai_skill"; absent: Average, the key not set) and --att-shold=<ticks> (the attackers'
+## side of "ai_shold": the storm's shooters' allowance of halted ticks on an attack-move, docs/AI.md 96; absent: the
+## key not set, the profile's knob). The JSON line adds skill and att_shold (-1 when not given), the attackers' kills
+## and losses by unit key (kills_att, lost_att, as tests/unit_probe.gd), those of their missile units summed
+## (kills_att_mis, lost_att_mis) and the attack-move counters adv_used, adv_halts.
 const CData := preload("res://campaign/cdata.gd")
 const CState := preload("res://campaign/cstate.gd")
 const CTown := preload("res://campaign/ctown.gd")
@@ -40,6 +45,8 @@ const NATIVE_ATT := {
 var att_key := ""
 var kit_mode := "full"  # --kit=full|arrival|none (West sets and towns): the plan's kit (ladders and a ram; a native army's poles); no siege kit but the army's own guns (a storm on arrival); no kit and no guns
 var att_x := 1          # --att-x=N: every attacking unit N times (2: the 2 : 1 the campaign AI storms at)
+var skill := -1         # --skill=0|1|2: both sides' "ai_skill" (-1: not set)
+var att_shold := -1     # --att-shold=<ticks>: the attackers' "ai_shold" (-1: not set)
 
 
 func _initialize() -> void:
@@ -72,6 +79,10 @@ func _initialize() -> void:
 			kit_mode = a.get_slice("=", 1)
 		elif a.begins_with("--att-x="):
 			att_x = int(a.get_slice("=", 1))
+		elif a.begins_with("--skill="):
+			skill = int(a.get_slice("=", 1))
+		elif a.begins_with("--att-shold="):
+			att_shold = int(a.get_slice("=", 1))
 		elif a.begins_with("--json="):
 			json_path = a.substr(7)  # one JSON line a battle (tools/balance), default off
 	var west := set_name.begins_with("west") or town.begins_with("west")
@@ -87,6 +98,10 @@ func _initialize() -> void:
 		var builds := 0
 		for s in range(seed0, seed0 + seeds):
 			var sc := _scenario(set_name, int(walls), s, old)
+			if skill >= 0:
+				sc["ai_skill"] = [skill, skill]
+			if att_shold >= 0:
+				sc["ai_shold"] = [att_shold, -1]
 			var sim := BattleSim.new()
 			sim.setup(sc, 53000 + s * 197)
 			if int((sim.map_info.get("city", {}) as Dictionary).get("tp", 0)) == 1:
@@ -109,6 +124,19 @@ func _initialize() -> void:
 			k_att += int(res["sides"][0]["killed"])
 			k_def += int(res["sides"][1]["killed"])
 			if jf != null:
+				var ka := {}
+				var la := {}
+				var kmis := 0
+				var lmis := 0
+				for r in res["units"]:
+					if int(r["side"]) != 0 or r.has("reserve"):
+						continue
+					var key := str(UT.TYPES[int(r["type"])]["key"])
+					ka[key] = int(ka.get(key, 0)) + int(r["kills"])
+					la[key] = int(la.get(key, 0)) + int(r["killed"])
+					if UT.cls(int(r["type"])) == UT.CLS_MISSILE:
+						kmis += int(r["kills"])
+						lmis += int(r["killed"])
 				jf.store_line(JSON.stringify({"probe": "town_balance", "set": set_name, "walls": int(walls), "seed": s,
 					"winner": sim.winner, "ticks": sim.decided_tick if sim.decided_tick >= 0 else sim.tick,
 					"killed_att": int(res["sides"][0]["killed"]), "killed_def": int(res["sides"][1]["killed"]),
@@ -117,7 +145,8 @@ func _initialize() -> void:
 					"gate_tick": gate_tick, "gates_broken": sim.stat_gate_broken,
 					"breach_tick": breach_tick, "breaches": sim.stat_breaches, "towers_fallen": sim.stat_tw_fallen, "tower_shots": sim.stat_tw_shots, "wall_shots": sim.stat_wall_shots, "burnt": sim.stat_bld_burnt,
 					"wall_dmg": sim.stat_wall_dmg, "fort_held": int((res.get("fort", {}) as Dictionary).get("held", 0)),
-					"kit": kit_mode, "att_x": att_x}))
+					"kit": kit_mode, "att_x": att_x, "skill": skill, "att_shold": att_shold, "kills_att": ka, "lost_att": la,
+					"kills_att_mis": kmis, "lost_att_mis": lmis, "adv_used": sim.adv_used, "adv_halts": sim.stat_adv_halt}))
 		print("TOWNBAL %s %s walls %d: attacker %d / %d (%d %%), draws %d, %.1f min, killed att %.0f def %.0f (plan maps %d)" % [
 			set_name, "old" if old else "plan", walls, aw, seeds, aw * 100 / maxi(seeds, 1), dr, t_sum / maxi(seeds, 1),
 			float(k_att) / maxi(seeds, 1), float(k_def) / maxi(seeds, 1), builds])

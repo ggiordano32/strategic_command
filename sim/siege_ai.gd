@@ -233,6 +233,10 @@ const AT_HAND_FAR := 20 * 1024    # an attacking unit fighting while its target 
 const AT_HAND_NEAR := 4 * 1024    # ... takes on the enemy this near its box instead (_at_hand)
 const WD_T := 200                 # the stuck watchdog: ticks stuck (u_stuck) before an order is planned again (_watchdog)
 const ORDER_HALT := 3
+# The storm's shooters on an attack-move (docs/AI.md 96, AP.S_ADV_HOLD; _storm, _storm_adv).
+const ADV_HOLD := 2               # (BattleSim.ADV_HOLD: u_adv of a unit halted on its attack-move)
+const ADV_ARRIVE := 15 * 1024     # (BattleSim.ADV_ARRIVE: nearer its march's point than this, the plain order finishes it)
+const STORM_ADV_SAME := 6 * 1024  # an attack-move whose point is this near the march's point is not given again
 const UNSEEN_T := 60              # a West skirmisher whose attack target went out of sight keeps at it this long (ticks), then picks again (_bound_storm)
 
 # Army phases (ai_phase) on settlement maps.
@@ -2920,6 +2924,23 @@ static func _nearest_outside(sim, u: int, r: int) -> int:
 ## the plaza (an open town: first the street mouth given to this unit).
 static func _storm(sim, u: int) -> void:
 	BattleAI._set_mode(sim, u, A_STORM)
+	var shold: int = BattleAI.storm_hold(sim, sim.u_side[u])
+	if shold > 0 and sim.u_adv[u] == ADV_HOLD:
+		# (A storming shooter halted on its attack-move, docs/AI.md 96: count its halted ticks, a think period at each
+		# storm think; at the allowance, and nobody on it hand to hand, it presses on to the attack-move's point by
+		# the plain order of the march that gave it.)
+		if sim.u_shold[u] < shold:
+			sim.u_shold[u] += AP.of(sim, sim.u_side[u])[AP.UNIT_THINK]
+			sim.shold_used = 1
+		if sim.u_shold[u] >= shold and sim.u_fighting[u] == 0:
+			var o := {"type": 1, "x": sim.u_advx[u], "y": sim.u_advy[u], "facing": sim.u_advf[u],
+				"width": sim.u_advw[u], "run": sim.u_advr[u] & 1}
+			if sim.n_outer == 0 and sim.u_ai_x[u] == 0:
+				o["ground"] = 1  # (the street mouth's march: BattleAI._move's order)
+				BattleAI._order(sim, u, o, 4)
+			else:
+				BattleAI._order(sim, u, o, 2)  # (the plaza's: _go_run's)
+			return
 	if sim.n_eq > 0 and sim.u_carry[u] >= 0:
 		BattleAI._order(sim, u, {"type": ORDER_DROP}, 24)  # put it down to fight
 		return
@@ -3061,6 +3082,8 @@ static func _storm(sim, u: int) -> void:
 			var inner: bool = sim.wt_on != 0 and BattleAI._d(sim.u_ax[u] - px, sim.u_ay[u] - py) < BattleAI._d(mx - px, my - py)
 			if BattleAI._d(sim.u_ax[u] - mx, sim.u_ay[u] - my) > 15 * M and not inner:
 				var f := FM.atan2_a(py - my, px - mx)
+				if _storm_adv(sim, u, mx, my, f, 0, 4, 1):
+					return  # (a shooter: on an attack-move, docs/AI.md 96)
 				if sim.u_order[u] != O_MOVE or BattleAI._d(sim.u_dx[u] - mx, sim.u_dy[u] - my) > 6 * M:
 					BattleAI._move(sim, u, mx, my, f, BattleAI._width(sim, u), 0, 3)
 				return
@@ -3074,7 +3097,40 @@ static func _storm(sim, u: int) -> void:
 	var face: int = FM.atan2_a(ty - sim.u_ay[u], tx - sim.u_ax[u]) if far > 10 * M else sim.u_face[u]
 	# Run while no defender is near (pikes walk: running breaks their order).
 	var run := 1 if far > kn[AP.S_PLAZA_RUN] and sim.u_cls[u] != UT.CLS_PIKE else 0
+	if _storm_adv(sim, u, tx, ty, face, run, 2, 0):
+		return  # (a shooter: on an attack-move, docs/AI.md 96)
 	_go_run(sim, u, tx, ty, face, 6, run)
+
+
+## The storm's march of unit u to (x, y) on an attack-move (docs/AI.md 96, AP.S_ADV_HOLD): false when u does not
+## qualify (the caller gives its plain order): its side's allowance is 0, it is not a shooter with shot left and fire
+## at will on, it has spent its allowance of halted ticks (u_shold), the town has an outer wall or West works (wwalls)
+## and it stands outside the houses, or its anchor is within ADV_ARRIVE of the point. Else true, and the order: none while the sim falls it back
+## (BattleAI.skirm_back, or SKM_BACK) or while it holds after its third fall-back (SKM_HELD, as BattleAI._advance);
+## none when it is on an attack-move to within STORM_ADV_SAME of (x, y) (the facing not compared: the storm computes it
+## afresh at every think, and an order given again makes a halted unit step on and clears the sim's fall-back count);
+## else ORDER_ADVANCE with the site's fields (`ground` 1: the street mouth's, as BattleAI._move) and _order key k.
+static func _storm_adv(sim, u: int, x: int, y: int, face: int, run: int, k: int, ground: int) -> bool:
+	var hold: int = BattleAI.storm_hold(sim, sim.u_side[u])
+	if hold <= 0 or sim.u_cls[u] != UT.CLS_MISSILE or sim.u_ammo[u] <= 0 or sim.u_fire[u] == 0 \
+			or sim.u_shold[u] >= hold:
+		return false
+	var open: bool = sim.n_outer == 0 and int(sim.map_info.get("city", {}).get("wwalls", 0)) == 0
+	if not open and (sim.veg_bits(sim.u_ax[u], sim.u_ay[u]) & MapGen.V_URBAN) == 0:
+		return false
+	if BattleAI._d(sim.u_ax[u] - x, sim.u_ay[u] - y) <= ADV_ARRIVE:
+		return false
+	if BattleAI.skirm_back(sim, u) or (sim.u_pmn[u] & BattleAI.SKM_BACK) != 0:
+		return true
+	if (sim.u_pmn[u] & BattleAI.SKM_HELD) != 0 and sim.tick - sim.u_pmt[u] <= BattleAI.SKIRM_MOVE_WIN:
+		return true
+	if sim.u_adv[u] != 0 and BattleAI._d(x - sim.u_advx[u], y - sim.u_advy[u]) < STORM_ADV_SAME:
+		return true
+	var o := {"type": BattleAI.ORDER_ADVANCE, "x": x, "y": y, "facing": face, "width": BattleAI._width(sim, u), "run": run}
+	if ground != 0:
+		o["ground"] = 1
+	BattleAI._order(sim, u, o, k)
+	return true
 
 
 static func _att_missile(sim, u: int, phase: int) -> void:

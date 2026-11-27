@@ -37,14 +37,24 @@ def make_jobs(plan):
     size = int(plan.get("chunk", 4))
     if probe == "town_balance":
         pack = plan.get("pack", "rome")
-        for t in plan["towns"]:
-            key, _, level = str(t).partition(":")
-            for w in plan["walls"]:
-                for s0, n in chunks(seed0, seeds, size):
-                    spec = "--town=%s:%s%s" % (pack, key, (":" + level) if level else "")
-                    jid = "tb|%s|%s|w%d|s%d+%d|%s" % (pack, t, w, s0, n, " ".join(extra))
-                    jobs.append((jid, "town_balance", [spec, "--walls=%d" % w, "--seeds=%d" % n, "--seed0=%d" % s0] + extra,
-                                 {"pack": pack, "town": key, "level": int(level) if level else 0}))
+        # plan["cells"] (optional): [{"name", "args": [probe flags], and optionally its own "towns", "walls", "seeds"}];
+        # each cell runs as a plan of its own with the plan's args after its own; meta carries "cell". No cells: one
+        # cell with the plan's keys (as before: the job ids are unchanged).
+        cells = plan.get("cells") or [None]
+        for c in cells:
+            cargs = list(c.get("args", [])) if c else []
+            c_seeds = int(c.get("seeds", seeds)) if c else seeds
+            for t in (c.get("towns", plan.get("towns")) if c else plan["towns"]):
+                key, _, level = str(t).partition(":")
+                for w in (c.get("walls", plan.get("walls")) if c else plan["walls"]):
+                    for s0, n in chunks(seed0, c_seeds, size):
+                        spec = "--town=%s:%s%s" % (pack, key, (":" + level) if level else "")
+                        jid = "tb|%s|%s|w%d|s%d+%d|%s" % (pack, t, w, s0, n, " ".join(cargs + extra))
+                        meta = {"pack": pack, "town": key, "level": int(level) if level else 0}
+                        if c:
+                            meta["cell"] = c["name"]
+                        jobs.append((jid, "town_balance", [spec, "--walls=%d" % w, "--seeds=%d" % n, "--seed0=%d" % s0]
+                                     + cargs + extra, meta))
     elif probe == "open_town":
         for t in plan["towns"]:
             for w in plan.get("walls", [0]):

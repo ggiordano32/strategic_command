@@ -3586,6 +3586,15 @@ static func adv_on(sim, side: int) -> bool:
 	return AP.of(sim, side)[AP.ADV_SCREEN] != 0
 
 
+## The side's storming shooters' allowance of halted ticks on their attack-move (SiegeAI._storm_adv, docs/AI.md 96):
+## the scenario's "ai_shold" for the side when set (for measuring), else the profile's S_ADV_HOLD; 0 plain marches.
+static func storm_hold(sim, side: int) -> int:
+	var a: int = sim.ai_shold[side]
+	if a >= 0:
+		return a
+	return AP.of(sim, side)[AP.S_ADV_HOLD]
+
+
 ## The missile screen's march to its slot on an attack-move (_issue_line, docs/AI.md 95): no order while the sim
 ## falls it back (skirm_back, or its fall-back counted and the clearance not yet met: SKM_BACK; an order then would
 ## clear the sim's count) or after it was driven back SKIRM_MOVE_MAX times within the minute (it holds and shoots);

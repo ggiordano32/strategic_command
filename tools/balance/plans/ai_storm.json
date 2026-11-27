@@ -1,0 +1,215 @@
+{
+ "probe": "town_balance",
+ "pack": "west",
+ "towns": [
+  "havana"
+ ],
+ "walls": [
+  0,
+  1
+ ],
+ "seeds": 12,
+ "chunk": 4,
+ "cells": [
+  {
+   "name": "k1/shold0",
+   "args": [
+    "--skill=1",
+    "--att-shold=0"
+   ],
+   "towns": [
+    "havana",
+    "cartagena",
+    "veracruz",
+    "santo_domingo"
+   ],
+   "walls": [
+    0,
+    1
+   ],
+   "seeds": 12
+  },
+  {
+   "name": "k1/shold300",
+   "args": [
+    "--skill=1",
+    "--att-shold=300"
+   ],
+   "towns": [
+    "havana",
+    "cartagena",
+    "veracruz",
+    "santo_domingo"
+   ],
+   "walls": [
+    0,
+    1
+   ],
+   "seeds": 12
+  },
+  {
+   "name": "k1/shold600",
+   "args": [
+    "--skill=1",
+    "--att-shold=600"
+   ],
+   "towns": [
+    "havana",
+    "cartagena",
+    "veracruz",
+    "santo_domingo"
+   ],
+   "walls": [
+    0,
+    1
+   ],
+   "seeds": 12
+  },
+  {
+   "name": "k1/shold1200",
+   "args": [
+    "--skill=1",
+    "--att-shold=1200"
+   ],
+   "towns": [
+    "havana",
+    "cartagena",
+    "veracruz",
+    "santo_domingo"
+   ],
+   "walls": [
+    0,
+    1
+   ],
+   "seeds": 12
+  },
+  {
+   "name": "k0/shold0",
+   "args": [
+    "--skill=0",
+    "--att-shold=0"
+   ],
+   "towns": [
+    "havana",
+    "cartagena"
+   ],
+   "walls": [
+    0,
+    1
+   ],
+   "seeds": 8
+  },
+  {
+   "name": "k0/shold300",
+   "args": [
+    "--skill=0",
+    "--att-shold=300"
+   ],
+   "towns": [
+    "havana",
+    "cartagena"
+   ],
+   "walls": [
+    0,
+    1
+   ],
+   "seeds": 8
+  },
+  {
+   "name": "k0/shold600",
+   "args": [
+    "--skill=0",
+    "--att-shold=600"
+   ],
+   "towns": [
+    "havana",
+    "cartagena"
+   ],
+   "walls": [
+    0,
+    1
+   ],
+   "seeds": 8
+  },
+  {
+   "name": "k0/shold1200",
+   "args": [
+    "--skill=0",
+    "--att-shold=1200"
+   ],
+   "towns": [
+    "havana",
+    "cartagena"
+   ],
+   "walls": [
+    0,
+    1
+   ],
+   "seeds": 8
+  },
+  {
+   "name": "k2/shold0",
+   "args": [
+    "--skill=2",
+    "--att-shold=0"
+   ],
+   "towns": [
+    "havana",
+    "cartagena"
+   ],
+   "walls": [
+    0,
+    1
+   ],
+   "seeds": 8
+  },
+  {
+   "name": "k2/shold300",
+   "args": [
+    "--skill=2",
+    "--att-shold=300"
+   ],
+   "towns": [
+    "havana",
+    "cartagena"
+   ],
+   "walls": [
+    0,
+    1
+   ],
+   "seeds": 8
+  },
+  {
+   "name": "k2/shold600",
+   "args": [
+    "--skill=2",
+    "--att-shold=600"
+   ],
+   "towns": [
+    "havana",
+    "cartagena"
+   ],
+   "walls": [
+    0,
+    1
+   ],
+   "seeds": 8
+  },
+  {
+   "name": "k2/shold1200",
+   "args": [
+    "--skill=2",
+    "--att-shold=1200"
+   ],
+   "towns": [
+    "havana",
+    "cartagena"
+   ],
+   "walls": [
+    0,
+    1
+   ],
+   "seeds": 8
+  }
+ ]
+}
