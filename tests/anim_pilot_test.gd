@@ -188,8 +188,11 @@ func _shot() -> Image:
 
 
 ## cfg: "gpu" (the default: the set on at High on the GPU path), "cpu" (the compatible path: the set dropped), "cpu_on"
-## (--anim-pilot=1 on the compatible path), "gpu_off" (--anim-pilot=0).
-func _setup(cfg: String) -> void:
+## (--anim-pilot=1 on the compatible path), "gpu_off" (--anim-pilot=0); "flat", "flat_cpu", "flat_cpu_on": the same on a field of terrain
+## kind flat (sim.ter_on 0, BoardView.fine false: the men on the grid shaders at once), where the texture path still has the set.
+func _setup(cfg_in: String) -> void:
+	var flat := cfg_in.begins_with("flat")
+	var cfg := "gpu" if cfg_in == "flat" else cfg_in.trim_prefix("flat_")
 	if b != null:
 		b.queue_free()
 		await _f(3)
@@ -200,7 +203,7 @@ func _setup(cfg: String) -> void:
 	for c in 4:
 		units.append(Scenarios.unit(0, tys[c], 12, 24 + c * 12, 24, Scenarios.FACE_DOWN, 6))
 	b = Battle.new()
-	b.custom_scenario = {"width_m": 80, "height_m": 60, "ai_sides": [], "units": units, "orders": [], "terrain": {"kind": Terrain.K_ROLLING, "relief_m": 1}}
+	b.custom_scenario = {"width_m": 80, "height_m": 60, "ai_sides": [], "units": units, "orders": [], "terrain": {"kind": Terrain.K_FLAT if flat else Terrain.K_ROLLING, "relief_m": 1}}
 	b.seed_value = 1
 	b.dive = false
 	root.add_child(b)
@@ -216,10 +219,16 @@ func _setup(cfg: String) -> void:
 	b.soldiers.upload()
 	b._fit_camera()
 	b._zoom_at(b.get_viewport_rect().size * 0.5, 5.0 / b.camera.zoom.x)
+	if flat:
+		_check(b.sim.ter_on == 0 and not BoardView.fine, "%s: the premise: a flat field (ter_on %d, fine %s)" % [cfg_in, b.sim.ter_on, str(BoardView.fine)])
 	if cfg == "cpu" or cfg == "cpu_on":
 		b.view3d._use_compatible()
 	var want_on := cfg == "gpu" or cfg == "cpu_on"
-	_check(b.view3d.path_name() == ("cpu" if cfg.begins_with("cpu") else "gpu") and SpriteOb.anim == want_on, "%s: path %s, the animation set %s (fine %s, low %s, forced path '%s')" % [cfg, b.view3d.path_name(), "on" if SpriteOb.anim else "off", str(BoardView.fine), str(Quality.is_low()), SoldierLayer.forced_path()])
+	var want_cpu := cfg.begins_with("cpu") or flat
+	if flat:
+		var sh_want = b.view3d.MEN_SHADER_CPU_ANIM if want_on else b.view3d.MEN_SHADER_CPU
+		_check(SpriteOb.anim == want_on and b.view3d.path_name() == "cpu" and b.view3d.men_mat.shader == sh_want, "%s: the set %s and the men on the compatible shader %s" % [cfg_in, "on" if SpriteOb.anim else "off", str(b.view3d.men_mat.shader.resource_path)])
+	_check(b.view3d.path_name() == ("cpu" if want_cpu else "gpu") and SpriteOb.anim == want_on, "%s: path %s, the animation set %s (fine %s, low %s, forced path '%s')" % [cfg, b.view3d.path_name(), "on" if SpriteOb.anim else "off", str(BoardView.fine), str(Quality.is_low()), SoldierLayer.forced_path()])
 	var key := str(b.view3d.men_mat.shader.resource_path)
 	if not _dbg.has(key):
 		var sh := Shader.new()
@@ -493,6 +502,24 @@ func _run() -> void:
 	_check(same, "the gpu path and the cpu path (forced on) pick the same actions and frames in every state")
 	var off: Dictionary = await _pass("gpu_off")
 	_expect_old(off, "gpu --anim-pilot=0")
+	# a flat field (terrain kind flat): the set is on at High on the texture path although the men are on the grid shaders
+	var flat: Dictionary = await _pass("flat")
+	var tex_ok := not BoardView.vtf_off
+	_expect_on(flat, "flat field")
+	var flat_cpu: Dictionary = await _pass("flat_cpu")
+	_expect_old(flat_cpu, "flat field, compatible path (set dropped)")
+	var flat_on: Dictionary = await _pass("flat_cpu_on")
+	_expect_on(flat_on, "flat field, compatible path forced on")
+	var fsame := true
+	for st in flat:
+		for c in 4:
+			if _acts(flat[st][c]) != _acts(flat_on[st][c]) or not _major_in(flat[st][c], flat_on[st][c]) or not _major_in(flat_on[st][c], flat[st][c]):
+				fsame = false
+				print("  flat paths differ at ", st, " unit ", c, ": ", flat[st][c], " vs ", flat_on[st][c])
+	_check(fsame, "the flat field's picks equal those of the same field with the set forced on, in every state")
+	# Graphics Low: want_anim says no for the flat field's own path (the test's launch fixes the setting at High, so the rule is asked directly)
+	SpriteOb.forced = -1   # (the last pass left it forced on)
+	_check(tex_ok and not SpriteOb.want_anim(tex_ok, true) and SpriteOb.want_anim(tex_ok, false), "at Graphics Low the set stays off on the flat field's texture path, at High it is on (want_anim(%s, low))" % str(tex_ok))
 	var dead_i := -1
 	for i in b.sim.n:
 		if b.sim.state[i] == 4:

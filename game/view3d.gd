@@ -482,8 +482,10 @@ func _build_men() -> void:
 	if sl == null:
 		return
 	var grid := not BoardView.fine
-	# The animation set (SpriteOb): on by default at High on the GPU path, off at Low and on the CPU path, --anim-pilot= forces either.
-	if SpriteOb.want_anim(not grid, Quality.is_low()):
+	# The animation set (SpriteOb): on at Graphics High wherever the texture path is allowed (BoardView.vtf_off false; a flat field draws its
+	# men with the grid shaders and still has the set), off at Low and on the compatible path (forced with --soldiers=cpu, saved as the
+	# preference, or fallen back at run time); --anim-pilot= forces either.
+	if SpriteOb.want_anim(not BoardView.vtf_off, Quality.is_low()):
 		if not SpriteOb.enable_anim() and AnimPack.wanted():
 			AnimPack.fetch(_anim_fetched)   # (the web: the pages are a second download; the base frames until they land)
 	else:
@@ -1812,7 +1814,7 @@ func _anim_fetched(ok: bool) -> void:
 	if not ok or not is_instance_valid(self) or men_mat == null or SpriteOb.anim:
 		print("ANIM_SET fetch failed")
 		return
-	if not SpriteOb.want_anim(men_mat.shader in [MEN_SHADER, MEN_SHADER_ANIM], Quality.is_low()) or not SpriteOb.enable_anim():
+	if not SpriteOb.want_anim(not BoardView.vtf_off, Quality.is_low()) or not SpriteOb.enable_anim():
 		return
 	var cpu: bool = men_mat.shader in [MEN_SHADER_CPU, MEN_SHADER_CPU_ANIM]
 	men_mat.shader = MEN_SHADER_CPU_ANIM if cpu else MEN_SHADER_ANIM

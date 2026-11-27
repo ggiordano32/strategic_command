@@ -30,7 +30,7 @@ const DIRS: Array[String] = ["S", "SW", "W", "NW", "N", "NE", "E", "SE"]
 const ACTIONS: Array[String] = ["idle", "walk", "attack", "death", "sidestep", "backstep", "rest", "crouch", "attack2", "fall", "gallop"]
 ## The animation set (art_pipeline.md "The animation pilot"): the last five actions of ACTIONS (rest, crouch, attack2, fall, gallop) live
 ## on pages of their own (assets/sprites_anim: extra texture pages 2 and 3), loaded only when the animation set is on
-## (`want_anim`: Graphics High on the GPU soldier path, `--anim-pilot=1` forces it on, `--anim-pilot=0` / `?anim-pilot=0` off). Their
+## (`want_anim`: Graphics High where the texture soldier path is allowed, `--anim-pilot=1` forces it on, `--anim-pilot=0` / `?anim-pilot=0` off). Their
 ## frame counts ride in `cells2` (4 bits each: rest, crouch, attack2, fall, gallop, then the set's kind), zero while the set is off,
 ## so the view draws today's frames: rest -> idle, the crouch's squash, attack2 -> attack, fall -> death, gallop -> walk.
 const PILOT_FIRST := 6
@@ -121,8 +121,8 @@ static func _side_flag() -> bool:
 	return true
 
 
-## Whether a battle on this path and Graphics setting wants the animation set: on by default at High on the GPU soldier path, off
-## at Low and on the CPU path (the Tab S7), the flag decides either way.
+## Whether a battle on this path and Graphics setting wants the animation set: on by default at High where the texture soldier path is allowed, off
+## at Low and on the compatible path (the Tab S7), the flag decides either way.
 static func want_anim(gpu_path: bool, low: bool) -> bool:
 	if forced >= 0:
 		return forced == 1

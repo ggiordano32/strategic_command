@@ -4,8 +4,11 @@ extends SceneTree
 ## (windowed), at four ticks: before the first shot, 7 ticks after the shot of the man nearest the wall's middle, half a reload later,
 ## and 6 ticks before his next shot (a reload is 180 ticks); each with SoldierLayer.kneel_on false (left) and true (right).
 ## Sheet DIR/sheet_<tier>.png, one row a moment. The tier is the process's: `--soldiers=model` (3D figures) or `--soldiers=cards`.
-##   godot --path . --resolution 1280x720 -s tests/kneel_shots.gd -- --out=DIR --tier=fig|card --anim-pilot=1 --soldiers=model|cards
-##       [--zoom=7] [--yaw=] [--elev=] [--case=fwall30]
+##   godot --path . --resolution 1280x720 -s tests/kneel_shots.gd -- --out=DIR --tier=fig|card --soldiers=gpu --quality=high
+##       [--anim-pilot=1] [--zoom=7] [--yaw=] [--elev=] [--case=fwall30]
+## The animation set is on at Graphics High wherever the texture path is allowed, the flat field of fwall30 included, so
+## `--soldiers=gpu --quality=high` is all the pictures need; `--anim-pilot=1` stays an option. The build machine's saved settings are
+## Graphics Low on the compatible path (the set is off there), so on it the two flags are needed.
 const Battle := preload("res://game/battle.gd")
 const BattleSim := preload("res://sim/battle_sim.gd")
 const BoardView := preload("res://game/board_view.gd")
