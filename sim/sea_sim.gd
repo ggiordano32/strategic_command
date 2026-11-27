@@ -3315,7 +3315,11 @@ func _fires() -> void:
 			_fireship_burn(s)
 			continue
 		# The fire grows; the crew fight it (by their share of a full crew).
-		s_burn[s] += FIRE_GROW + _roll(FIRE_GROW_ROLL + 1)
+		# (2026-11-26, the weather) In rain (tier 2+) it grows Wx.burn_pct % as fast (the roll is always drawn).
+		var grow := FIRE_GROW + _roll(FIRE_GROW_ROLL + 1)
+		if wx_on != 0:
+			grow = grow * Wx.burn_pct(wx_t) / 100
+		s_burn[s] += grow
 		s_burn[s] -= fire_fight(s)
 		if s_burn[s] <= 0:
 			s_burn[s] = 0
@@ -4541,7 +4545,22 @@ func _board_threat(s: int) -> bool:
 
 ## The battle AI's fire ship: at the biggest enemy (2026-11-12: on any
 ## heading; she no longer waits to windward for the wind to serve).
+## (2026-11-26, the weather) In rain her crew cannot light her (_can_light): she is not sent. No mark; running with
+## her fleet she runs on; else she keeps to the light ships' station behind her line (_lt_station); with no line of
+## hers fighting she keeps clear as a light galley does (R1: off the field, once _may_flee), or lies to, sails struck.
 func _think_fire(s: int) -> void:
+	if not _can_light():
+		s_tgt[s] = -1
+		if s_mode[s] == M_FLEE or _lt_station(s):
+			return
+		if _nearest_enemy(s) >= 0 and _may_flee(u_side[s]):
+			s_mode[s] = M_FLEE
+			s_flee_x[s] = -1
+			s_sail[s] = 2
+			return
+		s_mode[s] = M_FREE
+		s_sail[s] = 0
+		return
 	var best := -1
 	var bv := -1
 	for t in ordr:

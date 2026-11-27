@@ -8,7 +8,9 @@ extends SceneTree
 ## quinquereme 50 m off, clear against "downpour" and "fog": hits a minute fall by 100 / (100 + Wx.spread_pct), the bows
 ## keep their rate, the muskets' rate falls by the reload factor; (c) in fog no missile is loosed beyond
 ## min(MSL_M, Wx.sight_m); (d) a fire ship is not lit by her crew in "rain" (an order, the AI, her morale breaking),
-## and is lit on a clear day; (e) the "melee", "galleys" and "canoes" scenarios of tests/sea_checks.gd, 12 seeds each,
+## and is lit on a clear day, and in rain the AI does not send her (no mark; she keeps off the enemy, 2026-11-26);
+## (f) a fire aboard a frigate at 60 % crew, dry, "rain" and "drizzle", 12 seeds: in rain it grows Wx.burn_pct % as fast
+## (more go out, fewer ships lost, less hull burnt), a drizzle runs as a dry day (2026-11-26); (e) the "melee", "galleys" and "canoes" scenarios of tests/sea_checks.gd, 12 seeds each,
 ## without weather: the per-tick state_hash trace equals the one recorded from the tree before this change
 ## (tests/data/sea_wx_base.json; --record writes it).
 
@@ -238,24 +240,80 @@ func _fire() -> void:
 		var b := _sim([fs, en], w, 5)
 		b._strike_or_light(0)
 		var lit_b := b.s_lit[0] >= 0
-		# The AI's run in the "fireship" scenario.
+		# The AI's run in the "fireship" scenario (unit 1 is the fire ship; 2 and 3 the enemy).
+		# (2026-11-26) In rain the AI does not send her: no mark, never M_FIRE; she keeps to the station behind her
+		# frigate and does not close with the enemy.
 		var scn := SeaChecks.scenario("fireship")
 		if w != "":
 			scn["weather"] = w
 		var lit_ai := 0
+		var sent := 0        # ticks she sailed at a mark
+		var mind := 1 << 30  # her closest approach to an enemy afloat, m
+		var fates := []      # her state at each fight's end
 		for sd in 4:
 			var r := SeaSim.new()
 			r.setup(scn, 11 + sd)
 			for t in 3000:
 				r.step()
+				if r.u_state[1] == SeaSim.S_SAIL:
+					if r.s_mode[1] == SeaSim.M_FIRE or r.s_tgt[1] >= 0:
+						sent += 1
+					for e in [2, 3]:
+						if r.u_state[e] == SeaSim.S_SAIL:
+							mind = mini(mind, FM.approx_len(r.s_x[e] - r.s_x[1], r.s_y[e] - r.s_y[1]) / SeaSim.U)
 				if r.ended != 0:
 					break
 			lit_ai += int(r.stats.get("fireships", 0))
+			fates.append(r.u_state[1])
 		if w == "":
 			_check(a.s_lit[0] >= 0 and lit_b and lit_ai > 0, "clear: an order lights her, her morale breaking fires her, the AI lit %d in 4 fights" % lit_ai)
 		else:
+			print("fire ship in rain (4 fights): ticks at a mark %d, closest to an enemy afloat %d m, her state at the end %s (0 sailing, 1 struck, 2 sunk, 3 taken, 4 fled)" % [
+				sent, mind, str(fates)])
 			_check(a.s_lit[0] < 0 and not lit_b and b.u_state[0] != SeaSim.S_SAIL and lit_ai == 0,
 				"rain: the order is refused, at her morale breaking she strikes, the AI lit %d in 4 fights" % lit_ai)
+			_check(sent == 0 and mind > 150 and not fates.has(SeaSim.S_STRUCK),
+				"rain: the AI does not send her (%d ticks at a mark), she keeps off the enemy (closest %d m), she never strikes" % [sent, mind])
+	_fire_grow()
+
+
+## (2026-11-26) A frigate on fire (intensity 300) with 60 % of her crew (they beat down 27 a second; a dry fire grows
+## 25 to 45 a second), no AI, 3 minutes: summed over SEEDS, [fires out, ticks to out (of those out), sunk, hull lost,
+## peak intensity].
+func _burn_run(w: String) -> Array:
+	var r := [0, 0, 0, 0, 0]
+	for sd in SEEDS:
+		var sim := _sim([{"side": 0, "t": "frigate", "x": 1200, "y": 800, "head": 90},
+				{"side": 1, "t": "frigate", "x": 1200, "y": 2000, "head": 90}], w, 700 + sd)
+		sim.s_crew[0] = sim.s_crew0[0] * 60 / 100
+		sim.s_burn[0] = 300
+		var h0 := sim.s_hull[0]
+		var peak := 300
+		for t in MIN_T * 3:
+			sim.step()
+			peak = maxi(peak, sim.s_burn[0])
+			if sim.s_burn[0] == 0 or sim.u_state[0] != SeaSim.S_SAIL:
+				break
+		if sim.s_burn[0] == 0 and sim.u_state[0] == SeaSim.S_SAIL:
+			r[0] += 1
+			r[1] += sim.tick
+		r[2] += int(sim.u_state[0] == SeaSim.S_SUNK)
+		r[3] += h0 - sim.s_hull[0]
+		r[4] += peak
+	return r
+
+
+## (f) A fire aboard grows Wx.burn_pct % as fast in rain; dry (and in a drizzle) as before.
+func _fire_grow() -> void:
+	_check(Wx.burn_pct(Wx.tiers("rain")) == 50 and Wx.burn_pct(Wx.tiers("drizzle")) == 100, "the table: fires burn at 50 % in rain, 100 % in a drizzle")
+	var c := _burn_run("")
+	var d := _burn_run("rain")
+	var z := _burn_run("drizzle")
+	print("fire aboard (a frigate at 60 %% crew, intensity 300, 12 seeds): out dry %d, rain %d, drizzle %d; mean ticks to out dry %d, rain %d; sunk dry %d, rain %d; hull lost dry %d, rain %d; mean peak dry %d, rain %d" % [
+		c[0], d[0], z[0], c[1] / maxi(c[0], 1), d[1] / maxi(d[0], 1), c[2], d[2], c[3], d[3], c[4] / SEEDS, d[4] / SEEDS])
+	_check(c == z, "in a drizzle (no rule) the fire runs as on a dry day: %s" % str(c))
+	_check(d[0] > c[0] and d[2] < c[2] and d[3] < c[3], "in rain more fires go out (%d against %d), fewer ships are lost (%d against %d), less hull burns (%d against %d)" % [
+		d[0], c[0], d[2], c[2], d[3], c[3]])
 
 
 # ------------------------------------------------------------- (e) hashes ---

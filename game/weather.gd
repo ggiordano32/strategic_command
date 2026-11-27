@@ -256,7 +256,7 @@ static func effects(w: String, sea := false) -> PackedStringArray:
 		out.append(("Ships' guns reload %s slower." if sea else "Muskets, pistols and guns reload %s slower.") % frac(rl))
 	var sm := Wx.sight_m(t)
 	if sea:
-		# (2026-11-26) The deck fight and the galleys' missiles (sim/sea_sim.gd _wx_pw, _small_arms, _missiles, _can_light).
+		# (2026-11-26) The deck fight and the galleys' missiles (sim/sea_sim.gd _wx_pw, _small_arms, _missiles, _can_light, _fires).
 		if rl > 0:
 			out.append("Pistols and muskets on deck and at the rail kill %s fewer." % frac(100 - 10000 / (100 + rl)))
 		var ssp := Wx.spread_pct(t)
@@ -264,6 +264,8 @@ static func effects(w: String, sea := false) -> PackedStringArray:
 			out.append("Arrows, javelins and bullets between ships scatter %s more." % frac(ssp))
 		if not Wx.fire_ok(t):
 			out.append("Fire ships cannot be lit by their crews.")
+		if Wx.burn_pct(t) < 100:
+			out.append("Fires aboard spread half as fast.")
 		if sm > 0:
 			out.append("The lookouts see %s as far (%d m): no broadside beyond it." % ["half" if Wx.sight_pct(t) == 50 else "three quarters", sm])
 		if out.is_empty():

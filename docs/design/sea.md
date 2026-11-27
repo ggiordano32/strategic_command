@@ -2135,3 +2135,50 @@ Still without weather at sea:
 
 The AI still sends a fire ship at her mark in rain. She cannot be lit, so she sails alongside until she strikes, is taken or the battle
 ends; choosing not to send her is AI work, not done here.
+
+## Rain at sea: the fire ship and fires aboard (as built, 2026-11-26)
+
+Two rules left on the "Still without weather at sea" list. Both apply only when the battle has weather (`wx_on`); a fight
+without weather hashes as before (the 36 traces of `tests/data/sea_wx_base.json`; every `tests/sea_checks.gd` scenario and
+"canoes", 3 seeds, 3,000 ticks, the same per-tick hashes before and after). No new state; the RNG draws are the same in number
+and order with or without weather.
+
+- **The AI does not send a fire ship she cannot light.** `_think_fire`: when `_can_light()` is false (rain 2+, a blizzard) she
+  gets no mark. Running with her fleet (`M_FLEE`, `_fl_send`) she runs on. Else she keeps the light ships' station behind her line
+  (`_lt_station`: behind the line's middle, out of the reach of every gunned enemy; a fire ship is not a line ship, `_bw` 0). With
+  no line ship of hers fighting she keeps clear as a light galley with nothing to take on does (R1): `M_FLEE` once `_may_flee`
+  (not in the first two minutes unless her fleet is spent); else she lies to (`M_FREE`, sails 0). A player's order to a fire ship
+  is not changed (she may be sent; she strikes instead of lighting). A fire ship already alight (a shot into her combustibles,
+  sparks) is not thought for, as before.
+- **A fire aboard grows half as fast in rain.** `_fires`: the growth of a second is `(FIRE_GROW + _roll(FIRE_GROW_ROLL + 1)) x
+  Wx.burn_pct(wx_t) / 100` (the land's rule for fires already burning: 50 % from rain 2, else 100 %). The roll is drawn in any
+  weather. The crew's `fire_fight`, the hull lost per intensity, the magazine and a fire ship's own burn (`_fireship_burn`) are
+  not changed.
+- **The player.** `Weather.effects(w, true)` adds "Fires aboard spread half as fast." when `Wx.burn_pct` is under 100.
+
+Measured by `tests/sea_wx_test.gd`:
+
+| Case | Before | Now |
+|---|---|---|
+| "fireship" scenario in rain, the AI's fire ship (4 seeds) | sent at the galleon, never lit; lay to when her frigate broke, shot to no crew; taken 4 of 4 (closest 18 to 272 m) | 0 ticks at a mark; on station behind her frigate, then runs; escaped 4 of 4, closest 274 m, never struck |
+
+| A frigate at 60 % crew, a fire of 300, 3 minutes, 12 seeds | Dry | Rain | Drizzle |
+|---|---|---|---|
+| Fires out | 0 | 12 (mean 301 ticks) | 0 |
+| Ships lost | 12 | 0 | 12 |
+| Hull burnt | 8,400 | 361 | 8,400 |
+| Mean peak intensity | 621 | 300 | 621 |
+
+With 60 % of a crew the men beat down 27 a second against a dry growth of 25 to 45: the fire wins. In rain it grows 12 to 22 and
+the crew win.
+
+Ramming and the corvus get no weather rule: like cold steel, they have none by design.
+
+Still without weather at sea (this list replaces the one in the section above):
+- cold steel, ramming and the corvus (by design);
+- the wind (the sea sim's own);
+- the deck volley's scatter (a few metres across a deck: only the powder factor);
+- mud and snow cover (the land's);
+- the AI's Douse judges a fire's growth at the dry rate (`_think_douse`), so in rain it douses a little sooner than it needs.
+
+The closing paragraph of the section above ("The AI still sends a fire ship at her mark in rain ...") is out of date since this piece: she is not sent.
