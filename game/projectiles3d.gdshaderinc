@@ -12,6 +12,7 @@ uniform float ppm = 10.0;
 // metres of the camera's plane per logical screen pixel (view3d.gd sync_camera): caps the musket ball's and the sling bullet's width at BALL_CAP_PX
 uniform float m_per_px = 1.0;
 const float BALL_CAP_PX = 4.0;
+const float SHOT_CAP_PX = 8.0;   // kind 6 (a gun's round shot): the same cap, twice as wide
 uniform vec3 cam_r = vec3(1.0, 0.0, 0.0);
 uniform vec3 cam_u = vec3(0.0, 0.766, -0.643);
 uniform vec3 cam_b = vec3(0.0, 0.643, 0.766);
@@ -22,7 +23,7 @@ varying vec2 v_uv;
 varying float v_kind;
 varying float v_fire;
 varying float v_aspect;
-varying float v_ball;   // kind 5: the card's length over its width (the ball's scale along the path), 10.0 uncapped
+varying float v_ball;   // kinds 5 and 6: the card's length over its width (the ball's scale along the path), 10.0 uncapped
 
 vec3 at3(vec2 sp, vec2 ep, float ls, float le, float hs, float he, float hk, float span, float f) {
 	vec2 g = mix(sp, ep, f);
@@ -57,7 +58,7 @@ void vertex() {
 		float hs = MODEL_MATRIX[1].z * 0.1;
 		float he = MODEL_MATRIX[2].z * 0.1;
 		float span = length(ep - sp) / ppm;
-		float hk = kind == 2 ? 0.03 : (kind == 1 ? 0.08 : (kind == 3 ? 0.28 : (kind == 5 ? 0.01 : 0.18)));
+		float hk = kind == 2 ? 0.03 : (kind == 1 ? 0.08 : (kind == 3 ? 0.28 : ((kind == 5 || kind == 6) ? 0.01 : 0.18)));   // hk: the arc's height as a fraction of the range; kind 6 flies flat like kind 5
 		vec2 size = vec2(0.9, 0.12);
 		if (kind == 1) { size = vec2(1.6, 0.16); }
 		else if (kind == 2) { size = vec2(2.0, 0.24); }
@@ -70,6 +71,11 @@ void vertex() {
 			float w = min(0.3, BALL_CAP_PX * m_per_px);
 			size = vec2(3.0, w);
 			v_ball = 3.0 / w;
+		}
+		else if (kind == 6) {
+			float w6 = min(0.5, SHOT_CAP_PX * m_per_px);   // a gun's round shot: a streak of 4 m, the ball as long as it is wide
+			size = vec2(4.0, w6);
+			v_ball = 8.0 / w6;
 		}
 		float f1 = min(f + 0.02, 1.0);
 		float f0 = f1 - 0.02;
@@ -87,7 +93,7 @@ void vertex() {
 		VERTEX = p + vec3(0.0, 1.1, 0.0) + cam_r * rv.x + cam_u * rv.y + cam_b * 0.3;
 		vec3 tint = side == 0 ? vec3(0.75, 0.85, 1.0) : vec3(1.0, 0.82, 0.75);
 		if (kind == 2) { tint = mix(tint, vec3(0.35, 0.25, 0.15), 0.55); }
-		else if (kind == 5) { tint = vec3(0.92, 0.9, 0.84); }
+		else if (kind == 5 || kind == 6) { tint = vec3(0.92, 0.9, 0.84); }
 		else if (kind >= 3) { tint = mix(tint, vec3(0.45, 0.43, 0.4), 0.8); }
 		if (fire && kind >= 3) { tint = mix(tint, vec3(1.0, 0.55, 0.15), 0.55); }
 		v_color = vec4(tint, 0.95);
@@ -101,7 +107,7 @@ void vertex() {
 
 void fragment() {
 	vec4 c4;
-	if (v_kind > 4.5) {
+	if (v_kind > 4.5) {   // kinds 5 and 6
 		float dx = (0.9 - v_uv.x) * v_ball;
 		float dy = (v_uv.y - 0.5) * 2.0;
 		float ball = 1.0 - smoothstep(0.6, 1.0, length(vec2(dx, dy)));

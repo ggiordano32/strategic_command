@@ -58,9 +58,12 @@ int fetch_int(int block, int idx) {
 #endif
 
 // One missile in flight from s to e (sim units) at fraction f; side 0 / 1,
-// kind 0 arrow, 1 javelin, 2 bolt, 3 stone, 4 sling bullet, 5 gunpowder ball. Returns the corner's position
+// kind 0 arrow, 1 javelin, 2 bolt, 3 stone, 4 sling bullet, 5 gunpowder ball (6, a gun's round shot, is drawn as 5 here). Returns the corner's position
 // in the layer's space; col: its colour.
 vec2 place(vec2 s, vec2 e, float f, int side, int kind, bool fire, float hs_dm, float he_dm, vec2 uv, out vec4 col) {
+	if (kind > 5) {
+		kind = 5;  // kind 6 (a gun's round shot) has no 2D look of its own: the gunpowder ball's
+	}
 	vec2 p = mix(s, e, f) * px_per_unit;
 	// Its height above the ground (a wall walk, as the men on it are drawn), from the firing point's to the landing point's, in world px.
 	float hs = hs_dm * 0.1 * px_per_unit * 1024.0;

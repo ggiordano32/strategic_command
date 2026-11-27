@@ -5,6 +5,7 @@ extends SceneTree
 ## two pictures are saved: with the missiles and with the 3D view's missiles hidden (the difference is the missile).
 ##   godot --path . --resolution 1280x720 -s tests/missile_shots.gd -- --out=DIR --shooter=slinger --zoom=4 --soldiers=gpu --quality=high
 ##       [--pack=rome|west (only printed: the unit key decides)] [--dist=120] [--f=0.45,0.55] [--lead=ticks: the camera on where the missile will be that many ticks on; a fast shot (a gun's) is drawn ahead of the tick] [--yaw=] [--elev=22]
+## A fast direct shot (--shooter=field_gun, about 6 ticks of flight): the first tick with the shot at fraction fmin or more is taken (--f=0.4,0.6), the camera is on its own ground point at that tick, and with --lead=-0.8 (the view draws a fast shot about 16 m behind the sim tick it is paused on) the shot sits in the frame (above the centre: it flies at chest height).
 ## Files DIR/m_<shooter>_z<zoom>.png and DIR/m_<shooter>_z<zoom>_nomissiles.png (full frame). Prints
 ## MSHOT <shooter> zoom=<z> missiles_in_air=<n> kind=<k> and MSHOT centre <x> <y> (the missile's pixel in the frame).
 const Battle := preload("res://game/battle.gd")
@@ -55,7 +56,7 @@ func _run() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	await _frames(4)
 	var ty := UT.index_of(shooter)
-	var foe := UT.index_of("musketeers" if pack == "west" else "archers")
+	var foe := UT.index_of("musketeers" if pack == "west" else "archer")
 	var up: int = Scenarios.FACE_UP
 	var units := [Scenarios.unit(0, ty, UT.size_of(ty), 150, 230, up), Scenarios.unit(1, foe, 60, 150, 230 - dist, (up + 512) & 1023)]
 	var sc := {"width_m": 300, "height_m": 300, "ai_sides": [], "orders": [], "los": 1, "time_limit": 100000, "deploy_time": 0,
@@ -82,7 +83,9 @@ func _run() -> void:
 			if s.pr_t1[i] > s.pr_t0[i] and s.pr_unit[i] == 0 and s.tick >= s.pr_t0[i] and s.tick <= s.pr_t1[i]:
 				n_air += 1
 				var f: float = float(s.tick - s.pr_t0[i]) / float(s.pr_t1[i] - s.pr_t0[i])
-				if slot < 0 and f >= fmin and f <= fmax:
+				# the first tick at or past fmin takes it: a fast shot (a gun's, 20 m a tick: a 120 m flight is 6 ticks) has
+				# no tick inside a narrow range, so fmax only keeps a slow shot's choice from being a late one
+				if slot < 0 and f >= fmin and (f <= fmax or s.pr_t1[i] - s.pr_t0[i] <= 12):
 					slot = i
 		if slot >= 0:
 			break

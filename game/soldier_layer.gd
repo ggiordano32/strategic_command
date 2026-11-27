@@ -653,13 +653,15 @@ func _engine_set_of(u: int) -> int:
 
 
 ## Missile look of unit u's shots: bit 0 side, bits 1-2: 0 arrow, 1
-## javelin, 2 bolt, 3 stone, 4 sling bullet, 5 gunpowder ball (what it shoots now: its own missiles or the
-## engines it works).
+## javelin, 2 bolt, 3 stone, 4 sling bullet, 5 gunpowder small arms' ball, 6 a gun's round shot (direct fire at 200 m/s or more; what
+## it shoots now: its own missiles or the engines it works).
 func _pr_flag_of(u: int) -> int:
 	var ty: int = sim.u_type[u]
 	var mk := 0 if UT.stat(ty, "m_arc") != 0 or UT.stat(ty, "m_ak") == UT.ammo_index("arrows") else 1  # (flat bolt-arrows: arrows)
 	if UT.cls(ty) == UT.CLS_ART:
 		mk = 2 if UT.stat(ty, "m_kind") == 1 else 3
+		if mk == 2 and UT.stat(ty, "m_speed") >= 10240:
+			mk = 6  # a gun's round shot (the bolt engines fly at 20 to 22 m/s and keep the bolt)
 	elif UT.stat(ty, "m_ak") >= 0 and UT.stat(ty, "m_ak") == UT.ammo_index("sling"):
 		mk = 4  # sling stones and lead bullets: small bullets
 	elif UT.stat(ty, "m_speed") >= 10240:
