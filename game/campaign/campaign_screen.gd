@@ -4298,6 +4298,9 @@ func _on_drag(e: InputEventScreenDrag) -> void:
 		var xt := _exchange_target(_drag_army, e.position)
 		overlay.set_drop(xt)
 		if xt >= 0:
+			# a held aim must not draw a march path under the ring, also when no cell has been planned yet in this drag
+			# (_drag_cell is still -1 then and the preview's own clear is not reached)
+			_aim_pending = []
 			if _drag_cell >= 0:
 				_drag_preview(-1, -1)   # over an army to trade with: no march path, the target is ringed
 			return
@@ -4760,6 +4763,8 @@ func _exchange_target(id: int, p: Vector2) -> int:
 ## The path preview while dragging an army (cell -1: none): RoutePreview.army, the rules' own planner, run once when the
 ## aimed cell changes (not per frame); its caption says where it stops short and when it goes round.
 func _drag_preview(c: int, tgt: int) -> void:
+	if c < 0:
+		_aim_pending = []   # a held aim must not redraw a preview that was just cleared
 	_drag_cell = c
 	_drag_tgt = tgt
 	overlay.drag = {}
@@ -4835,6 +4840,8 @@ func _fleet_target_at(p: Vector2, sf: Dictionary) -> Array:
 
 ## The voyage preview while dragging a fleet of ours (cell -1: none), RoutePreview.fleet = CFleet.plan, once per aimed cell.
 func _fleet_drag_preview(c: int, tgt: int) -> void:
+	if c < 0:
+		_aim_pending = []   # a held aim must not redraw a preview that was just cleared
 	_drag_cell = c
 	_drag_tgt = tgt
 	overlay.fleet_drag = {}

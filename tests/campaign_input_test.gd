@@ -3464,6 +3464,20 @@ func _c3_orders(kind: String) -> Array:
 	return out
 
 
+## Ends a drag released over the army of ours: the Exchange dialog opens, Cancel closes it (no order).
+func _c3_drag_end(p: Vector2) -> void:
+	_c3_mouse_up(p)
+	await process_frame
+	await process_frame
+	var xc = cs.dialog.find_child("xc_cancel", true, false)
+	if xc != null:
+		_tap_control(xc)
+	await process_frame
+	await process_frame
+	cs.select_army(g0)
+	await process_frame
+
+
 ## Dragging an army onto another of ours standing with it (touch, then a mouse): the Exchange dialog with the two
 ## armies in two columns; Exchange sends one order, Cancel none; the drop target is ringed while the drag is over it;
 ## a drop elsewhere opens nothing (it plans the march it always did).
@@ -3476,9 +3490,56 @@ func _c3_drag() -> void:
 	var pos: Dictionary = cs.overlay.army_positions()
 	_check(pos.has(g0) and pos.has(g1) and CRules.together(cs.ps, CState.army(cs.ps, g0), CState.army(cs.ps, g1)) == "", "drag: two armies of ours stand together")
 	# the ring while the drag is over the other army, gone when it moves off
+	# (a) the step as it stood on main: no timing set by the test
 	_c3_mouse_drag(pos[g0], pos[g1], false)
 	await process_frame
 	_check(cs.overlay.drop_army == g1 and cs.overlay.drag.is_empty(), "drag: the army under the drag is ringed (drop_army %d) and the march path is not drawn" % cs.overlay.drop_army)
+	await _c3_drag_end(pos[g1])
+	# (b) the first aim of the drag is held back (_drag_cell stays -1), then the drag reaches the army of ours
+	cs._aim_due = Time.get_ticks_msec() + 600000
+	_c3_mouse_drag(pos[g0], pos[g0].lerp(pos[g1], 0.5), false)
+	await process_frame
+	_check(not cs._aim_pending.is_empty() and cs._drag_cell == -1, "drag (b): the first aim is held back and no cell is planned (held %d, cell %d)" % [cs._aim_pending.size(), cs._drag_cell])
+	var e_b := InputEventScreenDrag.new()
+	e_b.index = 0
+	e_b.device = InputEvent.DEVICE_ID_EMULATION
+	e_b.position = _win(pos[g1])
+	e_b.relative = (pos[g1] - pos[g0]) * 0.5
+	Input.parse_input_event(e_b)
+	await process_frame
+	cs._aim_due = 0
+	for _i in 4:
+		await process_frame
+	_check(cs.overlay.drop_army == g1 and cs.overlay.drag.is_empty(), "drag (b): ringed, no march path drawn after the held aim was due")
+	_check(cs._aim_pending.is_empty(), "drag (b): no aim is held back")
+	await _c3_drag_end(pos[g1])
+	# (c) a cell planned first, then a held aim, then the army of ours
+	cs._aim_due = 0
+	var mid: Vector2 = pos[g0].lerp(pos[g1], 0.5)
+	_c3_mouse_drag(pos[g0], pos[g0].lerp(pos[g1], 0.3), false)
+	await process_frame
+	cs._aim_due = Time.get_ticks_msec() + 600000
+	var e_mid := InputEventScreenDrag.new()
+	e_mid.index = 0
+	e_mid.device = InputEvent.DEVICE_ID_EMULATION
+	e_mid.position = _win(mid)
+	e_mid.relative = mid - pos[g0].lerp(pos[g1], 0.3)
+	Input.parse_input_event(e_mid)
+	await process_frame
+	_check(not cs._aim_pending.is_empty(), "drag: an aim is held back before the drag reaches the trade target")
+	cs._aim_due = Time.get_ticks_msec() + 600000
+	var e_to := InputEventScreenDrag.new()
+	e_to.index = 0
+	e_to.device = InputEvent.DEVICE_ID_EMULATION
+	e_to.position = _win(pos[g1])
+	e_to.relative = pos[g1] - mid
+	Input.parse_input_event(e_to)
+	await process_frame
+	cs._aim_due = 0
+	for _i in 4:
+		await process_frame
+	_check(cs.overlay.drop_army == g1 and cs.overlay.drag.is_empty(), "drag: the army under the drag is ringed (drop_army %d) and the march path is not drawn" % cs.overlay.drop_army)
+	_check(cs._aim_pending.is_empty(), "drag: no aim is held back after the preview was cleared")
 	_c3_mouse_up(pos[g1])
 	await process_frame
 	await process_frame
