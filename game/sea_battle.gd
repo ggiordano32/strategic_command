@@ -62,6 +62,7 @@ const AudioFx := preload("res://game/audio.gd")
 const CoopHud := preload("res://game/coop_hud.gd")
 const SeaBook := preload("res://game/sea_book.gd")
 const Lockstep := preload("res://sim/lockstep.gd")
+const PerfWindow := preload("res://game/perf_window.gd")
 const SeaView3D := preload("res://game/sea_view3d.gd")
 const Controls := preload("res://game/controls.gd")
 const SeaHud := preload("res://game/sea_hud.gd")
@@ -72,6 +73,8 @@ const UiScale := preload("res://game/ui_scale.gd")
 const BrassRule := preload("res://game/brass_rule.gd")
 
 const TICK_SEC := 0.1
+const PERF_SAMPLE_SEC := 5.0    # a `sea_perf` telemetry row every this many seconds of frames
+const VIEW_SAMPLE_SEC := 10.0   # the once-only `sea_view` row after this many seconds of frames
 const MAX_STEPS := 4
 const DRAG_PX := 16.0
 const LONG_PRESS := 0.35
@@ -119,6 +122,11 @@ var sim: SeaSim
 var speed_q := 4
 var _acc := 0.0
 var _clock := 0.0
+var _perf := PerfWindow.new()     # the frame times of the running `sea_perf` window (telemetry only)
+var _perf_tele: Node = null       # the Telemetry autoload (null in most tests: nothing is sampled)
+var _view_time := 0.0             # seconds of frames counted toward the `sea_view` row
+var _view_frames := 0
+var _view_sent := false
 var _px := PackedFloat32Array()   # positions and headings before the last step (interpolation)
 var _py := PackedFloat32Array()
 var _ph := PackedFloat32Array()
@@ -229,6 +237,7 @@ const PCT_SEC := 6.0
 
 func _ready() -> void:
 	_gs.cap = 420
+	_perf_tele = get_node_or_null("/root/Telemetry")
 	sim = SeaSim.new()
 	sim.setup(scenario, seed_value)
 	var n := sim.n_units
@@ -326,6 +335,7 @@ func _snap_prev() -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
+	_perf_frame(delta)
 	_probe_3d()
 	if _q_state < 2:
 		_quality_measure(delta)
@@ -339,7 +349,10 @@ func _process(delta: float) -> void:
 		var steps := 0
 		while _acc >= TICK_SEC and steps < MAX_STEPS:
 			_snap_prev()
+			var t0 := Time.get_ticks_usec()
 			sim.step()
+			if _perf_tele != null:
+				_perf.add_tick((Time.get_ticks_usec() - t0) / 1000.0)   # (reported only: never read by the sim)
 			_acc -= TICK_SEC
 			steps += 1
 		if steps >= MAX_STEPS:
@@ -372,6 +385,37 @@ func _process(delta: float) -> void:
 	v3.update(delta)
 	_marks.queue_redraw()
 	_hud_step(delta)
+
+
+## Telemetry of a running fight (view only): one frame into the window, a `sea_perf` row when it is due and, once, a `sea_view`
+## row. Nothing after the fight has ended, nothing without the Telemetry node. In a co-op fight the lockstep steps the sim
+## (coop.update), so its steps are not timed here: `ticks` is 0 there.
+func _perf_frame(delta: float) -> void:
+	if _perf_tele == null or sim.ended != 0:
+		return
+	_perf.add(delta, Performance.get_monitor(Performance.TIME_PROCESS))
+	_view_time += delta
+	_view_frames += 1
+	if not _view_sent and _view_time >= VIEW_SAMPLE_SEC - 1e-6:
+		_view_sent = true
+		var vp := get_viewport().get_visible_rect().size
+		var land = scenario.get("land", {})
+		var coast: bool = land is Dictionary and int(land.get("kind", 0)) != 0
+		_perf_tele.event("sea_view", {
+			"ships_a": sim.fighting(0), "ships_b": sim.fighting(1), "quality": "low" if Quality.is_low() else "high",
+			"render_scale": RenderScale.percent() / 100.0, "size": [int(vp.x), int(vp.y)],
+			"fps_avg": _view_frames / maxf(_view_time, 0.001),
+			"coast": 1 if coast else 0, "weather": str(scenario.get("weather", ""))})
+	if _perf.due(PERF_SAMPLE_SEC):
+		var d := _perf.take()
+		d.merge({
+			"tick": sim.tick, "ships": sim.fighting(0) + sim.fighting(1), "ships_all": sim.n_units, "speed": speed_q / 4.0,
+			"paused": speed_q == 0, "coop": 1 if coop != null else 0, "quality": "low" if Quality.is_low() else "high",
+			"render_scale": RenderScale.percent() / 100.0, "scale_pref": RenderScale.load_pref(),
+			"draw_calls": int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+			"prims": int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
+			"cam_m": v3.size if v3 != null else 0.0})
+		_perf_tele.event("sea_perf", d)
 
 
 ## A finger held on one of our ships for LONG_ADD seconds without moving: add mode, and she joins the set.

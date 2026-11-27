@@ -505,7 +505,7 @@ Online dialog.
   the context attributes) rides in the first one. Line levels: E console.error (Godot's
   shader errors land here), W GL-related warn, X page error / context lost, R rejection,
   S failed compile / link. A `battle_tex` event (the men's textures: class, size, format)
-  follows each `battle_view`. Events are opaque JSON to the server (no Go change).
+  follows each `battle_view`. Events are opaque JSON to the server (no Go change). A sea fight sends a `sea_perf` event every 5 s of frames and a `sea_view` event once, after 10 s (docs/design/sea.md "A sea fight sends its frame times").
   `webcheck -diag` checks it in headless Chromium.
 
 ## 13. Security and known limits
