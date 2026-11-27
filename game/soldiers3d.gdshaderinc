@@ -286,7 +286,8 @@ void vertex() {
 	float lk = floor(MODEL_MATRIX[2].z + 0.5);    // sprite set + 64 x palette
 	int set = int(mod(lk, 64.0));
 	int pal = int(floor(lk / 64.0));
-	float idx = MODEL_MATRIX[3].z;
+	float idx_raw = MODEL_MATRIX[3].z;             // the column carries the 3D figures' kneel code in its high bits (+ 262144 x code); the cards ignore it (the reload kneel shows on the 3D figures only: the card sets' crouch frames read badly from behind)
+	float idx = idx_raw - floor(idx_raw / 262144.0) * 262144.0;
 	v_color = vec4(0.0);
 	v_look = vec4(0.0);
 	v_ob = vec4(0.0, 0.0, -1.0, 0.0);

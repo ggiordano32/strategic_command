@@ -122,7 +122,9 @@ void vertex() {
 	float lk = floor(MODEL_MATRIX[2].z + 0.5);    // sprite set + 64 x palette
 	int set = int(mod(lk, 64.0));
 	int pal = int(floor(lk / 64.0));
-	float idx = MODEL_MATRIX[3].z;
+	float idx_raw = MODEL_MATRIX[3].z;             // the man's index + 262144 x his kneel code (soldier_layer.gd kneel_at, 0 none)
+	float kcd = floor(idx_raw / 262144.0);
+	float idx = idx_raw - kcd * 262144.0;
 	int variant = float(set) == fig_sets.y ? 1 : 0;
 	float kind = variant == 1 ? fig_kinds.y : fig_kinds.x;
 	v_albedo = COLOR.rgb;
@@ -259,6 +261,26 @@ void vertex() {
 				} else {
 					act = 2;
 					pfix = 0.0;
+				}
+			} else if (st == 0 && kcd > 0.5 && pc.y > 0.5 && moved < 20.0) {
+				// A man at a low wall reloading (soldier_layer.gd kneel_at; no shade: it is not under fire): code 1-5 the going-down
+				// frames by the ticks since he went down (5 held: frames 2-3), 6 the rise (frame 1), 7 its last tick (frame 0).
+				kneel = true;
+				if (kcd > 6.5) {
+					act = 7;
+					pfix = 0.0;
+				} else if (kcd > 5.5) {
+					act = 7;
+					pfix = 1.0;
+				} else {
+					float kdown = kcd >= 5.0 ? 99.0 : kcd - 1.0 + alpha - 2.0 * phs;
+					if (kdown < 0.0) {
+						if (pc.x > 0.5) { act = 6; }
+						pfix = -1.0;
+					} else {
+						act = 7;
+						pfix = kdown * 0.6 < 2.0 ? floor(kdown * 0.6) : 2.0 + mod(floor(now * 0.1 * 1.5 + phs * 2.0), 2.0);
+					}
 				}
 			} else if (st == 0 && act == 0 && crc > 0.5 && pc.y > 0.5) {
 				float down = cage >= 4.0 ? 99.0 : cage + alpha - 2.0 * phs;

@@ -791,8 +791,168 @@ func _crouch_age(u: int, supp: int, tick: int) -> int:
 	return CROUCH_AGE * mini(tick - _cr_t[u], 4)
 
 
+## Men at a low wall kneel while they reload (docs/design/battle_sim.md "Men at a low wall kneel while they reload"). View only: reads the
+## sim, writes nothing to it. `kneel_at(sim, u, m, t)`: 0 or the man's kneel code at tick t, when ALL hold: his unit stands at cover spots
+## (u_cvb >= 0), fires man by man (_pm_on: the s_rl rule), is ready, not on the move, nobody on it hand to hand, shows no suppression
+## crouch; its shot is a firearm or a crossbow; he is alive (formed) and within KNEEL_AT of his slot's place; his slot is at a low wall
+## (sl_cvk 0 and a covering cell of CS_H up to CS_LOW lies within 1.5 m of the place toward u_cvb); r >= 30 reload ticks and
+## s + KNEEL_DOWN <= t < s + r - KNEEL_UP (s: the tick of his last shot, r: _pm_unit's reload). Code: 1 to 5 going down, 1 + the ticks since
+## he went down (5: held), 6 and 7 the last 3 ticks, the rise (frame 1, then frame 0). The layer packs it into C_IDX (the man's index +
+## KN_IDX x code) for the 3D shaders, only for the men of cover units and only on the CPU-fed buffer with the animation set on.
+const FM := preload("res://sim/fixed_math.gd")
+const KNEEL_DOWN := 5    # ticks after his shot before he goes down (his fire frames and smoke show first)
+const KNEEL_UP := 8      # ticks he stands before he is loaded again (he is up, presents and fires on time)
+const KNEEL_MIN_R := 30  # a reload shorter than this never kneels
+const KNEEL_AT := 614    # within 0.6 m of his slot's place
+const KN_IDX := 262144   # C_IDX: index + KN_IDX x code (a battle has fewer men than that; the code stays exact in a float32 to 2^24)
+static var kneel_on := true
+static var kn_wall_tests := 0       # statistics: the wall test computed (per slot place, kept until the place or the bearing changes)
+static var kn_calls := 0
+static var _kn_sim_id := 0
+static var _kn_key := PackedInt64Array()   # per slot (u_slot_base + slot): the place and bearing its wall result is for
+static var _kn_val := PackedByteArray()    # ... and the result (1 a low wall before it, 0 none)
+static var _kn_ut := PackedInt32Array()    # per unit: the tick its reload below was worked out at
+static var _kn_ur := PackedInt32Array()    # ... the reload (0: the unit does not kneel at that tick)
+
+
+## The unit's reload in ticks for the kneel, 0 when the unit's men do not kneel at tick t (points 1 and 2).
+static func _kn_unit(bs, u: int, t: int) -> int:
+	if _kn_ut.size() != bs.n_units or _kn_sim_id != bs.get_instance_id():
+		_kn_sim_id = bs.get_instance_id()
+		_kn_ut.resize(bs.n_units)
+		_kn_ut.fill(-1)
+		_kn_ur.resize(bs.n_units)
+		_kn_ur.fill(0)
+		_kn_key.resize(bs.slot_soldier.size())
+		_kn_key.fill(-1)
+		_kn_val.resize(bs.slot_soldier.size())
+		_kn_val.fill(0)
+	if _kn_ut[u] == t:
+		return _kn_ur[u]
+	_kn_ut[u] = t
+	_kn_ur[u] = 0
+	var ty: int = bs.u_type[u]
+	if bs.u_cvb[u] < 0 or bs.u_state[u] != bs.U_READY or bs.u_cls[u] != UT.CLS_MISSILE or bs.supp_state(u) != 0:
+		return 0
+	if bs.ft_on == 0 or not bs._pm_on(u) or bs.u_contact[u] != 0 or bs.u_fighting[u] != 0:
+		return 0
+	if bs.t_m_gun[ty] == 0 and bs.t_m_ak[ty] != 2:
+		return 0   # (a firearm or a crossbow: bows, javelins and slings never kneel to reload)
+	var still: int = bs._bnd_still(u) if bs.u_bnd[u] != 0 else -1
+	if bs.u_moved[u] != 0 and still < 0:
+		return 0
+	var ks: int = bs.u_sk[u]
+	var kstd: int = bs.t_m_ak[ty]
+	var pref: bool = ks >= 0 and bs.u_akind[u] != 0
+	var r: int = bs.t_m_reload[ty] * bs.t_k_rate[ks if pref else kstd] / 100 if kstd >= 0 else bs.t_m_reload[ty]
+	r = bs._vet_rl(u, r)
+	if bs.sup_on != 0 and bs.u_sus[u] != bs.SUP_NONE:
+		r = r * 100 / bs._supp_fire(u)
+	_kn_ur[u] = r if r >= KNEEL_MIN_R else 0
+	return _kn_ur[u]
+
+
+## Point 4: a low covering cell (CS_H up to CS_LOW) within 1.5 m of the place toward the bearing; the slot's spot is no tall cover's.
+static func _kn_wall(bs, g: int, px: int, py: int, b: int) -> bool:
+	var key: int = (px << 40) | (py << 12) | b
+	if _kn_key[g] == key:
+		return _kn_val[g] != 0
+	kn_wall_tests += 1
+	var low := false
+	if bs.sl_cvk[g] == 0:
+		var fc: int = FM.cos_a(b)
+		var fs: int = FM.sin_a(b)
+		for d in [1024, 1536]:
+			var cx: int = px + fc * d / FM.TRIG_ONE
+			var cy: int = py + fs * d / FM.TRIG_ONE
+			if cx < 0 or cy < 0 or (cx >> 11) >= bs.ob_w or (cy >> 11) >= bs.ob_h:
+				continue
+			var c: int = (cy >> 11) * bs.ob_w + (cx >> 11)
+			var k: int = bs.obs[c]
+			if k == MapGen.C_OPEN:
+				continue
+			var top: int = bs._cell_top(c, k)
+			if top >= bs.CS_H and top < bs.CS_LOW:
+				low = true
+				break
+	_kn_key[g] = key
+	_kn_val[g] = 1 if low else 0
+	return low
+
+
+static func kneel_at(bs, u: int, m: int, t: int) -> int:
+	kn_calls += 1
+	if not kneel_on:
+		return 0
+	var r := _kn_unit(bs, u, t)
+	if r == 0:
+		return 0
+	var s: int = bs.s_rl[m]
+	if t < s + KNEEL_DOWN or t >= s + r - KNEEL_UP:
+		return 0
+	if bs.state[m] != bs.S_FORMED or bs.unit_of[m] != u:
+		return 0
+	var g: int = bs.u_slot_base[u] + bs.slot_of[m]
+	var px: int = bs.u_ax[u] + bs.off_x[g]
+	var py: int = bs.u_ay[u] + bs.off_y[g]
+	var dx: int = bs.pos_x[m] - px
+	var dy: int = bs.pos_y[m] - py
+	if dx * dx + dy * dy > KNEEL_AT * KNEEL_AT:
+		return 0
+	if not _kn_wall(bs, g, px, py, bs.u_cvb[u]):
+		return 0
+	var rem: int = s + r - KNEEL_UP - t
+	if rem <= 1:
+		return 7
+	if rem <= 3:
+		return 6
+	return 1 + mini(t - s - KNEEL_DOWN, 4)
+
+
+var _kn_code := PackedByteArray()      # per man: the code packed into his C_IDX now
+var _kn_live := PackedInt32Array()     # the men with a code now
+var _kn_stamp := PackedInt32Array()
+var _kn_pass := 0
+
+
+## Writes the kneel codes into the CPU buffer's index column (the men of cover units only; men whose code ended get their index back).
+func _kneel_pack() -> void:
+	if _kn_code.size() != sim.n:
+		_kn_code.resize(sim.n)
+		_kn_code.fill(0)
+		_kn_stamp.resize(sim.n)
+		_kn_stamp.fill(0)
+		_kn_live.clear()
+	var on: bool = kneel_on and SpriteOb.anim and sim.n < KN_IDX
+	if not on and _kn_live.is_empty():
+		return
+	_kn_pass += 1
+	var tick: int = sim.tick
+	var fresh := PackedInt32Array()
+	if on:
+		for u in sim.n_units:
+			if sim.u_cvb[u] < 0:
+				continue
+			var base: int = sim.u_slot_base[u]
+			for s in sim.u_alive[u]:
+				var i: int = sim.slot_soldier[base + s]
+				var c := kneel_at(sim, u, i, tick)
+				if c == 0:
+					continue
+				_kn_stamp[i] = _kn_pass
+				fresh.append(i)
+				if c != _kn_code[i]:
+					_kn_code[i] = c
+					_cbuf.set_pixel(C_IDX, i, Color(float(i + KN_IDX * c), 0.0, 0.0))
+	for i in _kn_live:
+		if _kn_stamp[i] != _kn_pass:
+			_kn_code[i] = 0
+			_cbuf.set_pixel(C_IDX, i, Color(float(i), 0.0, 0.0))
+	_kn_live = fresh
+
+
 const DuelView := preload("res://game/duel_view.gd")
-var _duel := DuelView.new()   # men fight on the sim's beat (3D view, the animation set on, SpriteOb.duel)
+var _duel := DuelView.new()  # men fight on the sim's beat (3D view, the animation set on, SpriteOb.duel)
 const SideView := preload("res://game/side_view.gd")
 var _side := SideView.new()   # melee sets (game/side_view.gd: the true view, SpriteOb.side): a man in hand to hand is drawn with his unit's
 var _side_tab := PackedInt32Array()   # melee set by base set id (SideView.table()), the sets the sheets have only
@@ -1293,6 +1453,7 @@ func _upload_cpu(xs: PackedInt32Array, ys: PackedInt32Array, pxs: PackedInt32Arr
 		for r in range(0, _runs.size(), 3):
 			_cbuf.fill_rect(Rect2i(C_FLAGS, _runs[r], 1, _runs[r + 1]), Color(float(_flags[_runs[r + 2]]), 0.0, 0.0))
 		_ext_cpu()
+		_kneel_pack()
 		if v3d_mm != null:
 			var vbuf := _cbuf.get_data().to_float32_array()
 			v3d_mm.buffer = vbuf
