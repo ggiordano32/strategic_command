@@ -25,6 +25,7 @@ static var _slots := {}        # "icon@px" -> Rect2 (atlas pixels)
 static var _ready := {}        # keys whose atlas frame has rendered
 static var _queued: Array = [] # [key, icon, px, Rect2] waiting for _flush (this frame's end)
 static var _rendering: Array = []  # keys drawn in the update in flight (ready after frame_post_draw)
+static var _stale := {}        # key -> {instance id -> WeakRef}: who drew the vector fallback and is told when the key is ready
 static var _x := 0
 static var _y := 0
 static var _row_h := 0
@@ -51,7 +52,9 @@ static func screen_scale() -> float:
 
 
 ## Draw `icon` filling the square centred in rect on the canvas item rid, tinted col (as UiIcons.draw_rid).
-static func draw_rid(rid: RID, icon: String, rect: Rect2, col: Color) -> void:
+## `who` (a CanvasItem or a Resource) is told when the atlas has the icon, if this draw had to fall back to vectors
+## (a canvas item keeps its recorded commands until it redraws, so it would draw the strokes for ever).
+static func draw_rid(rid: RID, icon: String, rect: Rect2, col: Color, who: Object = null) -> void:
 	icon = UiIcons.resolve(icon)  # the West pack's twin while it is active (the atlas is keyed by it)
 	var side := minf(rect.size.x, rect.size.y)
 	var px := ceili(side * screen_scale() - 0.01)
@@ -62,6 +65,11 @@ static func draw_rid(rid: RID, icon: String, rect: Rect2, col: Color) -> void:
 	if not _ready.has(key):
 		if not _slots.has(key):
 			_request(key, icon, px)
+		if who != null and _slots.has(key):
+			var d: Dictionary = _stale.get(key, {})
+			if not d.has(who.get_instance_id()):
+				d[who.get_instance_id()] = weakref(who)
+				_stale[key] = d
 		UiIcons.draw_rid(rid, icon, rect, col)
 		return
 	var reg: Rect2 = _slots[key]
@@ -70,7 +78,7 @@ static func draw_rid(rid: RID, icon: String, rect: Rect2, col: Color) -> void:
 
 
 static func draw_icon(ci: CanvasItem, icon: String, rect: Rect2, col: Color) -> void:
-	draw_rid(ci.get_canvas_item(), icon, rect, col)
+	draw_rid(ci.get_canvas_item(), icon, rect, col, ci)
 
 
 ## The icon as a texture of px x px logical pixels for a Button / TextureRect (drawn from the atlas once ready).
@@ -160,9 +168,21 @@ static func _rendered() -> void:
 	if _rendering.is_empty() or _vp == null or not is_instance_valid(_vp):
 		return
 	# (the atlas update was asked in this frame's process, so this frame drew it)
-	for k in _rendering:
-		_ready[k] = true
+	var keys := _rendering
 	_rendering = []
+	for k in keys:
+		_ready[k] = true
+	for k in keys:
+		var d: Dictionary = _stale.get(k, {})
+		_stale.erase(k)
+		for id in d:
+			var o: Object = (d[id] as WeakRef).get_ref()
+			if o == null or not is_instance_valid(o):
+				continue
+			if o is Resource:
+				(o as Resource).emit_changed()
+			elif o is CanvasItem:
+				(o as CanvasItem).queue_redraw()
 
 
 static func _forget() -> void:
@@ -171,6 +191,7 @@ static func _forget() -> void:
 	_ready = {}
 	_queued = []
 	_rendering = []
+	_stale = {}
 	_x = 0
 	_y = 0
 	_row_h = 0
@@ -196,10 +217,10 @@ class RasterIcon extends Texture2D:
 		return false
 
 	func _draw(to_canvas_item: RID, pos: Vector2, modulate: Color, _transpose: bool) -> void:
-		drawer.call("draw_rid", to_canvas_item, icon, Rect2(pos, Vector2(px, px)), modulate)
+		drawer.call("draw_rid", to_canvas_item, icon, Rect2(pos, Vector2(px, px)), modulate, self)
 
 	func _draw_rect(to_canvas_item: RID, rect: Rect2, _tile: bool, modulate: Color, _transpose: bool) -> void:
-		drawer.call("draw_rid", to_canvas_item, icon, rect, modulate)
+		drawer.call("draw_rid", to_canvas_item, icon, rect, modulate, self)
 
 	func _draw_rect_region(to_canvas_item: RID, rect: Rect2, _src_rect: Rect2, modulate: Color, _transpose: bool, _clip_uv: bool) -> void:
-		drawer.call("draw_rid", to_canvas_item, icon, rect, modulate)
+		drawer.call("draw_rid", to_canvas_item, icon, rect, modulate, self)

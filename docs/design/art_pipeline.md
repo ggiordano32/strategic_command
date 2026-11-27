@@ -3695,8 +3695,29 @@ Why (minimal scenes, `tests/hud_calls_batch_probe.gd`, N = 20 of the command in 
 3. The bar's plates and panels, 94 calls: each RuleBox plate is 3 calls where a StyleBoxFlat is 1; the rings as one baked or `StyleBoxFlat` border would take a plate to 2 with its text (18 buttons, the band and the card panel): about 40 to 45 calls, inferred from the plate probe (not built).
 Not in the HUD: the overlay's 49 calls (markers 35, standards 12) are the rest of the 267.
 
-**Open**: whether the stale icons persist on the phone (inferred from the probe's running battle only); the field's first reading was 399 once (a deployment Start battle button showing) against 366 in six runs; the probe's older `--cparts` still hides the HUD root first and so reports the as-built state's 182 once: run it with `--fixicons`.
+**Open**: whether the stale icons persist on the phone (inferred from the probe's running battle only); the field's first reading was 399 once (a deployment Start battle button showing) against 366 in six runs; the probe's older `--cparts` still hides the HUD root first and so reports the as-built state's 182 once: run it with `--fixicons`. The stale icons are mended: the next section.
 
+
+## The stale vector icons mended (as built, 2026-11-27)
+
+The fault: IconRaster draws an icon as vectors (UiIcons.draw_rid) in the frame it is first asked for, because the atlas frame holding it has not rendered. A button built in that frame keeps those recorded commands in its canvas item until it redraws, and nothing redraws it, so seven bar buttons kept 182 draw calls of strokes for the whole battle.
+
+The rule as built (game/campaign/icon_raster.gd): `draw_rid(rid, icon, rect, col, who = null)`. In the branch that draws vectors only because the key is not ready, when the key has a slot (a full atlas gives none) and `who` is not null, `who` is remembered in `_stale` (key -> instance id -> WeakRef), once per object and key. RasterIcon._draw, _draw_rect and _draw_rect_region pass `self`; `draw_icon(ci, ...)` passes `ci`. `_rendered()` marks the keys ready, then for each remembered object still alive: a Resource gets `emit_changed()` (a Button and a TextureRect redraw on their texture's `changed`), a CanvasItem gets `queue_redraw()`; the key's list is erased. `_forget()` clears the list. No loop: after the key is ready a draw comes from the atlas and remembers nothing, each object is told once, freed objects are skipped, and the list holds only keys whose atlas frame is in flight. `enabled` false, a size out of range or an empty icon: vectors, nothing remembered. The texture's `changed` was enough in Godot 4.7.2 (no fall-back design needed).
+
+Measured (tests/scene_prof.gd --battle, 1182x450, zoom 0.6, high; frame times noisy on a shared machine):
+
+| case | cv_draws before | before, --fixicons | after | after, --fixicons |
+|---|---|---|---|---|
+| town | 449 | 277 | 267 | 267 |
+| field | 394 | 184 | 198 | 184 |
+
+cpu_ms / gpu_ms: town 1.34/0.78, 1.14/0.66, 1.04/0.56, 1.29/0.64; field 1.01/0.77, 0.60/0.47, 0.73/0.52, 0.62/0.47. The field's 198 against 184 is not a stale icon: a one-off 14-call element of the field HUD (not identified for certain; by two listings it is the deployment's Start battle button, whose text shows in a listing taken at 198 and is empty in one taken after the drop) vanishes at a time-dependent frame with no redraw at all (idle runs: 198 for 2 to 9 measures, then 184; the same 14 'removed' by whichever button was redrawn at that moment, Units, menu or none). Logging every fallback, flush, rendered and notify showed all eight keys remembered and notified in frame 7, the menu icon drawn from the atlas afterwards, no _forget before frame 136. tests/hud_calls_stale_probe.gd: five buttons 215 calls on every frame before; 215 in frame 1 and 13 from frame 2 after.
+
+Test: tests/icon_stale_test.gd (headless, drives the atlas frame by hand with _flush() and _rendered()): changed once, nothing remembered after ready, one redraw through draw_icon, nothing remembered for an icon first drawn ready, a freed object skipped, enabled false, _forget. With the notify commented out it fails three checks.
+
+Two passes: the main session's per-button experiment on the merged tree (`--case=field --hudexp --hudexp7 --each`) showed the menu button's redraw removing 14 calls and sent the piece back; the idle runs above showed the drop comes without any redraw, and the patch stayed as it was. The same cache draws the campaign screen's icons, so the mend holds there too (multiselect_test, touch_view_test, army_pin_test, mini_map_test pass; no call count taken there).
+
+Open: what exactly the 14 calls are that drop by themselves in the field HUD (not icons; the next HUD piece's first step); a direct draw_rid caller that holds only a RID cannot be told (none exists now); the next groups of the measure: the unit cards 124 calls, the bar's plates and panels 94.
 
 ## Stage C: the flat views are gone (2026-11-26)
 
