@@ -1,5 +1,4 @@
 # Known failures of tests/*_test.gd, read by tools/run_tests.sh: name|reason (class). A listed test that fails prints XFAIL and does not
 # fail the run; one that passes prints XPASS (remove its line). Written 2026-11-25 from a run of every test on commit 4a74b9b; the faults
 # are in docs/history/2026-11.md (row 2026-11-26 "Test suite cleaned") with their evidence. Delete a line when the fault is fixed.
-menu_test|(c) game: Options (a Figures row added in adf4051) needs 675 px at fit level 3, 646 are there at 1024x576 M: it scrolls
-campaign_input_test|(b, unfinished) stale: the flow after End turn changed (resolution is deferred, fixed here) and a later step finds no pending Apulia battle; also mini_map script errors
+campaign_input_test|(c) game: one step left failing: dragging an army over an army of ours to trade with it rings the target but the march preview still draws (campaign_screen.gd _drag_aim leaves a pending aim that _flush_aim draws a frame later); the rest of the test is mended

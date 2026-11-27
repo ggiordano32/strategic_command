@@ -1248,7 +1248,10 @@ func _build_options(bg: Control) -> Control:
 	panel.add_child(inner)
 	_opts = OptionsRows.new()
 	_opts.build(inner, {"prefix": "home", "narrow": narrow, "title": true, "dev": MenuPrefs.dev(), "win": get_window(),
-		"on_controls": _open_controls, "on_book": _open_book, "on_tests": _open_tests, "on_size": _fit_options_later})
+		"on_controls": _open_controls, "on_book": _open_book, "on_tests": _open_tests, "on_size": _fit_options_later,
+		"on_level": func(lv: int):   # (fit level 4: the page's own gaps and the panel's margin shrink too)
+			vb.add_theme_constant_override("separation", 10 if lv < 4 else 4)
+			(panel.get_theme_stylebox("panel") as StyleBox).set_content_margin_all(16 if lv < 4 else 10)})
 	_options_box = vb
 	return vb.get_parent().get_parent()
 

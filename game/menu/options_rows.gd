@@ -41,7 +41,10 @@ var _slider_row := {}    # audio key -> the stacked row of that slider
 var _slider_unit := {}   # audio key -> the unit of the compact row
 var _slider_compact: Control = null
 var units: Array = []    # the caption units of the shared rows
-var level := 0           # fit(): 0 full, 1 tight spacing, 2 + sliders side by side, 3 + no description lines
+var level := 0           # fit(): 0 full, 1 tight spacing, 2 + sliders side by side, 3 + no description lines, 4 + gaps trimmed, Figures beside Soldiers
+var _spacers: Array = [] # the 4 px spacers over the section rules (2 px at level 4)
+var _fig_unit: BoxContainer = null   # level 4: "Figures" caption + its capsule, moved into the Soldiers row
+const MAX_LEVEL := 4
 
 
 func build(parent: Control, o: Dictionary) -> void:
@@ -81,6 +84,7 @@ func build(parent: Control, o: Dictionary) -> void:
 	_toggle(parent, "fullscreen", "Fullscreen", "Fill the whole screen.", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN,
 		"Fullscreen", "Works on desktop and Android browsers; iPhone Safari has no fullscreen for pages: use Add to Home Screen.", func(on: bool):
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED))
+	_fig_unit = _make_fig_unit()
 	_section(parent, "Looks", true)
 	_choice(parent, "battle_look", "Battle look", "Diorama is the heavier look, Painterly the lighter.", [["Diorama", "diorama"], ["Painterly", "painterly"]], BattleLook.pref(),
 		"Battle look", "Diorama: a tabletop miniatures board (splatted ground, rim light and outlines, saturated colour, a bevelled edge): " \
@@ -169,17 +173,19 @@ func _tips_button() -> Button:
 
 ## Fit the page to a short window (wide layout only; the narrow one scrolls): the first level that `fits` (a Callable
 ## answering whether the page needs no scroll) is kept: 1 tighter row spacing, 2 the audio sliders side by side, 3 the
-## description lines gone (the controls keep their tips). Level 0 when it fits as built. Returns the level.
+## description lines gone (the controls keep their tips), 4 the gaps between sections and round the panel trimmed (the
+## "on_level" callback of the page gets the level) and the Figures capsule moved beside Soldiers. Level 0 when it fits as built.
+## Returns the level.
 func fit(fits: Callable) -> int:
 	if _parent == null or bool(_o.get("narrow", false)):
 		return 0
 	var lv := 0
-	while lv <= 3:
+	while lv <= MAX_LEVEL:
 		_apply_level(lv)
 		if fits.call():
 			break
 		lv += 1
-	level = mini(lv, 3)
+	level = mini(lv, MAX_LEVEL)
 	if level != lv:
 		_apply_level(level)
 	return level
@@ -191,6 +197,10 @@ func _apply_level(lv: int) -> void:
 	for k in descs:
 		var d := descs[k] as Label
 		d.visible = lv < 3
+	for sp in _spacers:
+		(sp as Control).custom_minimum_size.y = 4 if lv < 4 else 2
+	_figures_beside(lv >= 4)
+	_call_level(lv)
 	for u in units:
 		var bu := u as BoxContainer
 		bu.vertical = lv < 3
@@ -209,6 +219,41 @@ func _apply_level(lv: int) -> void:
 		(_slider_row[k] as Control).visible = not side
 	if _slider_compact != null:
 		_slider_compact.visible = side
+
+
+## Level 4: the Figures capsule (with its caption) sits in the Soldiers row, left of its capsule; the Figures row is hidden.
+func _make_fig_unit() -> BoxContainer:
+	var u := Kit.hbox(6)
+	u.name = "cap_figures"
+	u.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var cap := Kit.label("Figures", 12, Kit.COL_DIM)
+	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	u.add_child(cap)
+	return u
+
+
+func _figures_beside(on: bool) -> void:
+	var fig := seg.get("figures") as Control
+	var row_f := _parent.find_child("row_figures", false, false) as Control
+	var row_s := _parent.find_child("row_soldiers", false, false) as Control
+	if fig == null or row_f == null or row_s == null or _fig_unit == null or bool(_o.get("narrow", false)):
+		return
+	if on:
+		if fig.get_parent() != _fig_unit:
+			fig.reparent(_fig_unit, false)
+		if _fig_unit.get_parent() != row_s:
+			row_s.add_child(_fig_unit)
+			row_s.move_child(_fig_unit, row_s.get_child_count() - 2)   # (before the Soldiers capsule, which was last)
+	elif fig.get_parent() == _fig_unit:
+		fig.reparent(row_f, false)   # (the row's hbox: label on the left, the capsule last)
+		row_s.remove_child(_fig_unit)
+	row_f.visible = not on
+
+
+func _call_level(lv: int) -> void:
+	var c = _o.get("on_level", Callable())
+	if c is Callable and (c as Callable).is_valid():
+		(c as Callable).call(lv)
 
 
 ## How many settings the page shows (capsules and sliders).
@@ -230,6 +275,7 @@ func _section(parent: Control, text: String, rule_before: bool) -> void:
 	if rule_before:
 		var sp := Control.new()
 		sp.custom_minimum_size.y = 4
+		_spacers.append(sp)
 		parent.add_child(sp)
 		parent.add_child(Kit.rule())
 	var l := Kit.label(text, 18, Kit.COL_GOLD)

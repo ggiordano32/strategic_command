@@ -1610,6 +1610,8 @@ wide page) the caption moves to the left of its capsule (the unit turns horizont
 `menu_test`'s 1024 x 576 no-scroll check holds. The captions are not in `descs`, so they stay at every level; the shared rows'
 description lines lost the sentences that only named the capsules.
 
+**Fit level 4 (2026-11-27, view only).** The Figures row (2026-11-22) made level 3 need 675 px against the 646 of a 1024 x 576 window at UI size M. `OptionsRows.fit` goes on to level 4 only when level 3 does not fit: the spacers over the section rules are 2 px (not 4), the page's `on_level` callback sets the box's gap to 4 (10) and the panel's margin to 10 (16), and the Figures capsule with its caption sits in the Soldiers row (the two say how the soldiers are drawn), the Figures row hidden. The page's minimum height per level is 994, 879, 837, 675, 614; the gap trim alone is 651. Levels 0 to 3 are as before, no setting is removed, no font is smaller, no row's tap target is below 40 px. Phones and the in-game Menu (narrow) keep their layout and scroll.
+
 ### Rome emblems (as built, 2026-10-30)
 
 The owner: "the roman side needs symbols for their flags and armies. I think it is still only color right now." Cause:

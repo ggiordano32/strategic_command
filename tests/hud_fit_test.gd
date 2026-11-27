@@ -47,6 +47,20 @@ func _frames(n: int) -> void:
 		await process_frame
 
 
+## Wait until the sim's tick has advanced by `n` (one process frame at a time, at most 600 frames): a number of frames
+## is a number of ticks only on an idle machine, so a wait for "the sim has taken the order" counts ticks. Returns
+## whether the ticks came; a miss is a failed check of its own.
+func _sim_ticks(n: int, what: String) -> bool:
+	var t0: int = b.sim.tick
+	var k := 0
+	while b.sim.tick < t0 + n and k < 600:
+		await process_frame
+		k += 1
+	var ok: bool = b.sim.tick >= t0 + n
+	_check(ok, "the sim ran %d ticks (%s; %d frames, tick %d to %d)" % [n, what, k, t0, b.sim.tick])
+	return ok
+
+
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
@@ -1115,7 +1129,7 @@ func _states(by_role: Dictionary) -> void:
 	var strip: Array = b._card_states(gren)
 	_check(str(strip).contains("grenade!"), "the card strip shows the grenade on Hold (%s)" % str(strip))
 	b._set_paused(false)
-	await _frames(12)
+	await _sim_ticks(12, "the Hold order is taken")
 	b._set_paused(true)
 	_check(b.sim.ability_state(gren, UT.AB_GRENADE) == UT.AB_HOLD, "the sim got the Hold order")
 	await _choose(gc, UT.AB_NOW)

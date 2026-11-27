@@ -153,6 +153,12 @@ func _process(_d: float) -> bool:
 	frame += 1
 	if frame == 1 and OS.get_cmdline_user_args().has("--only=sea"):
 		steps = [_j_setup, _j_lanes, _j_sail_arrive, _j_reading, _j_done, _s_done]   # (the fleet steps alone: a quick run)
+	if frame == 1:
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--from="):   # (a quick run from one step on, e.g. --from=_g_setup: the steps that set a state up come first)
+				var from := a.get_slice("=", 1)
+				while not steps.is_empty() and (steps[0] as Callable).get_method() != from:
+					steps.pop_front()
 	if frame < 8:
 		return false
 	if _battle_loading():
@@ -415,6 +421,14 @@ func _s_auto_wait() -> void:
 			_check(cs.find_child("dlg_Fight_it_myself", true, false) != null, "Fight it myself on the card")
 		if cs._auto_card != null and is_instance_valid(cs._auto_card):
 			_ar_card = true
+			if _ar_node == null:
+				# (The battle now runs in a few frames and is decided before the card has been seen with a man lost, and the
+				# card's last update, the end state, is made as the resolver finishes: read the card then.)
+				_ar_node = cs._auto_card
+				var rsv = cs._resolver
+				rsv.finished.connect(func(_o: Dictionary):
+					_ar_ticker_n = rsv.ticker.lines.size()
+					_ar_read())
 			for row in 2:
 				var pb = cs._auto_card.find_child("auto_men_%d" % row, true, false)
 				if pb != null:
@@ -429,6 +443,21 @@ func _s_auto_wait() -> void:
 var _ar_min := 1.0
 var _ar_line := ""
 var _ar_card := false
+var _ar_node: Control = null
+var _ar_ticker_n := -1   # (the lines the resolver's ticker had when it finished)
+
+
+## The card's bars and first ticker line as they stand now (read at the card's last update, and while it runs).
+func _ar_read() -> void:
+	if _ar_node == null or not is_instance_valid(_ar_node):
+		return
+	for row in 2:
+		var pb = _ar_node.find_child("auto_men_%d" % row, true, false)
+		if pb != null:
+			_ar_min = minf(_ar_min, (pb as ProgressBar).value)
+	var l0 = _ar_node.find_child("auto_line_0", true, false)
+	if l0 != null and (l0 as Label).text.strip_edges() != "":
+		_ar_line = (l0 as Label).text
 
 
 func _s_auto_check() -> void:
@@ -441,7 +470,9 @@ func _s_auto_check() -> void:
 
 func _auto_card_checks() -> void:
 	_check(_ar_min < 1.0, "the card's men bars drained (%.3f)" % _ar_min)
-	_check(_ar_line != "", "the card's ticker showed a line: " + _ar_line)
+	# (This small battle is decided about 150 s in with a man or two lost, before any event the ticker reports - a unit
+	# routing, a side below half - so the ticker may have no line to show: then the card shows none.)
+	_check(_ar_line != "" if _ar_ticker_n > 0 else _ar_ticker_n == 0, "the card's ticker showed a line when the ticker had one (%d lines): %s" % [_ar_ticker_n, _ar_line])
 	_check(cs.find_child("DieRoll", true, false) == null and cs.dialog_box.find_child("auto_card", true, false) == null, "no die and no card after the auto-resolve")
 	var cause = cs.dialog_box.find_child("result_cause", true, false)
 	_check(cause != null and ((cause as Label).text.begins_with("Won") or (cause as Label).text.begins_with("Lost") or (cause as Label).text.begins_with("Drawn")),
@@ -1921,6 +1952,21 @@ func _j_reading() -> void:
 	cs.start_raid(900)
 	await process_frame
 	var poly := MapViewT.lane_poly(hv)
+	# (Fleet 900 lies far up the Atlantic, where it was put for the first parts: a raid voyage to this lane would be more
+	# turns than the planner looks ahead since the 10 px grid. It lies off the lane's middle for this part.)
+	var lane_c := MapOverlay.cell_of_point(poly[poly.size() / 2])
+	for rr in range(0, 12):
+		var placed := false
+		for dy in range(-rr, rr + 1):
+			for dx in range(-rr, rr + 1):
+				var scell := CGrid.at(CGrid.cx(lane_c) + dx, CGrid.cy(lane_c) + dy)
+				if not placed and maxi(absi(dx), absi(dy)) == rr and scell >= 0 and CFleetS.is_sea(scell) and CFleetS.coast_dist(scell) >= CGrid.m(2) \
+						and CFleetS.zone_owner(cs.ps, eng, scell) < 0:
+					CFleetS.place(CFleetS.fleet(cs.st, 900), scell)
+					placed = true
+		if placed:
+			break
+	cs._replan()
 	cs.zoom = 1.1
 	cs.offset = cs._vp() * 0.5 - poly[poly.size() / 2] * cs.zoom
 	cs._refresh_map()
@@ -2459,7 +2505,7 @@ func _dp_run() -> void:
 	var bar = cs.dialog_box.find_child("dip_bar_england", true, false)
 	_check(bar != null and int(bar.get_meta("value")) == 30, "diplomacy: with a bar for it")
 	var ev := cs.dialog_box.find_child("dip_repute_england", true, false)
-	_check(ev != null and (ev as Label).text == "Repute +0", "diplomacy: and their repute")
+	_check(ev != null and (ev as Label).text == "Their own repute +0", "diplomacy: and their repute (%s)" % ((ev as Label).text if ev else "missing"))
 	# A tap on the header opens it; the log has the starting treaty.
 	var press = cs.dialog_box.find_child("dip_press_england", true, false)
 	_check(press is Kit.PressRow, "diplomacy: the header is a PressRow")
@@ -2885,8 +2931,16 @@ var _ms_r := -1
 var _ms_mk := -1
 
 
+## A point that is army id's own to tap. On the 10 px grid the harbour cell, where this scene's fleets lie, is half an old
+## cell from the town's centre, so a fleet's marker can cover the top banner's centre and takes the tap first (fleet_at is
+## asked before army_at); the banner's own centre is used when it is free, else the nearest point of the banner that is.
 func _ms_pos(id: int) -> Vector2:
-	return cs.overlay.army_positions()[id]
+	var q: Vector2 = cs.overlay.army_positions()[id]
+	for off in [Vector2.ZERO, Vector2(20, 0), Vector2(-20, 0), Vector2(20, 14), Vector2(-20, 14), Vector2(0, 24), Vector2(0, -24)]:
+		var p: Vector2 = q + off
+		if cs.overlay.army_at(p) == id and cs.overlay.fleet_at(p) < 0:
+			return p
+	return q
 
 
 func _ms_fpos(id: int) -> Vector2:
@@ -3037,11 +3091,13 @@ func _ms_setup() -> bool:
 	# a fourth, in another region
 	var far := -1
 	for r in CData.region_count():
-		if r != port and CGrid.cheb(CGrid.site(r), site) >= 6 and CGrid.cheb(CGrid.site(r), site) <= 14 and CFleetS.harbour(r) < 0:
+		if r != port and CGrid.cheb(CGrid.site(r), site) >= CGrid.m(6) and CGrid.cheb(CGrid.site(r), site) <= CGrid.m(14) and CFleetS.harbour(r) < 0:
 			far = CGrid.site(r)
 			break
-	_ms_d = _ms_clone(src, far if far >= 0 else CGrid.at(CGrid.cx(site) + 8, CGrid.cy(site)))
-	cs.st["fleets"] = [_ms_fleet(7001, CFleetS.harbour(port), 6), _ms_fleet(7002, CFleetS.harbour(port), 3)]
+	_ms_d = _ms_clone(src, far if far >= 0 else CGrid.at(CGrid.cx(site) + CGrid.m(8), CGrid.cy(site)))
+	# (the fleets lie in the port's water, at its dock cell, as a launched fleet does; the harbour cell is a land cell)
+	var dockc := CFleetS.dock(port) if CFleetS.dock(port) >= 0 else CFleetS.harbour(port)
+	cs.st["fleets"] = [_ms_fleet(7001, dockc, 6), _ms_fleet(7002, dockc, 3)]
 	cs.st["next_fleet"] = 7003
 	_ms_f1 = 7001
 	_ms_f2 = 7002
@@ -3232,23 +3288,32 @@ func _ms_run() -> void:
 			in2 += 1
 	_check(in1 == 2 and in2 == 1, "the Board button fills the first fleet then the next (%d, %d)" % [in1, in2])
 	# 7. Disembark all: the loaded fleets to a shore cell
-	var lc := -1
-	for k in 8:
-		var c3 := CGrid.at(CGrid.cx(site) + CGrid.DX[k], CGrid.cy(site) + CGrid.DY[k])
-		if c3 >= 0 and CGrid.passable(c3):
-			lc = c3
+	# (the shore: the town's own cell at 20 px, but at 10 px the town stands up to two cells inland, so the landing goes to
+	# a coast land cell of the region the fleets can reach, other than the harbour cell they lie in; it is a cell or two from
+	# the fleets' markers, so the view zooms in until the tap clears them: a marker takes the taps near it)
+	var shore := -1
+	for c5 in CGrid.cells_of(_ms_r):
+		if CGrid.passable(c5) and CFleetS._sea_next(c5) >= 0 and c5 != CFleetS.harbour(_ms_r) \
+				and not CFleetS.plan(cs.ps, cs.f, _ms_f1, c5).has("why"):
+			shore = c5
 			break
+	_check(shore >= 0, "a shore cell to land on")
 	cs.select_set([], [_ms_f1, _ms_f2])
 	await process_frame
-	cs.tap(_ms_cellpt(site) if lc < 0 else _ms_cellpt(site))
+	cs.focus_region(_ms_r, 4.0)
+	await process_frame
+	await process_frame
+	cs.tap(_ms_cellpt(shore))
 	await process_frame
 	var fm := _ms_orders("fmove")
 	var land_ok := 0
 	for o in fm:
-		if CGrid.at(int(o["x"]), int(o["y"])) == site:
+		if CGrid.at(int(o["x"]), int(o["y"])) == shore:
 			land_ok += 1
 	_check(fm.size() == 2 and land_ok == 2, "Disembark all: a tap on the shore orders every loaded fleet to land (%d fmove orders)" % fm.size())
 	_check("land" in cs._toast_text() and "9 units" in cs._toast_text(), "the toast says the landing: '%s'" % cs._toast_text())
+	cs.focus_region(_ms_r, 1.8)
+	await process_frame
 	# a sea cell: fleets sail
 	_ms_reset()
 	cs.select_set([], [_ms_f1, _ms_f2])
@@ -3906,15 +3971,36 @@ func _g_bar() -> void:
 	hold = false
 
 
+var _land_c := -1
+
+
+## A land cell near c0 where a tap plans a plain march: no town marker and no army banner within reach of the tap (since
+## the 10 px grid a field cell can lie under its town's marker, where a tap picks the town).
+func _open_cell(c0: int) -> int:
+	for r in range(0, 9):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var c := CGrid.at(CGrid.cx(c0) + dx, CGrid.cy(c0) + dy)
+				if c < 0 or not CGrid.passable(c) or CGrid.site_region(c) >= 0:
+					continue
+				var sp := _cell_screen(c)
+				if cs.overlay.settlement_at(sp) < 0 and cs.overlay.army_at(sp) < 0:
+					return c
+	return c0
+
+
 func _g_tap_land() -> void:
-	_tap(_cell_screen(CState.field_cell(CData.region_index("etruria"))))
+	_land_c = _open_cell(CState.field_cell(CData.region_index("etruria")))
+	_tap(_cell_screen(_land_c))
 
 
 func _g_check_land() -> void:
-	var c := CState.field_cell(CData.region_index("etruria"))
+	var c := _land_c
 	var o := _move_order(g0)
 	_check(not o.is_empty() and int(o.get("x", -1)) == CGrid.cx(c) and int(o.get("y", -1)) == CGrid.cy(c) and int(o.get("persist", 0)) == 1,
-		"a tap on land plans a march to that cell: %s" % str(o))
+		"a tap on land plans a march to that cell (want %d,%d): %s" % [CGrid.cx(c), CGrid.cy(c), str(o)])
 	_check(cs.overlay.paths6.size() == 1 and int(cs.overlay.paths6[0]["now"]) == (cs.overlay.paths6[0]["pts"] as Array).size() - 1,
 		"the path is drawn along the cells, all of it this turn")
 	_check(cs.undo_button.visible, "Undo is offered")
@@ -3953,10 +4039,22 @@ func _g_attack() -> void:
 
 
 func _g_attack_check() -> void:
+	hold = true
 	var o := _move_order(g1)
 	_check(int(o.get("tgt", -1)) >= 0 and cs.move_kind(g1) == "attack", "a tap on an enemy army plans an attack on it: %s" % str(o))
 	_check(not cs.overlay.paths6.is_empty() and str(cs.overlay.paths6[0]["kind"]) == "attack", "drawn as an attack")
+	# (The Epirote army stands on the city: a tap on that spot is an attack on it, as the step above checked. The city
+	# is the target of a siege on arrival once the army has left it.)
+	cs.remove_orders(func(o2): return str(o2["t"]) == "move")
+	var ep: Dictionary = CState.army(cs.st, int(o.get("tgt", -1)))
+	CState.place(ep, _open_cell(CState.field_cell(CData.region_index("apulia"))))
+	cs._replan()
+	await process_frame
+	await process_frame
+	cs.select_army(g1)
+	await process_frame
 	_tap(cs.overlay.to_screen(cs.overlay.site_point(CData.region_index("apulia"))))
+	hold = false
 
 
 func _g_city() -> void:
@@ -3979,6 +4077,11 @@ func _g_arrive_assault() -> void:
 	cs.close_side()
 	cs.focus_region(CData.region_index("latium"), 1.1)
 	await process_frame
+	await process_frame
+	# (The army stands next to the city, its banner over the city's marker: a tap there is a tap on the army, so it
+	# steps aside first, onto open land.)
+	CState.place(CState.army(cs.st, g0), _open_cell(CState.field_cell(CData.region_index("latium"))))
+	cs._replan()
 	await process_frame
 	cs.select_army(g0)
 	await process_frame
@@ -4043,12 +4146,12 @@ func _drag(from: Vector2, to: Vector2) -> void:
 func _g_drag_army() -> void:
 	cs.close_side()
 	await process_frame
-	var c := CState.field_cell(CData.region_index("campania"))
-	_drag(cs.overlay.army_positions()[g0], _cell_screen(c))
+	_land_c = _open_cell(CState.field_cell(CData.region_index("campania")))
+	_drag(cs.overlay.army_positions()[g0], _cell_screen(_land_c))
 
 
 func _g_drag_check() -> void:
-	var c := CState.field_cell(CData.region_index("campania"))
+	var c := _land_c
 	var o := _move_order(g0)
 	_check(int(o.get("x", -1)) == CGrid.cx(c) and int(o.get("y", -1)) == CGrid.cy(c), "dragging the army to a spot plans its march there: %s" % str(o))
 	_check(cs.overlay.drag.is_empty(), "the drag preview is gone after the release")
@@ -4128,7 +4231,16 @@ func _g_end_turn() -> void:
 		_tap_button("dlg_End_turn", "end turn anyway")
 
 
+var _sum_polls := 0
+
+
 func _g_summary() -> void:
+	# (The summary opens when the deferred resolution has finished, on a slow machine a few frames after the state moved
+	# on: wait for it, a step a frame, so that Continue closes it and the replay can start.)
+	if not cs.dialog.visible and _sum_polls < 400:
+		_sum_polls += 1
+		steps.push_front(_g_summary)
+		return
 	_check(int(cs.st["turn"]) == 1, "the turn resolved")
 	if cs.dialog.visible and _button("dlg_Continue") != null:
 		_tap_button("dlg_Continue", "summary continue")
@@ -4136,7 +4248,17 @@ func _g_summary() -> void:
 		cs.close_dialog()
 
 
+var _replay_polls := 0
+
+
 func _g_replay() -> void:
+	# (The turn's resolution is deferred under a loading plate, and the replay starts when it is done: wait for it, a
+	# frame at a time, up to ten seconds' worth of frames.)
+	if cs.replay.is_empty() and _replay_polls < 600:
+		_replay_polls += 1
+		steps.push_front(_g_replay)
+		wait = 1
+		return
 	_check(not cs.replay.is_empty(), "the turn replays from the step log (%d rounds)" % (cs.replay.get("rounds", []) as Array).size())
 	_check(not cs.overlay.replay_pos.is_empty(), "armies are drawn on their way")
 	_tap(Vector2(300, 400))
@@ -4310,7 +4432,7 @@ func _m_block_setup() -> void:
 	_blocker_dip = CState.dip(cs.st, rome, en)
 	CState.set_dip(cs.st, rome, en, CState.WAR)
 	var c0 := CState.field_cell(CData.region_index("latium"))
-	var ec := CGrid.at(CGrid.cx(c0), CGrid.cy(c0) - 2)
+	var ec := CGrid.at(CGrid.cx(c0), CGrid.cy(c0) - CGrid.m(2))   # (the cell distances of the old 20 px grid, CGrid.m of them on the 10 px one)
 	var id := CRules.new_army_id(cs.st, en)
 	cs.st["factions"][en]["next_army"] = int(cs.st["factions"][en]["next_army"]) + 1
 	var na := {"id": id, "f": en, "r": CGrid.region(ec), "units": [{"t": "spear", "n": 100}, {"t": "spear", "n": 100}],
@@ -4321,8 +4443,8 @@ func _m_block_setup() -> void:
 	# (2026-11-01: g0 one cell further south, outside the enemy's zone: an
 	# army that starts inside a zone may now move within it, round the
 	# enemy, so from c0 the merge would be allowed.)
-	CState.place(CState.army(cs.st, g0), CGrid.at(CGrid.cx(c0), CGrid.cy(c0) + 1))
-	CState.place(CState.army(cs.st, g1), CGrid.at(CGrid.cx(c0), CGrid.cy(c0) - 3))
+	CState.place(CState.army(cs.st, g0), CGrid.at(CGrid.cx(c0), CGrid.cy(c0) + CGrid.m(1)))
+	CState.place(CState.army(cs.st, g1), CGrid.at(CGrid.cx(c0), CGrid.cy(c0) - CGrid.m(3)))
 	cs._replan()
 	cs.close_side()
 	cs.focus_region(CData.region_index("latium"), 1.6)
@@ -4336,11 +4458,11 @@ func _m_block_check() -> void:
 	var why := cs.merge_why(sa, g1)
 	var rt6 := CRules.reach6(cs.ps, sa, 1)
 	var reached := false
-	for k in CGrid.disc(CState.cell(CState.army(cs.ps, g1)), 1):
+	for k in CGrid.disc(CState.cell(CState.army(cs.ps, g1)), CGrid.m(1)):
 		if rt6.size() == CGrid.count() and rt6[k] == 0:
 			reached = true
 	var dbg := []
-	for k in CGrid.disc(CState.cell(CState.army(cs.ps, g1)), 1):
+	for k in CGrid.disc(CState.cell(CState.army(cs.ps, g1)), CGrid.m(1)):
 		dbg.append(rt6[k])
 	_check(why != "" and reached, "set-up: our army next to the enemy is within reach but its merge is refused (%s)" % why)
 	var marks := 0
@@ -4559,7 +4681,8 @@ func _r_check() -> void:
 	_check(int(cs.ps["factions"][rome]["treasury"]) < int(cs.st["factions"][rome]["treasury"]), "the price comes off the previewed treasury")
 	# Plan a march for it: a toast asks first.
 	cs.close_dialog()
-	_tap(_cell_screen(CState.field_cell(_lat)))
+	_land_c = _open_cell(CState.field_cell(_lat))   # (open land: a tap on the field cell itself may hit the city's marker or the army's banner)
+	_tap(_cell_screen(_land_c))
 
 
 func _r_march() -> void:
@@ -4575,7 +4698,7 @@ func _r_march() -> void:
 
 func _r_keep() -> void:
 	_check(_move_order(g0).is_empty() and _recruit_orders().size() == 1, "Keep recruiting: no march, the recruit stays")
-	_tap(_cell_screen(CState.field_cell(_lat)))
+	_tap(_cell_screen(_land_c))
 
 
 func _r_march2() -> void:
