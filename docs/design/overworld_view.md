@@ -1282,3 +1282,51 @@ own church (6 manners, 1,116 sprite lookups).
 
 **Open.** The mansion, the warehouses, the forts and the walls are the Spanish set in every nation's town. The shadow a
 church casts on the town's ground is the Spanish piece's height. The havens have one manner.
+
+## The towns pass, piece 11: the great houses and the warehouses of the West's nations (as built, 2026-11-26, view only)
+
+The eleventh set of the main session's models (`tools/structures/gen_spec.py`, the block "The towns pass, piece 11";
+`game/campaign/town_plan.gd`; nothing under `campaign/` or `sim/`, the rules hash does not move). After piece 10 an
+English, a French or a Dutch town had its own houses and churches round the Spanish governor's house (coquina under a
+low tiled hip, an arcade, a long balcony) and plank warehouses on its quay. Each nation now has its great house on the
+plan's `mansion` plot and its warehouse on the quay's `warehouse` plots.
+
+- **English** (`en_mansion`, `en_warehouse`). The King's House, brick in the artisan manner of the 1650s (Bacon's Castle
+  in Virginia, St Nicholas Abbey and Drax Hall in Barbados): two floors between coped end gables, each carrying a stack
+  of three diagonal shafts; a porch tower of two floors under its own gable before the door, the flag on it; a gabled
+  bay each side of the porch; stone quoins, a string course, mullioned windows. The wharf warehouse: a brick ground
+  floor under a boarded loft, the lucam (the boarded hoist house) jettied out on struts over the cart doors and gabled
+  through the eaves, the cart doors in the owner's colour, casks on the wharf.
+- **French** (`fr_mansion`, `fr_warehouse`). The governor's hotel: a corps de logis of three bays standing back between
+  two pavilions, each pavilion under its own tall roof with a lucarne and two lead finials; a perron to the door in a
+  stone frontispiece, the window of the great room over it behind an iron balcony, a pediment with a round eye breaking
+  the eaves; stone corners, shutters and doors in the owner's colour, a tall stone stack each side, the flag on the
+  ridge. The King's storehouse: a long stuccoed range on a stone sill under a steep hipped roof with a lead finial at
+  each end of the ridge, three arched doors in the owner's colour, small barred windows, a loading lucarne with its
+  hoist over each outer door.
+- **Dutch** (`nl_mansion`, `nl_warehouse`). The governor's house in the manner of a town hall at home: two floors of
+  brick on a high basement between stepped end gables, white bands, a double stair with an iron rail to the door, a
+  stepped gable over the door with the arms on it, cross windows whose lower shutters are in the owner's colour, a loft
+  door in each end gable, the flag. Three pakhuizen wall to wall on the quay, each with its gable to the water under a
+  spout: red brick, dark brick and yellow IJssel brick, the middle one a floor taller; under each hoist a column of
+  loft doors in the owner's colour over the wide door.
+
+**How it is put together.** `TownPlan.SKIN` manners 4, 5 and 6 gain `mansion` and `warehouse`. The plan, the plots, the
+footprints (`CTown.PD`) and the shadow heights (`TownPaint.HEIGHT_M`) go by the plan's names and do not change; every
+new piece keeps to the plan's piece's footprint (the great houses 8.0 to 8.4 m by 5.0 m, the warehouses 11.6 m by 6.6
+to 6.8 m). New helpers in the kit: `coped_gable` (a gable wall standing above the tiles under a stone coping, for a
+ridge along x or y), `diag_stack` (a brick base carrying square shafts set on the diagonal), `mullioned` (a stone
+window of several lights under a transom), `kruis` (the Dutch cross window, its lower half shuttered), `spout_gable`,
+`epi` (the lead finial of a French roof). 6 pieces, 48 sprites an atlas (eight facings each); the atlases are 2048 x
+2688 (big) and 2048 x 896 (small). `tests/town_skin_test.gd` checks that each nation's great house and warehouse
+resolve in both atlases with a sprite of their own at every facing, that none is much wider than the plan's piece, and
+that a town of no nation's founding keeps the plan's own (6 manners, 1,212 sprite lookups).
+
+**Where they show.** The plan places a great house only in a town of level 2 that has room for it, and a warehouse
+only where the quay has room. Of the seven towns in a nation's manner, a new campaign's plans at walls 2 show the
+great house at Belize, Nouvelle-Orleans and Cumana and a warehouse at Nouvelle-Orleans (level 2) and Cumana (level 1);
+Port Royal, Leogane and Port of Spain have room for neither.
+
+**Open.** The forts, the walls, the market, the tavern and the shed by the slipway are the Spanish set in every
+nation's town. The shadow a church or a great house casts on the town's ground is the Spanish piece's height. The
+havens have one manner.

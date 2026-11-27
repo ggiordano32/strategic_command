@@ -3032,13 +3032,16 @@ const SKIN := {
 	# French (5) and the Dutch (6) houses: two low forms and two tall ones each
 	4: {"house_s_wh": "en_house", "house_s_bl": "en_house", "house_s_oc": "en_house_b", "house_s_co": "en_house_b", "adobe_sa": "en_house_b", "adobe_wh": "en_house",
 		"house_m_wh": "en_house_c", "house_m_bl": "en_house_c", "house_m_oc": "en_house_d", "house_m_co": "en_house_d",
-		"chapel": "en_chapel", "church": "en_church", "cathedral": "en_cathedral"},
+		"chapel": "en_chapel", "church": "en_church", "cathedral": "en_cathedral",
+		"mansion": "en_mansion", "warehouse": "en_warehouse"},
 	5: {"house_s_wh": "fr_house", "house_s_bl": "fr_house", "house_s_oc": "fr_house_b", "house_s_co": "fr_house_b", "adobe_sa": "fr_house", "adobe_wh": "fr_house_b",
 		"house_m_wh": "fr_house_c", "house_m_bl": "fr_house_c", "house_m_oc": "fr_house_d", "house_m_co": "fr_house_d",
-		"chapel": "fr_chapel", "church": "fr_church", "cathedral": "fr_cathedral"},
+		"chapel": "fr_chapel", "church": "fr_church", "cathedral": "fr_cathedral",
+		"mansion": "fr_mansion", "warehouse": "fr_warehouse"},
 	6: {"house_s_wh": "nl_house", "house_s_bl": "nl_house", "house_s_oc": "nl_house_b", "house_s_co": "nl_house_b", "adobe_sa": "nl_house_b", "adobe_wh": "nl_house",
 		"house_m_wh": "nl_house_c", "house_m_bl": "nl_house_c", "house_m_oc": "nl_house_d", "house_m_co": "nl_house_d",
-		"chapel": "nl_chapel", "church": "nl_church", "cathedral": "nl_cathedral"},
+		"chapel": "nl_chapel", "church": "nl_church", "cathedral": "nl_cathedral",
+		"mansion": "nl_mansion", "warehouse": "nl_warehouse"},
 }
 ## The towns pass, piece 9: the West pack's founding nations by faction key, and the manner each one's towns are drawn
 ## in. A town's founder is the faction that holds its region when the campaign starts (the faction row's "regions");

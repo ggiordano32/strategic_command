@@ -3982,6 +3982,292 @@ piece("nl_church", nl_church(), Y8)
 piece("nl_cathedral", nl_cathedral(), Y8)
 # (end of the towns pass, piece 10)
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The towns pass, piece 11 (2026-11-26, the main session's models): the great house and the warehouse of the West
+# pack's nations. After piece 10 an English, a French or a Dutch town had its own houses and churches round the Spanish
+# governor's house (coquina under a low tiled hip, an arcade and a long balcony) and plank warehouses on its quay. Each
+# nation now has its great house on the plan's "mansion" plot and its warehouse on the quay's "warehouse" plots
+# (TownPlan.SKIN). The English: the King's House, brick in the artisan manner of the 1650s (Bacon's Castle in
+# Virginia, St Nicholas Abbey and Drax Hall in Barbados), coped gables, a porch tower, stacks of diagonal shafts; the
+# wharf warehouse, a boarded loft over brick with its lucam jettied out over the cart doors. The French: the
+# governor's hotel, a corps de logis between two pavilions under tall roofs, a perron, a pediment; the King's
+# storehouse, a long stuccoed range under a steep hip with loading lucarnes. The Dutch: the governor's house in the
+# manner of a town hall at home, brick with white bands between stepped gables, a double stair to the door, cross
+# windows with their lower shutters in the owner's colour; three pakhuizen wall to wall under spout gables, a column
+# of loft doors under each hoist.
+def coped_gable(cx, cy, z, span, rise, m, along="x", t=0.4, cope="stone_lt", ball=True):
+    """A coped gable closing the end of a roof whose ridge runs `along` x or y (span and rise the roof's own, its eaves
+    included): the wall stands a hand above the tiles under a stone coping, a kneeler at each foot, a stone ball on
+    the point."""
+    k = (span + 0.56) / span
+    k2 = (span + 0.3) / span
+    r = 0 if along == "x" else 90
+    q = [roof([cx, cy, z], [t - 0.14, span + 0.56, rise * k], cope, ridge=1.0, r=r, ol=0), roof([cx, cy, z], [t, span + 0.3, rise * k2], m, ridge=1.0, r=r)]
+    for sg in (-1, 1):
+        o = sg * (span / 2 + 0.14)
+        if along == "x":
+            q.append(box([cx, cy + o, z - 0.14], [t + 0.08, 0.34, 0.3], cope, ol=0))
+        else:
+            q.append(box([cx + o, cy, z - 0.14], [0.34, t + 0.08, 0.3], cope, ol=0))
+    if ball:
+        q += [box([cx, cy, z + rise * k - 0.1], [0.24, 0.24, 0.34], cope, ol=0), sph([cx, cy, z + rise * k + 0.42], [0.19, 0.19, 0.19], cope, n=6, ol=0)]
+    return q
+
+
+def diag_stack(x, y, z0, zb, z1, m, n=3, gap=0.5, along="y"):
+    """A stack of the artisan manner: a brick base to zb under a stone weathering, then n square shafts set on the
+    diagonal, each under its cap."""
+    L = gap * (n - 1) + 0.72
+    sz = [0.74, L, zb - z0] if along == "y" else [L, 0.74, zb - z0]
+    q = [box([x, y, z0], sz, m), box([x, y, zb - 0.05], [sz[0] + 0.12, sz[1] + 0.12, 0.12], "stone_lt", ol=0)]
+    for i in range(n):
+        o = (i - (n - 1) / 2.0) * gap
+        px, py = (x, y + o) if along == "y" else (x + o, y)
+        q += [box([px, py, zb + 0.07], [0.38, 0.38, z1 - zb - 0.07], m, r=45, ol=0), box([px, py, z1], [0.5, 0.5, 0.12], "stone_lt", r=45, ol=0)]
+    return q
+
+
+def mullioned(face, a, wall, z, w, h, lights=3, frame="stone_lt"):
+    """A stone window of the old manner: `lights` lights between mullions under one transom."""
+    q = [panel(face, a, wall, z - 0.08, w + 0.24, h + 0.18, frame, d=0.07), panel(face, a, wall, z, w, h, "shadow", d=0.11), panel(face, a, wall, z + h * 0.6, w, 0.07, frame, d=0.13)]
+    for i in range(1, lights):
+        q.append(panel(face, a - w / 2 + w * i / float(lights), wall, z, 0.07, h, frame, d=0.13))
+    return q
+
+
+def kruis(face, a, wall, z, w=0.85, h=1.5, shut="primary", frame="daub_wh"):
+    """A Dutch cross window: the upper lights glazed, the lower closed by shutters in the owner's colour."""
+    return [panel(face, a, wall, z - 0.07, w + 0.2, h + 0.14, frame, d=0.07), panel(face, a, wall, z + h * 0.5, w, h * 0.5, "shadow", d=0.11),
+            panel(face, a, wall, z, w, h * 0.5 - 0.07, shut, d=0.11), panel(face, a, wall, z, 0.07, h, frame, d=0.13)]
+
+
+def spout_gable(cx, y, z, sx, rise, m, t=0.34, cap="stone_lt"):
+    """A spout gable (the warehouse's plain gable) at y over the wall head z, the ridge behind it along y: the brick
+    triangle a hand above the tiles, a square spout under a slab on its point, a stone shoulder at each foot."""
+    k = (sx + 0.36) / sx
+    q = [roof([cx, y, z], [t, sx + 0.36, rise * k], m, ridge=1.0, r=90), box([cx, y, z + rise * k - 0.75], [0.72, t, 1.1], m, ol=0),
+         box([cx, y, z + rise * k + 0.35], [0.88, t + 0.1, 0.1], cap, ol=0)]
+    for sg in (-1, 1):
+        q.append(box([cx + sg * (sx / 2 + 0.02), y, z - 0.06], [0.36, t + 0.08, 0.3], cap, ol=0))
+    return q
+
+
+def epi(x, y, z, h=0.75):
+    """The lead finial of a French roof, a gilt ball on it."""
+    return [cyl([x, y, z], 0.05, h, "lead", n=5, ol=0), sph([x, y, z + h + 0.07], [0.13, 0.13, 0.11], "gold", n=5, ol=0)]
+
+
+# ---- the great houses (the plan's "mansion", PD 8.4 x 5.0 m and a balcony)
+def en_mansion():
+    """The King's House, brick in the artisan manner: two floors between coped end gables, each carrying a stack of
+    three diagonal shafts; a porch tower of two floors under its own gable before the door, the flag on it; a gabled
+    bay each side of the porch; stone quoins, a string course, mullioned windows."""
+    B = "brick_dk"
+    cy = 0.5
+    F, N = cy - 2.2, cy + 2.2            # the front and the back wall
+    P = F - 1.1                          # the porch's front
+    q = [box([0, cy, 0], [8.0, 4.4, 5.7], B), box([0, cy, 0], [8.1, 4.5, 0.55], "plinth", ol=0)]
+    q += [box([0, cy, 5.54], [7.4, 4.9, 0.18], "shadow", ol=0), roof([0, cy, 5.7], [7.3, 5.0, 2.6], RT, ridge=1.0)]
+    for sg in (-1, 1):
+        fc = "e" if sg > 0 else "w"
+        q += coped_gable(sg * 3.8, cy, 5.7, 5.0, 2.6, B, along="x", ball=False)
+        q += diag_stack(sg * 3.72, cy, 7.4, 8.8, 10.5, B)
+        q += quoins("s", sg * 3.76, F, 0.55, 5.5, n=9) + quoins("n", sg * 3.76, N, 0.55, 5.5, n=9)
+        q += [panel("s", sg * 2.6, F, 2.95, 2.9, 0.16, "stone_lt", d=0.06)]
+        # the gabled bay
+        x = sg * 2.55
+        q += [roof([x, F + 1.2, 5.7], [2.6, 2.8, 1.5], RT, ridge=1.0, r=90)] + coped_gable(x, F + 0.2, 5.7, 2.5, 1.5, B, along="y")
+        q += mullioned("s", x, F, 1.0, 1.35, 1.45) + mullioned("s", x, F, 3.6, 1.35, 1.5) + mullioned("s", x, F, 5.85, 0.6, 0.75, lights=2)
+        # the ends
+        for z in (1.0, 3.6):
+            q += mullioned(fc, cy - 1.0, sg * 4.0, z, 0.9, 1.4, lights=2) + mullioned(fc, cy + 1.0, sg * 4.0, z, 0.9, 1.4, lights=2)
+        q += mullioned(fc, cy, sg * 4.0, 6.2, 0.6, 0.8, lights=2) + [panel(fc, cy, sg * 4.0, 2.95, 4.4, 0.16, "stone_lt", d=0.06)]
+        q += quoins("s", sg * 0.93, P, 0.55, 6.2, n=10)
+    # the porch tower
+    q += [box([0, F - 0.55, 0], [2.3, 1.1, 6.4], B), box([0, F - 0.55, 0], [2.4, 1.2, 0.55], "plinth", ol=0)]
+    q += [roof([0, F + 0.65, 6.4], [3.5, 2.6, 1.5], RT, ridge=1.0, r=90)] + coped_gable(0, P + 0.2, 6.4, 2.3, 1.5, B, along="y", ball=False)
+    q += [panel("s", 0, P, 0, 1.75, 2.8, "stone_lt", d=0.07)] + arch(0, P - 0.03, 0.0, 1.15, 2.0, "dark_wood")
+    q += mullioned("s", 0, P, 3.6, 1.2, 1.5) + [panel("s", 0, P, 3.05, 2.3, 0.16, "stone_lt", d=0.06), panel("s", 0, P, 6.2, 2.3, 0.16, "stone_lt", d=0.06),
+                                               panel("s", 0, P, 6.75, 0.42, 0.42, "stone_lt", d=0.08)]
+    q += mullioned("e", F - 0.55, 1.15, 3.7, 0.5, 1.2, lights=1) + mullioned("w", F - 0.55, -1.15, 3.7, 0.5, 1.2, lights=1)
+    q += flag(0, P + 0.25, 8.0, h=3.1, w=1.8, fh=1.1)
+    # the back
+    q += [panel("n", 0, N, 0, 1.0, 2.05, "dark_wood", d=0.14), panel("n", 0, N, 2.95, 8.0, 0.16, "stone_lt", d=0.06)]
+    for x in (-2.6, 0.0, 2.6):
+        q += mullioned("n", x, N, 3.6, 1.2, 1.5)
+    q += mullioned("n", -2.6, N, 1.0, 1.2, 1.45) + mullioned("n", 2.6, N, 1.0, 1.2, 1.45)
+    return q
+
+
+def fr_mansion():
+    """The governor's hotel: a corps de logis of three bays standing back between two pavilions, each pavilion under
+    its own tall roof with a lucarne and two lead finials; a perron to the door, the window of the great room over it
+    behind an iron balcony, a stone pediment with its round eye breaking the eaves; stone corners, shutters and doors
+    in the owner's colour, a tall stone stack each side, the flag on the ridge."""
+    W = "stucco"
+    cy = 0.35
+    yc = cy + 0.3
+    Fc, Nc = yc - 2.1, yc + 2.1          # the corps de logis: its front and back wall
+    Fp, Np = cy - 2.5, cy + 2.5          # the pavilions'
+    q = [box([0, yc, 0], [4.0, 4.2, 5.3], W), box([0, yc, 0], [4.0, 4.3, 0.6], "stone_lt", ol=0), box([0, yc, 5.06], [4.0, 4.4, 0.2], "stone_lt", ol=0)]
+    q += [box([0, yc, 5.14], [4.0, 4.7, 0.18], "shadow", ol=0), roof([0, yc, 5.3], [6.0, 4.8, 2.1], RT, ridge=1.0)]
+    for sg in (-1, 1):
+        x = sg * 3.05
+        fc = "e" if sg > 0 else "w"
+        q += [box([x, cy, 0], [2.3, 5.0, 5.3], W), box([x, cy, 0], [2.4, 5.1, 0.6], "stone_lt", ol=0), box([x, cy, 5.06], [2.5, 5.2, 0.2], "stone_lt", ol=0)]
+        q += tile_roof(x, cy, 5.3, 2.3, 5.0, 3.9, ridge=0.3, along="y", over=0.3)
+        for s2 in (-1, 1):
+            q += quoins("s", x + s2 * 0.94, Fp, 0.6, 5.05, n=8) + quoins("n", x + s2 * 0.94, Np, 0.6, 5.05, n=8) + epi(x, cy + s2 * 0.8, 9.1)
+        for z in (1.05, 3.3):
+            q += casement("s", x, Fp, z, w=0.75, h=1.5, frame="stone_lt", shut="primary") + casement("n", x, Np, z, w=0.85, h=1.45, frame="stone_lt")
+            q += casement(fc, cy - 1.25, sg * 4.2, z, w=0.8, h=1.45, frame="stone_lt", shut="primary") + casement(fc, cy + 1.25, sg * 4.2, z, w=0.8, h=1.45, frame="stone_lt", shut="primary")
+        q += dormer(x, Fp + 0.12, 5.75, "s", W=W, w=0.8, h=1.0, hip=True) + dormer(sg * 4.08, cy, 5.75, fc, W=W, w=0.8, h=1.0, hip=True)
+        # the corps de logis: a window each side of the door on both floors, the stacks
+        q += casement("s", sg * 1.38, Fc, 1.05, w=0.7, h=1.5, frame="stone_lt") + casement("s", sg * 1.38, Fc, 3.3, w=0.7, h=1.45, frame="stone_lt")
+        q += casement("n", sg * 1.2, Nc, 3.3, w=0.75, h=1.45, frame="stone_lt") + casement("n", sg * 1.2, Nc, 1.05, w=0.75, h=1.45, frame="stone_lt")
+        q += chimney(sg * 1.5, yc + 0.75, 6.3, 9.3, m="stone_lt", sx=0.6, sy=0.95, cap="plinth")
+    # the frontispiece: a stone bay a hand proud of the wall from the perron to the pediment, the door, the balcony
+    A = Fc - 0.25
+    q += [box([0, Fc - 0.1, 0.6], [1.9, 0.3, 4.66], "stone_lt")]
+    q += [box([0, Fc - 0.5, 0], [3.3, 1.0, 0.6], "stone_lt"), box([0, Fc - 1.15, 0], [2.1, 0.3, 0.4], "stone_lt", ol=0), box([0, Fc - 1.45, 0], [2.1, 0.3, 0.2], "stone_lt", ol=0)]
+    q += [panel("s", 0, A, 0.6, 1.15, 2.1, "primary", d=0.14), panel("s", 0, A, 0.6, 0.07, 2.1, "stone_lt", d=0.16)]
+    q += [box([0, A - 0.36, 3.0], [2.2, 0.72, 0.12], "stone_lt", ol=0), box([0, A - 0.69, 3.12], [2.2, 0.06, 0.7], "iron", ol=0), box([-1.07, A - 0.36, 3.12], [0.06, 0.66, 0.7], "iron", ol=0),
+          box([1.07, A - 0.36, 3.12], [0.06, 0.66, 0.7], "iron", ol=0)]
+    q += [panel("s", 0, A, 3.12, 1.0, 1.7, "primary", d=0.12), panel("s", 0, A, 3.12, 0.07, 1.7, "stone_lt", d=0.14)]
+    q += [roof([0, A + 0.15, 5.26], [0.38, 2.5, 1.15], "stone_lt", ridge=1.0, r=90, ol=0), cyl([0, A - 0.02, 5.68], 0.27, 0.08, "shadow", n=10, r=[90, 0, 0], ol=0)]
+    q += [panel("n", 0, Nc, 0.0, 0.95, 2.0, "dark_wood", d=0.14)]
+    q += flag(0, yc, 7.3, h=3.7, w=1.8, fh=1.1)
+    return q
+
+
+def nl_mansion():
+    """The governor's house, a town hall of the home country in small: two floors of brick on a high basement between
+    stepped end gables, white bands, a double stair with an iron rail to the door, a stepped gable over the door with
+    the arms on it, cross windows whose lower shutters are in the owner's colour, a loft door in each end gable, tall
+    stacks on the rear slope, the flag."""
+    B = "brick"
+    cy = 0.5
+    F, N = cy - 2.2, cy + 2.2
+    q = [box([0, cy, 0], [8.0, 4.4, 6.0], B), box([0, cy, 0], [8.1, 4.5, 0.95], "plinth", ol=0)]
+    q += [box([0, cy, 5.85], [7.5, 4.6, 0.17], "shadow", ol=0), roof([0, cy, 6.0], [7.4, 4.7, 2.7], RT, ridge=1.0)]
+    q += bands("s", 0, F, 8.0, (2.05, 3.45, 4.75, 5.8)) + bands("n", 0, N, 8.0, (3.45, 5.8))
+    for sg in (-1, 1):
+        fc = "e" if sg > 0 else "w"
+        q += step_gable_x(sg * 3.83, cy, 6.0, 4.4, 2.7, B, n=6)
+        q += bands(fc, cy, sg * 4.0, 4.4, (2.05, 3.45, 4.75, 5.8)) + bands(fc, cy, sg * 4.0, 3.3, (7.45,))
+        q += chimney(sg * 2.3, cy + 1.05, 7.2, 9.3, sx=0.5, sy=0.5)
+        for x in (sg * 1.95, sg * 3.1):
+            q += kruis("s", x, F, 1.6, w=0.8, h=1.5) + casement("s", x, F, 3.95, w=0.8, h=1.25, frame="daub_wh")
+            q += casement("n", x, N, 3.95, w=0.8, h=1.25, frame="daub_wh") + casement("n", x, N, 1.6, w=0.8, h=1.4, frame="daub_wh")
+        for y in (cy - 1.0, cy + 1.0):
+            q += kruis(fc, y, sg * 4.0, 1.6, w=0.8, h=1.5) + casement(fc, y, sg * 4.0, 3.95, w=0.8, h=1.25, frame="daub_wh")
+        q += [panel(fc, cy, sg * 4.0, 6.22, 0.9, 1.14, "daub_wh", d=0.07), panel(fc, cy, sg * 4.0, 6.3, 0.7, 1.0, "primary", d=0.12)]
+        # the flights of the double stair
+        q += [box([sg * 1.5, F - 0.5, 0], [0.6, 1.0, 0.64], "stone_lt", ol=0), box([sg * 2.05, F - 0.5, 0], [0.5, 1.0, 0.32], "stone_lt", ol=0)]
+    q += [box([0, F - 0.55, 0], [2.4, 1.1, 0.95], "stone_lt"), box([0, F - 1.07, 0.95], [2.4, 0.06, 0.72], "iron", ol=0)]
+    q += [panel("s", 0, F, 0.95, 1.55, 2.5, "stone_lt", d=0.07), panel("s", 0, F, 0.95, 1.05, 2.1, "primary", d=0.14), panel("s", 0, F, 0.95, 0.07, 2.1, "stone_lt", d=0.16)]
+    q += casement("s", 0, F, 3.95, w=1.0, h=1.25, frame="daub_wh")
+    # the gable over the door, its roof running back into the great roof
+    q += [roof([0, F + 1.35, 6.0], [2.5, 2.9, 2.1], RT, ridge=1.0, r=90)] + step_gable(0, F + 0.17, 6.0, 2.6, 2.1, B, n=4)
+    q += [panel("s", 0, F, 6.25, 0.9, 1.0, "stone_lt", d=0.07), panel("s", 0, F, 6.33, 0.66, 0.84, "primary", d=0.11), sph([0, F - 0.1, 6.75], [0.16, 0.06, 0.2], "gold", n=6, ol=0)]
+    q += flag(0, F + 1.1, 8.05, h=3.3, w=1.8, fh=1.1)
+    q += [box([0, N + 0.35, 0], [1.5, 0.7, 0.95], "stone_lt", ol=0), panel("n", 0, N, 0.95, 0.95, 2.0, "dark_wood", d=0.14)] + casement("n", 0, N, 3.95, w=0.9, h=1.25, frame="daub_wh")
+    return q
+
+
+# ---- the warehouses (the plan's "warehouse": 12 x 7.4 m under a roof of 13.2 x 8.6)
+def en_warehouse():
+    """The wharf warehouse: a brick ground floor under a boarded loft, the lucam (the boarded hoist house) jettied
+    out on struts over the cart doors and gabled through the eaves, a tiled roof between boarded gables; the cart
+    doors in the owner's colour, casks on the wharf."""
+    B = "brick_dk"
+    cy = 0.25
+    F, N = cy - 3.3, cy + 3.3
+    L = F - 0.1                          # the loft's front, a hand proud of the brick
+    q = [box([0, cy, 0], [11.6, 6.6, 2.9], B), box([0, cy, 0], [11.7, 6.7, 0.5], "plinth", ol=0), box([0, cy, 2.9], [11.8, 6.8, 2.4], "board"),
+         box([0, cy, 2.84], [11.9, 6.9, 0.14], "timber", ol=0)]
+    q += gable_roof(0, cy, 5.3, 11.8, 6.8, 2.8, "board", over=0.35)
+    # the lucam
+    q += [box([0, L - 0.5, 2.75], [2.7, 1.0, 3.55], "board"), box([0, L - 0.5, 2.65], [2.9, 1.1, 0.14], "timber", ol=0)]
+    q += [roof([0, L + 0.95, 6.3], [4.0, 3.1, 1.3], RT, ridge=1.0, r=90), roof([0, L - 0.97, 6.3], [0.1, 2.7, 1.13], "board", ridge=1.0, r=90, ol=0)]
+    for sg in (-1, 1):
+        q.append(box([sg * 1.15, F, 1.7], [0.15, 0.15, 1.35], "timber", r=[42, 0, 0], ol=0))
+    q += [panel("s", 0, L - 1.0, 3.0, 1.5, 1.9, "dark_wood", d=0.12), panel("s", 0, L - 1.0, 3.0, 0.06, 1.9, "board", d=0.14), panel("s", 0, L - 1.0, 5.2, 0.9, 0.95, "dark_wood", d=0.12)]
+    q += hoist(0, L - 1.0, 6.75)
+    # the cart doors, windows, loft shutters
+    q += [panel("s", 0, F, 0, 2.6, 2.6, "timber", d=0.07), panel("s", 0, F, 0, 2.2, 2.4, "primary", d=0.14), panel("s", 0, F, 0, 0.07, 2.4, "timber", d=0.16)]
+    for sg in (-1, 1):
+        fc = "e" if sg > 0 else "w"
+        q += casement("s", sg * 2.6, F, 1.1, w=0.9, h=1.0, frame="daub_wh") + casement("s", sg * 4.5, F, 1.1, w=0.9, h=1.0, frame="daub_wh")
+        q += [panel("s", sg * 3.55, L, 3.45, 0.95, 1.2, "dark_wood", d=0.1), panel("n", sg * 3.0, N + 0.1, 3.45, 0.95, 1.2, "dark_wood", d=0.1)]
+        q += casement("n", sg * 3.0, N, 1.1, w=0.9, h=1.0, frame="daub_wh")
+        q += [panel(fc, cy, sg * 5.9, 3.45, 0.95, 1.2, "dark_wood", d=0.1), panel(fc, cy, sg * 5.94, 5.9, 0.7, 0.8, "shadow", d=0.1)]
+    q += [panel("e", cy, 5.8, 0, 1.2, 2.1, "dark_wood", d=0.14), panel("n", 0, N, 0, 1.6, 2.2, "dark_wood", d=0.14)]
+    q += [cyl([2.0, F - 0.5, 0], 0.3, 0.72, "wood", n=8), cyl([2.66, F - 0.45, 0], 0.3, 0.72, "wood", n=8), cyl([2.3, F - 1.05, 0], 0.3, 0.72, "wood", n=8),
+          box([-2.3, F - 0.55, 0], [0.9, 0.7, 0.6], "board"), box([-2.2, F - 0.55, 0.6], [0.6, 0.55, 0.45], "board", ol=0)]
+    return q
+
+
+def fr_warehouse():
+    """The King's storehouse: a long stuccoed range on a stone sill under a steep hipped roof with a lead finial at
+    each end of the ridge, three arched doors in the owner's colour, stone corners, small barred windows, a loading
+    lucarne with its hoist over each outer door."""
+    W = "stucco"
+    cy = 0.2
+    F, N = cy - 3.3, cy + 3.3
+    q = [box([0, cy, 0], [11.4, 6.6, 4.3], W), box([0, cy, 0], [11.5, 6.7, 0.55], "stone_lt", ol=0), box([0, cy, 4.08], [11.6, 6.8, 0.2], "stone_lt", ol=0)]
+    q += tile_roof(0, cy, 4.3, 11.4, 6.6, 3.9, ridge=0.52, over=0.35)
+    for sg in (-1, 1):
+        fc = "e" if sg > 0 else "w"
+        q += epi(sg * 3.05, cy, 8.1)
+        q += quoins("s", sg * 5.48, F, 0.55, 4.05, n=7) + quoins("n", sg * 5.48, N, 0.55, 4.05, n=7)
+        q += casement("s", sg * 1.8, F, 1.5, w=0.6, h=0.9, frame="stone_lt") + casement("s", sg * 5.0, F, 1.5, w=0.6, h=0.9, frame="stone_lt")
+        q += casement(fc, cy - 1.5, sg * 5.7, 1.5, w=0.7, h=1.0, frame="stone_lt") + casement(fc, cy + 1.5, sg * 5.7, 1.5, w=0.7, h=1.0, frame="stone_lt")
+        q += casement("n", sg * 1.8, N, 1.5, w=0.6, h=0.9, frame="stone_lt") + casement("n", sg * 4.4, N, 1.5, w=0.6, h=0.9, frame="stone_lt")
+        # the loading lucarne over the outer door
+        x = sg * 3.6
+        q += [box([x, F + 0.45, 4.3], [1.6, 1.0, 1.55], W), roof([x, F + 1.1, 5.85], [2.5, 2.0, 0.9], RT, ridge=1.0, r=90), roof([x, F - 0.04, 5.85], [0.1, 1.7, 0.76], W, ridge=1.0, r=90, ol=0)]
+        q += [panel("s", x, F - 0.05, 4.42, 1.0, 1.3, "primary", d=0.12)] + hoist(x, F - 0.05, 6.1)
+    for x in (-3.6, 0.0, 3.6):
+        q += [panel("s", x, F, 0, 1.9, 2.75, "stone_lt", d=0.07)] + arch(x, F - 0.03, 0.0, 1.4, 1.9, "primary")
+    q += [panel("w", cy, -5.7, 0, 1.1, 2.1, "dark_wood", d=0.14), panel("n", 0, N, 0, 1.5, 2.2, "dark_wood", d=0.14)]
+    return q
+
+
+def nl_warehouse():
+    """Three pakhuizen wall to wall on the quay, each with its gable to the water under a spout: red brick, dark brick
+    and yellow IJssel brick, the middle one a floor taller; under each hoist a column of loft doors in the owner's
+    colour over the wide door, a small window each side on every loft."""
+    cy = 0.1
+    F, N = cy - 3.4, cy + 3.4
+    q = []
+    for (x, w, h, B, lofts) in ((-3.88, 3.8, 5.9, "brick", (2.8, 4.4)), (0.0, 3.96, 6.9, "brick_dk", (2.8, 4.35, 5.6)), (3.88, 3.8, 5.5, "ijssel", (2.7, 4.2))):
+        q += [box([x, cy, 0], [w, 6.8, h], B), box([x, cy, 0], [w + 0.06, 6.9, 0.45], "plinth", ol=0)]
+        q += [box([x, cy, h - 0.15], [w + 0.1, 6.5, 0.17], "shadow", ol=0), roof([x, cy, h], [6.4, w + 0.2, 2.4], RT, ridge=1.0, r=90)]
+        q += spout_gable(x, F + 0.17, h, w, 2.4, B) + spout_gable(x, N - 0.17, h, w, 2.4, B)
+        q += [panel("s", x, F, 0, 1.9, 2.5, "stone_lt", d=0.07), panel("s", x, F, 0, 1.5, 2.25, "primary", d=0.14), panel("s", x, F, 0, 0.07, 2.25, "stone_lt", d=0.16)]
+        for z in lofts + (h + 0.3,):
+            q += [panel("s", x, F, z - 0.06, 1.2, 1.3, "stone_lt", d=0.07), panel("s", x, F, z, 0.96, 1.15, "primary", d=0.12)]
+        for z in lofts:
+            for sg in (-1, 1):
+                q += [panel("s", x + sg * 1.3, F, z + 0.15, 0.5, 0.85, "shadow", d=0.1), panel("s", x + sg * 1.3, F, z + 1.0, 0.62, 0.1, "stone_lt", d=0.12)]
+        q += hoist(x, F, h + 1.72) + bands("s", x, F, w, (h - 0.12,))
+        q += [panel("n", x, N, 0, 1.1, 2.0, "dark_wood", d=0.14), panel("n", x, N, 3.0, 0.9, 1.1, "dark_wood", d=0.12)]
+    for sg in (-1, 1):
+        fc = "e" if sg > 0 else "w"
+        for y in (cy - 1.6, cy + 1.6):
+            q += casement(fc, y, sg * 5.78, 3.0, w=0.6, h=0.8, frame="daub_wh")
+    return q
+
+
+piece("en_mansion", en_mansion(), Y8)
+piece("fr_mansion", fr_mansion(), Y8)
+piece("nl_mansion", nl_mansion(), Y8)
+piece("en_warehouse", en_warehouse(), Y8)
+piece("fr_warehouse", fr_warehouse(), Y8)
+piece("nl_warehouse", nl_warehouse(), Y8)
+# (end of the towns pass, piece 11)
+
 for _nm, _yaws in PIECES:
     for _k in (range(_yaws) if isinstance(_yaws, int) else _yaws):
         S["p_%s__y%d" % (_nm, _k)] = {"name": "p_%s y%d" % (_nm, _k), "zex": ZEXP.get(_nm, ZEX), "frame": "auto",
