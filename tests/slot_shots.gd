@@ -1,6 +1,6 @@
 extends SceneTree
 ## Before / after pictures of the banner and ship places beside a town (the "slots" patch review). A windowed tool:
-##   godot --path . --resolution 1600x900 -s tests/slot_shots.gd -- --shots=DIR --tag=before|after [--only=a,b] [--wait=1.0]
+##   godot --path . --resolution 1600x900 -s tests/slot_shots.gd -- --shots=DIR --tag=before|after [--only=a,b] [--wait=1.0] [--zoom=0.85] [--names-off] [--crop=640x480]
 ## One 640 x 480 crop per case round the town as DIR/<case>_<tag>.png and one printed line per case: the feet (map px) of
 ## every banner and ship marker the overlay really draws at, each with land, water or other from the grid.
 const CampaignScreen := preload("res://game/campaign/campaign_screen.gd")
@@ -21,6 +21,10 @@ var started := false
 var shots_dir := ""
 var tag := "shot"
 var wait_s := 1.0
+var zoom_v := ZOOM   # --zoom=<z>
+var crop_w := 640
+var crop_h := 480
+var names_off := false   # --names-off: the names where the old code put them
 
 ## [case, pack, region key, armies, fleets, plans, siege (besiegers), open coast row]
 const CASES := [
@@ -50,6 +54,14 @@ func _initialize() -> void:
 			tag = a.substr(6)
 		elif a.begins_with("--wait="):
 			wait_s = float(a.substr(7))
+		elif a.begins_with("--zoom="):
+			zoom_v = float(a.substr(7))
+		elif a.begins_with("--crop="):
+			var wh := a.substr(7).split("x")
+			crop_w = int(wh[0])
+			crop_h = int(wh[1])
+		elif a == "--names-off":
+			names_off = true
 
 
 func _process(_d: float) -> bool:
@@ -197,7 +209,8 @@ func _case(cd: Array) -> void:
 	cs.orders = []
 	cs._replan()
 	var ctr := MapOverlay.cell_point(site)
-	cs.zoom = ZOOM
+	cs.zoom = zoom_v
+	cs.overlay.names_clear = not names_off
 	cs.offset = cs._vp() * 0.5 - ctr * cs.zoom
 	cs._refresh_map()
 	for k in 30:
@@ -232,9 +245,9 @@ func _case(cd: Array) -> void:
 	line += "\n    town at (%.0f, %.0f)" % [town.x, town.y]
 	var img := root.get_texture().get_image()
 	var sp: Vector2 = (cs.offset + ctr * cs.zoom) * (float(img.get_width()) / cs._vp().x)   # (the view clamps at the map's edge: the town may stand off the middle)
-	var x0 := clampi(int(sp.x) - 320, 0, img.get_width() - 640)
-	var y0 := clampi(int(sp.y) - 240, 0, img.get_height() - 480)
-	var crop := img.get_region(Rect2i(x0, y0, 640, 480))
+	var x0 := clampi(int(sp.x) - crop_w / 2, 0, img.get_width() - crop_w)
+	var y0 := clampi(int(sp.y) - crop_h / 2, 0, img.get_height() - crop_h)
+	var crop := img.get_region(Rect2i(x0, y0, crop_w, crop_h))
 	line += "\n    image %s vp %s offset %s zoom %.2f" % [img.get_size(), cs._vp(), cs.offset, cs.zoom]
 	line += "\n    crop origin (%d, %d), town on screen at (%.0f, %.0f)" % [x0, y0, sp.x - x0, sp.y - y0]
 	print(line)

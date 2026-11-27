@@ -1344,11 +1344,191 @@ func _paths_body() -> void:
 			_path6(drag, pos)
 
 
-func _sites_body() -> void:
-	# Settlements and names.
+## (Names clear of their marks) false: the names stand where the old code put them (a test's switch: tests/name_clear_test.gd).
+var names_clear := true
+
+
+## The box (screen px) a banner takes with its pole, pennant, count roundel and strength bar, its centre at q, marker scale sm.
+static func banner_box(q: Vector2, sm: float) -> Rect2:
+	return Rect2(q.x - 16.0 * sm, q.y - 22.0 * sm, 34.0 * sm, 44.0 * sm)
+
+
+## The boxes (screen px) a fleet's marker takes, the ship's foot at c (m: the marker scale, zoom: the view's): the ship's body (hull
+## and sails) and its count roundel; the space between them is free. The sail glyph (ships off) is one box.
+func ship_boxes(c: Vector2, m: float) -> Array:
+	var rr := 8.5 * maxf(m, 0.8) + 1.6
+	if Minis.on_ships:
+		var pxm := Minis.ship_px(zoom)
+		var rc := c + Vector2(ROUNDEL_SIDE, -ROUNDEL_UP) * pxm
+		return [Rect2(c.x - 16.0 * pxm, c.y - 42.0 * pxm, 32.0 * pxm, 45.0 * pxm), Rect2(rc.x - rr, rc.y - rr, rr * 2.0, rr * 2.0)]
+	var s := FLEET_W * 0.5 * m
+	return [Rect2(c.x - s, c.y - 1.05 * s - rr * 1.6, s + maxf(s, 4.0 * m + 2.0 * rr), 1.67 * s + rr * 1.6)]
+
+
+## Every mark the overlay draws now, as [box (screen px), owner]: a banner (the army's box; owner the town it stands inside, -1 in
+## the open or besieging) and a fleet's marker (owner the town whose harbour or dock cell it lies in, -1 at sea), each at the place
+## it is drawn (the cached _positions() and _fleet_positions(): no place is computed twice in a redraw).
+func marks_all() -> Array:
+	var out: Array = []
+	if state.is_empty():
+		return out
+	var sm := mark_sm()
+	if not state.get("armies", []).is_empty():
+		var pos := _positions()
+		for a in state["armies"]:
+			var id := int(a["id"])
+			if not FogView.army_seen(state, a) or replay_pos.has(id) or not pos.has(id):
+				continue
+			var r := -1
+			if not grid:
+				r = int(a["r"])
+			elif CRules.inside(state, a):
+				r = CGrid.site_region(CState.cell(a))
+			out.append([banner_box(pos[id], sm), r])
+	if grid and not state.get("fleets", []).is_empty():
+		var town_of := {}   # harbour / dock cell -> the first town it belongs to
+		for r in CData.region_count():
+			for pc in [CFleet.harbour(r), CFleet.dock(r)]:
+				if int(pc) >= 0 and not town_of.has(int(pc)):
+					town_of[int(pc)] = r
+		var fpos := _fleet_positions()
+		var m := mk()
+		for fl in state["fleets"]:
+			var fid := int(fl["id"])
+			if not FogView.fleet_seen(state, fl) or not fpos.has(fid):
+				continue
+			for sb in ship_boxes(fpos[fid], m):
+				out.append([sb, int(town_of.get(CFleet.cell(fl), -1))])
+	return out
+
+
+## The marks of each town: {region: [Rect2]} (the marks of marks_all that the town owns).
+func marks_by_town() -> Dictionary:
+	var out := {}
+	for mk_ in marks_all():
+		if int(mk_[1]) >= 0:
+			if not out.has(int(mk_[1])):
+				out[int(mk_[1])] = []
+			(out[int(mk_[1])] as Array).append(mk_[0])
+	return out
+
+
+## A name's text box at the baseline origin tp (the box the dodge between names uses).
+static func name_box(tp: Vector2, tw: float, fs: int) -> Rect2:
+	return Rect2(tp.x - 2.0, tp.y - fs, tw + 4.0, fs + 3.0)
+
+
+## Where the name (width tw, size fs) of a town stands when its normal place is tp: `own` are the boxes of the marks that town owns,
+## `all` the boxes of every mark, `placed` the boxes of the names already placed, floor_y the bottom (screen y) of the town's model or
+## symbol: [the baseline origin, the rule]. Rule 0: the normal place, no mark under it (grown by 2 px). Rule 1: the
+## normal place meets a mark of its own town: straight up, above the highest mark it meets (own or not), two moves and at most
+## 90 px in all, the new place clear of every mark and of the names. Rule 2: below its town: the top of the text 4 px under floor_y,
+## moved to 4 px under the lowest mark it meets (two moves, at most 90 px below floor_y), when that place is clear of every mark and of the names. Rule 3: the
+## normal place (the dodge between names runs after).
+static func name_clear(tp: Vector2, tw: float, fs: int, own: Array, all: Array, placed: Array, floor_y: float) -> Array:
+	if not _meets_any(name_box(tp, tw, fs).grow(2.0), all):
+		return [tp, 0]
+	if _meets_any(name_box(tp, tw, fs).grow(2.0), own):
+		var t := tp
+		for _i in 2:
+			var b := name_box(t, tw, fs).grow(2.0)
+			var top := 1e9
+			for m in all:
+				if b.intersects(m as Rect2):
+					top = minf(top, (m as Rect2).position.y)
+			if top >= 1e8:
+				break
+			t.y = top - 4.0 - 5.0   # (the grown box ends 3 + 2 px under the baseline origin)
+		var ub := name_box(t, tw, fs)
+		if tp.y - t.y <= 90.0 and not _meets_any(ub.grow(2.0), all) and not _meets_any(ub, placed):
+			return [t, 1]
+	var u := Vector2(tp.x, floor_y + 4.0 + fs)
+	for _i in 2:
+		var bg := name_box(u, tw, fs).grow(2.0)
+		var low := -1e9
+		for m in all:
+			if bg.intersects(m as Rect2):
+				low = maxf(low, (m as Rect2).end.y)
+		if low < -1e8:
+			break
+		u.y = low + 4.0 + 2.0 + fs
+	var bb := name_box(u, tw, fs)
+	if u.y - fs - floor_y <= 90.0 + 0.01 and not _meets_any(bb.grow(2.0), all) and not _meets_any(bb, placed):
+		return [u, 2]
+	return [tp, 3]
+
+
+static func _meets_any(b: Rect2, boxes: Array) -> bool:
+	for o in boxes:
+		if b.intersects(o as Rect2):
+			return true
+	return false
+
+
+## The bottom (screen y) of the town's own drawing at screen point p: its model's rectangle when the models are shown (as
+## _sites_body decides), else the circle of its symbol.
+func _town_floor(r: int, p: Vector2, rad: float) -> float:
+	var far_sym := MapView.far_lod and (not Minis.on_sites or zoom < Minis.SITE_MIN_ZOOM)
+	if Minis.on_sites and not far_sym and not Minis.weak(zoom, r):
+		return p.y + Minis.model_rect(zoom, r).end.y
+	return p.y + rad
+
+
+## The names drawn at the settlements now: {region: {"tp": baseline origin, "nm": text, "fs": size, "disp": display face, "box":
+## text box, "rule": 0 to 3 (name_clear)}}, in the order they are placed (neighbouring towns do not print over each other: a name
+## that meets one placed goes up in steps). Only the towns whose name is drawn are in it.
+func name_places() -> Dictionary:
+	var out := {}
+	if state.is_empty():
+		return out
 	var show_names := zoom >= 0.5
 	var m := mk()
-	var placed: Array = []   # label rects already drawn this frame (neighbouring towns do not print over each other)
+	var placed: Array = []   # label rects already placed this frame
+	var all: Array = []   # every mark's box, and the boxes by owning town
+	var own := {}
+	if names_clear:
+		for mk_ in marks_all():
+			all.append(mk_[0])
+			if int(mk_[1]) >= 0:
+				if not own.has(int(mk_[1])):
+					own[int(mk_[1])] = []
+				(own[int(mk_[1])] as Array).append(mk_[0])
+	for r in CData.region_count():
+		var big := CData.is_capital(r) or CData.KEY_CITIES.has(str(CData.REGIONS[r]["key"]))
+		var lvl := int(state["regions"][r]["level"])
+		if not ((show_names or lvl == CData.CITY) and (not MapView.far_lod or big) and not FogView.never(r) and not prof_off.has("names")):
+			continue
+		var p := to_screen(site_point(r))
+		var rad: float = _site_rad(r)
+		var nm := str(CData.REGIONS[r]["city"])
+		var fs := int(round(FONT * (0.85 + 0.15 * m)))
+		# At the diorama zoom the names are 18 px or more and use the display face; smaller zooms are as before.
+		var disp := zoom >= DIORAMA_ZOOM and MenuStyle.display_font(true) != null
+		if disp:
+			fs = int(round(minf(22.0, 18.0 + (zoom - DIORAMA_ZOOM) * 4.0)))
+		var tw := text_w(nm, fs, disp)
+		var tp := p + Vector2(-tw * 0.5, -rad - 5.0 - Minis.label_lift_of(zoom, r))
+		var rule := 0
+		if not all.is_empty() and _meets_any(name_box(tp, tw, fs).grow(2.0), all):
+			var nc := name_clear(tp, tw, fs, own.get(r, []), all, placed, _town_floor(r, p, rad))
+			tp = nc[0]
+			rule = int(nc[1])
+		var lr := name_box(tp, tw, fs)
+		for _k in 4:
+			lr = name_box(tp, tw, fs)
+			if not _meets_any(lr, placed):
+				placed.append(lr)
+				break
+			tp.y -= fs + 3.0
+		out[r] = {"tp": tp, "nm": nm, "fs": fs, "disp": disp, "box": name_box(tp, tw, fs), "rule": rule}
+	return out
+
+
+
+func _sites_body() -> void:
+	# Settlements and names.
+	var m := mk()
+	var names := name_places()   # where each town's name is drawn (name_places)
 	for r in CData.region_count():
 		var p := to_screen(site_point(r))
 		var rs: Dictionary = state["regions"][r]
@@ -1378,27 +1558,9 @@ func _sites_body() -> void:
 			draw_siege_ring(_ci, p, sr, CData.faction_color(int(sg["f"])), m)
 		if CData.KEY_CITIES.has(str(CData.REGIONS[r]["key"])) and not far_sym and not prof_off.has("markers"):
 			_glyph(_ci, ["key", rad], p, func(gb, q: Vector2): draw_key_city(gb, q, rad))
-		if (show_names or lvl == CData.CITY) and (not MapView.far_lod or big) and not FogView.never(r) and not prof_off.has("names"):
-			var nm := str(CData.REGIONS[r]["city"])
-			var fs := int(round(FONT * (0.85 + 0.15 * m)))
-			# At the diorama zoom the names are 18 px or more and use the display face; smaller zooms are as before.
-			var disp := zoom >= DIORAMA_ZOOM and MenuStyle.display_font(true) != null
-			if disp:
-				fs = int(round(minf(22.0, 18.0 + (zoom - DIORAMA_ZOOM) * 4.0)))
-			var tw := text_w(nm, fs, disp)
-			var tp := p + Vector2(-tw * 0.5, -rad - 5.0 - Minis.label_lift_of(zoom, r))
-			for _k in 4:
-				var lr := Rect2(tp.x - 2.0, tp.y - fs, tw + 4.0, fs + 3.0)
-				var hit := false
-				for o in placed:
-					if lr.intersects(o):
-						hit = true
-						break
-				if not hit:
-					placed.append(lr)
-					break
-				tp.y -= fs + 3.0
-			put(_ci, tp, nm, fs, Color(1, 1, 0.95), 4, Color(0, 0, 0, 0.75), disp)
+		if names.has(r):
+			var nd: Dictionary = names[r]
+			put(_ci, nd["tp"], str(nd["nm"]), int(nd["fs"]), Color(1, 1, 0.95), 4, Color(0, 0, 0, 0.75), bool(nd["disp"]))
 	# Pending battles.
 	for b in state["battles"]:
 		if not FogView.battle_seen(state, b):

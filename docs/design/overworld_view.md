@@ -1500,3 +1500,14 @@ The marks' places were laid on a straight stack or row from the state alone and 
 Tests: tests/slot_land_test.gd: every banner after the first touches an earlier one; stacks with a banner off land (printed with the towns, not above the second pass's 24 a pack: now 1 and 2: the fall-backs of Port of Spain n4 and Bruttium n3, n4); no banner on land on another landmass than the first's; Bruttium n = 2 on land; the towns whose first place moved (offset at most 43 px, on land); no banner at (1,0) while an earlier slot of the list fitted; Havana with 4, plans on and off, on land within 2 slots in x; inland towns equal to the old column for n = 1 to 6.
 
 Open: a small land with no slot across land (Rhegium's toe with 3 or more, Port of Spain n4) puts the fall-back column in the sea; a coast cell's banner place can be in the sea (rows); the fog markers keep the straight row; fleets in narrow straits.
+
+## A town's name keeps clear of the marks
+
+A town's name is drawn above its model (`name_places`). Banners, fleet markers, besiegers and armies in the open stood over names. Every mark the overlay draws is a box with an owner (`marks_all`: `banner_box`, one box per army; `ship_boxes`, two per fleet, the ship's body and its count roundel, the gap between them is free; at the cached `_positions()` / `_fleet_positions()`; owner = the town an army stands inside, or whose harbour or dock cell a fleet lies in, else -1). For each name, in the order of the towns:
+
+0. The normal place, if its box grown by 2 px meets no mark.
+1. If it meets a mark of its own town: straight up, above the highest mark it meets (own or another's), at most two moves and 90 px at every zoom, taken if clear of every mark and of the names placed.
+2. Else below its town: the top of the text 4 px under the town's model (`Minis.model_rect`) or symbol circle (`_town_floor`); if that meets a mark, 4 px under the lowest mark it meets, at most two moves and 90 px below the model; taken if clear of every mark and of the names placed. A name that meets only another town's mark comes here directly.
+3. Else the normal place; the old dodge between names runs after each step.
+
+`MapOverlay.names_clear = false` gives the old placement (tests, pictures). No mark moves; size, font, colour and zoom rules of the names are unchanged; a name is not a tap target.
