@@ -4267,9 +4267,29 @@ bench_4000_city 5.54 -> 5.53 ms a tick (worst 15.6 -> 15.8), bench_4000_polis 8.
 **Open, for later pieces:**
 - *The far faces:* at the West corner 4 of 12 men stand on the house's far faces; a covered walk to the corner is
   longer than 14 m or crosses the open at the street's mouth, so they never rotate and never fire.
+  Measured 2026-11-27 (a per-man count of why a waiting man was not picked, 197 turns with a pick in 600 s; the
+  diagnostics and a probe flag `--xch-why` are in `~/.cache/sc_turns2/turns2.patch`, not merged): man 2 has a tall
+  spot in the lee of another face, across a gap from the corner, and `_xch_way` refuses his walk in 195 turns (5 to
+  7 m of it uncovered); men 3, 7 and 11 stand on piece 5's low-cell ring spots (`_cs_low_spots`, `sl_cvk` 0, light
+  cover, no line to the enemy) and are never in the pool, and their walks would cross 7 to 11 open metres. None of
+  the four is ever passed over for a nearer man (0 turns) or beyond `XCH_FAR` (0), so the order of the pick plays
+  no part: a rule "the man who waited longest goes up" would change nothing here (it was the main session's guess;
+  the build stopped at this count). Weighed and left: laying the extra men in the corner's own lee rows (changes
+  piece 5's spot costs and crowds one lee; the stacking beside it measured worse, below), letting the walk cross a
+  short open stretch (men cross a street under fire, and three of the four would still not pass). Decided: they are
+  the unit's reserve on nearby cover and step up when a corner man falls (piece 5); no change. The probe's `--stack`
+  report calls them "behind another", which they are not.
 - *The step round the corner* is uncovered (`XCH_STEP` lets the walk's first and last 2 m be open): 50 man-seconds in
   10 minutes at the West corner, no man hit on the way in the probe.
-- *The stacking* (`CS_STACK_ON`, piece 5) with this rotation: not measured; the stacked lee men are now the pool.
+- *The stacking* (`CS_STACK_ON`, piece 5) with this rotation: measured 2026-11-27 (main at 1f6d5fa against the
+  constant at 1; `tests/spot_probe.gd` cov, flat, `--men`, `--stack`, `--wall`, `--threat=behind`, seven determinism
+  groups, the plans open_town and a walls plan of 96 battles; outputs in `~/.cache/sc_stack/`): worse. At the West
+  corner all 12 men stand at the face and 10 never fire (4 on main): 1.80 -> 0.50 shots a minute a man, exchanges
+  208 -> 62, places fired from 4 -> 1, kills 13 -> 9; flat castrum 3.02 -> 2.60; every other cov and flat case within
+  a hair; the determinism group `street` fails ("bounds: shots by the holding team 310, on the move otherwise 1");
+  the other six pass. Balance: open_town Havana 88 -> 100 %, the others equal; the walls plan pooled 60 -> 59 %
+  (walls 0 65 -> 71, walls 1 56 -> 48), no row beyond its interval. The rule fixed before the numbers (on only if
+  the men who never fire fall to 1 or fewer with more fire, no case loses a tenth, the groups pass): it stays 0.
 - *A man come up waits for his look:* the new man fires a median 2.9 s after the exchange (walk 2.1 s); worst 23.5 s
   (a man come up to a spot with no line).
 - *Polis with flat fire:* men stepping round each other at neighbouring spots (585 man-ticks more than 1 m off their
