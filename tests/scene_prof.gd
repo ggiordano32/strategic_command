@@ -7,6 +7,11 @@ extends SceneTree
 ##     [--zooms=0.2,0.6,1.0,1.7] [--parts] [--list] [--shots=DIR --tag=before --shot-zooms=0.3,1.0,3.0]
 ##     [--battle] [--cparts] [--running] [--every-frame] [--only=men,shadow:men,hud,overlay] [--level=1 --walls=1 --plan=N --woods=15 --units=13 --men=56]
 ## One line "SCENE_PROF {json}" per zoom (and per part with --parts).
+## The HUD's draw calls (2026-11-27, docs/design/art_pipeline.md "The battle HUD's draw calls, measured"), all with --battle:
+##     --nframes=N (frames a measure averages, 8)  --hudoff / --cardsoff (the HUD / every card hidden)  --fixicons (the icon buttons redrawn once:
+##     the stale vector icons gone)  --calone[=depth] (CALONE rows: each part hidden alone / shown alone)  --cardskip=a,b / --cardonly=a,b (CardFace
+##     elements skipped by key: bg foreign band edge glyphs marker name badge roleband bars ammo marks count vet group trim fightrim)
+##     --cardsel=N (N own units selected)  --cardinfo  --hudexp (+ --hudexp2..7 [--each]: the hide / show and redraw experiments).
 const Battle := preload("res://game/battle.gd")
 const BoardView := preload("res://game/board_view.gd")
 const UiScale := preload("res://game/ui_scale.gd")
@@ -142,8 +147,43 @@ func _run() -> void:
 			root.get_texture().get_image().save_png(p)
 			print("saved ", p)
 		b.hud.visible = true
+	if A.has("hudoff"):
+		b.hud.visible = false   # (--hudoff: the whole HUD hidden for every measure below)
+	if A.has("cardsoff"):
+		for f in b.hud._faces.values():
+			f.visible = false
+	if A.has("cardskip"):
+		for k in str(A["cardskip"]).split(","):
+			load("res://game/hud.gd").CardFace.dbg_skip[k] = true
+	if A.has("cardonly"):   # (--cardonly=a,b: every card element skipped but those)
+		var keep: Array = str(A["cardonly"]).split(",")
+		for k in ["bg", "foreign", "band", "edge", "glyphs", "marker", "name", "badge", "roleband", "bars", "ammo", "marks", "count", "vet", "group", "trim", "fightrim"]:
+			if not k in keep:
+				load("res://game/hud.gd").CardFace.dbg_skip[k] = true
+		A["cardskip"] = "none"
+	if A.has("fixicons"):
+		_redraw_all(b.hud, "icons")   # (--fixicons: the icon buttons redrawn once the raster atlas is ready; see "the stale icons")
 	await _go(float(zooms[0]), centre)
 	await _f(30)
+	if A.has("cardsel"):
+		var mine: Array = []
+		for u in b.sim.n_units:
+			if b.sim.u_side[u] == b.player_side and mine.size() < int(A["cardsel"]):
+				mine.append(u)
+		b._select(mine[0])
+		for i in range(1, mine.size()):
+			b._toggle_in_selection(mine[i])
+		await _f(6)
+	if A.has("cardinfo"):
+		for u in b.hud._faces:
+			var f = b.hud._faces[u]
+			print("CARDINFO ", JSON.stringify({"u": u, "name": f.name_text, "narrow": f.narrow, "size": [f.size.x, f.size.y], "role": f.role, "glyphs": f.glyphs, "marks": f.marks, "ammo": f.ammo_text, "state": f.state, "state_text": f.state_text,
+				"ak": f.ak, "group": f.group_text, "vet": f.vet, "sel": f.selected, "fight": f.fighting, "fire": f.under_fire, "supp": f.supp, "visible": f.is_visible_in_tree()}))
+	if A.has("cardskip") or A.has("fixicons"):
+		for f in b.hud._faces.values():
+			f.queue_redraw()
+		_redraw_all(b.hud, "icons")
+		await _f(4)
 	await _measure()   # (a warm-up: the first frames after the build upload buffers)
 	for z in zooms:
 		await _go(z, centre)
@@ -160,6 +200,10 @@ func _run() -> void:
 		print("SCENE_PROF ", JSON.stringify(all))
 		if A.has("cparts"):
 			await _cparts(z, all)
+		if A.has("hudexp"):
+			await _hudexp(z)
+		if A.has("calone"):
+			await _calone(z)
 		if A.has("parts"):
 			for part in _parts(v3):
 				if A.has("only") and not (part[0] in str(A["only"]).split(",")):
@@ -206,6 +250,313 @@ func _run() -> void:
 
 
 ## The canvas's draw calls by part: the overlay's skips, then each child of the HUD hidden in turn (the calls it makes).
+func _cv(tag: String, extra := {}) -> Dictionary:
+	var m := await _measure()
+	var d := {"z": b.camera.zoom.x, "tag": tag, "cv": int(m["cv_draws"]), "cpu_ms": m["cpu_ms"], "gpu_ms": m["gpu_ms"]}
+	d.merge(extra)
+	print("HUDEXP ", JSON.stringify(d))
+	return m
+
+
+## The cards (every CardFace under the HUD, any depth), and the HUD's own children as hide candidates.
+func _cards(n: Node, out: Array = []) -> Array:
+	for c in n.get_children():
+		if c.get_script() != null and c.get_script().resource_path.ends_with("hud.gd") and c.get_class() == "Control" and "narrow" in c:
+			out.append(c)
+		_cards(c, out)
+	return out
+
+
+## The hide-and-show experiments of the HUD's draw calls (--hudexp): does a hide's saving come back on show; whole HUD, cards, each child.
+func _hudexp(_z: float) -> void:
+	var hud = b.hud
+	var cards: Array = hud._faces.values()
+	print("HUDEXP cards=", cards.size())
+	if A.has("hudexp2"):
+		await _hudexp2()
+		return
+	if A.has("hudexp3"):
+		await _hudexp3()
+		return
+	if A.has("hudexp4"):
+		await _hudexp4()
+		return
+	if A.has("hudexp5"):
+		await _hudexp5()
+		return
+	if A.has("hudexp6"):
+		await _hudexp6()
+		return
+	if A.has("hudexp7"):
+		await _hudexp7()
+		return
+	for i in 3:
+		await _cv("base%d" % i)
+	var kid: Node = hud.get_child(hud.get_child_count() - 1)
+	var kv: bool = (kid as CanvasItem).visible
+	(kid as CanvasItem).visible = false
+	await _cv("tinykid_hidden", {"kid": str(kid.name)})
+	await _cv("tinykid_hidden_again")
+	(kid as CanvasItem).visible = kv
+	await _cv("tinykid_shown")
+	await _cv("tinykid_shown_again")
+	hud.visible = false
+	await _cv("hud_hidden")
+	hud.visible = true
+	await _cv("hud_shown")
+	for c in cards:
+		c.visible = false
+	await _cv("cards_hidden")
+	for c in cards:
+		c.visible = true
+	await _cv("cards_shown")
+
+
+func _series(tag: String, n: int) -> void:
+	var a: Array = []
+	for i in n:
+		await process_frame
+		a.append(RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_CANVAS, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME))
+	print("HUDEXP2 ", tag, " ", a)
+
+
+## What makes the first toggle drop ~180 calls (--hudexp --hudexp2): per-frame canvas calls after various pokes.
+func _hudexp2() -> void:
+	var root_c: Control = b.hud.get_child(b.hud.get_child_count() - 1)
+	await _series("start", 6)
+	root_c.modulate = Color(1, 1, 1, 0.99)
+	await _series("modulate .99", 4)
+	root_c.modulate = Color(1, 1, 1, 1)
+	await _series("modulate 1", 4)
+	root_c.queue_redraw()
+	await _series("root queue_redraw", 4)
+	b.overlay.visible = false
+	await _series("overlay hidden", 4)
+	b.overlay.visible = true
+	await _series("overlay shown", 4)
+	var k0: Control = root_c.get_child(0)
+	k0.visible = false
+	await _series("kid0 hidden", 4)
+	k0.visible = true
+	await _series("kid0 shown", 4)
+	await _series("later", 60)
+
+
+func _snap(n: Node, out: Dictionary) -> void:
+	for c in n.get_children():
+		if c is CanvasItem:
+			var ci := c as CanvasItem
+			var e := {"vis": ci.is_visible_in_tree(), "cls": c.get_class(), "mod": str(ci.modulate), "z": ci.z_index, "clip": ci.clip_children, "mat": ci.material != null}
+			if c is Control:
+				e["rect"] = str((c as Control).get_global_rect())
+				e["clipc"] = (c as Control).clip_contents
+			out[str(b.hud.get_path_to(c))] = e
+		_snap(c, out)
+
+
+## What differs between the HUD before and after a hide / show of its root (--hudexp --hudexp3): node by node.
+func _hudexp3() -> void:
+	var root_c: Control = b.hud.get_child(b.hud.get_child_count() - 1)
+	var s0 := {}
+	_snap(b.hud, s0)
+	await _series("before", 3)
+	root_c.visible = false
+	await _series("hidden", 3)
+	root_c.visible = true
+	await _series("shown", 3)
+	var s1 := {}
+	_snap(b.hud, s1)
+	print("HUDEXP3 nodes before=", s0.size(), " after=", s1.size())
+	for k in s0:
+		if not s1.has(k):
+			print("HUDEXP3 gone ", k)
+		elif JSON.stringify(s0[k]) != JSON.stringify(s1[k]):
+			print("HUDEXP3 diff ", k, " ", JSON.stringify(s0[k]), " -> ", JSON.stringify(s1[k]))
+	for k in s1:
+		if not s0.has(k):
+			print("HUDEXP3 new ", k)
+
+
+func _cv1() -> int:
+	await process_frame
+	await process_frame
+	return RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_CANVAS, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+
+
+## Which single node's hide and show first drops the calls (--hudexp --hudexp4): every node below the HUD's root in tree order.
+func _hudexp4() -> void:
+	var root_c: Control = b.hud.get_child(b.hud.get_child_count() - 1)
+	var nodes: Array = []
+	var st := [root_c]
+	while not st.is_empty():
+		var n: Node = st.pop_back()
+		for c in n.get_children():
+			if c is CanvasItem:
+				nodes.append(c)
+			st.append(c)
+	var base := await _cv1()
+	print("HUDEXP4 nodes=", nodes.size(), " base=", base)
+	var k := 0
+	for nd in nodes:
+		var was: bool = nd.visible
+		nd.visible = false
+		var h := await _cv1()
+		nd.visible = was
+		var a := await _cv1()
+		k += 1
+		if a != base:
+			print("HUDEXP4 DROP at node #", k, " ", b.hud.get_path_to(nd), " ", nd.get_class(), " hidden=", h, " after=", a)
+			return
+	print("HUDEXP4 no node dropped it after ", k, " toggles; final=", await _cv1())
+	root_c.visible = false
+	await process_frame
+	root_c.visible = true
+	print("HUDEXP4 root toggle then: ", await _cv1())
+
+
+## Each direct child of the HUD's root hidden, then shown, in order (--hudexp --hudexp5): the calls with it hidden and after it is shown again.
+func _hudexp5() -> void:
+	var root_c: Control = b.hud.get_child(b.hud.get_child_count() - 1)
+	print("HUDEXP5 base=", await _cv1())
+	var i := 0
+	for nd in root_c.get_children():
+		if not nd is CanvasItem or not nd.visible:
+			continue
+		nd.visible = false
+		var h := await _cv1()
+		nd.visible = true
+		var a := await _cv1()
+		print("HUDEXP5 #", i, " ", nd.name, " ", nd.get_class(), " kids=", nd.get_child_count(), " hidden=", h, " shown=", a)
+		i += 1
+
+
+## Each node under the HUD root's child number --hudexp6=<k> hidden then shown, depth first, one level of its children (the calls with it hidden and after).
+func _hudexp6() -> void:
+	var root_c: Control = b.hud.get_child(b.hud.get_child_count() - 1)
+	var par: Node = null
+	for i in root_c.get_child_count():
+		var c := root_c.get_child(i)
+		print("HUDEXP6 child ", i, " ", c.name, " ", c.get_class(), " kids=", c.get_child_count(), " vis=", str((c as CanvasItem).visible) if c is CanvasItem else "-")
+		if par == null and c.get_class() == "HBoxContainer" and c.get_child_count() == int(A["hudexp6"]):
+			par = c
+	print("HUDEXP6 parent ", par.name, " base=", await _cv1())
+	for nd in par.get_children():
+		if not nd is CanvasItem or not nd.visible:
+			continue
+		nd.visible = false
+		var h := await _cv1()
+		nd.visible = true
+		var a := await _cv1()
+		print("HUDEXP6 ", nd.name, " ", nd.get_class(), " ", (nd as Button).text if nd is Button else "", " hidden=", h, " shown=", a)
+
+
+func _redraw_all(n: Node, only: String = "") -> int:
+	var k := 0
+	for c in n.get_children():
+		if c is CanvasItem and (only == "" or c.get_class() == only or (only == "Button" and c is Button) or (only == "icons" and c is Button and (c as Button).icon != null)):
+			(c as CanvasItem).queue_redraw()
+			k += 1
+		k += _redraw_all(c, only)
+	return k
+
+
+## Is the fat the stale vector stand-in of the raster icons (--hudexp --hudexp7)? queue_redraw on the HUD's items, by kind.
+func _hudexp7() -> void:
+	var IR := load("res://game/campaign/icon_raster.gd")
+	print("HUDEXP7 base=", await _cv1(), " ready=", IR._ready.size(), " slots=", IR._slots.size(), " pending=", IR._queued.size() + IR._rendering.size())
+	var cnt := {}
+	var st: Array = [b.hud]
+	while not st.is_empty():
+		var nd: Node = st.pop_back()
+		for c in nd.get_children():
+			st.append(c)
+			if c is CanvasItem and (c as CanvasItem).is_visible_in_tree():
+				var key: String = c.get_class() + (":icon" if (c is Button and (c as Button).icon != null) else "")
+				cnt[key] = int(cnt.get(key, 0)) + 1
+	print("HUDEXP7 visible items by class ", JSON.stringify(cnt))
+	if A.has("each"):
+		var prev := await _cv1()
+		var st2: Array = [b.hud]
+		var btns: Array = []
+		while not st2.is_empty():
+			var nd2: Node = st2.pop_front()
+			for c in nd2.get_children():
+				st2.append(c)
+				if c is Button and (c as CanvasItem).is_visible_in_tree() and (c as Button).icon != null:
+					btns.append(c)
+		for bt in btns:
+			bt.queue_redraw()
+			var now := await _cv1()
+			print("HUDEXP7 icon button '", (bt as Button).text, "' ", bt.name, " ", bt.get_parent().name, " redraw: ", prev, " -> ", now, " (", now - prev, ")")
+			prev = now
+		return
+	var steps := ["icons", "Button", "Label", "CardFace", "all"]
+	for stp in steps:
+		var k := 0
+		if stp == "CardFace":
+			for f in b.hud._faces.values():
+				f.queue_redraw()
+				k += 1
+		else:
+			k = _redraw_all(b.hud, "" if stp == "all" else stp)
+		print("HUDEXP7 after queue_redraw of ", stp, " (", k, " items): ", await _cv1())
+
+
+func _walk(n: Node, depth: int, maxd: int, out: Array) -> void:
+	for c in n.get_children():
+		if c is CanvasItem and (c as CanvasItem).visible:
+			out.append([c, depth])
+			if depth < maxd:
+				_walk(c, depth + 1, maxd, out)
+
+
+## The calls each part of the HUD removes when hidden alone and makes shown alone (--calone[=maxdepth], after a --fixicons redraw of the icon
+## buttons so that the stale vector icons do not enter: see "the stale icons"). alone = the frame's calls with every other HUD part hidden
+## (siblings of the part and of its ancestors) minus the frame's calls with the whole HUD hidden.
+func _calone(_z: float) -> void:
+	var hud = b.hud
+	var root_c: Control = hud.get_child(hud.get_child_count() - 1)
+	if A.has("fixicons"):
+		_redraw_all(hud, "icons")
+		await _f(2)
+	var full := await _cv1()
+	hud.visible = false
+	var off := await _cv1()
+	hud.visible = true
+	var cards: Array = hud._faces.values()
+	for c in cards:
+		c.visible = false
+	var nocards := await _cv1()
+	for c in cards:
+		c.visible = true
+	var _CF = cards[0].get_script() if not cards.is_empty() else null
+	print("CALONE ", JSON.stringify({"case": A.get("case", "town"), "fixicons": A.has("fixicons"), "whole": full, "hud_off": off, "cards_off": nocards, "n_cards": cards.size()}))
+	var list: Array = []
+	list.append([root_c, 0])
+	_walk(root_c, 1, int(A.get("calone", 2)) if str(A.get("calone", "1")) != "1" else 2, list)
+	for e in list:
+		var nd: CanvasItem = e[0]
+		nd.visible = false
+		var hid := await _cv1()
+		nd.visible = true
+		# shown alone: hide the siblings of the node and of each ancestor below the root (the root itself stays)
+		var hidden: Array = []
+		var cur: Node = nd
+		while cur != root_c and cur != null:
+			var par := cur.get_parent()
+			for sib in par.get_children():
+				if sib != cur and sib is CanvasItem and (sib as CanvasItem).visible:
+					(sib as CanvasItem).visible = false
+					hidden.append(sib)
+			cur = par
+		var al := await _cv1()
+		for sib in hidden:
+			sib.visible = true
+		var rest := await _cv1()
+		print("CALONE ", JSON.stringify({"path": str(hud.get_path_to(nd)), "name": nd.name, "cls": nd.get_class(), "depth": e[1], "text": (nd as Button).text if nd is Button else "",
+			"kids": nd.get_child_count(), "hidden_alone": full - hid, "shown_alone": al - off, "restored": rest}))
+
+
 func _cparts(z: float, all: Dictionary) -> void:
 	var ov = b.overlay
 	for k in ["standards", "markers", "selected"]:
@@ -307,7 +658,7 @@ func _measure() -> Dictionary:
 	var ov = b.overlay
 	var d0: Array = [ov.draw_us, ov.draw_n, ov.proc_us, ov.proc_n, b.hud.proc_us, b.hud.proc_n]
 	var r := {"prims": 0, "draws": 0, "vis_prims": 0, "vis_draws": 0, "sh_prims": 0, "sh_draws": 0, "cv_draws": 0, "gpu_ms": 0.0, "cpu_ms": 0.0}
-	var n := 8
+	var n := int(A.get("nframes", 8))
 	for i in n:
 		await process_frame
 		r["prims"] += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)

@@ -3251,6 +3251,8 @@ static func _box(col: Color, margin: float = 8.0) -> StyleBox:
 ## Selected: bright frame; routing: yellow; wavering: orange; withdrawing:
 ## pale blue; gone: grey; under fire or charged: an orange edge.
 class CardFace extends Control:
+	## Debug (tests/scene_prof.gd --cardskip): elements of _draw to skip by key; empty and inert in play.
+	static var dbg_skip := {}
 	const ST_OK := 0
 	const ST_WAVER := 1
 	const ST_ROUT := 2
@@ -3409,15 +3411,16 @@ class CardFace extends Control:
 		if foreign:
 			bg = bg.darkened(0.35)
 			txt = txt.darkened(0.25)
-		draw_rect(Rect2(Vector2.ZERO, sz), bg)
+		if not dbg_skip.has("bg"): draw_rect(Rect2(Vector2.ZERO, sz), bg)
 		if foreign:
 			# The ally's unit: a frame and a corner tab in their colour.
-			draw_rect(Rect2(Vector2(1, 1), sz - Vector2(2, 2)), Color(owner_col, 0.85), false, 1.5)
-			draw_rect(Rect2(sz.x - 9, 0, 9, 6), owner_col)
+			if not dbg_skip.has("foreign"):
+				draw_rect(Rect2(Vector2(1, 1), sz - Vector2(2, 2)), Color(owner_col, 0.85), false, 1.5)
+				draw_rect(Rect2(sz.x - 9, 0, 9, 6), owner_col)
 		if owner_band:
-			draw_rect(Rect2(0, 0, sz.x, 3), owner_col)
+			if not dbg_skip.has("band"): draw_rect(Rect2(0, 0, sz.x, 3), owner_col)
 		if under_fire and state != ST_GONE:
-			draw_rect(Rect2(0, 0, 3, sz.y), Color(1.0, 0.55, 0.1))
+			if not dbg_skip.has("edge"): draw_rect(Rect2(0, 0, 3, sz.y), Color(1.0, 0.55, 0.1))
 		if poisoned and state != ST_GONE:
 			draw_rect(Rect2(sz.x - 3, 0, 3, sz.y), Color(0.45, 0.85, 0.25))
 		var r := minf(sz.y * 0.3, 10.0)
@@ -3429,7 +3432,7 @@ class CardFace extends Control:
 		var nglyph := mini(glyphs.size(), 1 if narrow else 3) if state != ST_GONE else 0
 		var strip_w := nglyph * 11.0
 		var strip_r := sz.x - 3.0 - (14.0 if (general or char_icon != "") else 0.0) - (11.0 if foreign else 0.0)
-		for gi in nglyph:
+		for gi in (0 if dbg_skip.has("glyphs") else nglyph):
 			var gname := glyphs[gi]
 			var gcol := Color(0.95, 0.95, 0.9)
 			var gcross := false
@@ -3449,12 +3452,16 @@ class CardFace extends Control:
 				draw_line(grect.position + Vector2(1, 10), grect.position + Vector2(10, 1), Color(0.95, 0.35, 0.3), 1.4)
 		# Line 1: name and number (narrow cards: the number beside the symbol).
 		if narrow:
-			_marker(Vector2(r + 3, r + 3), r, disc, glyph)
-			draw_string(font, Vector2(x0, 14), number_text, HORIZONTAL_ALIGNMENT_LEFT, sz.x - x0 - 2 - strip_w, 13, txt)
+			if not dbg_skip.has("marker"):
+				_marker(Vector2(r + 3, r + 3), r, disc, glyph)
+			if not dbg_skip.has("name"):
+				draw_string(font, Vector2(x0, 14), number_text, HORIZONTAL_ALIGNMENT_LEFT, sz.x - x0 - 2 - strip_w, 13, txt)
 		else:
-			_marker(Vector2(r + 3, sz.y * 0.5), r, disc, glyph)
+			if not dbg_skip.has("marker"):
+				_marker(Vector2(r + 3, sz.y * 0.5), r, disc, glyph)
 			var ntxt := txt if (ak < 0 or state != ST_OK) else txt.lerp(Traits.ammo_color(ak), 0.45)   # (a special arrow: the name tinted)
-			draw_string(font, Vector2(x0, 14), name_text, HORIZONTAL_ALIGNMENT_LEFT, sz.x - x0 - 2 - strip_w, 13, ntxt)
+			if not dbg_skip.has("name"):
+				draw_string(font, Vector2(x0, 14), name_text, HORIZONTAL_ALIGNMENT_LEFT, sz.x - x0 - 2 - strip_w, 13, ntxt)
 			if ak >= 0 and state != ST_GONE:
 				# "Bowmen 3 poisoned": the carried kind's adjective after the name, where the card has the room.
 				var nx := x0 + font.get_string_size(name_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 4
@@ -3469,15 +3476,18 @@ class CardFace extends Control:
 		var by := sz.y - 14
 		if role != "":
 			# The role badge beside the count (the bar and the count move over), and the colour band along the foot.
-			RoleBadge.draw_badge(self, role, Rect2(bx, by - 1, 14, 14), state == ST_GONE)
-			draw_rect(Rect2(0, sz.y - 2, sz.x, 2), Color(RoleBadge.colour(role), 0.5 if state == ST_GONE else 0.9))
+			if not dbg_skip.has("badge"):
+				RoleBadge.draw_badge(self, role, Rect2(bx, by - 1, 14, 14), state == ST_GONE)
+			if not dbg_skip.has("roleband"):
+				draw_rect(Rect2(0, sz.y - 2, sz.x, 2), Color(RoleBadge.colour(role), 0.5 if state == ST_GONE else 0.9))
 			bx += 16.0
 			bw -= 16.0
 		bx += lead
 		bw -= lead
 		var frac := clampf(float(alive) / maxf(count0, 1), 0.0, 1.0)
-		draw_rect(Rect2(bx, by, bw, 12), Color(1, 1, 1, 0.1))
-		draw_rect(Rect2(bx, by, bw * frac, 12), Color(bar, 0.55))
+		if not dbg_skip.has("bars"):
+			draw_rect(Rect2(bx, by, bw, 12), Color(1, 1, 1, 0.1))
+			draw_rect(Rect2(bx, by, bw * frac, 12), Color(bar, 0.55))
 		if bld_pm >= 0:
 			# The building it holds: a thin stone bar over the headcount, red below a third.
 			var bf := clampf(bld_pm / 1000.0, 0.0, 1.0)
@@ -3486,7 +3496,7 @@ class CardFace extends Control:
 		var aw := 0.0
 		if ammo_text != "":
 			aw = font.get_string_size(ammo_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 3
-			draw_string(font, Vector2(bx + bw - aw, by + 10), ammo_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11,
+			if not dbg_skip.has("ammo"): draw_string(font, Vector2(bx + bw - aw, by + 10), ammo_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11,
 				Color(0.55, 0.85, 1.0) if refilling else Color(1.0, 0.88, 0.55))
 		var kw := 0.0
 		ak_rc = Rect2()
@@ -3506,7 +3516,7 @@ class CardFace extends Control:
 		var mslots := mark_slots(font, line)
 		last_mslots = mslots
 		var mres := mslots.size() * (MARK_D + 2.0)
-		for ms in mslots:
+		for ms in ([] if dbg_skip.has("marks") else mslots):
 			StatusMarks.draw_mark(self, str(ms[0]), ms[1], MARK_D, Time.get_ticks_msec() / 1000.0)
 		if supp != 0 and state_text != "" and not narrow and state != ST_GONE:
 			# Suppressed / Pinned: the count, then the word in the chip's colour.
@@ -3525,14 +3535,14 @@ class CardFace extends Control:
 			line = ""
 		elif state_text != "" and not narrow:
 			line += " " + state_text
-		if line != "":
+		if line != "" and not dbg_skip.has("count"):
 			draw_string(font, Vector2(bx + 2, by + 10), line, HORIZONTAL_ALIGNMENT_LEFT, maxf(bw - aw - kw - 4 - mres, 8), 11, txt)
 		if narrow and state_text != "" and state != ST_OK:
 			draw_rect(Rect2(sz.x - 6, 3, 3, 8), txt)
 		if narrow and car_phase:
 			draw_string(font, Vector2(bx + 2 + font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 3, by + 10), state_text.left(1),
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.85, 0.4))
-		if vet > 0 and state != ST_GONE:
+		if vet > 0 and state != ST_GONE and not dbg_skip.has("vet"):
 			Kit.draw_vet_badge(self, vet_rect().get_center(), vet, VET_SR)
 		if char_icon != "":
 			var cxg := sz.x - (26.0 if foreign else 15.0)
@@ -3542,14 +3552,14 @@ class CardFace extends Control:
 			var gx := sz.x - (26.0 if foreign else 15.0)
 			_icon("general", Rect2(gx, 2, 12, 12),
 				Color(0.5, 0.5, 0.5) if state == ST_GONE else Color(1.0, 0.82, 0.25))
-		if group_text != "" and state != ST_GONE:
+		if group_text != "" and state != ST_GONE and not dbg_skip.has("group"):
 			var gw := font.get_string_size(group_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 5.0
 			draw_rect(Rect2(0, 0, gw, 11), Color(0.08, 0.07, 0.04, 0.92))
 			draw_rect(Rect2(0, 10, gw, 1), Color(Kit.COL_GOLD, 0.8))
 			draw_string(font, Vector2(2.5, 9), group_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Kit.COL_GOLD)
-		if selected:
+		if selected and not dbg_skip.has("trim"):
 			Kit.draw_trim(self, Rect2(Vector2.ZERO, sz), 2.0, 9.0, Kit.COL_GOLD)   # only the selected card is trimmed
-		elif fighting and state == ST_OK:
+		elif fighting and state == ST_OK and not dbg_skip.has("fightrim"):
 			draw_rect(Rect2(Vector2(0.5, 0.5), sz - Vector2(1, 1)), Color(1, 1, 1, 0.25), false, 1.0)
 
 

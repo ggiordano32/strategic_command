@@ -3645,7 +3645,58 @@ deployment phase paused: town 5.0 / 4.6 / 3.9, field 2.2 / 1.9 / 1.4 with the ve
 Draw calls: the markers (disc, rim, glyph, tier: about 10 primitives each) are baked textures (`UnitIcons.marker_tex`, 96 px, mipmapped; the overlay and the cards filter with
 mipmaps) drawn grouped by texture: markers 304 -> 35 (town), 93 -> 8 (field); the cards use them and baked icons (`CardFace._icon`). Canvas calls at zoom 0.6: town 700 -> 449, field
 (battle phase) 711 -> 375. Pictures (`~/.cache/sc_perf2b/hs/`): markers a little softer, standards and cards filtered with mipmaps, men's poses move with the clock.
-**Left**: the unit cards (270-310 calls: strings, vector status marks, role badge, trim), the HUD bar's fixed ~190 calls (any hide of a HUD child removes them: not understood).
+**Left**: measured on 2026-11-27, see the next section, "The battle HUD's draw calls, measured (2026-11-27, view only)": the bar's "fixed ~190 calls" are the stale vector icons of seven buttons (182), and the unit cards are 124 calls in the town, not 270-310.
+
+## The battle HUD's draw calls, measured (2026-11-27, view only)
+
+Godot 4.7.2.stable, Compatibility renderer, window 1182 x 450 (phone layout), `tests/scene_prof.gd --battle --zooms=0.6 --quality=high`, canvas draw calls = `VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME` of the canvas type. Nothing in the look changed; the only code is probe flags and `CardFace.dbg_skip`.
+
+**Totals** (calls; whole frame, HUD hidden, only the cards hidden):
+
+| case | whole frame (as built) | whole, icon buttons redrawn once (`--fixicons`) | HUD hidden | cards hidden (redrawn state) | cards |
+|---|---|---|---|---|---|
+| town, 13 cards | 449 | 267 | 49 | 143 | 124 (139 with 3 selected: whole 353, cards hidden 214) |
+| field, 8 cards | 366 | 184 | 18 | 108 | 76 |
+
+**Frame time** (viewport CPU / GPU ms, mean of 300 frames, battle paused, two runs a cell, this desktop with other jobs running; noise between two runs at most 0.06 ms cpu and 0.07 ms gpu, so every difference below is beyond it):
+
+| case | whole, as built | icons redrawn | HUD hidden |
+|---|---|---|---|
+| town | 1.62 / 0.96 and 1.56 / 0.89 | 1.08 / 0.52 and 1.10 / 0.53 | 0.60 / 0.46 and 0.61 / 0.47 |
+| field | 1.02 / 0.73 and 0.99 / 0.71 | 0.65 / 0.44 and 0.64 / 0.44 | 0.28 / 0.40 and 0.28 / 0.40 |
+
+Hiding the whole HUD saves about 1.0 ms cpu and 0.45 ms gpu in the town (0.7 / 0.3 in the field); redrawing seven buttons saves 0.5 / 0.4 of that (town), more than half the HUD's cost. These are desktop floors for the phone, not phone figures (a running battle, 600 frames after the start: 448 calls, 1.37 / 0.79 ms, the stale icons persist).
+
+**Each part, hidden alone and shown alone** (`--calone=2 --fixicons`, town; shown alone = calls with every other HUD part hidden minus the 49 of the frame without the HUD; the field is the same shape: root 166, bar_band 5, stats button 4, top buttons 36, rule 1, chips row 40, cards panel 80). In the redrawn state hidden alone equals shown alone for every part and the parts add up (5 + 4 + 40 + 1 + 168 + 0 = 218): there is no cost from how parts sit between each other.
+
+| part (town) | hidden alone | shown alone |
+|---|---|---|
+| HUD root (all) | 218 | 218 |
+| bar_band (wood RuleBox panel) | 5 | 5 |
+| top_left (stats button) | 4 | 4 |
+| top-right bar, 9 buttons | 40 (4 to 5 each: Withdraw army, Units, Keys, Orders 5; Paths, map, Play, 1x, menu 4) | 40 |
+| bar_rule | 1 | 1 |
+| bottom VBox (chips row + cards panel) | 168 | 168 |
+| ... chips row (group capsule 35 for 7 buttons, "Add" 5) | 40 | 40 |
+| ... cards panel (13 card buttons) | 128 (cards 124 + panel 4) | 128 |
+| @Control (drag reorder) | 0 | 0 |
+
+**The stale icons** (the answer to "any hide of a HUD child removes ~190 calls"). In the as-built state every hide-and-show of a node that contains the seven icon buttons made the frame 182 calls cheaper for good: the HUD root (449 -> 267), the top bar HBox (449 -> 276), a single button (map: -72) all do it; a node that holds none (bar_band, overlay, the chips panel's other parts) changes nothing and gives its calls back (449 -> 444 -> 449). Per button, one `queue_redraw` each: Withdraw army -23, Units -26, Keys -20, Orders -18, map -72, menu -14, group Add -9 (sum 182; field the same, plus the deployment's Start battle -19 in the run that showed it). Cause: `Kit.set_icon` gives the button a `IconRaster.RasterIcon`; its `_draw` calls `IconRaster.draw_rid`, which until the atlas frame has rendered draws the vector icon (`UiIcons.draw_rid`: dozens of strokes, the "map" icon about 70 calls). The button is built and first drawn in one frame, the atlas renders at that frame's end, and nothing tells the button to redraw: the Control keeps its recorded commands. `queue_redraw()` on just those seven buttons gives 449 -> 267 (all 615 HUD nodes: the same 267; Labels, cards, other buttons: nothing).
+Experiment `tests/hud_calls_stale_probe.gd` (five buttons with `Kit.set_icon`): frames 1 to 6 all 215 calls with the atlas ready from the first, three frames later still 215, then `queue_redraw` of the buttons one by one 161, 147, 121, 67, 13; five new buttons built after the atlas holds the icons: 13 calls the row of five. Not tested: whether a phone's touches, the hover of a desktop or a resize redraw them in play (any redraw of one fixes that button; the probe's running battle, 600 frames, did not).
+
+**A card's calls by element** (13 town cards, none selected, 124 calls = 9.5 a card; `CardFace.dbg_skip` by key and its inverse `--cardonly`). A skip alone is not additive, because a primitive kind alone batches across cards: shown alone, each of these adds: bg +15 (13 rects, 2 more at the edges), marker +11, name +1 (one font size batches across all cards), role band +1, bars +1, ammo +1, count +1, role badge +59 (4.5 a card); their sum 90, together 124 (the alternation between kinds adds 34). Skipped one at a time (calls of the frame, 267 base): bg -13, marker +1, name +1, badge -58, role band +14, bars 0, ammo 0, count -12; all of them 143 (= cards hidden). Selected cards: the gold trim (`Kit.draw_trim`) 5 calls a card (three selected: -15); selecting three units adds 86 calls in all (15 trim, 71 ability chips and the overlay's own). Field (8 cards, 185 base): bg -9, marker -9, badge -22, name +5, ammo +7, count +3; 14 calls of the field cards are outside these keys.
+Why (minimal scenes, `tests/hud_calls_batch_probe.gd`, N = 20 of the command in one Control, calls): rects of any colour 1; strings of one font and size 1; strings alternating two sizes 20; rect, string, rect, string 40 (all rects then all strings 2); texture rects of one texture, any modulate, 1; two textures alternating 20; rect and texture alternating 40; `draw_rect(filled=false)` 20 (one each); antialiased `draw_line` 1 (it batches); antialiased polyline 60 (3 each); non-AA polyline 20; antialiased arc 60; circle 20; colored polygon 20; StyleBoxFlat plain 20, rounded and bordered 20 (one each); one Control per rect 1, with `clip_contents` 20, with its own CanvasItemMaterial 20, with a different `modulate` or `self_modulate` 20, with a ColorRect child 1. A card is rect, texture, string, badge rect, badge rim (a rect outline: one call), badge glyph (`RoleBadge.draw_glyph`: AA arcs 3 each, circles 1 each, lines 1), band and bars (rects), two strings of 11 px between the 13 px name and the rects: a kind change nearly every command. `tests/hud_calls_cardseq_probe.gd` redraws that sequence for 13 cards with town-like roles: one Control per card 123 (the real 124), all 13 in one Control in the same order 123, one Control grouped by kind (rects, textures, rims, badge shapes, strings) 55, one card alone 11; with only line badges and one marker texture: 104 / 104 / 18 / 8. So the cards' cost is the command order and the primitives of the badge, not the number of cards or of Controls.
+
+**The bar's other calls** (94 non-card calls in the town HUD). A plate is a `RuleBox` (game/rule_box.gd): its `_draw` adds a `StyleBoxFlat` fill, then two ring polylines (the inked double rule), then corner ticks on panels. `tests/hud_calls_plate_probe.gd`, N = 9: default-theme Button with text 18 (2 each), `BTheme.plate` Button with text 36 (4 each), without text 27 (3), Panel with RuleBox 27, with marks 36, wood band_box (bar_band) 5 for one, a StyleBoxFlat rounded and bordered 9 (1 each): the rule costs two calls over the plain box, and plate and text never merge.
+
+**The three largest groups in the town (449 calls as built) and the most a cut could save**
+1. The stale vector icons of seven bar buttons, 182 calls (41 %; the field the same 182 of 366): the cause above; a cut is one redraw of those buttons when the atlas is ready (`IconRaster` already counts `_ready`; a `RasterIcon` could `emit_changed`) and costs nothing in the look; at most 182 calls, about 0.5 ms cpu and 0.4 ms gpu on this desktop.
+2. The unit cards, 124 calls (139 with three selected): each card makes ~9.5 calls because every kind change breaks the batch and the badge's outline, arcs and circles are one call each; drawing all cards in one item grouped by kind reaches 55 for the town's badges (18 with line badges only) in the probe scene: at most about 70 to 105 calls; a cheaper badge (a baked glyph) takes most of the rest.
+3. The bar's plates and panels, 94 calls: each RuleBox plate is 3 calls where a StyleBoxFlat is 1; the rings as one baked or `StyleBoxFlat` border would take a plate to 2 with its text (18 buttons, the band and the card panel): about 40 to 45 calls, inferred from the plate probe (not built).
+Not in the HUD: the overlay's 49 calls (markers 35, standards 12) are the rest of the 267.
+
+**Open**: whether the stale icons persist on the phone (inferred from the probe's running battle only); the field's first reading was 399 once (a deployment Start battle button showing) against 366 in six runs; the probe's older `--cparts` still hides the HUD root first and so reports the as-built state's 182 once: run it with `--fixicons`.
+
 
 ## Stage C: the flat views are gone (2026-11-26)
 
