@@ -25,7 +25,8 @@ tools/check_env.sh                 # everything OK?
 
 `tools/check_scripts.sh` parses every script with all default-on warnings raised to errors and prints only
 `All scripts clean (warnings as errors).` when clean (exit 1 and the problems otherwise). It runs in a scratch copy of the
-project, so other Godot processes in the checkout are not affected. For a change, check only the files you touched:
+project, so other Godot processes in the checkout are not affected. With no file arguments it checks `SC_CHECK_JOBS` scripts at a time
+(default 6: about 5 minutes instead of 19); with files, one after the other. For a change, check only the files you touched:
 
 ```sh
 tools/check_scripts.sh sim/foo.gd tests/foo_test.gd     # paths from the repo root, or absolute
@@ -34,13 +35,13 @@ tools/check_scripts.sh sim/foo.gd tests/foo_test.gd     # paths from the repo ro
 ## 4. A release
 
 ```sh
-tools/release_chain.sh <full 40-hex commit> <tag>       # about an hour
+tools/release_chain.sh <full 40-hex commit> <tag>       # about 35 to 40 minutes
 tools/release_chain.sh --dry-run <commit> <tag>         # prints each step, runs none of the long ones
 tools/release_chain.sh --rollback                       # the previous build live again
 ```
 
 Steps: worktree at the commit, import, `tools/verify_all.sh` (the windowed input test runs under `xvfb-run` when there is no
-`DISPLAY`), the strict gate `tools/release_gate.py` (every step `det cb ct pk bs ls tut suite inp` must show `RESULT: PASS`: `suite` is the whole headless `tools/run_tests.sh` run, after the named tests, the
+`DISPLAY`), the strict gate `tools/release_gate.py` (every step `det cb ct pk bs ls tut suite inp` must show `RESULT: PASS`: `suite` is the whole headless `tools/run_tests.sh` run, started after the script check and beside determinism_test and the campaign sims; `cb ct pk bs ls tut` are made from the suite's own lines for those tests (a line that is not PASS fails), the
 script check its clean line, every campaign hash on the `== sim*:` lines must equal `tools/balance/pins.json`; a missing,
 empty or failed line fails the chain and is named), web export, then the swap. The log is `<out>/<tag>_chain.log`, the
 verify summary `<out>/<tag>_summary.txt`; the last lines are the build stamp and `CHAIN_OK`. Test the gate:

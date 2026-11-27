@@ -144,7 +144,9 @@ if [ $WINDOW -eq 1 ]; then
 	win=$(for n in $names; do echo "$WINDOW_ONLY" | grep -q "^$n|" && echo "$n window"; done)
 	jobs=$(printf '%s\n%s\n' "$(echo "$win")" "$jobs" | sed '/^$/d')
 fi
-res=$(echo "$jobs" | xargs -r -P "$JOBS" -L 1 "$ROOT/tools/run_tests.sh" --one | tee /dev/stderr)
+# each line goes to the inherited standard error as it comes (not through tee /dev/stderr: that reopens the path, and with
+# the output in a file the reopened copy has its own write position and the summary lines overwrote the file's start)
+res=$(echo "$jobs" | xargs -r -P "$JOBS" -L 1 "$ROOT/tools/run_tests.sh" --one | while IFS= read -r l; do printf '%s\n' "$l"; printf '%s\n' "$l" >&2; done)
 pass=$(echo "$res" | grep -c '^\(PASS\|XPASS\) ')
 fail=$(echo "$res" | grep -c '^\(FAIL\|TIMEOUT\) ')
 xf=$(echo "$res" | grep -c '^XFAIL ')
