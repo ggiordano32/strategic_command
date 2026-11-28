@@ -2529,6 +2529,17 @@ const STREET_CREW := 5
 const STREET_SINGLE := 6
 static var STREET_SHOT_ON := 1    # (static: tests switch it off) 1: a cover_line row on town ground, standing, with an enemy to shoot in range, fights from cover as if shot at (_line_cover); 0 only once shot at
 var t_street := PackedInt32Array() # STREET_* by type (setup, from mel_street; not state)
+# Shot forms across the street when charged (the doctrine in streets, piece 4, 2026-11-28; _street_form): a cover_line
+# unit standing in the Line stance on town ground forms (gives up its cover spots and takes Hold street's shape, the
+# line across the street: _squeeze's hold branch) when an enemy unit coming at it (_sf_coming) is within SKIRM_INF
+# (foot) or SKIRM_CAV (horse), the skirmishers' fall-back distances, to its front (_unit_dist); it stays formed until no such enemy
+# has been within SFORM_KEEP for LINE_COVER_HOLD. Its order and stance stay what they were.
+const SFORM_KEEP := 45 * M        # the latch is held while an enemy coming at it is this near (or it is in contact)
+const SFORM_T := 2                # each unit's latch checked every this many ticks (staggered by index)
+var sf_on: int = 0                # u_sform and u_sshot hashed: from the first latch or street shot on (a battle without hashes as before)
+var u_sform := PackedInt32Array() # per unit: the tick until which it stays formed (0 none; formed while > tick)
+var u_sshot := PackedInt32Array() # ... the last tick + 1 _street_shot held for it (0 never): its cover holds LINE_COVER_HOLD after
+var stat_sform: int = 0           # latches begun (checks)
 var t_pvol := PackedInt32Array()   # 1: a close fighter's pistols (mel_kind close: the cutlass men): one volley, no change of places, no reload (_pistol_pass)
 var stat_edge: int = 0            # blows with the edge (diagnostic, not hashed)
 var _pin := PackedInt32Array()    # scratch (per unit, found each tick at the start of the soldier update from the last tick's state): 1 pinned in front (ARM_PIN)
@@ -3382,6 +3393,12 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	if obs_on != 0 and land_only == 0:
 		_xf_restart()
 	_setup_roles()
+	sf_on = 0
+	stat_sform = 0
+	u_sform.resize(n_units)
+	u_sform.fill(0)
+	u_sshot.resize(n_units)
+	u_sshot.fill(0)
 
 
 func _soldier_arrays() -> Array:
@@ -8246,8 +8263,9 @@ func _squeeze(u: int) -> void:
 	var half := want * fsp / 2 + M
 	# Hold street (C6): line troops standing fill the street across their
 	# front (measured out to HOLD_SPAN either side), three ranks deep at least.
-	var hold := u_stance[u] == STANCE_HOLD and t_cover[u_otype[u]] == 0 and u_order[u] != O_MOVE \
-		and u_order[u] != O_WITHDRAW and u_carry[u] < 0
+	# (Shot formed across the street when charged takes the same shape: piece 4, _street_form.)
+	var hold := (u_stance[u] == STANCE_HOLD or (sf_on != 0 and u_sform[u] > tick)) and t_cover[u_otype[u]] == 0 \
+		and u_order[u] != O_MOVE and u_order[u] != O_WITHDRAW and u_carry[u] < 0
 	if hold:
 		half = HOLD_SPAN
 	var c := FM.cos_a(u_face[u])
@@ -13941,6 +13959,8 @@ func step() -> void:
 		_update_vis()
 	if cs_on != 0:
 		for u in n_units:
+			if (u + tick) % SFORM_T == 0 and t_street[u_otype[u]] == STREET_COVER_LINE:
+				_street_form(u)  # (shot forms across the street when charged; its cover's hold: piece 4)
 			if tick == 0 and u_stance[u] != STANCE_LINE:
 				# The battle's first step: cover troops with a threat in sight
 				# start in their cover spots, as deployed (balance T: they
@@ -24794,6 +24814,8 @@ func _ct_live(u: int) -> int:
 func _line_cover(u: int) -> bool:
 	if LINE_COVER_ON == 0 or u_stance[u] != STANCE_LINE or u_cls[u] != UT.CLS_MISSILE or u_ammo[u] <= 0:
 		return false
+	if sf_on != 0 and u_sform[u] > tick:
+		return false  # (formed across the street, charged: no trigger puts it back in cover; piece 4)
 	var ty := u_type[u]
 	if t_mount[ty] != UT.MOUNT_FOOT or t_char[ty] != 0 or t_fixed[ty] != 0 or t_crew_sh[ty] > 1:
 		return false
@@ -24810,6 +24832,8 @@ func _line_cover(u: int) -> bool:
 		return true
 	if STREET_SHOT_ON != 0 and _street_shot(u):
 		return true
+	if sf_on != 0 and u_cvb[u] >= 0 and u_sshot[u] > 0 and tick + 1 - u_sshot[u] <= LINE_COVER_HOLD:
+		return true  # (in cover from a street shot: held LINE_COVER_HOLD after its target left range or fell, piece 4)
 	if u_cvb[u] < 0 or u_sbu0[u] <= 0:
 		return false
 	var sh := u_sbu0[u] - 1
@@ -24828,6 +24852,74 @@ func _street_shot(u: int) -> bool:
 	if ft < 0 or ft >= n_units or u_state[ft] >= U_DESTROYED or u_alive[ft] <= 0 or u_side[ft] == u_side[u]:
 		return false
 	return (veg_bits(u_ax[u], u_ay[u]) & MapGen.V_URBAN) != 0
+
+
+## Shot forms across the street when charged (the doctrine in streets, piece 4, 2026-11-28), from the cover pass every
+## SFORM_T ticks for a cover_line unit u. Standing in the Line stance (no order, or an attack order and its anchor
+## still) on town ground (V_URBAN under its anchor) and not in contact or melee, it latches formed (u_sform) when an
+## enemy unit coming at it (_sf_coming) is within SKIRM_INF, or SKIRM_CAV for horse, the skirmishers' fall-back
+## distances, measured to the enemy's front (_unit_dist, as the volley range is: its centroid less its half extent;
+## at 30 m centroids a 120-man column's front was 16 m off, 2.4 s from contact): its cover spots are given up at once and, while u_sform > tick, _line_cover is false and
+## _squeeze gives it Hold street's shape (the line across the street, _hold_files). The latch is held LINE_COVER_HOLD
+## past the last check that found such an enemy within SFORM_KEEP, or found it in contact or melee; a move or
+## withdraw order, or another stance, ends it at once. Its order and stance are not touched. Also notes the tick its
+## street shot (_street_shot) held, for the cover's hold in _line_cover. Writes only u's own state; the scan reads
+## the other units in index order.
+func _street_form(u: int) -> void:
+	if u_state[u] != U_READY or u_alive[u] <= 0 or u_cls[u] != UT.CLS_MISSILE:
+		return
+	var o := u_order[u]
+	var latched := sf_on != 0 and u_sform[u] > tick
+	if u_stance[u] != STANCE_LINE or (o != O_NONE and o != O_ATTACK):
+		if latched:
+			u_sform[u] = 0  # (ordered to move, to withdraw or into another stance: the latch ends)
+		return
+	if (veg_bits(u_ax[u], u_ay[u]) & MapGen.V_URBAN) == 0:
+		return  # (off town ground the latch only runs out)
+	if STREET_SHOT_ON != 0 and not latched and _street_shot(u):
+		sf_on = 1
+		u_sshot[u] = tick + 1
+	var fresh := not latched and u_contact[u] == 0 and u_fighting[u] == 0 and (o == O_NONE or u_moved[u] == 0)
+	if not fresh and not latched:
+		return
+	var hit := false
+	var near := latched and (u_contact[u] != 0 or u_fighting[u] != 0)
+	if not near:
+		var side := u_side[u]
+		for e in n_units:
+			if u_side[e] == side or u_state[e] != U_READY or u_alive[e] <= 0 or not _sf_coming(e, u):
+				continue
+			var d := _unit_dist(u, e)  # (to its front: a deep column's centroid is some 10 m behind it)
+			if d < (SKIRM_CAV if u_cls[e] == UT.CLS_CAV else SKIRM_INF):
+				hit = true
+				break
+			if latched and d < SFORM_KEEP:
+				near = true
+				break
+	if fresh and hit:
+		sf_on = 1
+		u_sform[u] = tick + LINE_COVER_HOLD
+		stat_sform += 1
+		u_settled[u] = 0
+		if u_cvb[u] >= 0:
+			u_cvb[u] = -1  # (out of its cover spots at once: back to its places)
+			u_dirty[u] = 1
+			_ct_clear(u)
+	elif latched and (hit or near):
+		u_sform[u] = tick + LINE_COVER_HOLD
+
+
+## Enemy unit e is coming at unit u (_street_form): it has an attack order on u, or it is not missile troops
+## (missile troops standing off to shoot do not count) and its men moved toward u this tick (_closing).
+func _sf_coming(e: int, u: int) -> bool:
+	if u_order[e] == O_ATTACK and u_target[e] == u:
+		return true
+	return u_cls[e] != UT.CLS_MISSILE and u_cls[e] != UT.CLS_ART and _closing(e, u)
+
+
+## Read-only, for the view (the Forming chip): unit u is formed across the street because it was charged (piece 4).
+func street_forming(u: int) -> bool:
+	return sf_on != 0 and u >= 0 and u < u_sform.size() and u_sform[u] > tick
 
 
 ## Unit u may take cover man by man: in the Take cover stance (cover troops'
@@ -26328,6 +26420,10 @@ func state_hash() -> int:
 	if mb_on != 0 and sg_on == 0:
 		# Native siege: the melee batter's work toward its next blow (with siege gear it is hashed above).
 		ctx.update(u_lacc.to_byte_array())
+	if sf_on != 0:
+		# Shot forms across the street when charged, and its cover's hold (a battle without a latch or a street shot hashes as before).
+		ctx.update(u_sform.to_byte_array())
+		ctx.update(u_sshot.to_byte_array())
 	if poi_on != 0:
 		# Poisoned arrows (a battle where nobody was poisoned hashes as before).
 		for arr in [u_poisoned, u_poison_t, u_poison_by]:

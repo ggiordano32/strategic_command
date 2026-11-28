@@ -6537,3 +6537,60 @@ defenders set to Hold (`SiegeAI._strongpoint`) do not change.
 **Open.** Forming across the street before a charge arrives (piece 4: today the spots drop only at 12 m contact).
 The storm's win rates are not measured. The cover has no memory after its target leaves range (a hold time would need
 new state). Fall-backs and archers (piece 5).
+
+## Shot forms across the street when charged (as built, 2026-11-28)
+
+The doctrine in streets agreed on 2026-11-28, piece 4: shot (the rows whose `mel_street` is `cover_line`: musketeers,
+veteran musketeers, grenadiers, marines, colonial militia, ship marines) fight from cover along a street and form a
+line across it when charged. Before this piece a line in cover left its spots only at contact (`_cs_ok`'s contact
+test, enemy boxes within `CONTACT_MARGIN` 12 m), with no time to form.
+
+**The latch.** `_street_form(u)` runs from the cover pass every `SFORM_T` (2) ticks, staggered by index, for a
+cover_line unit. It latches the unit formed (`u_sform[u] = tick + LINE_COVER_HOLD`) when:
+- the unit is ready, missile class, in the Line stance, with no order or an attack order and its anchor still;
+- its anchor is on town ground (`V_URBAN`, as `_street_shot` and the street ranks test it);
+- it is not in contact or melee;
+- an enemy unit coming at it (`_sf_coming`: an attack order on it, or not missile or artillery troops and its men
+  moving toward it this tick, `_closing`) has its front within `SKIRM_INF` (30 m), or `SKIRM_CAV` (55 m) for horse.
+  The distance is `_unit_dist` (the centroid distance less the enemy's half extent, as the volley range is measured),
+  not the skirmishers' centroid distance: a deep column's centroid is some 10 m behind its front, and at 30 m
+  centroids a 120-man column's front was 16 m off, 2.4 s from contact.
+
+The scan reads the other units in index order and writes only the scanning unit's state. On the latch its cover
+spots are given up at once (`u_cvb` cleared, the unit laid out again). While `u_sform[u] > tick`, `_line_cover`
+returns false (neither the shot-at trigger nor the street shot puts it back in cover) and `_squeeze` treats it as on
+Hold: the line across the street (`HOLD_SPAN`, `_hold_files`: the width over the file spacing, at least 3 ranks).
+The latch is renewed at each check that finds such an enemy within `SFORM_KEEP` (45 m), or finds the unit in contact
+or melee; it runs out `LINE_COVER_HOLD` (10 s) after the last. A move or withdraw order, or another stance, ends it at
+once; off town ground it only runs out. The unit's order and stance are not touched. No penalty for being caught:
+men not yet at their places are simply not covered.
+
+**The cover's hold.** `u_sshot[u]` notes the last tick (+ 1) `_street_shot` held for the unit; `_line_cover` keeps a
+line already in cover `LINE_COVER_HOLD` after that (its target out of range, broken or dead), as the older shot-at
+trigger keeps it. The latch overrides it.
+
+**State.** `u_sform`, `u_sshot` (ints per unit, 0 none), hashed in `state_hash()` under `sf_on`, set by the first
+latch or street shot, so battles without either hash as before. Script variables: captured by `snapshot()`.
+`stat_sform` counts latches (not hashed). `street_forming(u)` is the read-only accessor for the view's Forming chip.
+
+**What it does not change.** A unit on Hold (its own shape, never in cover), a unit already in contact or melee
+(no new latch), a marching unit, anything off town ground, rows that are not cover_line, the AI's orders (the siege
+AI's street defenders stay on Hold), `_rc_cap`, the pike mend.
+
+**What a player sees** (the probe, 60 musketeers in cover at cover_town's street mouth): heavy foot charging from
+60 m: the musketeers run back when the heavy foot's front is about 30 m off (20 to 22 m man to man), form in 3 to 4 s
+(78 % placed at 3 s, 90 % at 4 s; the line widens from 12 files to Hold street's 14 at that mouth) and meet them
+formed (98 to 100 % at their places at contact). Horse: they run back at about 55 m (45 m man to man). Chargers that
+stop short (25 m) or turn away: the line stays formed 10 s after they stopped coming, then goes back to the corners
+within a second if an enemy is in range to shoot. After a charge is beaten off it stays formed 10 s after the last
+contact, and goes back to cover only once there is an enemy to shoot (or it is shot at).
+
+**Measured.** See the STATUS line (step 0 before and after, seeds 3, 11, 22). Set piece: `street-form` in
+`tests/determinism_test.gd --only=street`.
+
+**The rate of fire from cover** (the question piece 3 left open). A Line unit fires by the countermarch's rolling
+fire (`_gun_unit`, `_cm_unit`): one rank every ceil(reload / ranks) of the clock. `_pm_on` is false in the Line
+stance, so the men on spots fire in their rank's turn, not on their own reload. Per tick with a target the rank turns
+are the same in cover and formed. The line in cover fired more balls because it fired longer: its fire killed slower
+(the men on spots had most of their shots blocked by their cover's line of fire), the pikes broke later (534 / 414
+ticks against 269 / 318) and a line stops shooting at a broken target. Left as it is: the owner decides.

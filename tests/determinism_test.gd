@@ -155,7 +155,7 @@ extends SceneTree
 ## Street fighting (2026-10-15, docs/PATHING_SPEC.md phases C1-C7;
 ## "--only=street", also in the full run): street-cover, bounds, hold (see
 ## _check_street); street-line (2026-11-28, _check_street_line); street-shot
-## (2026-11-28, _check_street_shot).
+## (2026-11-28, _check_street_shot); street-form (2026-11-28, _check_street_form).
 ## Exits 0 on success, 1 on failure.
 
 const SeaChecks := preload("res://tests/sea_checks.gd")
@@ -7810,6 +7810,7 @@ func _check_street() -> void:
 			_fail(str(x))
 	_check_street_line()
 	_check_street_shot()
+	_check_street_form()
 
 
 ## street-line (2026-11-28; docs/design/battle_sim.md "A formed line keeps its
@@ -8086,6 +8087,194 @@ func _check_street_shot() -> void:
 		for x in bad:
 			_fail(str(x))
 
+
+
+## street-form (2026-11-28; docs/design/battle_sim.md "Shot forms across the
+## street when charged"): street-shot's 60 musketeers halted in cover_town's
+## street mouth, fighting from cover (piece 3) at the enemy up the street: 120
+## heavy foot STREET_SHOT_GAP m off (60 break under the fire before they
+## arrive) and 60 pikemen standing STREET_FORM_PIKES m off (they never move or
+## shoot: a target once the heavy foot are gone). At tick STREET_FORM_AT the
+## heavy foot (a) charge, or (b) walk to STREET_FORM_STOP m short and stand.
+## Over STREET_SEEDS: in cover when they set off; the spots given up (the latch,
+## u_sform) before any of them is within CONTACT_MARGIN (12 m) of a musketeer
+## (step 0: given up only at contact, 10 to 14 m, by _cs_ok's contact test);
+## (a) at the first contact at least STREET_FORM_PCT % of the musketeers within
+## 1 m of their places; where the heavy foot broke and the line stands (at
+## least two seeds), back on cover spots within LINE_COVER_HOLD +
+## STREET_FORM_MARGIN ticks of the heavy foot being gone (broken, out of
+## contact); (b) formed at least LINE_COVER_HOLD - STREET_FORM_MARGIN ticks
+## after the heavy foot stopped, and back in cover within LINE_COVER_HOLD +
+## STREET_FORM_MARGIN; (a) identical on repeat and across a snapshot / restore
+## STREET_FORM_SNAP ticks into the latch.
+const STREET_FORM_T := 1500
+const STREET_FORM_AT := 50  # (tick of the heavy foot's order; the line in cover from about tick 11)
+const STREET_FORM_N := 120  # (heavy foot)
+const STREET_FORM_PIKES := 100  # (metres from the musketeers' anchor to the standing pikemen)
+const STREET_FORM_STOP := 25  # (b: metres from the musketeers' anchor where the heavy foot stop)
+const STREET_FORM_PCT := 80  # (each seed; step 0, before the latch, 83 to 85 %: a line in cover leaves most of its men at their places, and its men on spots were still on them at contact)
+const STREET_FORM_MARGIN := 40  # (ticks: the latch checked every SFORM_T, the fire target picked, the cover sought every VIS_T)
+const STREET_FORM_SNAP := 20
+
+
+func _street_form_sc() -> Dictionary:
+	var sc := Scenarios.cover_town(UT.index_of("musketeers"), UT.index_of("heavy"), 60, STREET_FORM_N)
+	var d: Dictionary = sc["units"][0]
+	var a: Dictionary = sc["units"][1]
+	var dx := int(a["x_m"]) - int(d["x_m"])
+	var dy := int(a["y_m"]) - int(d["y_m"])
+	var l := maxi(FM.isqrt(dx * dx + dy * dy), 1)
+	a["x_m"] = int(d["x_m"]) + dx * STREET_SHOT_GAP / l
+	a["y_m"] = int(d["y_m"]) + dy * STREET_SHOT_GAP / l
+	sc["units"].append(Scenarios.unit(1, UT.index_of("w_pikemen"), 60, int(d["x_m"]) + dx * STREET_FORM_PIKES / l,
+		int(d["y_m"]) + dy * STREET_FORM_PIKES / l, int(a["facing"])))
+	sc["orders"] = [{"tick": 0, "type": BattleSim.ORDER_HALT, "unit": 0}]
+	return sc
+
+
+## Unit a's man nearest a man of unit b: the distance (fixed point).
+func _street_form_near(sim: BattleSim, a: int, b: int) -> int:
+	var best := 1 << 40
+	for s in sim.u_alive[a]:
+		var j: int = sim.slot_soldier[sim.u_slot_base[a] + s]
+		for q in sim.u_alive[b]:
+			var i: int = sim.slot_soldier[sim.u_slot_base[b] + q]
+			best = mini(best, FM.approx_len(sim.pos_x[j] - sim.pos_x[i], sim.pos_y[j] - sim.pos_y[i]))
+	return best
+
+
+func _street_form_run(p_seed: int, stop: bool, snap: bool) -> Dictionary:
+	var sc := _street_form_sc()
+	var sim := BattleSim.new()
+	sim.setup(sc, p_seed)
+	var twin = null
+	var twin_bad := 0
+	var hashes := PackedInt64Array()
+	var ev := {"cvb_at": -1, "latch": -1, "off": -1, "off_d": -1, "off_ct": -1, "contact": -1, "pct": -1, "gone": -1, "back": -1,
+		"urban": 0, "stood": -1, "unlatch": -1}
+	var snap_at := -1
+	for k in STREET_FORM_T:
+		if sim.tick == STREET_FORM_AT - 1:
+			if stop:
+				var ddx: int = sim.u_cx[1] - sim.u_ax[0]
+				var ddy: int = sim.u_cy[1] - sim.u_ay[0]
+				var dl := maxi(FM.approx_len(ddx, ddy), 1)
+				sim.queue_order({"tick": STREET_FORM_AT, "type": BattleSim.ORDER_MOVE, "unit": 1,
+					"x": sim.u_ax[0] + ddx * STREET_FORM_STOP * BattleSim.M / dl, "y": sim.u_ay[0] + ddy * STREET_FORM_STOP * BattleSim.M / dl,
+					"facing": FM.atan2_a(-ddy, -ddx), "width": 12 * BattleSim.M})
+			else:
+				sim.queue_order({"tick": STREET_FORM_AT, "type": BattleSim.ORDER_ATTACK, "unit": 1, "target": 0})
+		sim.step()
+		hashes.append(sim.state_hash())
+		if twin != null:
+			twin.step()
+			if twin.state_hash() != sim.state_hash():
+				twin_bad += 1
+		var t: int = sim.tick
+		if t == STREET_FORM_AT:
+			ev["cvb_at"] = sim.u_cvb[0]
+			ev["urban"] = 1 if (sim.veg_bits(sim.u_ax[0], sim.u_ay[0]) & MapGen.V_URBAN) != 0 else 0
+		if t <= STREET_FORM_AT:
+			continue
+		if int(ev["latch"]) < 0 and sim.street_forming(0):
+			ev["latch"] = t
+			if snap:
+				snap_at = t + STREET_FORM_SNAP
+		if snap and t == snap_at:
+			twin = BattleSim.new()
+			twin.setup(sc, p_seed)
+			if not twin.restore(sim.snapshot()) or twin.state_hash() != sim.state_hash() or not twin.street_forming(0):
+				twin_bad += 1000
+		if int(ev["off"]) < 0 and sim.u_cvb[0] < 0:
+			ev["off"] = t
+			ev["off_d"] = _street_form_near(sim, 1, 0)
+			ev["off_ct"] = sim.u_contact[0]
+		if int(ev["latch"]) >= 0 and int(ev["unlatch"]) < 0 and not sim.street_forming(0):
+			ev["unlatch"] = t
+		if stop:
+			if int(ev["stood"]) < 0 and sim.u_order[1] == BattleSim.O_NONE:
+				ev["stood"] = t
+			if int(ev["stood"]) >= 0 and int(ev["back"]) < 0 and sim.u_cvb[0] >= 0:
+				ev["back"] = t
+				break
+			continue
+		if int(ev["contact"]) < 0 and sim.u_contact[0] != 0:
+			ev["contact"] = t
+			var b0: int = sim.u_slot_base[0]
+			var n := 0
+			for q in sim.u_alive[0]:
+				var i: int = sim.slot_soldier[b0 + q]
+				if FM.approx_len(sim.pos_x[i] - sim.u_ax[0] - sim.off_x[b0 + q], sim.pos_y[i] - sim.u_ay[0] - sim.off_y[b0 + q]) <= BattleSim.M:
+					n += 1
+			ev["pct"] = n * 100 / maxi(sim.u_alive[0], 1)
+		if int(ev["contact"]) >= 0 and int(ev["gone"]) < 0 and sim.u_state[1] != BattleSim.U_READY and sim.u_contact[0] == 0 \
+				and sim.u_state[0] == BattleSim.U_READY:
+			ev["gone"] = t
+		if int(ev["gone"]) >= 0 and int(ev["back"]) < 0 and sim.u_cvb[0] >= 0:
+			ev["back"] = t
+			if not snap:
+				break
+	ev["hashes"] = hashes
+	ev["twin_bad"] = twin_bad if twin != null else -1
+	return ev
+
+
+func _check_street_form() -> void:
+	var bad: Array = []
+	var offd := []
+	var pct := []
+	var back := []
+	var held := []
+	var h11 := PackedInt64Array()
+	var gone_n := 0
+	for sd in STREET_SEEDS:
+		for stop in [false, true]:
+			var e := _street_form_run(sd, stop, false)
+			var nm := "stop short" if stop else "charge"
+			if sd == 11 and not stop:
+				h11 = e["hashes"]
+			offd.append(int(e["off_d"]) / BattleSim.M)
+			if int(e["cvb_at"]) < 0 or int(e["urban"]) == 0:
+				bad.append("street-form: seed %d, %s: at the order (tick %d) the line is %s, town ground %d (the set piece wants it in cover in a town)" % [
+					sd, nm, STREET_FORM_AT, "in cover" if int(e["cvb_at"]) >= 0 else "not in cover", int(e["urban"])])
+				continue
+			if int(e["latch"]) < 0 or int(e["off"]) < 0 or int(e["off_d"]) <= BattleSim.CONTACT_MARGIN or int(e["off_ct"]) != 0:
+				bad.append("street-form: seed %d, %s: the spots given up at tick %d with the heavy foot %d m off, in contact %d, latched at %d (wanted: latched, the spots given up before they are within 12 m)" % [
+					sd, nm, int(e["off"]), int(e["off_d"]) / BattleSim.M, int(e["off_ct"]), int(e["latch"])])
+			if stop:
+				var st := int(e["stood"])
+				held.append(int(e["unlatch"]) - st if st >= 0 and int(e["unlatch"]) >= 0 else -1)
+				back.append(int(e["back"]) - st if st >= 0 and int(e["back"]) >= 0 else -1)
+				if st < 0 or int(e["unlatch"]) < 0 or int(e["back"]) < 0 or int(e["unlatch"]) - st < BattleSim.LINE_COVER_HOLD - STREET_FORM_MARGIN \
+						or int(e["back"]) - st > BattleSim.LINE_COVER_HOLD + STREET_FORM_MARGIN:
+					bad.append("street-form: seed %d, stop short: the heavy foot stood at %d, the latch ended at %d, back in cover at %d (formed at least %d ticks after they stood, back in cover within %d)" % [
+						sd, st, int(e["unlatch"]), int(e["back"]), BattleSim.LINE_COVER_HOLD - STREET_FORM_MARGIN, BattleSim.LINE_COVER_HOLD + STREET_FORM_MARGIN])
+				continue
+			pct.append(int(e["pct"]))
+			if int(e["contact"]) < 0 or int(e["pct"]) < STREET_FORM_PCT:
+				bad.append("street-form: seed %d, charge: at contact (tick %d) %d %% of the musketeers within 1 m of their places (at least %d)" % [
+					sd, int(e["contact"]), int(e["pct"]), STREET_FORM_PCT])
+			if int(e["gone"]) >= 0:
+				gone_n += 1
+				back.append(int(e["back"]) - int(e["gone"]) if int(e["back"]) >= 0 else -1)
+				if int(e["back"]) < 0 or int(e["back"]) - int(e["gone"]) > BattleSim.LINE_COVER_HOLD + STREET_FORM_MARGIN:
+					bad.append("street-form: seed %d, charge: the heavy foot gone at %d, the line back in cover at %d (within %d ticks wanted)" % [
+						sd, int(e["gone"]), int(e["back"]), BattleSim.LINE_COVER_HOLD + STREET_FORM_MARGIN])
+	if gone_n < 2:
+		bad.append("street-form: the heavy foot broke against a standing line on %d seeds (at least 2 wanted for the return to cover)" % gone_n)
+	var a := _street_form_run(11, false, true)
+	var n := mini(a["hashes"].size(), h11.size())
+	if n == 0 or a["hashes"].slice(0, n) != h11.slice(0, n):
+		bad.append("street-form: the repeat diverged")
+	if int(a["twin_bad"]) != 0:
+		bad.append("street-form: the restored copy diverged or lost the latch (%d)" % int(a["twin_bad"]))
+	if bad.is_empty():
+		print("PASS street-form: 60 musketeers in cover in a street, 120 heavy foot set off at them: the spots given up with the heavy foot %s m off (charge, stop short by seed; more than 12); charged, %s %% within 1 m of their places at contact (at least %d); back in cover %s ticks after the heavy foot were gone or stood (%d seeds broke them; at most %d), formed %s ticks after they stood (at least %d); %d seeds; identical on repeat and across a snapshot / restore while formed" % [
+			str(offd), str(pct), STREET_FORM_PCT, str(back), gone_n, BattleSim.LINE_COVER_HOLD + STREET_FORM_MARGIN, str(held),
+			BattleSim.LINE_COVER_HOLD - STREET_FORM_MARGIN, STREET_SEEDS.size()])
+	else:
+		for x in bad:
+			_fail(str(x))
 
 # ---------------------------------------- slice 2c: forts, buildings ---
 ## The West harbour fort (docs/DESIGN.md "Forts and fighting from
