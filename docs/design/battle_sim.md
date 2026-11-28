@@ -4842,61 +4842,63 @@ not packed, so no figure yet shows a sidearm).
 
 *Rome: line foot and pole weapons*
 
-| Unit (rows) | Front rank | Rear ranks | Order | Fallback | Turning to the rear | Edge | Figure shows |
-|---|---|---|---|---|---|---|---|
-| Heavy swords, legionaries (`heavy`, `heavy2`, `heavy3`, `principes`, `extraordinarii`) | sword and big shield | none (rank 2 steps in) | formed | none needed: the sword serves any way; the shield only against frontal blows | at once (no turn model) | +10 to hit and to parry inside a pike block's points (flank or rear) | sword drawn (already) |
-| Other heavy swordsmen (`scutarii`, `gallic_nobles`) | sword and shield | none | formed | none needed | at once | none | sword drawn |
-| Light swordsmen (`light`, `light2`, `light3`, `caetrati`) | short sword, small shield | none | formed | none needed | at once | none (the formed-line rules give a loose fighter's flank and rear edge) | sword drawn |
-| Gallic warband (`warband`) | sword, a rush | none | formed in the sim (close files) | none needed | at once | none | sword drawn |
-| Spearmen, hoplites, triarii (`spear`, `spear2`, `spear3`, `hoplites`, `picked_hoplites`, `triarii`, `sacred_band`) | the spear, braced against horse | none yet (the second rank's reach is later, with a price review) | formed | short sword: attack at 55 %, guard kept, damage 24 (30 with the spear), 1 m (at close quarters with the unit out of order) | at once (no flip) | none | spear levelled; sword drawn: figure work |
-| Pikemen, phalangites (`pike`, `pike2`, `pike3`, `phalangites`, `silver_shields`, `chaonians`) | the pike, ranks 1-4 at reach | ranks 1-4 while formed; unengaged ranks keep the pike while the front draws the sword | formed (block: `u_formed`) | short sword, much worse: attack 18 - 10, defence 16 - 10, damage 24, 1 m (about 40 %); in woods every man at close quarters | slowly: an unpinned block flips, 4 s, -20 to hit, +3 disorder a man | none | pike levelled; pike slung and sword drawn: figure work (`pikemen_side` not packed) |
+| Unit (rows) | Front rank | Rear ranks | Order | In streets | Fallback | Turning to the rear | Edge | Figure shows |
+|---|---|---|---|---|---|---|---|---|
+| Heavy swords, legionaries (`heavy`, `heavy2`, `heavy3`, `principes`, `extraordinarii`) | sword and big shield | none (rank 2 steps in) | formed | formed, a line across the street | none needed: the sword serves any way; the shield only against frontal blows | at once (no turn model) | +10 to hit and to parry inside a pike block's points (flank or rear) | sword drawn (already) |
+| Other heavy swordsmen (`scutarii`, `gallic_nobles`) | sword and shield | none | formed | formed, a line across the street | none needed | at once | none | sword drawn |
+| Light swordsmen (`light`, `light2`, `light3`, `caetrati`) | short sword, small shield | none | formed | formed, a line across the street | none needed | at once | none (the formed-line rules give a loose fighter's flank and rear edge) | sword drawn |
+| Gallic warband (`warband`) | sword, a rush | none | formed in the sim (close files) | formed, a line across the street | none needed | at once | none | sword drawn |
+| Spearmen, hoplites, triarii (`spear`, `spear2`, `spear3`, `hoplites`, `picked_hoplites`, `triarii`, `sacred_band`) | the spear, braced against horse | none yet (the second rank's reach is later, with a price review) | formed | formed, a line across the street | short sword: attack at 55 %, guard kept, damage 24 (30 with the spear), 1 m (at close quarters with the unit out of order) | at once (no flip) | none | spear levelled; sword drawn: figure work |
+| Pikemen, phalangites (`pike`, `pike2`, `pike3`, `phalangites`, `silver_shields`, `chaonians`) | the pike, ranks 1-4 at reach | ranks 1-4 while formed; unengaged ranks keep the pike while the front draws the sword | formed (block: `u_formed`) | formed, a line across the street | short sword, much worse: attack 18 - 10, defence 16 - 10, damage 24, 1 m (about 40 %); in woods every man at close quarters | slowly: an unpinned block flips, 4 s, -20 to hit, +3 disorder a man | none | pike levelled; pike slung and sword drawn: figure work (`pikemen_side` not packed) |
 
 *Rome: missile and skirmish foot, horse, beasts, engines, characters*
 
-| Unit (rows) | Front rank | Rear ranks | Order | Fallback | Turning to the rear | Edge | Figure shows |
-|---|---|---|---|---|---|---|---|
-| Archers (`archer`, `archer2`, `archer3`, `cretans`), belly-bow (`gastraphetes`) | knife (stays out of melee while it has arrows) | none | formed files, poor in melee | none needed: the knife is all it has | at once | none | bow in hand; dagger drawn: figure work |
-| Javelinmen (`javelin`, `javelin2`, `javelin3`) | a javelin kept in hand, then a short sword | none | loose | none needed | at once | none | javelin; sword: figure work |
-| Slingers (`slinger`, `balearic`, `rhodians`, `iberian_slingers`) | knife | none | loose | none needed | at once | none | sling; knife: figure work |
-| Shock cavalry, generals (`cav`, `cav2`, `cav3`, `companions`, `agema`, `noble_cav`, `equites`, `equites_extra`, `general`, `legate`, `sufet`, `hetairoi_guard`, `strategos`, `chieftain`, `bodyguard`) | the lance at the charge, then the sword | none | mounted | the sword (the same stats in the sim) | at once (horses wheel) | none | lance; sword after impact: figure work |
-| Light horse (`cav_jav`, `numidians`, `tarentines`, `gallic_horse`, `iberian_horse`), camel archers (`camel_archer`) | sword (they avoid melee) | none | mounted | none needed | at once | none | none |
-| Camels (`camel`) | sword from the saddle | none | mounted | none needed | at once | none (scares horses) | none |
-| Elephants (`elephant`) | tusks and weight; the crew throws | the crew's javelins | mounted | none | slowly (its own turn) | none (fear, trample) | none |
-| War dogs and handlers (`dog_handlers`, `war_dogs`) | handlers' short swords; dogs' teeth | none | handlers formed; the pack is formed in the sim (close files: left as it is) | none needed | at once | none | none |
-| Engines (`bolt`, `stone`, `scorpions`, `tower_bolt`, `tower_stone`) | the crew's knives and mallets | none | crew round the engine | none needed | none | none | crew; knife: figure work |
-| Wagons (`wagon`, `wagon2`, `wagon3`) | the crew's knives | none | crew | none needed | none | none | none |
-| Heroes and agents (`hero_foot`, `hero_missile`, `hero_cav`, `hero_siege`, `assassin`, `diplomat`) | sword (the champion with a shield; the mounted heroes from the saddle); the assassin a knife; the diplomat unarmed | n/a (one man) | single | n/a | n/a | the champion's duel edge (`duel`) | none |
+| Unit (rows) | Front rank | Rear ranks | Order | In streets | Fallback | Turning to the rear | Edge | Figure shows |
+|---|---|---|---|---|---|---|---|---|
+| Archers (`archer`, `archer2`, `archer3`, `cretans`), belly-bow (`gastraphetes`) | knife (stays out of melee while it has arrows) | none | formed files, poor in melee | loose, from cover; falls back when charged | none needed: the knife is all it has | at once | none | bow in hand; dagger drawn: figure work |
+| Javelinmen (`javelin`, `javelin2`, `javelin3`) | a javelin kept in hand, then a short sword | none | loose | loose, from cover; falls back when charged | none needed | at once | none | javelin; sword: figure work |
+| Slingers (`slinger`, `balearic`, `rhodians`, `iberian_slingers`) | knife | none | loose | loose, from cover; falls back when charged | none needed | at once | none | sling; knife: figure work |
+| Shock cavalry, generals (`cav`, `cav2`, `cav3`, `companions`, `agema`, `noble_cav`, `equites`, `equites_extra`, `general`, `legate`, `sufet`, `hetairoi_guard`, `strategos`, `chieftain`, `bodyguard`) | the lance at the charge, then the sword | none | mounted | in column | the sword (the same stats in the sim) | at once (horses wheel) | none | lance; sword after impact: figure work |
+| Light horse (`cav_jav`, `numidians`, `tarentines`, `gallic_horse`, `iberian_horse`), camel archers (`camel_archer`) | sword (they avoid melee) | none | mounted | in column | none needed | at once | none | none |
+| Camels (`camel`) | sword from the saddle | none | mounted | in column | none needed | at once | none (scares horses) | none |
+| Elephants (`elephant`) | tusks and weight; the crew throws | the crew's javelins | mounted | in column | none | slowly (its own turn) | none (fear, trample) | none |
+| War dogs and handlers (`dog_handlers`, `war_dogs`) | handlers' short swords; dogs' teeth | none | handlers formed; the pack is formed in the sim (close files: left as it is) | formed, a line across the street | none needed | at once | none | none |
+| Engines (`bolt`, `stone`, `scorpions`, `tower_bolt`, `tower_stone`) | the crew's knives and mallets | none | crew round the engine | files through | none needed | none | none | crew; knife: figure work |
+| Wagons (`wagon`, `wagon2`, `wagon3`) | the crew's knives | none | crew | files through | none needed | none | none | none |
+| Heroes and agents (`hero_foot`, `hero_missile`, `hero_cav`, `hero_siege`, `assassin`, `diplomat`) | sword (the champion with a shield; the mounted heroes from the saddle); the assassin a knife; the diplomat unarmed | n/a (one man) | single | a single figure | n/a | n/a | the champion's duel edge (`duel`) | none |
 
 *The West: pike and shot*
 
-| Unit (rows) | Front rank | Rear ranks | Order | Fallback | Turning to the rear | Edge | Figure shows |
-|---|---|---|---|---|---|---|---|
-| Musketeers (`musketeers`, `musketeers2`) | a plug bayonet on the musket (a game reading, said on the unit card: bayonets came into use later in the century) | rank 2 keeps firing (the countermarch) | formed | none needed: the bayonet serves any way (a clubbed-musket fallback out of order was built and taken out: it cost the attackers of the West's open towns 10 points) | at once | none | musket across the body; the bayonet on it: figure work |
-| Colonial militia (`colonial_militia`) | clubbed muskets, no bayonet (weaker: attack 16, damage 22) | none | formed, brittle | none needed: the clubbed musket serves any way | at once | none | clubbed swing: figure work |
-| Marines (`marines`, `ship_marines`) | the front rank slings the musket and draws the cutlass at contact (attack 28, damage 32: better than the musketeers) | rank 2 keeps firing | formed | none needed | at once | none | musket slung, cutlass drawn: figure work |
-| Grenadiers (`grenadiers`) | the hanger, musket slung (attack 41, damage 40) | none | formed | none needed | at once | none | hanger drawn when the grenades are spent: figure work |
-| Pikemen (`w_pikemen`, `w_pikemen2`) | as Rome's pikemen | ranks 1-4 | formed (block) | as Rome's | slowly (the flip) | none | as Rome's (`w_pikemen_side` not packed) |
-| Rodeleros (`rodeleros`) | sword and rodela | none | formed | none needed | at once | none (stats only: the legionary edge is Rome's) | sword drawn (already) |
+| Unit (rows) | Front rank | Rear ranks | Order | In streets | Fallback | Turning to the rear | Edge | Figure shows |
+|---|---|---|---|---|---|---|---|---|
+| Musketeers (`musketeers`, `musketeers2`) | a plug bayonet on the musket (a game reading, said on the unit card: bayonets came into use later in the century) | rank 2 keeps firing (the countermarch) | formed | to cover; a line across the street when charged, in melee or on Hold | none needed: the bayonet serves any way (a clubbed-musket fallback out of order was built and taken out: it cost the attackers of the West's open towns 10 points) | at once | none | musket across the body; the bayonet on it: figure work |
+| Colonial militia (`colonial_militia`) | clubbed muskets, no bayonet (weaker: attack 16, damage 22) | none | formed, brittle | to cover; a line across the street when charged, in melee or on Hold | none needed: the clubbed musket serves any way | at once | none | clubbed swing: figure work |
+| Marines (`marines`, `ship_marines`) | the front rank slings the musket and draws the cutlass at contact (attack 28, damage 32: better than the musketeers) | rank 2 keeps firing | formed | to cover; a line across the street when charged, in melee or on Hold | none needed | at once | none | musket slung, cutlass drawn: figure work |
+| Grenadiers (`grenadiers`) | the hanger, musket slung (attack 41, damage 40) | none | formed | to cover; a line across the street when charged, in melee or on Hold | none needed | at once | none | hanger drawn when the grenades are spent: figure work |
+| Pikemen (`w_pikemen`, `w_pikemen2`) | as Rome's pikemen | ranks 1-4 | formed (block) | formed, a line across the street | as Rome's | slowly (the flip) | none | as Rome's (`w_pikemen_side` not packed) |
+| Rodeleros (`rodeleros`) | sword and rodela | none | formed | formed, a line across the street | none needed | at once | none (stats only: the legionary edge is Rome's) | sword drawn (already) |
 
 *The West: close fighters, skirmishers, horse, guns, characters, ships*
 
-| Unit (rows) | Front rank | Rear ranks | Order | Fallback | Turning to the rear | Edge | Figure shows |
-|---|---|---|---|---|---|---|---|
-| Cutlass men (`cutlass`) | one pistol shot at contact, then cutlass and axe | none | formed in the sim (close files) | none needed | at once | +10 from woods on a unit out of order | pistol, then cutlass and axe: figure work |
-| Boarding grenadiers (`boarding_grenadiers`) | grenade, then cutlass | none | formed in the sim | none needed | at once | none | grenade and cutlass (the look has it) |
-| Warriors, war band (`native_warriors`, `native_warriors2`) | the macuahuitl (club) | none | formed in the sim (close files) | none needed | at once | +10 from woods on a unit out of order (and `woods_pct`, cover) | none |
-| Torch raiders (`torch_raiders`) | fire pots, then the axe | none | formed in the sim | none needed | at once | none | none |
-| Holcan (`holcan`) | the long macuahuitl in both hands, no shield | none | formed in the sim (close files) | none needed | at once | none | none |
-| Canoe raiders (`canoe_raiders`, `canoe_raiders2`) | javelins thrown on the way in, then the club: close fighters (`CLOSE_ON`) | none | loose | none needed | at once | +10 from woods on a unit out of order | none |
-| Buccaneers, coureurs (`buccaneers`, `coureurs`) | a brace of pistols at contact, then the machete / knife (they keep their distance while they have balls) | none | loose | none needed | at once | +10 from woods on a unit out of order | fusil slung, machete drawn: figure work |
-| Maroons (`maroons`, `maroon_vets`) | the machete (they skirmish with the musket) | none | loose | none needed | at once | +10 from woods on a unit out of order | none |
-| Atlatl men (`atlatl`), slingers (`w_slingers`), bowmen (`native_bowmen`) | club / knife | none | loose | none needed | at once | none | none |
-| Lancers (`lancers`) | the lance at the charge, then the sword | none | mounted | the sword (the same stats) | at once | none | sword after impact: figure work |
-| Pistoleers, cuirassiers (`pistoleers`, `cuirassiers`) | pistols at contact, then the sword | none | mounted | none needed | at once | none | sword drawn after the pistols: figure work |
-| Dragoons, mounted arquebusiers (`dragoons`, `mounted_arquebusiers`) | pistols, then the sword (poor) | none | mounted | none needed | at once | none | none |
-| Guns (`light_gun`, `field_gun`, `heavy_gun`, `mortar`, `naval_gun`, `fort_gun`) | the crew's handspikes and knives | none | crew | none needed | none | none | crew; handspike or cutlass drawn: figure work |
-| Characters (`sea_captain`, `privateer`, `missionary`, `shaman`) | the captain's cutlass (and pistols), the privateer's knife, the shaman's staff; the missionary unarmed | n/a | single | n/a | n/a | none | none |
-| Ships (`ship_guns`, `ship_boat`) | none: never boarded from the beach | n/a | fixed | n/a | n/a | none | none |
+| Unit (rows) | Front rank | Rear ranks | Order | In streets | Fallback | Turning to the rear | Edge | Figure shows |
+|---|---|---|---|---|---|---|---|---|
+| Cutlass men (`cutlass`) | one pistol shot at contact, then cutlass and axe | none | formed in the sim (close files) | loose, from cover; stands | none needed | at once | +10 from woods on a unit out of order | pistol, then cutlass and axe: figure work |
+| Boarding grenadiers (`boarding_grenadiers`) | grenade, then cutlass | none | formed in the sim | loose, from cover; falls back when charged | none needed | at once | none | grenade and cutlass (the look has it) |
+| Warriors, war band (`native_warriors`, `native_warriors2`) | the macuahuitl (club) | none | formed in the sim (close files) | loose, from cover; stands | none needed | at once | +10 from woods on a unit out of order (and `woods_pct`, cover) | none |
+| Torch raiders (`torch_raiders`) | fire pots, then the axe | none | formed in the sim | loose, from cover; stands | none needed | at once | none | none |
+| Holcan (`holcan`) | the long macuahuitl in both hands, no shield | none | formed in the sim (close files) | formed, a line across the street | none needed | at once | none | none |
+| Canoe raiders (`canoe_raiders`, `canoe_raiders2`) | javelins thrown on the way in, then the club: close fighters (`CLOSE_ON`) | none | loose | loose, from cover; falls back when charged | none needed | at once | +10 from woods on a unit out of order | none |
+| Buccaneers, coureurs (`buccaneers`, `coureurs`) | a brace of pistols at contact, then the machete / knife (they keep their distance while they have balls) | none | loose | loose, from cover; falls back when charged | none needed | at once | +10 from woods on a unit out of order | fusil slung, machete drawn: figure work |
+| Maroons (`maroons`, `maroon_vets`) | the machete (they skirmish with the musket) | none | loose | loose, from cover; falls back when charged | none needed | at once | +10 from woods on a unit out of order | none |
+| Atlatl men (`atlatl`), slingers (`w_slingers`), bowmen (`native_bowmen`) | club / knife | none | loose | loose, from cover; falls back when charged | none needed | at once | none | none |
+| Lancers (`lancers`) | the lance at the charge, then the sword | none | mounted | in column | the sword (the same stats) | at once | none | sword after impact: figure work |
+| Pistoleers, cuirassiers (`pistoleers`, `cuirassiers`) | pistols at contact, then the sword | none | mounted | in column | none needed | at once | none | sword drawn after the pistols: figure work |
+| Dragoons, mounted arquebusiers (`dragoons`, `mounted_arquebusiers`) | pistols, then the sword (poor) | none | mounted | in column | none needed | at once | none | none |
+| Guns (`light_gun`, `field_gun`, `heavy_gun`, `mortar`, `naval_gun`, `fort_gun`) | the crew's handspikes and knives | none | crew | files through | none needed | none | none | crew; handspike or cutlass drawn: figure work |
+| Characters (`sea_captain`, `privateer`, `missionary`, `shaman`) | the captain's cutlass (and pistols), the privateer's knife, the shaman's staff; the missionary unarmed | n/a | single | a single figure | n/a | n/a | none | none |
+| Ships (`ship_guns`, `ship_boat`) | none: never boarded from the beach | n/a | fixed | not on land | n/a | n/a | none | none |
+
+**In streets (agreed 2026-11-28).** A town's street is fought by weapon kind. Shot (musketeers and their like) break ranks and take cover along the street, and form a line across it when charged, in melee or on Hold; pike, spear and sword stay formed, a line across the street; skirmishers and other missile troops fight in loose order from cover and fall back when charged; cavalry goes in column, the width of the street at most; crews file through; characters are single figures; ships are never on a street. Each unit row says it in `mel_street` (`UT.STREET_KINDS`: `cover_line`, `line`, `loose`, `column`, `crew`, `single`, `none`), checked by tests/doctrine_test.gd like the other doctrine fields. Piece 1 (as built, 2026-11-28) is data only: nothing in the sim reads the field, so no unit does anything differently and both campaign pin sets are unchanged; the later pieces read it.
 
 Checked, already true in the sim as built (nothing added): broken heavy foot fights on with its main weapon and is
 much better off than broken pikes (`dis_heavy_*` / `dis_pike_*`); heavy armour resists arrows and muskets beat it

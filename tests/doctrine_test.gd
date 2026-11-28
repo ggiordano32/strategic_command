@@ -29,6 +29,8 @@ static func row_problem(row: Dictionary) -> String:
 			return "no %s" % k
 	if not UT.MEL_KINDS.has(str(row["mel_kind"])):
 		return "unknown mel_kind %s" % row["mel_kind"]
+	if not UT.STREET_KINDS.has(str(row["mel_street"])):
+		return "unknown mel_street %s" % row["mel_street"]
 	if not UT.MEL_FRONTS.has(str(row["mel_front"])):
 		return "unknown mel_front %s" % row["mel_front"]
 	if not UT.FB_KINDS.has(str(row["fb_kind"])):
@@ -100,6 +102,19 @@ func _initialize() -> void:
 		_check(UT.stat(t, "arm_out") == 1 and UT.stat(t, "arm_turn") > 0 and UT.stat(t, "fb_sec") == 0, "%s: the pike's own sidearm and the flip" % k)
 	for k in ["pistoleers", "cuirassiers"]:
 		_check(UT.text(UT.index_of(k), "mel_front") == "sword", "%s: the sword hand to hand" % k)
+	# 2b. The doctrine in streets (2026-11-28), by key.
+	var sbad := 0
+	for t in UT.count():
+		if not UT.STREET_KINDS.has(UT.text(t, "mel_street")):
+			sbad += 1
+			print("FAIL: row %s: mel_street %s not in STREET_KINDS" % [UT.key_of(t), UT.text(t, "mel_street")])
+	_check(sbad == 0, "%d rows with a mel_street outside STREET_KINDS" % sbad)
+	var street_want := {"musketeers": "cover_line", "musketeers2": "cover_line", "pike": "line", "pike2": "line", "phalangites": "line",
+		"w_pikemen": "line", "heavy": "line", "principes": "line", "spear": "line", "spear3": "line", "buccaneers": "loose",
+		"archer": "loose", "archer2": "loose", "cav": "column", "lancers": "column", "warband": "line", "holcan": "line",
+		"cutlass": "loose", "bolt": "crew", "hero_foot": "single", "ship_guns": "none"}
+	for k in street_want:
+		_check(UT.text(UT.index_of(k), "mel_street") == street_want[k], "%s: in streets %s" % [k, street_want[k]])
 	# 3. The sim's tables.
 	var sim := BattleSim.new()
 	sim.setup({"width_m": 200, "height_m": 200, "ai_sides": [], "units": [

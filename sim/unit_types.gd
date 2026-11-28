@@ -49,6 +49,7 @@ extends RefCounted
 ## docs/design/battle_sim.md "Unit melee doctrine"). Every source row states
 ## all five itself (a tier or a copy inherits its base's; tests/doctrine_test.gd
 ## fails on a row without them or with an unknown value; DEFAULTS never stand in):
+##   mel_street   how it stands in a town's street (STREET_KINDS; data only so far)
 ##   mel_kind     the doctrine type (MEL_KINDS): sword, spear, pike, shot,
 ##                missile, skirm, close, cav_shock, cav_missile, crew, char,
 ##                beast, none. The sim reads "close" on a missile row with no
@@ -319,7 +320,7 @@ const MOUNT_DOG := 4  # a dog: a man's small body (missiles, footprint), its own
 const BASE: Array[Dictionary] = [
 	{
 		"key": "heavy", "role": "line",
-		"mel_kind": "sword", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10,  # melee doctrine
+		"mel_kind": "sword", "mel_street": "line", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10,  # melee doctrine
 		"sprite_set": 1,
 		"name": "Heavy Swords",
 		"short": "Heavy",
@@ -345,7 +346,7 @@ const BASE: Array[Dictionary] = [
 	},
 	{
 		"key": "light", "role": "line",
-		"mel_kind": "sword", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "sword", "mel_street": "line", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"sprite_set": 1,
 		"name": "Light Infantry",
 		"short": "Light",
@@ -372,7 +373,7 @@ const BASE: Array[Dictionary] = [
 	},
 	{
 		"key": "spear", "role": "line",
-		"mel_kind": "spear", "mel_front": "spear", "fb_kind": "short_sword", "fb_pct": 55, "edge_pct": 0, "arm_out": 1,  # melee doctrine
+		"mel_kind": "spear", "mel_street": "line", "mel_front": "spear", "fb_kind": "short_sword", "fb_pct": 55, "edge_pct": 0, "arm_out": 1,  # melee doctrine
 		"sprite_set": 2,
 		"name": "Spearmen",
 		"short": "Spear",
@@ -401,7 +402,7 @@ const BASE: Array[Dictionary] = [
 	},
 	{
 		"key": "pike", "role": "line",
-		"mel_kind": "pike", "mel_front": "pike", "fb_kind": "short_sword", "fb_pct": 40, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "pike", "mel_street": "line", "mel_front": "pike", "fb_kind": "short_sword", "fb_pct": 40, "edge_pct": 0,  # melee doctrine
 		"sprite_set": 3,
 		"name": "Pikemen",
 		"short": "Pike",
@@ -445,7 +446,7 @@ const BASE: Array[Dictionary] = [
 	},
 	{
 		"key": "archer", "role": "missile",
-		"mel_kind": "missile", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "missile", "mel_street": "loose", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"name": "Archers",
 		"short": "Archer",
 		"icon": 4,
@@ -487,7 +488,7 @@ const BASE: Array[Dictionary] = [
 	},
 	{
 		"key": "javelin", "role": "skirmish",
-		"mel_kind": "skirm", "mel_front": "javelin", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "skirm", "mel_street": "loose", "mel_front": "javelin", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"name": "Javelinmen",
 		"short": "Javelin",
 		"icon": 5,
@@ -533,7 +534,7 @@ const BASE: Array[Dictionary] = [
 	},
 	{
 		"key": "cav", "role": "horse_shock",
-		"mel_kind": "cav_shock", "mel_front": "lance", "fb_kind": "sword", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "cav_shock", "mel_street": "column", "mel_front": "lance", "fb_kind": "sword", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"sprite_set": 4,
 		"name": "Shock Cavalry",
 		"short": "Cav",
@@ -569,7 +570,7 @@ const BASE: Array[Dictionary] = [
 	},
 	{
 		"key": "bolt", "role": "guns_field",
-		"mel_kind": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "crew", "mel_street": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"name": "Bolt Throwers",
 		"short": "Bolts",
 		"icon": 7,
@@ -626,7 +627,7 @@ const BASE: Array[Dictionary] = [
 	},
 	{
 		"key": "stone", "role": "guns_siege",
-		"mel_kind": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "crew", "mel_street": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"name": "Stone Throwers",
 		"short": "Stones",
 		"icon": 8,
@@ -790,7 +791,7 @@ const TIERS: Array[Dictionary] = [
 		"blurb": "Iberian light swordsmen with the small round caetra.", "add": {"attack": 2}},
 	{"key": "warband", "role": "shock", "base": LIGHT, "tier": 2, "name": "Gallic Warband", "short": "Warband",
 		"blurb": "Gallic warriors who come on in a furious rush.", "add": {"damage": 4, "defence": -2},
-		"set": {"mel_kind": "close"}},
+		"set": {"mel_kind": "close", "mel_street": "line"}},
 	{"key": "gallic_nobles", "role": "line", "base": HEAVY, "tier": 3, "name": "Gallic Nobles", "short": "Nobles",
 		"blurb": "Mailed Gallic nobles and their sworn retainers.", "set": {"edge_pct": 0}},
 	{"key": "noble_cav", "role": "horse_shock", "base": CAVALRY, "tier": 3, "name": "Noble Cavalry", "short": "Noble Cav",
@@ -811,7 +812,7 @@ const TIERS: Array[Dictionary] = [
 const SPECIAL: Array[Dictionary] = [
 	{
 		"key": "tower_bolt", "role": "guns_field",
-		"mel_kind": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "crew", "mel_street": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"name": "Tower Bolt Thrower",
 		"short": "Tower",
 		"icon": 7,
@@ -834,7 +835,7 @@ const SPECIAL: Array[Dictionary] = [
 	},
 	{
 		"key": "tower_stone", "role": "guns_siege",
-		"mel_kind": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "crew", "mel_street": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"name": "Tower Stone Thrower",
 		"short": "Tower St.",
 		"icon": 8,
@@ -863,7 +864,7 @@ const SPECIAL: Array[Dictionary] = [
 ## "wagon"): unarmed but for knives, they pull, drive and guard it. The
 ## wagon itself is a piece of equipment in the battle (BattleSim EQ_WAGON).
 const WAGON_CREW := {
-	"mel_kind": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+	"mel_kind": "crew", "mel_street": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 	"cls": CLS_INF, "sprite": 6, "sprite_set": 12, "icon": 9, "what": "Ammunition wagon",
 	"good_vs": "Nothing in a fight: it keeps the archers, javelinmen and engines shooting.",
 	"weak_vs": "Anything that reaches it, above all from the flank or rear; fire missiles.",
@@ -903,7 +904,7 @@ const WAGONS: Array[Dictionary] = [
 const BEASTS: Array[Dictionary] = [
 	{
 		"key": "camel", "role": "beast", "line": "camel", "name": "Camel Riders", "short": "Camels", "icon": 10, "sprite": 9, "sprite_set": 10,
-		"mel_kind": "beast", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "beast", "mel_street": "column", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 60, "files0": 15,
 		"what": "Anti-cavalry riders",
 		"desc": "Riders on camels. Slower than horsemen and weaker in the charge, but they sit high and fight foot well, and horses will not face them: enemy horsemen within 30 m lose much of their charge and turn sluggishly, losing heart while they stay, and a horse charging camels hits them weakly and shies. Slow in woods. Spears and pikes stop them like any riders.",
@@ -931,7 +932,7 @@ const BEASTS: Array[Dictionary] = [
 	},
 	{
 		"key": "camel_archer", "role": "horse_skirmish", "line": "camel_archer", "name": "Camel Archers", "short": "Camel Arch.",
-		"mel_kind": "cav_missile", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "cav_missile", "mel_street": "column", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 12, "sprite": 9, "sprite_set": 11, "size": 60, "files0": 15,
 		"what": "Mounted archers on camels",
 		"desc": "Archers on camels: they shoot from the saddle at a fair range, ride away from what comes for them, and scare horses like any camels (enemy horsemen within 30 m lose much of their charge and turn rate and lose heart). Weak in melee; slow in woods.",
@@ -951,7 +952,7 @@ const BEASTS: Array[Dictionary] = [
 	},
 	{
 		"key": "elephant", "role": "beast", "line": "elephant", "name": "War Elephants", "short": "Elephants", "icon": 11, "sprite": 10, "sprite_set": 9,
-		"mel_kind": "beast", "mel_front": "tusks", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "beast", "mel_street": "column", "mel_front": "tusks", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 12, "files0": 6,
 		"what": "Shock beasts",
 		"desc": "Twelve war elephants, each a driver and two javelin men on its back. Slow to get going and to turn, but a charge at full tilt bowls over whole files and breaks formations, braced spears included (the points still hurt them); horses within 25 m lose heart fast and men somewhat. Arrows and javelins only chip them; fire is their bane. They batter down the gates of towns with walls up to level 1. When they break they run amok, trampling anyone in their way, their own side included, until they find themselves alone and calm down; their drivers can be told to kill them (Kill elephant).",
@@ -1010,7 +1011,7 @@ const BEASTS: Array[Dictionary] = [
 const LIGHT_MISSILE: Array[Dictionary] = [
 	{
 		"key": "cav_jav", "role": "horse_skirmish", "line": "cav_missile", "name": "Light Horse", "short": "Lt Horse", "icon": 13, "sprite": 5, "sprite_set": 4,
-		"mel_kind": "cav_missile", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "cav_missile", "mel_street": "column", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 60, "files0": 15,
 		"what": "Missile cavalry",
 		"desc": "Javelin riders on small, quick horses. They ride in, throw from the saddle and ride off again: by default they keep their distance from anything that comes for them, and nothing on foot can catch them. Few javelins each, so they need targets worth them. Weak in melee and no charge to speak of; horses are big targets for archers.",
@@ -1050,7 +1051,7 @@ const LIGHT_MISSILE: Array[Dictionary] = [
 	},
 	{
 		"key": "slinger", "role": "skirmish", "line": "sling", "name": "Slingers", "short": "Slingers", "icon": 14, "sprite": 3, "sprite_set": 7,
-		"mel_kind": "skirm", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "skirm", "mel_street": "loose", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 80, "files0": 20,
 		"what": "Missile infantry",
 		"desc": "Light troops with slings who outrange the bow and shoot faster. A sling stone hurts unarmoured men more than an arrow but does little against armour and big shields. They shoot over friendly units and hills, and by default fall back from melee troops that come for them. Weak in melee.",
@@ -1121,7 +1122,7 @@ const LIGHT_MISSILE_TIERS: Array[Dictionary] = [
 const GENERAL: Array[Dictionary] = [
 	{
 		"key": "general", "role": "command", "line": "general", "name": "General's Bodyguard", "short": "General", "icon": 15, "sprite": 5, "sprite_set": 4,
-		"mel_kind": "cav_shock", "mel_front": "lance", "fb_kind": "sword", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "cav_shock", "mel_street": "column", "mel_front": "lance", "fb_kind": "sword", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 30, "files0": 10,  # 24-32 men: half a cavalry unit, three ranks
 		"what": "The general and his guard",
 		"desc": "The army's commander and his picked riders. Friendly units near him stand longer under fire and in melee, and routers near him rally sooner; if he flees or falls, the whole army is shaken, the units near him most. Keep him behind the line and commit him only to finish a wavering enemy or to steady a breaking unit.",
@@ -1186,7 +1187,7 @@ const CMD_FIELDS: Array[String] = ["cmd_r", "cmd_mor", "cmd_rally", "cmd_loss", 
 const DOGS: Array[Dictionary] = [
 	{
 		"key": "dog_handlers", "role": "shock", "line": "dogs", "name": "War Dogs", "short": "Dogs", "icon": 16, "sprite": 0,
-		"mel_kind": "beast", "mel_front": "short_sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "beast", "mel_street": "line", "mel_front": "short_sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 16, "files0": 8,
 		"what": "Handlers and a pack of war dogs",
 		"desc": "Sixteen handlers with a pack of two dogs each. Release the pack at an enemy unit within 80 m: the dogs run it down at 9 m/s, fight until nothing is left within 30 m for 5 s, then run back to their handlers (who can release them again). The pack never breaks and frightens unarmoured troops near it. Deadly to skirmishers, archers, slingers, crews and routers; useless against armoured foot and spears, and elephants ignore them. The handlers themselves are poor fighters.",
@@ -1211,7 +1212,7 @@ const DOGS: Array[Dictionary] = [
 	},
 	{
 		"key": "war_dogs", "role": "shock", "line": "dog_pack", "name": "War Dog Pack", "short": "Pack", "icon": 17, "sprite": 11,
-		"mel_kind": "beast", "mel_front": "bite", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "beast", "mel_street": "line", "mel_front": "bite", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 32, "files0": 8,
 		"what": "A released pack of war dogs",
 		"desc": "Mastiffs let off the leash. Fast and fierce against unarmoured men and anyone running away; they never break, but a formed line of armour, shields or spears kills them. They run back to their handlers once no enemy is near.",
@@ -1256,7 +1257,7 @@ const DOGS: Array[Dictionary] = [
 const LIGHT_ART: Array[Dictionary] = [
 	{
 		"key": "scorpions", "role": "guns_field", "line": "light_art", "name": "Scorpions", "short": "Scorpions", "icon": 18, "sprite": 6, "sprite_set": 12, "engine_set": 15,
-		"mel_kind": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "crew", "mel_street": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 12, "files0": 6,
 		"what": "Light artillery (carried scorpions)",
 		"desc": "Six small bolt engines, two men to each, light enough for the crews to carry: they march at a man's walking pace and set up or pack up in a moment, so they keep up with an assault and shoot the men on the wall above the ladders and the ram. A small bolt flies flat and true but goes through at most two men; shorter range and a lighter blow than the big bolt throwers, a faster shot, fewer bolts. Crews are poor fighters and the little engines break easily.",
@@ -1302,7 +1303,7 @@ const LIGHT_ART: Array[Dictionary] = [
 	},
 	{
 		"key": "gastraphetes", "role": "missile", "line": "belly_bow", "name": "Gastraphetes", "short": "Belly-bows", "icon": 19, "sprite": 3, "sprite_set": 8,
-		"mel_kind": "missile", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "missile", "mel_street": "loose", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 80, "files0": 20,
 		"what": "Missile infantry (belly-bows)",
 		"desc": "Greek belly-bowmen: a composite bow on a stock, spanned by leaning on it with the belly, shot like a small bolt engine. Each shot outranges the bow and goes through armour, but loading takes a long time and the shot flies flat, so they need a clear line past friends and over the ground (no shooting over a crest). They stand their ground rather than skirmish. Weak in melee.",
@@ -1345,7 +1346,7 @@ const LIGHT_ART: Array[Dictionary] = [
 const CHARS: Array[Dictionary] = [
 	{
 		"key": "hero_foot", "role": "command", "line": "hero_foot", "name": "Champion", "short": "Champion", "icon": 20, "sprite": 0,
-		"mel_kind": "char", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "char", "mel_street": "single", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 1, "files0": 1, "char": 1, "char_kind": CK_FOOT,
 		"what": "Hero: champion on foot",
 		"desc": "A famous fighter on foot. Friendly foot within 40 m strike truer (+15 % to-hit) and stand longer (+3 morale a second). He never breaks and is cut down only by a crowd or a lucky shot; if he falls, his side near him (60 m) is shaken and the enemy heartened. Keep him in the second line.",
@@ -1367,7 +1368,7 @@ const CHARS: Array[Dictionary] = [
 	},
 	{
 		"key": "hero_missile", "role": "command", "line": "hero_missile", "name": "Master of Archers", "short": "Archer Lord", "icon": 20, "sprite": 5,
-		"mel_kind": "char", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "char", "mel_street": "single", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 1, "files0": 1, "char": 1, "char_kind": CK_MISSILE,
 		"what": "Hero: master of archers (mounted)",
 		"desc": "A mounted master bowman. Friendly missile units and engines within 40 m shoot 10 % further and 20 % straighter. He shoots well himself and never breaks; if he falls, his side near him is shaken. Keep him behind the archers.",
@@ -1390,7 +1391,7 @@ const CHARS: Array[Dictionary] = [
 	},
 	{
 		"key": "hero_cav", "role": "command", "line": "hero_cav", "name": "Master of Horse", "short": "Horse Lord", "icon": 20, "sprite": 5,
-		"mel_kind": "char", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "char", "mel_street": "single", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 1, "files0": 1, "char": 1, "char_kind": CK_CAV,
 		"what": "Hero: master of horse",
 		"desc": "A great horseman. Friendly mounted units within 40 m charge 20 % harder and their routers rally faster (+40 a second). He charges with them and never breaks; if he falls, his side near him is shaken. Keep him with the cavalry reserve.",
@@ -1408,7 +1409,7 @@ const CHARS: Array[Dictionary] = [
 	},
 	{
 		"key": "hero_siege", "role": "command", "line": "hero_siege", "name": "Master Engineer", "short": "Engineer", "icon": 20, "sprite": 5,
-		"mel_kind": "char", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "char", "mel_street": "single", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 1, "files0": 1, "char": 1, "char_kind": CK_SIEGE,
 		"what": "Hero: master engineer (mounted)",
 		"desc": "A master of siegecraft riding between the works. For his whole side (siege works are spread out, so not bound to a radius): ladders are climbed 25 % faster, engines reload 20 % faster, the ram and siege towers take 25 % less battering. He never breaks; if he falls, his side near him is shaken. Keep him near the batteries.",
@@ -1426,7 +1427,7 @@ const CHARS: Array[Dictionary] = [
 	},
 	{
 		"key": "assassin", "role": "command", "line": "assassin", "name": "Assassin", "short": "Assassin", "icon": 21, "sprite": 0,
-		"mel_kind": "char", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "char", "mel_street": "single", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 1, "files0": 1, "char": 1, "char_kind": CK_ASSASSIN,
 		"what": "Agent: assassin (hidden)",
 		"desc": "A single man the enemy does not see until he acts or comes within 10 m of them in the open. Sabotage: he walks to an enemy battery and wrecks an engine every 5 s beside it, or slips over the wall by a gate and unbars it from inside in 15 s. Attempt: he walks up to an enemy hero or general and strikes once (40 % kills, 30 % wounds, 30 % fails). Once he has acted he fights as a weak light man; three enemy men around him take him.",
@@ -1442,7 +1443,7 @@ const CHARS: Array[Dictionary] = [
 	},
 	{
 		"key": "diplomat", "role": "command", "line": "diplomat", "name": "Diplomat", "short": "Diplomat", "icon": 22, "sprite": 0,
-		"mel_kind": "char", "mel_front": "none", "fb_kind": "none", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "char", "mel_street": "single", "mel_front": "none", "fb_kind": "none", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"size": 1, "files0": 1, "char": 1, "char_kind": CK_DIPLOMAT,
 		"what": "Agent: diplomat (unarmed)",
 		"desc": "An envoy under a white flag. Friendly units within 30 m lose only half the heart they would from fear (beasts, routing friends, artillery). Parley: he walks to within 20 m of a routing enemy unit, or one below a quarter of its morale; for 5 s it stops fighting (the men near it hold), then it surrenders (60 % routing, 35 % wavering) and its men are taken prisoner. A garrison on a wall surrenders only once its plaza is held. He never fights; only missiles can kill him during a parley.",
@@ -1472,7 +1473,7 @@ const CHARS: Array[Dictionary] = [
 const WEST: Array[Dictionary] = [
 	{
 		"key": "musketeers", "role": "line", "line": "musket", "pack": "west", "name": "Musketeers", "short": "Musket",
-		"mel_kind": "shot", "mel_front": "bayonet", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "shot", "mel_street": "cover_line", "mel_front": "bayonet", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 23, "sprite": 3, "sprite_set": 16,
 		"size": 100, "files0": 25,
 		"what": "Line infantry with matchlocks",
@@ -1506,7 +1507,7 @@ const WEST: Array[Dictionary] = [
 	},
 	{
 		"key": "w_pikemen", "role": "line", "line": "pike", "pack": "west", "name": "Pikemen", "short": "Pike",
-		"mel_kind": "pike", "mel_front": "pike", "fb_kind": "short_sword", "fb_pct": 40, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "pike", "mel_street": "line", "mel_front": "pike", "fb_kind": "short_sword", "fb_pct": 40, "edge_pct": 0,  # melee doctrine
 		"icon": 3, "sprite": 2, "sprite_set": 17, "copy": "pike",
 		"size": 120, "files0": 20,
 		"what": "Pike block",
@@ -1517,7 +1518,7 @@ const WEST: Array[Dictionary] = [
 	},
 	{
 		"key": "buccaneers", "role": "skirmish", "line": "buccaneer", "pack": "west", "name": "Buccaneers", "short": "Buccaneer",
-		"mel_kind": "skirm", "mel_front": "machete", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10,  # melee doctrine
+		"mel_kind": "skirm", "mel_street": "loose", "mel_front": "machete", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10,  # melee doctrine
 		"icon": 26, "sprite": 4, "sprite_set": 18,
 		"size": 60, "files0": 15,
 		"what": "Skirmishing marksmen",
@@ -1552,7 +1553,7 @@ const WEST: Array[Dictionary] = [
 	},
 	{
 		"key": "rodeleros", "role": "shock", "line": "heavy", "pack": "west", "name": "Rodeleros", "short": "Rodelero",
-		"mel_kind": "sword", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "sword", "mel_street": "line", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 24, "sprite": 0, "sprite_set": 19,
 		"size": 100, "files0": 25,
 		"what": "Sword and buckler shock foot",
@@ -1571,7 +1572,7 @@ const WEST: Array[Dictionary] = [
 	},
 	{
 		"key": "cutlass", "role": "shock", "line": "heavy", "pack": "west", "name": "Cutlass Men", "short": "Cutlass",
-		"mel_kind": "close", "mel_front": "cutlass", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10, "pistols": 1,  # melee doctrine
+		"mel_kind": "close", "mel_street": "loose", "mel_front": "cutlass", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10, "pistols": 1,  # melee doctrine
 		"icon": 25, "sprite": 0, "sprite_set": 20,
 		"size": 100, "files0": 25,
 		"what": "Boarding-party shock foot",
@@ -1591,7 +1592,7 @@ const WEST: Array[Dictionary] = [
 	},
 	{
 		"key": "lancers", "role": "horse_shock", "line": "cav", "pack": "west", "name": "Lancers", "short": "Lancers",
-		"mel_kind": "cav_shock", "mel_front": "lance", "fb_kind": "sword", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "cav_shock", "mel_street": "column", "mel_front": "lance", "fb_kind": "sword", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 27, "sprite": 5, "sprite_set": 21,
 		"size": 60, "files0": 15,
 		"what": "Light lance cavalry",
@@ -1614,7 +1615,7 @@ const WEST: Array[Dictionary] = [
 	},
 	{
 		"key": "pistoleers", "role": "horse_skirmish", "line": "pistol", "pack": "west", "name": "Pistoleers", "short": "Pistols",
-		"mel_kind": "cav_missile", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "cav_missile", "mel_street": "column", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 28, "sprite": 5, "sprite_set": 22,
 		"size": 60, "files0": 15,
 		"what": "Pistol cavalry",
@@ -1646,7 +1647,7 @@ const WEST: Array[Dictionary] = [
 	},
 	{
 		"key": "native_warriors", "role": "shock", "line": "light", "pack": "west", "name": "Warriors", "short": "Warriors",
-		"mel_kind": "close", "mel_front": "club", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10,  # melee doctrine
+		"mel_kind": "close", "mel_street": "loose", "mel_front": "club", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10,  # melee doctrine
 		"icon": 32, "sprite": 0, "sprite_set": 23,
 		"size": 100, "files0": 25,
 		"what": "Fast shock foot",
@@ -1667,7 +1668,7 @@ const WEST: Array[Dictionary] = [
 	},
 	{
 		"key": "native_bowmen", "role": "skirmish", "line": "archer", "pack": "west", "name": "Bowmen", "short": "Bowmen",
-		"mel_kind": "skirm", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "skirm", "mel_street": "loose", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 33, "sprite": 3, "sprite_set": 24, "copy": "archer",
 		"size": 80, "files0": 20,
 		"what": "Missile infantry",
@@ -1682,7 +1683,7 @@ const WEST: Array[Dictionary] = [
 	},
 	{
 		"key": "light_gun", "role": "guns_field", "line": "light_gun", "pack": "west", "name": "Light Guns", "short": "Falconets",
-		"mel_kind": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "crew", "mel_street": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 31, "sprite": 6, "sprite_set": 25, "engine_set": 26,
 		"size": 12, "files0": 4,
 		"what": "Light artillery (falconets)",
@@ -1722,7 +1723,7 @@ const WEST: Array[Dictionary] = [
 	},
 	{
 		"key": "field_gun", "role": "guns_field", "line": "field_gun", "pack": "west", "name": "Culverins", "short": "Culverins",
-		"mel_kind": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "crew", "mel_street": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 29, "sprite": 6, "sprite_set": 25, "engine_set": 26,
 		"size": 12, "files0": 3,
 		"what": "Field artillery (culverins)",
@@ -1770,7 +1771,7 @@ const WEST: Array[Dictionary] = [
 const FORT_ROWS: Array[Dictionary] = [
 	{
 		"key": "fort_gun", "role": "guns_field", "line": "siege", "pack": "west", "name": "Fort Gun", "short": "Fort Gun",
-		"mel_kind": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "crew", "mel_street": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 30, "sprite": 6, "sprite_set": 25, "engine_set": 26,
 		"what": "Fort artillery (the bastions' guns)",
 		"desc": "A long iron gun on a garrison carriage behind the fort's parapet, with a crew of four. It sweeps the glacis, the ditch and the town's streets in its line with roundshot that bounds on through the ranks, and batters siege works and guns in reach. It cannot move and turns all the way round. Gone when its crew is shot down or its platform is battered by enemy guns.",
@@ -1812,7 +1813,7 @@ const WEST_TIERS: Array[Dictionary] = [
 const WEST_LATE: Array[Dictionary] = [
 	{
 		"key": "heavy_gun", "role": "guns_siege", "line": "field_gun", "pack": "west", "tier": 2, "name": "Heavy Guns", "short": "24-pdrs",
-		"mel_kind": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "crew", "mel_street": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 29, "sprite": 6, "sprite_set": 25, "engine_set": 26,
 		"size": 12, "files0": 3,
 		"what": "Siege artillery (24-pounders)",
@@ -1855,7 +1856,7 @@ const WEST_LATE: Array[Dictionary] = [
 	# (docs/design/art_pipeline.md). The grenade and the shell are AMMO kinds 11 and 12 (aoe bursts).
 	{
 		"key": "grenadiers", "role": "shock", "line": "grenadier", "pack": "west", "tier": 1, "name": "Grenadiers", "short": "Grenadier",
-		"mel_kind": "shot", "mel_front": "hanger", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "shot", "mel_street": "cover_line", "mel_front": "hanger", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 24, "sprite": 0, "sprite_set": 27,
 		"size": 60, "files0": 15,
 		"what": "Siege specialists: grenades break gates and clear walls and houses; weak in the open field",
@@ -1886,7 +1887,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "dragoons", "role": "horse_skirmish", "line": "dragoon", "pack": "west", "tier": 1, "name": "Dragoons", "short": "Dragoons",
-		"mel_kind": "cav_missile", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "cav_missile", "mel_street": "column", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 28, "sprite": 5, "sprite_set": 28,
 		"size": 40, "files0": 10,
 		"what": "Mounted musketeers",
@@ -1919,7 +1920,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "coureurs", "role": "skirmish", "line": "buccaneer", "pack": "west", "tier": 2, "name": "Coureurs des Bois", "short": "Coureurs",
-		"mel_kind": "skirm", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10,  # melee doctrine
+		"mel_kind": "skirm", "mel_street": "loose", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10,  # melee doctrine
 		"icon": 26, "sprite": 4, "sprite_set": 29,
 		"size": 60, "files0": 15,  # buccaneers' 60 men (2026-11-26: tier 2 is better than the tier 1 it follows)
 		"what": "Woodsmen marksmen",
@@ -1954,7 +1955,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "boarding_grenadiers", "role": "shock", "line": "heavy", "pack": "west", "tier": 2, "name": "Boarding Grenadiers", "short": "Boarders",
-		"mel_kind": "close", "mel_front": "cutlass", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "close", "mel_street": "loose", "mel_front": "cutlass", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 25, "sprite": 0, "sprite_set": 30,
 		"size": 60, "files0": 15,
 		"what": "Cutlass men with grenades",
@@ -1986,7 +1987,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "canoe_raiders", "role": "skirmish", "line": "canoe", "pack": "west", "tier": 2, "name": "Canoe Raiders", "short": "Raiders",
-		"mel_kind": "close", "mel_front": "club", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10,  # melee doctrine
+		"mel_kind": "close", "mel_street": "loose", "mel_front": "club", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10,  # melee doctrine
 		"icon": 32, "sprite": 4, "sprite_set": 31,
 		"size": 60, "files0": 15,
 		"what": "Amphibious javelin raiders",
@@ -2012,7 +2013,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "holcan", "role": "shock", "line": "heavy", "pack": "west", "tier": 2, "name": "Holcan Warriors", "short": "Holcan",
-		"mel_kind": "close", "mel_front": "club", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "close", "mel_street": "line", "mel_front": "club", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 32, "sprite": 0, "sprite_set": 32,
 		"size": 60, "files0": 15,
 		"what": "Shock foot",
@@ -2033,7 +2034,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "mortar", "role": "guns_siege", "line": "mortar", "pack": "west", "tier": 1, "name": "Mortars", "short": "Mortars",
-		"mel_kind": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "crew", "mel_street": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 29, "sprite": 6, "sprite_set": 25, "engine_set": 33,
 		"size": 12, "files0": 3,
 		"what": "Siege artillery (mortars)",
@@ -2073,7 +2074,7 @@ const WEST_LATE: Array[Dictionary] = [
 	# gun). Four new lines (marine, naval_gun, militia, maroon); the rest sit in existing lines (dragoon, javelin, sling).
 	{
 		"key": "mounted_arquebusiers", "role": "horse_skirmish", "line": "dragoon", "pack": "west", "tier": 1, "name": "Mounted Arquebusiers", "short": "Arquebus",
-		"mel_kind": "cav_missile", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "cav_missile", "mel_street": "column", "mel_front": "sword", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 28, "sprite": 5, "sprite_set": 34,
 		"size": 40, "files0": 10,
 		"what": "Spanish horse shot",
@@ -2106,7 +2107,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "marines", "role": "line", "line": "marine", "pack": "west", "tier": 1, "name": "Marines", "short": "Marines",
-		"mel_kind": "shot", "mel_front": "cutlass", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "shot", "mel_street": "cover_line", "mel_front": "cutlass", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 23, "sprite": 3, "sprite_set": 35,
 		"size": 80, "files0": 20,
 		"what": "Naval infantry",
@@ -2135,7 +2136,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "naval_gun", "role": "guns_field", "line": "naval_gun", "pack": "west", "tier": 1, "name": "Landed Naval Guns", "short": "Ship's Guns",
-		"mel_kind": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "crew", "mel_street": "crew", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 29, "sprite": 6, "sprite_set": 25, "engine_set": 36,
 		"size": 12, "files0": 3,
 		"what": "Landed ship's guns",
@@ -2175,7 +2176,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "colonial_militia", "role": "line", "line": "militia", "pack": "west", "tier": 1, "name": "Colonial Militia", "short": "Militia",
-		"mel_kind": "shot", "mel_front": "clubbed_musket", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "shot", "mel_street": "cover_line", "mel_front": "clubbed_musket", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 23, "sprite": 3, "sprite_set": 37,
 		"size": 140, "files0": 28,
 		"what": "Town militia",
@@ -2205,7 +2206,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "maroons", "role": "skirmish", "line": "maroon", "pack": "west", "tier": 1, "name": "Maroons", "short": "Maroons",
-		"mel_kind": "skirm", "mel_front": "machete", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10,  # melee doctrine
+		"mel_kind": "skirm", "mel_street": "loose", "mel_front": "machete", "fb_kind": "same", "fb_pct": 100, "edge_pct": 10,  # melee doctrine
 		"icon": 26, "sprite": 4, "sprite_set": 38,
 		"size": 60, "files0": 15,
 		"what": "Free-community woodsmen",
@@ -2239,7 +2240,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "atlatl", "role": "skirmish", "line": "javelin", "pack": "west", "tier": 1, "name": "Atlatl Dart Throwers", "short": "Atlatl",
-		"mel_kind": "skirm", "mel_front": "club", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "skirm", "mel_street": "loose", "mel_front": "club", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 32, "sprite": 4, "sprite_set": 39,
 		"size": 60, "files0": 15,
 		"what": "Dart throwers",
@@ -2264,7 +2265,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "w_slingers", "role": "skirmish", "line": "sling", "pack": "west", "tier": 1, "name": "Slingers", "short": "Slingers",
-		"mel_kind": "skirm", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "skirm", "mel_street": "loose", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 14, "sprite": 3, "sprite_set": 40,
 		"size": 70, "files0": 14,
 		"what": "Missile infantry",
@@ -2299,7 +2300,7 @@ const WEST_LATE: Array[Dictionary] = [
 	# the assassin's and the diplomat's with the batch's fields (au_roles, au_fear, parley_vs, sea_cq).
 	{
 		"key": "sea_captain", "role": "command", "line": "sea_captain", "pack": "west", "tier": 1, "name": "Sea Captain", "short": "Sea Captain",
-		"mel_kind": "char", "mel_front": "cutlass", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "char", "mel_street": "single", "mel_front": "cutlass", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 35, "sprite": 0, "sprite_set": 41, "glyph": "hat",
 		"size": 1, "files0": 1, "char": 1, "char_kind": CK_FOOT,
 		"what": "Hero: sea captain on foot",
@@ -2323,7 +2324,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "privateer", "role": "command", "line": "privateer", "pack": "west", "tier": 1, "name": "Privateer", "short": "Privateer",
-		"mel_kind": "char", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "char", "mel_street": "single", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 36, "sprite": 0, "sprite_set": 42, "glyph": "knife",
 		"size": 1, "files0": 1, "char": 1, "char_kind": CK_ASSASSIN,
 		"what": "Agent: privateer (hidden)",
@@ -2340,7 +2341,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "missionary", "role": "command", "line": "missionary", "pack": "west", "tier": 1, "name": "Missionary", "short": "Missionary",
-		"mel_kind": "char", "mel_front": "none", "fb_kind": "none", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "char", "mel_street": "single", "mel_front": "none", "fb_kind": "none", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 37, "sprite": 0, "sprite_set": 43, "glyph": "cross",
 		"size": 1, "files0": 1, "char": 1, "char_kind": CK_DIPLOMAT,
 		"what": "Agent: missionary (unarmed)",
@@ -2358,7 +2359,7 @@ const WEST_LATE: Array[Dictionary] = [
 	},
 	{
 		"key": "shaman", "role": "command", "line": "shaman", "pack": "west", "tier": 1, "name": "Shaman", "short": "Shaman",
-		"mel_kind": "char", "mel_front": "staff", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "char", "mel_street": "single", "mel_front": "staff", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 38, "sprite": 0, "sprite_set": 44, "glyph": "feathers",
 		"size": 1, "files0": 1, "char": 1, "char_kind": CK_FOOT,
 		"what": "Hero: shaman (Ah Kin, Sukia)",
@@ -2384,7 +2385,7 @@ const WEST_LATE: Array[Dictionary] = [
 	# pots kind, AMMO 7: a held house or a shut gate within 20 m set alight).
 	{
 		"key": "torch_raiders", "role": "shock", "line": "siege", "pack": "west", "tier": 1, "name": "Torch Raiders", "short": "Torches",
-		"mel_kind": "close", "mel_front": "axe", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "close", "mel_street": "loose", "mel_front": "axe", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 32, "sprite": 0, "sprite_set": 45,
 		"size": 60, "files0": 15,
 		"what": "Gate breakers with axes and fire pots",
@@ -2446,7 +2447,7 @@ const WEST_TIERS2: Array[Dictionary] = [
 const SHIP_ROWS: Array[Dictionary] = [
 	{
 		"key": "ship_guns", "role": "guns_field", "line": "ship", "pack": "west", "name": "Ship's Broadside", "short": "Ship",
-		"mel_kind": "none", "mel_front": "none", "fb_kind": "none", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "none", "mel_street": "none", "mel_front": "none", "fb_kind": "none", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 29, "sprite": 6, "sprite_set": 25, "engine_set": 36,
 		"what": "A warship lying off the shore",
 		"desc": "A warship anchored off the town with springs on her cables, her broadside run out at the shore: demi-cannon and culverins on the gun deck, four seamen to each. Her roundshot reaches as far as a landed gun's and splinters what it strikes. She cannot move, nobody can board her from the beach, and she fights until enemy guns silence her battery or her gunners are shot down. Her Land order sends a quarter of her crew ashore in the boats.",
@@ -2470,7 +2471,7 @@ const SHIP_ROWS: Array[Dictionary] = [
 	},
 	{
 		"key": "ship_boat", "role": "line", "line": "ship", "pack": "west", "name": "Ship's Hands", "short": "Hull",
-		"mel_kind": "none", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
+		"mel_kind": "none", "mel_street": "none", "mel_front": "knife", "fb_kind": "same", "fb_pct": 100, "edge_pct": 0,  # melee doctrine
 		"icon": 32, "sprite": 4, "sprite_set": 31,
 		"what": "A vessel lying off the shore",
 		"desc": "A canoe or a small vessel lying off the shore with a few hands aboard, too lightly armed to fire on the land. She cannot move and nobody can board her from the beach; her Land order sends a quarter of her crew ashore.",
@@ -2809,7 +2810,16 @@ const MEL_FRONTS: Array[String] = ["sword", "short_sword", "spear", "pike", "bay
 const FB_KINDS: Array[String] = ["same", "short_sword", "sword", "none"]
 ## The fallback weapon's own blow (damage): a short sword as the pikes' sec_damage.
 const FB_DAMAGE := {"short_sword": 24}
-const MEL_FIELDS: Array[String] = ["mel_kind", "mel_front", "fb_kind", "fb_pct", "edge_pct"]
+## How a unit stands in a town's street (the doctrine of 2026-11-28; data only, nothing in the sim reads it yet).
+const STREET_KINDS: Array[String] = [
+	"cover_line",  # breaks ranks to cover along the street; a line across the street when charged, in melee or on Hold
+	"line",        # stays formed, a line across the street
+	"loose",       # loose order from cover; falls back when charged if it carries missiles
+	"column",      # in column, the width of the street at most
+	"crew",        # a battery and its crew, filing through
+	"single",      # a single figure (characters)
+	"none"]        # never on a street (ships)
+const MEL_FIELDS: Array[String] = ["mel_kind", "mel_front", "fb_kind", "fb_pct", "edge_pct", "mel_street"]
 const AB_NAMES: Array[String] = ["Pistols", "Grenades", "Caracole", "Batter", "Countermarch"]
 const AB_AUTO := 0
 const AB_HOLD := 1
