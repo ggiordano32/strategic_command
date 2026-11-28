@@ -386,6 +386,12 @@ func _check_cover3() -> void:
 	var scr: Script = BattleSim
 	var was_good: int = BattleSim.LOF_SPOT_FIRE_GOOD
 	var res := {}
+	# (The defenders behind the house are musketeers on town ground with the walkers in range: since shot takes cover
+	# in a town firefight (2026-11-28, STREET_SHOT_ON) they step out to the house's corners at once, the walkers see
+	# them and stop where they stand (first shots 30 ticks, walked 0 m, at 5 and at 4 alike). This check is about the
+	# walk to a fire spot under fire, so it runs with that trigger off, as written; tests/determinism_test.gd
+	# street-shot checks the trigger.)
+	scr.set("STREET_SHOT_ON", 0)
 	for good in [was_good, 4]:
 		scr.set("LOF_SPOT_FIRE_GOOD", good)
 		var ft := 0
@@ -412,6 +418,7 @@ func _check_cover3() -> void:
 			wk += int(Vector2(sim.u_cx[0] - x0, sim.u_cy[0] - y0).length()) / 1024
 		res[good] = [ft, wk]
 	scr.set("LOF_SPOT_FIRE_GOOD", was_good)
+	scr.set("STREET_SHOT_ON", 1)
 	if int(res[was_good][0]) >= int(res[4][0]) or int(res[was_good][1]) >= int(res[4][1]):
 		_fail("cover3: under fire the walk did not stop sooner at %d of 5 (first shots %s ticks, walked %s m) than at 4 (%s, %s)" % [
 			was_good, res[was_good][0], res[was_good][1], res[4][0], res[4][1]])

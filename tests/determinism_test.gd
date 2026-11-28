@@ -154,7 +154,8 @@ extends SceneTree
 ## (see _rout_sc). "--only=walls": the wall-order set pieces alone.
 ## Street fighting (2026-10-15, docs/PATHING_SPEC.md phases C1-C7;
 ## "--only=street", also in the full run): street-cover, bounds, hold (see
-## _check_street); street-line (2026-11-28, _check_street_line).
+## _check_street); street-line (2026-11-28, _check_street_line); street-shot
+## (2026-11-28, _check_street_shot).
 ## Exits 0 on success, 1 on failure.
 
 const SeaChecks := preload("res://tests/sea_checks.gd")
@@ -7808,6 +7809,7 @@ func _check_street() -> void:
 		for x in bad:
 			_fail(str(x))
 	_check_street_line()
+	_check_street_shot()
 
 
 ## street-line (2026-11-28; docs/design/battle_sim.md "A formed line keeps its
@@ -7972,6 +7974,114 @@ func _check_street_line() -> void:
 	if bad.is_empty():
 		print("PASS street-line: 60 heavy foot holding a 10 m street (%s, town ground) against 80: %d samples of a covered man attacked from the front, never more than 1 at full strength; the line lost %d, the attackers %d by tick %d over %d seeds (at most %d); identical on repeat and across snapshot / restore" % [
 			shape, cov, l0, l1, STREET_LINE_T, STREET_SEEDS.size(), STREET_LINE_LOST])
+	else:
+		for x in bad:
+			_fail(str(x))
+
+
+## street-shot (2026-11-28; docs/design/battle_sim.md "Shot takes cover in a
+## town firefight"): 60 musketeers halted (fire at will) across the street of
+## the open Punic town where cover_town stands its defenders (houses flank it,
+## town ground), 60 pikemen standing 60 m up the street (in range; they do not
+## shoot). Over STREET_SEEDS: within STREET_SHOT_IN ticks of its first target
+## (u_ftarget) the line fights from cover (u_cvb set) with at least
+## STREET_SHOT_MEN men laid on spots (stat_cs_men at its last layout), though
+## nobody shot at it; the same unit on Hold keeps its line (no spots in
+## STREET_SHOT_T ticks); identical on repeat and across a snapshot / restore at
+## tick 300.
+const STREET_SHOT_T := 600
+const STREET_SHOT_IN := 50  # (5 s)
+const STREET_SHOT_MEN := 11  # (each seed; 0 before the trigger, when a line took spots only once shot at; 11 to 12 under fire)
+const STREET_SHOT_GAP := 60  # (metres from the musketeers' anchor to the pikes')
+
+
+func _street_shot_sc() -> Dictionary:
+	var sc := Scenarios.cover_town(UT.index_of("musketeers"), UT.index_of("w_pikemen"), 60, 60)
+	var d: Dictionary = sc["units"][0]
+	var a: Dictionary = sc["units"][1]
+	var dx := int(a["x_m"]) - int(d["x_m"])
+	var dy := int(a["y_m"]) - int(d["y_m"])
+	var l := maxi(FM.isqrt(dx * dx + dy * dy), 1)
+	a["x_m"] = int(d["x_m"]) + dx * STREET_SHOT_GAP / l
+	a["y_m"] = int(d["y_m"]) + dy * STREET_SHOT_GAP / l
+	sc["orders"] = [{"tick": 0, "type": BattleSim.ORDER_HALT, "unit": 0}]
+	return sc
+
+
+func _street_shot_run(p_seed: int, hold: bool, snap_at: int) -> Dictionary:
+	var sc := _street_shot_sc()
+	var sim := BattleSim.new()
+	sim.setup(sc, p_seed)
+	if hold:
+		sim.queue_order({"tick": 1, "type": BattleSim.ORDER_STANCE, "unit": 0, "stance": BattleSim.STANCE_HOLD})
+	var twin = null
+	var twin_bad := 0
+	var hashes := PackedInt64Array()
+	var ev := {"first": -1, "men": 0, "cvb": -1, "cov": 0, "cs_men": 0, "urban": 0, "hit": 0}
+	var cs_prev := 0
+	var got := 0
+	for k in STREET_SHOT_T:
+		sim.step()
+		hashes.append(sim.state_hash())
+		if twin != null:
+			twin.step()
+			if twin.state_hash() != sim.state_hash():
+				twin_bad += 1
+		if k == snap_at:
+			twin = BattleSim.new()
+			twin.setup(sc, p_seed)
+			if not twin.restore(sim.snapshot()) or twin.state_hash() != sim.state_hash():
+				twin_bad += 1000
+		if sim.stat_cs_men != cs_prev:
+			got = sim.stat_cs_men - cs_prev  # (only unit 0 takes spots here: the men laid on spots at its last layout)
+			cs_prev = sim.stat_cs_men
+		if sim.u_cvb[0] < 0:
+			got = 0
+		else:
+			ev["cov"] += 1
+		if sim.u_hit_t[0] > 0 or sim.u_sbu0[0] > 0:
+			ev["hit"] = 1
+		if int(ev["first"]) < 0 and sim.u_ftarget[0] >= 0:
+			ev["first"] = sim.tick
+			ev["urban"] = 1 if (sim.veg_bits(sim.u_ax[0], sim.u_ay[0]) & MapGen.V_URBAN) != 0 else 0
+		if int(ev["first"]) >= 0 and sim.tick == int(ev["first"]) + STREET_SHOT_IN:
+			ev["men"] = got
+			ev["cvb"] = sim.u_cvb[0]
+	ev["cs_men"] = sim.stat_cs_men
+	ev["hashes"] = hashes
+	ev["twin_bad"] = twin_bad if snap_at >= 0 and twin != null else (0 if snap_at < 0 else -1)
+	return ev
+
+
+func _check_street_shot() -> void:
+	var bad: Array = []
+	var men := []
+	var cov := []
+	var h11 := PackedInt64Array()
+	for sd in STREET_SEEDS:
+		var e := _street_shot_run(sd, false, -1)
+		if sd == 11:
+			h11 = e["hashes"]
+		men.append(int(e["men"]))
+		cov.append(int(e["cov"]))
+		if int(e["first"]) < 0 or int(e["urban"]) == 0 or int(e["hit"]) != 0:
+			bad.append("street-shot: seed %d: first target at %d, town ground %d, shot at %d (the set piece wants a target, town ground, no fire at the line)" % [
+				sd, int(e["first"]), int(e["urban"]), int(e["hit"])])
+		elif int(e["cvb"]) < 0 or int(e["men"]) < STREET_SHOT_MEN:
+			bad.append("street-shot: seed %d: %d ticks after its first target the line is %s with %d men on spots (at least %d; 0 before the trigger)" % [
+				sd, STREET_SHOT_IN, "in cover" if int(e["cvb"]) >= 0 else "not in cover", int(e["men"]), STREET_SHOT_MEN])
+		var hd := _street_shot_run(sd, true, -1)
+		if int(hd["cov"]) != 0 or int(hd["cs_men"]) != 0:
+			bad.append("street-shot: seed %d on Hold: %d ticks in cover, %d men laid on spots (none wanted: the line across the street)" % [
+				sd, int(hd["cov"]), int(hd["cs_men"])])
+	var a := _street_shot_run(11, false, 300)
+	if a["hashes"] != h11:
+		bad.append("street-shot: the repeat diverged")
+	if int(a["twin_bad"]) != 0:
+		bad.append("street-shot: the restored copy diverged (%d)" % int(a["twin_bad"]))
+	if bad.is_empty():
+		print("PASS street-shot: 60 musketeers halted in a street (town ground) firing at 60 pikemen 60 m off who do not shoot: in cover %d ticks after the first target with %s men on spots (at least %d), in cover %s of %d ticks; on Hold no spots; %d seeds; identical on repeat and across snapshot / restore at tick 300" % [
+			STREET_SHOT_IN, str(men), STREET_SHOT_MEN, str(cov), STREET_SHOT_T, STREET_SEEDS.size()])
 	else:
 		for x in bad:
 			_fail(str(x))

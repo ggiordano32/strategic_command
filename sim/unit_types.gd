@@ -49,7 +49,7 @@ extends RefCounted
 ## docs/design/battle_sim.md "Unit melee doctrine"). Every source row states
 ## all five itself (a tier or a copy inherits its base's; tests/doctrine_test.gd
 ## fails on a row without them or with an unknown value; DEFAULTS never stand in):
-##   mel_street   how it stands in a town's street (STREET_KINDS; data only so far)
+##   mel_street   how it stands in a town's street (STREET_KINDS; the sim reads cover_line: BattleSim._street_shot)
 ##   mel_kind     the doctrine type (MEL_KINDS): sword, spear, pike, shot,
 ##                missile, skirm, close, cav_shock, cav_missile, crew, char,
 ##                beast, none. The sim reads "close" on a missile row with no
@@ -2810,7 +2810,8 @@ const MEL_FRONTS: Array[String] = ["sword", "short_sword", "spear", "pike", "bay
 const FB_KINDS: Array[String] = ["same", "short_sword", "sword", "none"]
 ## The fallback weapon's own blow (damage): a short sword as the pikes' sec_damage.
 const FB_DAMAGE := {"short_sword": 24}
-## How a unit stands in a town's street (the doctrine of 2026-11-28; data only, nothing in the sim reads it yet).
+## How a unit stands in a town's street (the doctrine of 2026-11-28; BattleSim.t_street keeps this order from 1 and
+## reads cover_line, shot taking cover in a town firefight; the other values are data only so far).
 const STREET_KINDS: Array[String] = [
 	"cover_line",  # breaks ranks to cover along the street; a line across the street when charged, in melee or on Hold
 	"line",        # stays formed, a line across the street

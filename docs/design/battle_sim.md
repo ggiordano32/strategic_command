@@ -6467,3 +6467,73 @@ What it does now. Both pike keep branches drop a kept man when `obr` and `_reach
 Statistics: `stat_wall_blows` counts melee blows struck at a man `_reach_ok` calls out of reach (not a parting blow, not a door fight of an occupied building); not in `state_hash()`. The set piece "shut inner gate" asserts it 0, and one (attacker, target) pair across a wall at most 2 ticks running (seed 53003: shut 1521, across 160, longest 1, ram 1927).
 
 Cost: none measurable (5.14 / 5.34 ms a tick on the shut-gate run before, 5.15 / 5.37 after).
+
+## Shot takes cover in a town firefight (as built, 2026-11-28)
+
+The doctrine in streets (agreed 2026-11-28), its first line: shot (musketeers and their like, `mel_street` "cover_line")
+breaks ranks and takes cover along the street, and forms a line across it when charged, in melee or on Hold. This
+piece is the "takes cover" half; forming before a charge arrives is piece 4 and is not built.
+
+**What was missing.** A line unit in the Line stance takes cover spots only through `_line_cover`: missile foot with
+shot left, standing (no order, or an attack order with its anchor still), shot at or wounded by a missile within
+`LINE_COVER_IN` 3 s, kept while shot at within `LINE_COVER_HOLD` 10 s or while the last shooter can still shoot it. So
+a musket line firing at an enemy that does not shoot back stood in rank and file in a street. Measured in the street
+mouth of cover_town (the open Punic town, seed 707), 60 musketeers halted with fire at will, 60 pikemen 60 m up the
+street, seeds 3 and 11, 600 ticks from the first shot: 0 ticks in cover against pikes standing or walking up, on an
+attack order and on Hold; against enemy musketeers shooting back, 591 and 480 ticks with 11 to 12 men on spots. (A
+Castrum street, seed 707, its east street's first block, has no spots in reach: a line there is "in cover" with no
+man moved, under the old trigger as under the new.)
+
+**The trigger.** `_line_cover` returns true also when `_street_shot(u)` holds (switch `STREET_SHOT_ON`):
+- the unit's own type (`u_otype`, its men) has `mel_street` "cover_line": `t_street`, an int table by type built at
+  setup from the rows (`STREET_COVER_LINE` 1, `STREET_LINE` 2, `STREET_LOOSE` 3, `STREET_COLUMN` 4, `STREET_CREW` 5,
+  `STREET_SINGLE` 6 in `UT.STREET_KINDS`' order; "none" and a value the sim does not know 0, `STREET_NONE`); a setup
+  table like `t_mclose`, not state;
+- its anchor stands on town ground (`veg_bits(u_ax, u_ay) & MapGen.V_URBAN`, the test of the street ranks and of
+  `_rc_cap`); a map with no veg grid (the flat goldens) never passes;
+- the anchor is still (`u_moved` 0);
+- it has an enemy to shoot in range now: `u_ftarget`, which `_missile_think` sets every fire think to fire at will's
+  target or the attack order's target when in range, seen and with a line of fire, and keeps between volleys while
+  that enemy stays in range (so the men do not hop in and out between volleys). No search was added.
+
+`_line_cover`'s own gates come first (Line stance, missile foot, shot left, no order or an attack order standing),
+then `_cs_ok`'s (not in contact, not fighting, not on a wall or in a building, obstacles near). So a unit on Hold keeps
+its line across the street (`_hold_files`; `_line_cover` needs Line), a unit in contact (12 m) or melee is laid out in
+its formation, a marching unit keeps its formation, and nothing changes off town ground or for a row that is not
+"cover_line". The spots are the line's as before: corner edges and the lee of what a man fires over, within
+`CS_R_TAKE`, no rows behind; the men without a spot keep their formation places.
+
+**What a player sees.** Musketeers halted in a street (a halt, standing with fire at will, an attack order at its
+fire spot, an AI storm's attack-move halt) go to the house corners and yard walls as soon as they have an enemy in
+range: about a fifth of a 60-man company (11 men in the set piece) at the first layout after the first target (10
+ticks), the rest standing in their ranks in the street. They come back into line when the enemy closes to contact
+(12 m), when they are ordered to move or to Hold, when the anchor moves (an attack order walking on after its target),
+or at once when no enemy is left in range (the target routed out of range or dead and no other in range); with
+another enemy in range they go back to the spots at the next fire think. They do not kneel at a low wall: the
+view's kneel is for units firing man by man (`_pm_on`: Take cover, or Hold for cover rows), and a Line unit fires by
+volleys.
+
+**Measured after.** The probe above: against standing pikes 591 and 500 ticks in cover of 600 with 11 men on spots
+from 10 ticks after the first shot; pikes walking up 490 and 520; an attack order 360 and 410 (the order walks the
+unit on after a falling-back target); Hold 0; the enemy-shooting case unchanged. The line fired more from cover (232
+against 104 and 170 against 133 musket balls in 600 ticks), not looked into. Set piece "street-shot"
+(tests/determinism_test.gd --only=street, `_check_street_shot`): the same street, STREET_SEEDS: 11 men on spots 50
+ticks after the first target in each seed (`STREET_SHOT_MEN` 11; 0 before), in cover 500, 510, 330, 590 of 600 ticks;
+on Hold no spots; identical on a repeat and across snapshot / restore at tick 300. With `STREET_SHOT_ON` 0 every seed
+fails.
+
+**Two older checks.** custom_battle_test cover3 (a musket line walking to a fire spot under fire from musketeers
+behind a house) and roles_sim_test "route house" (a company going round an enemy musket company into a house) had
+musketeers standing on town ground with an enemy in range as their premise; with the trigger they step out to the
+corners (cover3: the walkers see them and stop at once) or fight from cover and rout the movers (route house). Both
+run with `STREET_SHOT_ON` 0 and print their old numbers.
+
+**State.** None new: `u_cvb` and the `u_ct*` arrays are hashed already; `t_street` is a setup table.
+
+**The AI.** A storm's musket lines on an attack-move in an open town (`SiegeAI._storm_adv`, docs/AI.md 96) halt by
+`_adv_halt` when they have a shot (`_adv_shot`) and now stand in cover on town ground while they shoot. The street
+defenders set to Hold (`SiegeAI._strongpoint`) do not change.
+
+**Open.** Forming across the street before a charge arrives (piece 4: today the spots drop only at 12 m contact).
+The storm's win rates are not measured. The cover has no memory after its target leaves range (a hold time would need
+new state). Fall-backs and archers (piece 5).

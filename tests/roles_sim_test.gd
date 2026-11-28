@@ -921,6 +921,11 @@ func _route() -> void:
 		f["walked"] / float(M), f["plain"] / float(M), f["arr"] / 10.0, f["lost"], f["detours"]])
 	_check(f["detours"] >= 1 and f["arr"] > 0 and f["lost"] == 0 and f["walked"] * 100 <= f["plain"] * 150,
 		"route front: round the musket line's front (a way round, arrived, %d men lost, way %d %% of the plain)" % [f["lost"], f["walked"] * 100 / maxi(f["plain"], 1)])
+	# (The enemy company standing on the way is 24 musketeers on town ground: since shot takes cover in a town firefight
+	# (2026-11-28, STREET_SHOT_ON) it fights from the corners once the movers are in range, fires more steadily and
+	# routs them at 46 m from the door. This check is about the way round, so it runs with that trigger off, as
+	# written; tests/determinism_test.gd street-shot checks the trigger.)
+	(BattleSim as GDScript).set("STREET_SHOT_ON", 0)
 	var a: Array = RP.setup_case("house")
 	var sim = a[0]
 	var mv: int = a[1]
@@ -930,6 +935,7 @@ func _route() -> void:
 		if sim.u_occ[mv] > 0:
 			got = true
 			break
+	(BattleSim as GDScript).set("STREET_SHOT_ON", 1)
 	print("route house: %d ways round, inside at %.1f s" % [sim.stat_rt_detours, sim.tick / 10.0 if got else -1.0])
 	_check(sim.stat_rt_detours >= 1 and got, "route house: round the enemy company and into the house")
 	# The attack goes straight: the same rodeleros ordered at the line facing them.

@@ -2517,6 +2517,18 @@ const CLOSE_ON := 1               # 1: a missile row of mel_kind "close" with no
 var t_edge := PackedInt32Array()  # a sword line's edge_pct (EDGE_ON): inside a pike block's points
 var t_wedge := PackedInt32Array() # a loose close fighter's (mel_kind close or skirm): from woods on a unit out of order
 var t_mclose := PackedInt32Array() # 1: a close fighter with missiles (CLOSE_ON)
+# The doctrine in streets (agreed 2026-11-28; docs/design/battle_sim.md "Unit melee doctrine", "In streets"): a row's
+# mel_street as an int, the order of UT.STREET_KINDS from 1 ("none", its last, and a value the sim does not know: 0).
+# Read by _line_cover (shot takes cover in a town firefight: "cover_line").
+const STREET_NONE := 0
+const STREET_COVER_LINE := 1
+const STREET_LINE := 2
+const STREET_LOOSE := 3
+const STREET_COLUMN := 4
+const STREET_CREW := 5
+const STREET_SINGLE := 6
+static var STREET_SHOT_ON := 1    # (static: tests switch it off) 1: a cover_line row on town ground, standing, with an enemy to shoot in range, fights from cover as if shot at (_line_cover); 0 only once shot at
+var t_street := PackedInt32Array() # STREET_* by type (setup, from mel_street; not state)
 var t_pvol := PackedInt32Array()   # 1: a close fighter's pistols (mel_kind close: the cutlass men): one volley, no change of places, no reload (_pistol_pass)
 var stat_edge: int = 0            # blows with the edge (diagnostic, not hashed)
 var _pin := PackedInt32Array()    # scratch (per unit, found each tick at the start of the soldier update from the last tick's state): 1 pinned in front (ARM_PIN)
@@ -3642,7 +3654,10 @@ func _load_types() -> void:
 	t_wedge.resize(nt)
 	t_mclose.resize(nt)
 	t_pvol.resize(nt)
+	t_street.resize(nt)
 	for t in nt:
+		var sk := UT.STREET_KINDS.find(UT.text(t, "mel_street"))
+		t_street[t] = sk + 1 if sk >= 0 and sk < UT.STREET_KINDS.size() - 1 else STREET_NONE
 		t_pvol[t] = 1 if UT.text(t, "mel_kind") == "close" and UT.stat(t, "pistols") > 0 else 0
 		if DOC_FB_ON == 0 and UT.stat(t, "fb_sec") != 0:
 			t_arm_out[t] = 0
@@ -24774,7 +24789,7 @@ func _ct_live(u: int) -> int:
 
 ## Unit u is a line fighting from cover (LINE_COVER_ON): missile foot in the Line stance with shot left, standing
 ## (no order, or an attack order and its anchor still: at its fire spot, or stopped with a line), shot at or wounded
-## by a missile within LINE_COVER_IN; its men hold their cover spots while shot at within LINE_COVER_HOLD or while
+## by a missile within LINE_COVER_IN (or, a cover_line row in a town, with an enemy to shoot: _street_shot); its men hold their cover spots while shot at within LINE_COVER_HOLD or while
 ## the unit that last shot at it can still shoot it (_shoots_at).
 func _line_cover(u: int) -> bool:
 	if LINE_COVER_ON == 0 or u_stance[u] != STANCE_LINE or u_cls[u] != UT.CLS_MISSILE or u_ammo[u] <= 0:
@@ -24793,10 +24808,26 @@ func _line_cover(u: int) -> bool:
 		last = maxi(last, u_sbt0[u])
 	if tick - last <= (LINE_COVER_HOLD if u_cvb[u] >= 0 else LINE_COVER_IN):
 		return true
+	if STREET_SHOT_ON != 0 and _street_shot(u):
+		return true
 	if u_cvb[u] < 0 or u_sbu0[u] <= 0:
 		return false
 	var sh := u_sbu0[u] - 1
 	return sh < n_units and u_state[sh] == U_READY and u_alive[sh] > 0 and u_side[sh] != u_side[u] and _shoots_at(sh, u)
+
+
+## Shot takes cover in a town firefight (the doctrine in streets, piece 3, 2026-11-28): line unit u (_line_cover's tests
+## passed: Line stance, standing or at its attack order's fire spot) is a cover_line row (its men's mel_street), its anchor
+## on town ground (V_URBAN, as the street ranks and _rc_cap test it) and still, and it has an enemy to shoot in range now
+## (u_ftarget, _missile_think's choice: fire at will's or its attack target's; kept between volleys while that enemy
+## stays in range, so no flapping). Hold, contact, melee and a march are left out by _line_cover and _cs_ok as before.
+func _street_shot(u: int) -> bool:
+	if t_street[u_otype[u]] != STREET_COVER_LINE or u_moved[u] != 0:
+		return false
+	var ft := u_ftarget[u]
+	if ft < 0 or ft >= n_units or u_state[ft] >= U_DESTROYED or u_alive[ft] <= 0 or u_side[ft] == u_side[u]:
+		return false
+	return (veg_bits(u_ax[u], u_ay[u]) & MapGen.V_URBAN) != 0
 
 
 ## Unit u may take cover man by man: in the Take cover stance (cover troops'

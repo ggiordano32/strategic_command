@@ -5805,3 +5805,5 @@ Open:
   its line, `_adv_shot` finds no target and it marches on 3 s later (test goes_in uses muskets alone for that reason).
 - In the test's walled town (generated Latin, walls 1, no ram or ladders) no storm shooter came inside the houses in
   800 s, so the walled case shows only the guard (since the measure the guard covers the houses too).
+
+**Since 2026-11-28** (battle_sim.md "Shot takes cover in a town firefight"): a musket line halted on its attack-move on town ground takes the corners and yard walls while it shoots, before it is shot at; the defenders on Hold are not changed. Measured with `tools/balance` on 16 seeds a cell: the West's storms 50.8 to 52.0 % pooled, no cell beyond its interval.
