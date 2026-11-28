@@ -85,6 +85,7 @@ func _run() -> void:
 	b.hud.update_cards(s)
 	await _frames(4)
 	root.get_texture().get_image().save_png("%sforming_marker.png" % out)
+	print("FSHOT rlabel rect ", b.overlay.rlabel_rect, " row ", b.overlay.rlabel_row, " shift ", b.overlay.rlabel_shift, " anchor ", BoardView.to_board(b.overlay.to_px(s.u_cx[0], s.u_cy[0])))
 	print("FSHOT marker_screen ", b.marker_screen(0), " enemy ", b.marker_screen(1))
 	print("FSHOT marks_drawn ", b.overlay.marks_drawn, " overlay visible ", b.overlay.visible, " modulate ", b.overlay.modulate, " zoom ", b.overlay.zoom)
 	print("FSHOT marks ", b.overlay.marks.marks_of(s, 0), " lines ", b.overlay.marks.lines_of(s, 0))

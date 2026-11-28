@@ -155,7 +155,8 @@ extends SceneTree
 ## Street fighting (2026-10-15, docs/PATHING_SPEC.md phases C1-C7;
 ## "--only=street", also in the full run): street-cover, bounds, hold (see
 ## _check_street); street-line (2026-11-28, _check_street_line); street-shot
-## (2026-11-28, _check_street_shot); street-form (2026-11-28, _check_street_form).
+## (2026-11-28, _check_street_shot); street-form (2026-11-28, _check_street_form); street-form-occ (2026-11-28,
+## _check_street_form_occ).
 ## Exits 0 on success, 1 on failure.
 
 const SeaChecks := preload("res://tests/sea_checks.gd")
@@ -7811,6 +7812,7 @@ func _check_street() -> void:
 	_check_street_line()
 	_check_street_shot()
 	_check_street_form()
+	_check_street_form_occ()
 
 
 ## street-line (2026-11-28; docs/design/battle_sim.md "A formed line keeps its
@@ -8272,6 +8274,85 @@ func _check_street_form() -> void:
 		print("PASS street-form: 60 musketeers in cover in a street, 120 heavy foot set off at them: the spots given up with the heavy foot %s m off (charge, stop short by seed; more than 12); charged, %s %% within 1 m of their places at contact (at least %d); back in cover %s ticks after the heavy foot were gone or stood (%d seeds broke them; at most %d), formed %s ticks after they stood (at least %d); %d seeds; identical on repeat and across a snapshot / restore while formed" % [
 			str(offd), str(pct), STREET_FORM_PCT, str(back), gone_n, BattleSim.LINE_COVER_HOLD + STREET_FORM_MARGIN, str(held),
 			BattleSim.LINE_COVER_HOLD - STREET_FORM_MARGIN, STREET_SEEDS.size()])
+	else:
+		for x in bad:
+			_fail(str(x))
+
+
+## street-form-occ (2026-11-28; docs/design/battle_sim.md "Shot forms across the street when charged", "Not in a
+## building"): 40 musketeers hold a pitched-roof house near the middle of west_town 12 (walls 0; ORDER_OCCUPY, in by
+## tick STREET_OCC_SETTLE, holding fire while they go in), then fire at will; 120 heavy foot 60 m off the door's
+## face are ordered at them. Over STREET_OCC_SEEDS: the house held when the order is given, the heavy foot in contact
+## with the occupants while they hold it, and the latch (_street_form) never on: street_forming false at every tick,
+## stat_sform 0 and sf_on 0 at the end (before the mend: latched from tick 720, 429 and 428 ticks inside the house).
+const STREET_OCC_SEEDS := [7, 108]
+const STREET_OCC_SETTLE := 400
+const STREET_OCC_T := 1200
+
+
+func _check_street_form_occ() -> void:
+	var bad: Array = []
+	var held := []
+	var ct := []
+	var sc0 := Scenarios.west_town(12, 1, 0, 0, Terrain.K_FLAT, MapGen.PAL_GREEN, MapGen.CUL_LATIN)
+	sc0["ai_sides"] = []
+	sc0["deploy_time"] = 0
+	sc0["equip"] = []
+	sc0["orders"] = []
+	var g := BattleSim.new()
+	g.setup(sc0.duplicate(true), 1)
+	var b := -1
+	var bd := 1 << 40
+	for k in g.ob_ok.size():
+		if g.ob_ok[k] == 0 or g.ob_sn[k] < 10 or g.ob_flat[k] != 0:
+			continue
+		var d := FM.approx_len(g.ob_dx[k] - g.field_w / 2, g.ob_dy[k] - g.field_h / 2)
+		if d < bd:
+			bd = d
+			b = k
+	if b < 0:
+		_fail("street-form-occ: no house in west_town 12")
+		return
+	var oc := FM.cos_a(g.ob_face[b])
+	var os := FM.sin_a(g.ob_face[b])
+	var p := BattleSim.open_snap(g, g.ob_dx[b] + oc * 60 * BattleSim.M / FM.TRIG_ONE, g.ob_dy[b] + os * 60 * BattleSim.M / FM.TRIG_ONE,
+		MapGen.NAV_GROUND)
+	var dp := BattleSim.open_snap(g, g.ob_dx[b], g.ob_dy[b], MapGen.NAV_GROUND)
+	sc0["units"] = [Scenarios.unit(0, UT.index_of("heavy"), 120, p.x / BattleSim.M, p.y / BattleSim.M, FM.atan2_a(dp.y - p.y, dp.x - p.x)),
+		Scenarios.unit(1, UT.index_of("musketeers"), 40, dp.x / BattleSim.M, dp.y / BattleSim.M, 0)]
+	for sd in STREET_OCC_SEEDS:
+		var sim := BattleSim.new()
+		sim.setup(sc0.duplicate(true), sd)
+		sim.queue_order({"tick": 1, "type": BattleSim.ORDER_OCCUPY, "unit": 1, "building": b})
+		sim.queue_order(BattleSim.make_fire_order(1, 1, 0))
+		while sim.tick < STREET_OCC_SETTLE:
+			sim.step()
+		if sim.u_occ[1] != b + 1:
+			bad.append("street-form-occ: seed %d: the musketeers do not hold the house at tick %d (u_occ %d)" % [sd, sim.tick, sim.u_occ[1]])
+			continue
+		sim.queue_order(BattleSim.make_fire_order(sim.tick + 1, 1, 1))
+		sim.queue_order(BattleSim.make_attack_order(sim.tick + 1, 0, 1, 0))
+		var n_held := 0
+		var n_ct := 0
+		var formed := -1
+		for k in STREET_OCC_T:
+			sim.step()
+			if sim.u_occ[1] > 0:
+				n_held += 1
+				if sim.u_contact[1] != 0:
+					n_ct += 1
+			if formed < 0 and sim.street_forming(1):
+				formed = sim.tick
+		held.append(n_held)
+		ct.append(n_ct)
+		if n_ct == 0:
+			bad.append("street-form-occ: seed %d: the heavy foot never reached the held house (%d ticks held)" % [sd, n_held])
+		if formed >= 0 or sim.stat_sform != 0 or sim.sf_on != 0:
+			bad.append("street-form-occ: seed %d: the occupants latched formed (first at tick %d, stat_sform %d, sf_on %d; wanted never)" % [
+				sd, formed, sim.stat_sform, sim.sf_on])
+	if bad.is_empty():
+		print("PASS street-form-occ: 40 musketeers holding a house, 120 heavy foot ordered at them from 60 m: held %s ticks, in contact %s of them, never latched formed (street_forming false at every tick, stat_sform 0, sf_on 0), %d seeds" % [
+			str(held), str(ct), STREET_OCC_SEEDS.size()])
 	else:
 		for x in bad:
 			_fail(str(x))

@@ -62,6 +62,7 @@ func _init() -> void:
 	_case_goes_in()
 	_case_not_them()
 	_case_same()
+	_case_street_line()
 	print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
 	quit(0)
 
@@ -424,3 +425,55 @@ func _case_same() -> void:
 		hs[0], hs[1], snap_t / 10.0, rs_h])
 	_check(hs[0] == hs[1], "same: one battle with the allowance 600 run twice ends on the same state_hash")
 	_check(snap_t >= 0 and rs_h == hs[0], "same: a snapshot taken while a unit is halted on its storm attack-move, restored and run on, ends on the same hash")
+
+
+func _case_street_line() -> void:
+	print("\n== street_line: the AI's musketeers defend a street in the Line stance (piece 4b)")
+	var att: Array = []
+	for e in ATT:
+		att.append([UT.index_of(str(e[0])), int(e[1])])
+	var dfn: Array = []
+	for e in [["musketeers", 60], ["w_pikemen", 80], ["musketeers", 60], ["rodeleros", 60], ["musketeers", 60]]:
+		dfn.append([UT.index_of(str(e[0])), int(e[1])])
+	var terr := {"kind": Terrain.K_ROLLING, "seed": 12 * 7 + 3, "forest": MapGen.PALETTE_FOREST[MapGen.PAL_GREEN] + 20,
+		"ground": MapGen.PAL_GREEN}
+	var city := {"seed": 12, "level": 1, "walls": 0, "bld": [1, 2, 4], "plan": MapGen.CUL_LATIN, "coast": 1,
+		"founder": MapGen.CUL_LATIN, "west": 1, "tp": _tp(0)}
+	var sc: Dictionary = Scenarios.settlement(city, terr, att, dfn, 1, [0, 1], {})["scenario"]
+	var was: int = SiegeAI.SP_SHOT_LINE
+	for sp in [1, 0]:
+		SiegeAI.SP_SHOT_LINE = sp
+		var sim := BattleSim.new()
+		sim.setup(sc, 7)
+		for t in 30:
+			sim.step()
+		var shot := {BattleSim.STANCE_LINE: 0, BattleSim.STANCE_HOLD: 0, -1: 0}
+		var pike := {BattleSim.STANCE_LINE: 0, BattleSim.STANCE_HOLD: 0, -1: 0}
+		var sword := {BattleSim.STANCE_LINE: 0, BattleSim.STANCE_HOLD: 0, -1: 0}
+		var in_bld := 0
+		for u in sim.n_units:
+			if sim.u_side[u] != sim.city_def or sim.u_state[u] != BattleSim.U_READY or sim.u_ai[u] != SiegeAI.A_RESERVE:
+				continue
+			if sim.u_occ[u] > 0 or sim.u_ocg[u] > 0:
+				in_bld += 1
+				continue
+			var key := str(UT.TYPES[sim.u_type[u]]["key"])
+			var st: int = sim.u_stance[u] if sim.u_stance[u] == BattleSim.STANCE_LINE or sim.u_stance[u] == BattleSim.STANCE_HOLD else -1
+			if key == "musketeers":
+				shot[st] += 1
+			elif key == "w_pikemen":
+				pike[st] += 1
+			elif key == "rodeleros":
+				sword[st] += 1
+		print("SP_SHOT_LINE %d: street musket companies Line %d Hold %d other %d; pikes Line %d Hold %d; swords Line %d Hold %d; in a building %d" % [
+			sp, shot[BattleSim.STANCE_LINE], shot[BattleSim.STANCE_HOLD], shot[-1], pike[BattleSim.STANCE_LINE],
+			pike[BattleSim.STANCE_HOLD], sword[BattleSim.STANCE_LINE], sword[BattleSim.STANCE_HOLD], in_bld])
+		if sp == 1:
+			_check(shot[BattleSim.STANCE_LINE] >= 1 and shot[BattleSim.STANCE_HOLD] == 0 and shot[-1] == 0,
+				"street_line: every defending musket company at a street post is in the Line stance (at least one)")
+		else:
+			_check(shot[BattleSim.STANCE_HOLD] >= 1 and shot[BattleSim.STANCE_LINE] == 0 and shot[-1] == 0,
+				"street_line: with SP_SHOT_LINE 0 every defending musket company at a street post is on Hold street")
+		_check(pike[BattleSim.STANCE_HOLD] == 1 and sword[BattleSim.STANCE_HOLD] == 1 and pike[BattleSim.STANCE_LINE] + sword[BattleSim.STANCE_LINE] == 0,
+			"street_line (SP_SHOT_LINE %d): the defending pikes and swords at their street posts are on Hold street" % sp)
+	SiegeAI.SP_SHOT_LINE = was

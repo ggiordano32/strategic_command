@@ -153,6 +153,12 @@ const ORDER_DROP := 15
 const ORDER_STANCE := 24
 const STANCE_LINE := 0
 const STANCE_HOLD := 2
+const STREET_COVER_LINE := 1  # (BattleSim.STREET_COVER_LINE: t_street of the rows whose mel_street is "cover_line")
+## The doctrine in streets, piece 4b (2026-11-28; docs/AI.md 97): a street defender of a cover_line row (musketeers and
+## their like) keeps the Line stance at its strongpoint, so it fights from the corners with an enemy in range
+## (BattleSim._street_shot) and forms across the street when charged (BattleSim._street_form); every other line row
+## gets Hold street as before. 0: every line row on Hold (the order before; static: tests and probes switch it).
+static var SP_SHOT_LINE := 1
 ## Street fighting (C7; West rows in an open town, not Easy): skirmishers
 ## hold strongpoints this far in from the street mouth nearest the
 ## attackers (% of the way to the plaza; the next one at the same mouth
@@ -743,7 +749,11 @@ static func _strongpoint(sim, u: int) -> void:
 			sim.u_ai_y[u] = sim.ob_dy[b]
 			BattleAI._order(sim, u, {"type": ORDER_OCCUPY, "building": b, "run": 1}, 30)
 			return
-	if not cover and sim.u_stance[u] == STANCE_LINE:
+	if not cover and sim.u_stance[u] == STANCE_LINE \
+			and (SP_SHOT_LINE == 0 or sim.t_street[sim.u_otype[u]] != STREET_COVER_LINE):
+		# (Piece 4b: shot keeps the Line stance, the cover and the latch the sim gives a line in a street; the rest
+		# Hold street. The units on a wall, in the fort and in a building never come here: _classify_defender and
+		# the occupy above return first.)
 		BattleAI._order(sim, u, {"type": ORDER_STANCE, "stance": STANCE_HOLD}, 28)
 
 

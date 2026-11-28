@@ -24864,12 +24864,18 @@ func _street_shot(u: int) -> bool:
 ## past the last check that found such an enemy within SFORM_KEEP, or found it in contact or melee; a move or
 ## withdraw order, or another stance, ends it at once. Its order and stance are not touched. Also notes the tick its
 ## street shot (_street_shot) held, for the cover's hold in _line_cover. Writes only u's own state; the scan reads
-## the other units in index order.
+## the other units in index order. A unit in a building or on a wall walk (_sf_out) never latches nor notes a street
+## shot, and a latch it carried in ends (it forms nothing there; step 0 of 2026-11-28: the latch changed only the count
+## and the mark for such units).
 func _street_form(u: int) -> void:
 	if u_state[u] != U_READY or u_alive[u] <= 0 or u_cls[u] != UT.CLS_MISSILE:
 		return
 	var o := u_order[u]
 	var latched := sf_on != 0 and u_sform[u] > tick
+	if _sf_out(u):
+		if latched:
+			u_sform[u] = 0  # (into a building or onto the wall walk: the latch ends)
+		return
 	if u_stance[u] != STANCE_LINE or (o != O_NONE and o != O_ATTACK):
 		if latched:
 			u_sform[u] = 0  # (ordered to move, to withdraw or into another stance: the latch ends)
@@ -24917,9 +24923,16 @@ func _sf_coming(e: int, u: int) -> bool:
 	return u_cls[e] != UT.CLS_MISSILE and u_cls[e] != UT.CLS_ART and _closing(e, u)
 
 
-## Read-only, for the view (the Forming chip): unit u is formed across the street because it was charged (piece 4).
+## Unit u holds a building (the occupy mechanic's own test) or stands on a wall walk: not in the street, so the latch
+## of _street_form does not apply (mended 2026-11-28).
+func _sf_out(u: int) -> bool:
+	return (occ_on != 0 and u_occ[u] > 0) or u_wall[u] != 0
+
+
+## Read-only, for the view (the Forming chip): unit u is formed across the street because it was charged (piece 4);
+## never while it holds a building or stands on a wall walk (_sf_out).
 func street_forming(u: int) -> bool:
-	return sf_on != 0 and u >= 0 and u < u_sform.size() and u_sform[u] > tick
+	return sf_on != 0 and u >= 0 and u < u_sform.size() and u_sform[u] > tick and not _sf_out(u)
 
 
 ## Unit u may take cover man by man: in the Take cover stance (cover troops'

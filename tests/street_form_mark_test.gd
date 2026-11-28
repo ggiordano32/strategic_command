@@ -10,6 +10,8 @@ extends SceneTree
 ##  (d) the mark costs nothing to the sim: the hashes of a run that asks for the marks equal those of a run that never asks;
 ##  (e) the field marker's own path (Overlay.marks_shown, what _draw_status_marks draws): a latched own unit's marker shows "form" (the
 ##      far-out view keeps only the losing mark), an enemy unit latched by hand but hidden by fog shows nothing, and does when seen.
+##  (f) a musket company holding a house (west_town 12, ORDER_OCCUPY) charged by 120 heavy foot from 60 m never shows "form" (the latch
+##      does not apply in a building, mended 2026-11-28; before: shown from tick 720, 429 ticks inside the house), nor does any unit.
 ##  The card's word is in tests/street_form_card_test.gd (a window).
 ##   godot --headless --path . -s tests/street_form_mark_test.gd
 const BattleSim := preload("res://sim/battle_sim.gd")
@@ -18,6 +20,8 @@ const StatusMarks := preload("res://game/status_marks.gd")
 const UT := preload("res://sim/unit_types.gd")
 const Battle := preload("res://game/battle.gd")
 const FM := preload("res://sim/fixed_math.gd")
+const MapGen := preload("res://sim/mapgen.gd")
+const Terrain := preload("res://sim/terrain.gd")
 const SEEDS := [11, 22]
 const TICKS := 1500
 const ORDER_AT := 50
@@ -95,6 +99,59 @@ func _run(p_seed: int, ask: bool) -> Dictionary:
 	return r
 
 
+## (f): 40 musketeers hold the pitched-roof house nearest the middle of west_town 12; 120 heavy foot 60 m off its door are ordered at them.
+func _occ_run(p_seed: int) -> Dictionary:
+	var sc := Scenarios.west_town(12, 1, 0, 0, Terrain.K_FLAT, MapGen.PAL_GREEN, MapGen.CUL_LATIN)
+	sc["ai_sides"] = []
+	sc["deploy_time"] = 0
+	sc["equip"] = []
+	sc["orders"] = []
+	var g := BattleSim.new()
+	g.setup(sc.duplicate(true), 1)
+	var bb := -1
+	var bd := 1 << 40
+	for k in g.ob_ok.size():
+		if g.ob_ok[k] == 0 or g.ob_sn[k] < 10 or g.ob_flat[k] != 0:
+			continue
+		var d := FM.approx_len(g.ob_dx[k] - g.field_w / 2, g.ob_dy[k] - g.field_h / 2)
+		if d < bd:
+			bd = d
+			bb = k
+	var r := {"held": 0, "contact": 0, "shows": 0, "occ_at_order": 0}
+	if bb < 0:
+		return r
+	var oc := FM.cos_a(g.ob_face[bb])
+	var os := FM.sin_a(g.ob_face[bb])
+	var p := BattleSim.open_snap(g, g.ob_dx[bb] + oc * 60 * BattleSim.M / FM.TRIG_ONE, g.ob_dy[bb] + os * 60 * BattleSim.M / FM.TRIG_ONE,
+		MapGen.NAV_GROUND)
+	var dp := BattleSim.open_snap(g, g.ob_dx[bb], g.ob_dy[bb], MapGen.NAV_GROUND)
+	sc["units"] = [Scenarios.unit(0, UT.index_of("heavy"), 120, p.x / BattleSim.M, p.y / BattleSim.M, FM.atan2_a(dp.y - p.y, dp.x - p.x)),
+		Scenarios.unit(1, UT.index_of("musketeers"), 40, dp.x / BattleSim.M, dp.y / BattleSim.M, 0)]
+	var sim := BattleSim.new()
+	sim.setup(sc, p_seed)
+	var marks := StatusMarks.new()
+	marks.reset(sim)
+	sim.queue_order({"tick": 1, "type": BattleSim.ORDER_OCCUPY, "unit": 1, "building": bb})
+	sim.queue_order(BattleSim.make_fire_order(1, 1, 0))
+	while sim.tick < 400:
+		sim.step()
+		marks.update(sim)
+	r["occ_at_order"] = 1 if sim.u_occ[1] == bb + 1 else 0
+	sim.queue_order(BattleSim.make_fire_order(sim.tick + 1, 1, 1))
+	sim.queue_order(BattleSim.make_attack_order(sim.tick + 1, 0, 1, 0))
+	for k in 1200:
+		sim.step()
+		marks.update(sim)
+		if sim.u_occ[1] > 0:
+			r["held"] += 1
+			if sim.u_contact[1] != 0:
+				r["contact"] += 1
+		for u in sim.n_units:
+			if (marks.marks_of(sim, u) as Array).has("form"):
+				r["shows"] += 1
+	return r
+
+
 func _initialize() -> void:
 	_main.call_deferred()
 
@@ -156,6 +213,11 @@ func _main() -> void:
 		_chk(a["others"] == 0, "seed %d: another unit showed the mark %d times" % [sd, a["others"]])
 		_chk(a["ended"] == 1, "seed %d: the mark never ended" % sd)
 		_chk(a["hashes"] == b["hashes"], "seed %d: asking for the marks changed the sim's hashes" % sd)
+	var o := _occ_run(7)
+	print("house seed 7: held %d ticks, in contact %d of them, form shown %d unit-ticks" % [o["held"], o["contact"], o["shows"]])
+	_chk(o["occ_at_order"] == 1, "house: the musketeers did not hold the house when the heavy foot were ordered at them")
+	_chk(o["contact"] > 0, "house: the heavy foot never reached the held house")
+	_chk(o["shows"] == 0, "house: the form mark showed %d unit-ticks (wanted never: a company in a building forms nothing)" % o["shows"])
 	await _marker()
 	print("RESULT: ", "PASS" if fails == 0 else "FAIL (%d)" % fails)
 	quit(1 if fails > 0 else 0)

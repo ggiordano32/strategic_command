@@ -5809,3 +5809,42 @@ Open:
 **Since 2026-11-28** (battle_sim.md "Shot takes cover in a town firefight"): a musket line halted on its attack-move on town ground takes the corners and yard walls while it shoots, before it is shot at; the defenders on Hold are not changed. Measured with `tools/balance` on 16 seeds a cell: the West's storms 50.8 to 52.0 % pooled, no cell beyond its interval.
 
 **Since 2026-11-28, piece 4.** A storm's musket line standing in the Line stance on town ground (at its attack-move halt, fighting from cover) charged by a sally now forms across the street before contact (piece 4, `_street_form`); the street defenders `_strongpoint` sets to Hold are unchanged.
+
+## 97. The AI's musketeers defend a street from cover (as built, 2026-11-28; the doctrine in streets, piece 4b)
+
+`sim/siege_ai.gd` (`_strongpoint`, `SP_SHOT_LINE`, `STREET_COVER_LINE`). The doctrine in streets (agreed 2026-11-28):
+shot (`mel_street` "cover_line": musketeers, veteran musketeers, grenadiers, marines, colonial militia, ship marines)
+breaks ranks and takes cover along the street, and forms a line across it when charged. The sim does this for a unit in
+the Line stance on town ground (docs/design/battle_sim.md "Shot takes cover in a town firefight", "Shot forms across
+the street when charged"); the street AI (item 31's strongpoints, C7) put every line defender at a street post on Hold
+street, so the AI's musket companies never used either: they stood in a line across the street in the open.
+
+The rule as built:
+1. *Who.* A defending unit given a street post by `_strongpoint` (an open West town, not Easy, a West row that takes
+   stances, `_classify_defender` reaching the reserve branch) that is not a cover row (skirmishers keep Take cover, as
+   before) and does not hold a building (the occupy branch, `SP_OCC_MAX`, returns before the stance order).
+2. *What.* If its men's row is `cover_line` (`sim.t_street[u_otype] == STREET_COVER_LINE`) it keeps the Line stance (no
+   stance order is given); every other line row (pikes, swords, any row whose `mel_street` is not "cover_line") gets
+   Hold street as before.
+3. *Not touched.* Units on a wall walk (`u_wall > 0`: A_WALLU, the fort's sally company A_FSALLY), the fort's garrison
+   (`in_fort`: A_CIT) and the gate posts: `_classify_defender` returns before `_strongpoint`. The posts themselves,
+   targets, the reserve's rules, sallies, the storm and the attackers' stances are unchanged.
+4. *Switch.* `SP_SHOT_LINE` (static, 1); 0 gives every line row Hold as before (tests and probes).
+
+Step 0, what Hold gives a line unit besides the street shape: no AI code reads the stance; in the sim Hold gives the
+street shape (`_squeeze`, `HOLD_SPAN`, `_hold_files`; so `u_sq` and the reach cap) and, for cover rows only, cover spots
+round the street (`_cs_ok`, `CS_R_HOLD`), the per-man fire (`_pm_on`) and the facing with no threat (`_cs_threat`). Nothing
+holds a post: pursuit, `_lof_step`, the reserve's attack when out of shot or with melee rows, and the walk home do not
+read the stance. So no guard. One interaction: `_df_fire` (item 41) does not send a unit at cover spots into a building,
+so a company in cover shoots from there instead.
+
+Measured (AI against AI, the town_balance scenario, Havana, Campeche, Cartagena and Port Royal at walls 0 and 1, seeds 0
+and 1, switch off and on): 10 of the 16 battles changed (every walls 0 battle and Port Royal walls 1; at walls 1 the
+other towns' musket companies are on the walls, in the sally or in a building). The defending musket companies' unit-ticks
+in cover 1,134 to 8,290, man-ticks on spots 26,257 to 82,119, latches on a street 1 to 3, losses 1,733 to 2,001,
+kills 1,282 to 1,448; attacker wins 6 to 7 of 16, one draw at the time limit (was a defender win), the mean length 517
+to 597 s. Most of a street company's battle is still spent in a building (`_df_fire`), so the cover shows before that
+and where no building is near (Campeche: 2,419 and 3,228 unit-ticks in cover).
+
+Test: tests/ai_storm_test.gd `_case_street_line`. Open: the win rates (tools/balance `open_town`, `west_walls`); archers and
+other loose rows; the latch also ran for a unit holding a building (BattleSim._street_form did not test `u_occ`: found by this piece's probes and mended in the same commit, `_sf_out`).

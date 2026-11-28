@@ -2733,11 +2733,49 @@ func _draw_range(u: int, a0: float, a1: float, col: Color, w: float) -> Array:
 		# (A ring's numbers would be lengths along the circle: one label with its range, at the top, instead.)
 		if pts.size() > 54:
 			var top := pts[54]
-			_rule_label(top + Vector2(0.0, BrassRule.width_px(px_per_m, zoom) * 1.6), "%d m" % int(round(float(rng) / M)),
-				maxf(5.0, 11.0 / zoom), Color(BrassRule.BRASS_HI if sim.u_ammo[u] > 0 else Color(0.9, 0.92, 0.95), 0.95 * al))
+			var rtx := "%d m" % int(round(float(rng) / M))
+			var rfs := maxf(5.0, 11.0 / zoom)
+			var rat := _range_label_clear(u, top + Vector2(0.0, BrassRule.width_px(px_per_m, zoom) * 1.6), rtx, rfs)
+			_rule_label(rat, rtx, rfs, Color(BrassRule.BRASS_HI if sim.u_ammo[u] > 0 else Color(0.9, 0.92, 0.95), 0.95 * al))
 	else:
 		_dp(pts, col, w)
 	return [pts[0], pts[pts.size() - 1]]
+
+
+## The range label's place clear of the unit's status marks (2026-11-28). The label sits at the ring's top, a ground point
+## `range` away from the unit (north on the board), so on screen it can land anywhere on the line above the marker, among other
+## places over the row of status marks _draw_status_marks draws at c.y - mark_row_dy (c: the marker's centre). Over a marker,
+## from the bottom up: the disc, the selection ring (1.6 r), the cover and suppression chips at its sides (up to about 1.5 r), the
+## group tag (1.05 r and a font up, to the right), the marks row (1.75 r and half a mark up, in the middle). Above the row
+## nothing is drawn, so a label that meets the row (grown by a gap) moves up to just above it, and so clears the chips and the tag
+## too; a label that does not meet it stays where the ring's top puts it, with or without marks (where players know it).
+## rlabel_rect / rlabel_row / rlabel_shift: what was decided last (board px; tests).
+var rlabel_rect := Rect2()   # board px: the range label's rectangle as drawn last
+var rlabel_row := Rect2()    # board px: the marks row of the label's unit (empty without marks)
+var rlabel_shift := 0.0      # board px the label was moved up (0: where the ring's top puts it)
+func _range_label_clear(u: int, at: Vector2, text: String, fs: float) -> Vector2:
+	var f := int(roundf(fs))
+	var tw := ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, f).x
+	var base := BoardView.to_board(at + Vector2(-tw * 0.5, f * 0.35))
+	var rect := Rect2(base.x, base.y - f * 0.9, tw, f * 1.15)
+	rlabel_rect = rect
+	rlabel_row = Rect2()
+	rlabel_shift = 0.0
+	var ms := marks_shown(u) if marks_on else []
+	if ms.is_empty():
+		return at
+	var r := maxf(MARKER_MIN_R, MARKER_SCREEN_R / zoom)
+	var c := BoardView.to_board(to_px(sim.u_cx[u], sim.u_cy[u])) + Vector2(0, -marker_dy(r) - TrayLayer.wall_lift(sim, u))
+	var d := mark_size(r)
+	var w := ms.size() * d + (ms.size() - 1) * d * 0.2
+	rlabel_row = Rect2(c.x - w * 0.5, c.y - mark_row_dy(r) - d * 0.5, w, d)
+	var gap := d * 0.15
+	if rect.intersects(rlabel_row.grow(gap)):
+		var dy := rect.end.y - (rlabel_row.position.y - gap)
+		rlabel_rect.position.y -= dy
+		rlabel_shift = dy
+		at -= BoardView.dir_f * (dy / BoardView.ob_c)
+	return at
 
 
 ## The points of unit u's range ring from a0 to a1 in steps (see _draw_range).

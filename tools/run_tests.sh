@@ -29,6 +29,7 @@ ghost_fringe_test|--soldiers=gpu --quality=high
 ground2_test|
 input_test|
 plants3d_test|--quality=high
+range_label_test|
 sea_tap_test|
 siege3d_test|
 street_form_card_test|
