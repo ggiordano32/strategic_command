@@ -716,8 +716,10 @@ const TIER_DELTA := {
 ## and pikes and least to missile troops, whose numbers are their fire.
 ## (2026-11-26: heavy cut from 135 / 190 to 120 / 169 by the equal-gold cells of docs/design/battle_sim.md "Tiers repriced
 ## and two rows mended"; the West's veteran musketeers, pikemen and war band take a "price_add" instead.)
-const TIER_PRICE := {"heavy": [120, 169], "light": [140, 180], "spear": [153, 262],
-	"pike": [161, 275], "archer": [122, 128], "javelin": [120, 160], "cav": [147, 210],
+## (2026-11-28: heavy, spear 3, pike and archer set by the ten-a-side equal-gold cells, approved by the owner;
+## docs/design/battle_sim.md "The tier price table at ten a side".)
+const TIER_PRICE := {"heavy": [135, 182], "light": [140, 180], "spear": [153, 235],
+	"pike": [120, 144], "archer": [120, 144], "javelin": [120, 160], "cav": [147, 210],
 	"cav_missile": [125], "sling": [120], "musket": [125], "pistol": [140],
 	"canoe": [120], "maroon": [125]}
 ## Attack and defence gains per line, % of TIER_DELTA: a formed pike wall
@@ -748,9 +750,9 @@ const TIERS: Array[Dictionary] = [
 	{"key": "archer3", "role": "missile", "base": ARCHER, "tier": 3, "name": "Elite Archers", "short": "Elite Archer",
 		"blurb": "Master bowmen.", "add": {"m_damage": 6}},
 	{"key": "javelin2", "role": "skirmish", "base": JAVELIN, "tier": 2, "name": "Veteran Javelinmen", "short": "Vet Javelin",
-		"blurb": "Practised skirmishers.", "add": {"m_damage": 3}},
+		"blurb": "Practised skirmishers.", "add": {"m_damage": 3, "m_ammo": 1}},
 	{"key": "javelin3", "role": "skirmish", "base": JAVELIN, "tier": 3, "name": "Elite Javelinmen", "short": "Elite Javelin",
-		"blurb": "Expert skirmishers.", "add": {"m_damage": 6}},
+		"blurb": "Expert skirmishers.", "add": {"m_damage": 6, "m_ammo": 2}},
 	{"key": "cav2", "role": "horse_shock", "base": CAVALRY, "tier": 2, "name": "Veteran Cavalry", "short": "Vet Cav",
 		"blurb": "Experienced horsemen on better horses.", "add": {"charge": 5}},
 	{"key": "cav3", "role": "horse_shock", "base": CAVALRY, "tier": 3, "name": "Guard Cavalry", "short": "Guard Cav",
@@ -1799,7 +1801,7 @@ const WEST_TIERS: Array[Dictionary] = [
 		"add": {"m_reload": -20, "m_spread2": -15}, "price_add": -8},  # 117 %: 702 gold, cost 7 a man (the line's 125 % was 750; 2026-11-26)
 	{"key": "w_pikemen2", "role": "line", "of": "w_pikemen", "tier": 2, "name": "Veteran Pikemen", "short": "Vet Pike",
 		"blurb": "Tercio veterans who keep the hedge of points steady under fire.",
-		"price_add": -21},  # 140 %: 840 gold (the pike line's 161 % was 966; 2026-11-26)
+		"price_add": 20},  # 140 %: 840 gold, kept as priced on 2026-11-26 (the pike line is 120 % since 2026-11-28)
 	{"key": "cuirassiers", "role": "horse_skirmish", "of": "pistoleers", "tier": 2, "name": "Cuirassiers", "short": "Cuirassiers",
 		"blurb": "Armoured shock horse, not a plain upgrade: pistol riders in three-quarter armour who ride down foot, no better than pistoleers against horse or fire, and dearer.",
 		"add": {"armour": 6, "mass": 40, "charge": 10, "run": -30}, "price_add": 10},

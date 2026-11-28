@@ -3759,7 +3759,8 @@ func _ai_skilled() -> void:
 	# (Moved 2026-11-26, later: contact, boarding and landing by the disc CGrid.touch; was be2645fb, rng 2423354977.)
 	# (Moved 2026-11-26 at the merge of the 10 px grid with the tier prices of the same day: the AI buys at other prices;
 	# was 0ff16a5f on the branch, the same rng.)
-	_check(CState.hash_text(g) == "586988d7" and int(g["rng"]) == 2423354977,
+	# (Moved 2026-11-28 with the tier price table at ten a side: the AI buys at other prices; was 586988d7, rng 2423354977.)
+	_check(CState.hash_text(g) == "2dc5e39f" and int(g["rng"]) == 903788862,
 		"Average plays and draws the RNG exactly as before step 4 (%s, rng %d)" % [CState.hash_text(g), int(g["rng"])])
 	var ge := CState.new_campaign("test", 4242, [])
 	ge["factions"][_f("macedon")]["ai_skill"] = CP.EASY
@@ -3782,7 +3783,8 @@ func _ai_skilled() -> void:
 	# (Moved 2026-11-26, later: contact, boarding and landing by the disc CGrid.touch; was 8ea3f181, rng 3484818203.)
 	# (Moved 2026-11-26 with the tier prices: the AI buys at other prices; on the 20 px grid d40064a1, rng 3955059168.)
 	# (Moved 2026-11-26 at the merge of the 10 px grid with the tier prices; was 9860cc17, rng 3395375836 on the branch.)
-	_check(CState.hash_text(ge) == "f944fcbe" and int(ge["rng"]) == 1047140856,
+	# (Moved 2026-11-28 with the tier price table at ten a side: the AI buys at other prices; was f944fcbe, rng 1047140856.)
+	_check(CState.hash_text(ge) == "a7cb22e3" and int(ge["rng"]) == 1308769913,
 		"an Easy faction plays exactly as before step 4 (%s, rng %d)" % [CState.hash_text(ge), int(ge["rng"])])
 	CAI.no_beasts = false
 	CBattle.old_walls = false

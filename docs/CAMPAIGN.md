@@ -419,22 +419,22 @@ price per turn. Symbols carry one (tier 2) or two (tier 3) gold chevrons.
 |---|---|---|---|---|---|---|
 | Heavy Swords | heavy | 1 | 600 | 40/35/14/100 | 900 | 90 |
 | Veteran Swordsmen, Principes (Rome), Scutarii (Iberia) | heavy | 2 | 810 | 45/40/17/106 | 970 | 121 |
-| Guard Swordsmen, Extraordinarii (Rome), Gallic Nobles | heavy | 3 | 1140 | 50/45/20/112 | 1000 | 171 |
+| Guard Swordsmen, Extraordinarii (Rome), Gallic Nobles | heavy | 3 | 1092 | 50/45/20/112 | 1000 | 163 |
 | Light Infantry | light | 1 | 400 | 36/26/4/85 | 600 | 60 |
 | Veteran Light Infantry, Caetrati (+2 att), Gallic Warband (+4 dmg, -2 def) | light | 2 | 560 | 41/31/7/91 | 670 | 84 |
 | Elite Light Infantry | light | 3 | 720 | 46/36/10/97 | 740 | 108 |
 | Spearmen | spear | 1 | 500 | 15/30/9/90 | 780 | 75 |
 | Veteran Spearmen, Hoplites (+5 missile shield) | spear | 2 | 765 | 20/35/12/96 | 850 | 114 |
-| Guard Spearmen, Picked Hoplites, Triarii (+2 def, morale 980) | spear | 3 | 1310 | 25/40/15/102 | 920 | 196 |
-| Sacred Band (Carthage: +2 armour, morale 980) | spear | 3 | 1385 | 25/40/17/102 | 980 | 207 |
+| Guard Spearmen, Picked Hoplites, Triarii (+2 def, morale 980) | spear | 3 | 1175 | 25/40/15/102 | 920 | 176 |
+| Sacred Band (Carthage: +2 armour, morale 980) | spear | 3 | 1250 | 25/40/17/102 | 980 | 187 |
 | Pikemen | pike | 1 | 600 | 34/40/8/90 | 820 | 90 |
-| Veteran Pikemen, Phalangites (Macedon) | pike | 2 | 966 | 36/42/11/96 | 890 | 144 |
-| Guard Pikemen, Silver Shields (+2 armour, morale 1000), Chaonian Guard (+2 att) | pike | 3 | 1650 | 39/45/14/102 | 960 | 247 |
+| Veteran Pikemen, Phalangites (Macedon) | pike | 2 | 720 | 36/42/11/96 | 890 | 108 |
+| Guard Pikemen, Silver Shields (+2 armour, morale 1000), Chaonian Guard (+2 att) | pike | 3 | 864 | 39/45/14/102 | 960 | 129 |
 | Archers | archer | 1 | 400 | 18/16/3/75 | 640 | 60 |
-| Veteran Archers | archer | 2 | 488 | 23/21/6/81 | 710 | 73 |
-| Elite Archers, Cretan Archers (+2 more missile damage) | archer | 3 | 512 | 28/26/9/87 | 780 | 76 |
+| Veteran Archers | archer | 2 | 480 | 23/21/6/81 | 710 | 72 |
+| Elite Archers, Cretan Archers (+2 more missile damage) | archer | 3 | 576 | 28/26/9/87 | 780 | 86 |
 | Javelinmen | javelin | 1 | 240 | 28/22/3/80 | 500 | 36 |
-| Veteran / Elite Javelinmen | javelin | 2 / 3 | 288 / 384 | 33/27/6/86, 38/32/9/92 | 570 / 640 | 43 / 57 |
+| Veteran / Elite Javelinmen (7 / 8 javelins a man; the base 6) | javelin | 2 / 3 | 288 / 384 | 33/27/6/86, 38/32/9/92 | 570 / 640 | 43 / 57 |
 | Shock Cavalry | cav | 1 | 600 | 36/28/10/150 | 760 | 90 |
 | Veteran Cavalry | cav | 2 | 882 | 41/33/13/156 | 830 | 132 |
 | Guard Cavalry, Companions (+6 charge), Agema (+2 def), Noble Cavalry | cav | 3 | 1260 | 46/38/16/162 | 900 | 189 |

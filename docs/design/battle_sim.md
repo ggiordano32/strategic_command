@@ -6360,3 +6360,51 @@ How it shows: the crouch action as suppression's kneel plays it, without the squ
 Tests: `tests/kneel_view_test.gd` (headless, ordinary list): 24 buccaneers behind 30 m of 1.3 m rocks (spot_probe's fwall30) firing at 30 musketeers 80 m off, 900 ticks after settling, `kneel_at` for every man at every tick. 17 of 24 men stand at the wall's places; all 17 kneel at some tick, 85 times down and 85 up, 14,195 kneeling man-ticks, 0 bad against their shot ticks (no kneel within 5 ticks after a shot or within 8 before the next); a man at the wall kneels 0.928 of his time ((r - 13) / r = 0.928 for r 180). fwall12 (12 m of wall, 24 men): 6 at the wall, 18 in rows behind or off the end, none of them kneels; a 2.5 m rock (tall cover, 12 men): 0; the unit in formation in the open (`u_cvb` forced -1): 0; `sim.state_hash()` equal after the run asking every tick and never asking; `kneel_on` false: 0 at 21,600 calls; 21,600 calls took 48.5 ms (2.2 us a call, 54 us a tick for 24 men); the wall test ran 24 times for 24 slots. Pictures (`tests/kneel_shots.gd`, windowed, each moment with `kneel_on` false and true): the first pictures forced the set on with `--anim-pilot=1`, because the probe's flat field (fwall30, terrain kind flat) drew its men with the animation set off even with `--soldiers=gpu --quality=high`: the view asked whether the fine lift field was in use, and a flat field has none. Mended the same day (docs/design/art_pipeline.md "The animation set on a flat field (as built, 2026-11-27)"): the pictures now need only those two flags (the build machine's saved settings are Graphics Low on the compatible path, so they are needed there). From the enemy's side (`--yaw=180`, elev 22) and from the player's side (`--yaw=0 --elev=45 --zoom=7`): before the first shot all stand; 7 ticks after the volley the front row at the rocks is down, the muskets slanted, while the rows behind stand and load; mid reload the same; 6 ticks before the next shots all are up. With the set off (Graphics Low, the build machine's saved setting) both columns are the same: nobody kneels. The cards (`--soldiers=cards --anim-pilot=1`) show the same poses in both columns.
 
 Open: the figures' poses at Graphics Low and on the compatible path (suppression's kneel, this kneel, the falls: the figures' clips are in the figure pack, not in the animation pages, so they could play there; it needs a frame-time measure on the tablet first: a piece of its own); the card sets' crouch frames seen from behind carry a long musket bar (suppression's kneel uses the same frames; not looked into); a cover unit in STANCE_LINE never kneels (no per-man reload tick to read); only the four West cover rows shoot firearms; the wall result kept per slot is not dropped when a cell changes under the men (a wall brought down); the rise is 3 ticks of frames, not the whole of KNEEL_UP; a kneeling man's head sits about at the top of the drawn rocks (the rock models are drawn higher than their 1.3 m), so "head at or below the wall's top" was not settled; the lean at a tall cover's edge stays open.
+
+## The tier price table at ten a side (as built, 2026-11-28)
+
+The owner approved a measured proposal on 2026-11-28 ("yes, apply the tier price table as proposed"). The grounds: eight units of the higher tier against N units of the tier below at equal or near-equal gold, both sides Average, 32 fights each; 
+
+Wins of 32 (the lower tier's unit count, then the higher tier's wins):
+
+- heavy 2 v heavy: 9: 32, 10: 23, 11: 25, 12: 1
+- heavy 3 v heavy 2: 9: 32, 10: 28, 11: 24, 12: 3
+- light 2 v light: 10: 32, 11: 32, 12: 25
+- light 3 v light: 10: 31, 11: 29, 12: 20
+- spear 2 v spear: 10: 31, 11: 30, 12: 26, 13: 12
+- spear 3 v spear 2: 10: 29, 11: 27, 12: 27, 13: 10
+- pike 2 v pike: 10: 7, 11: 3, 12: 0
+- pike 3 v pike 2: 10: 4, 11: 1, 12: 0
+
+Reading: a higher tier is worth the number of lower-tier units it beats about half the time. The pike tiers gain little (a pike wall's worth is its ranks, not its men's skill), so their price falls to 120 and 144 %. The heavy tiers are worth more at ten a side than the small fights of 2026-11-26 said, so they go back up to 135 and 182 %. Spear tier 3 comes down to 235 %. The archers' tier 3 was nearly free at 128 % and goes to 144 %. Light, cavalry and javelin prices stay; the javelin tiers get a seventh and an eighth javelin so that the tier is worth its 120 and 160 %.
+
+As built: `TIER_PRICE` in `sim/unit_types.gd` ("heavy" [135, 182], "spear" [153, 235], "pike" [120, 144], "archer" [120, 144]); `javelin2` and `javelin3` "add" `m_ammo` 1 and 2 (`_derived` adds an "add" key to the base row's value, so 6 + 1 and 6 + 2). No stat other than those counts changed; no `CState.VERSION` bump.
+
+Every row whose price or ammunition changed (price, gold; West: none):
+
+| key | pack | line | tier | price before | price after | ammo before | ammo after |
+|---|---|---|---|---|---|---|---|
+| heavy2 | rome | heavy | t2 | 720 | 810 | 0 | 0 |
+| heavy3 | rome | heavy | t3 | 1014 | 1092 | 0 | 0 |
+| spear3 | rome | spear | t3 | 1310 | 1175 | 0 | 0 |
+| pike2 | rome | pike | t2 | 966 | 720 | 0 | 0 |
+| pike3 | rome | pike | t3 | 1650 | 864 | 0 | 0 |
+| archer2 | rome | archer | t2 | 488 | 480 | 40 | 40 |
+| archer3 | rome | archer | t3 | 512 | 576 | 40 | 40 |
+| javelin2 | rome | javelin | t2 | 288 | 288 | 6 | 7 |
+| javelin3 | rome | javelin | t3 | 384 | 384 | 6 | 8 |
+| principes | rome | heavy | t2 | 720 | 810 | 0 | 0 |
+| extraordinarii | rome | heavy | t3 | 1014 | 1092 | 0 | 0 |
+| triarii | rome | spear | t3 | 1310 | 1175 | 0 | 0 |
+| phalangites | rome | pike | t2 | 966 | 720 | 0 | 0 |
+| silver_shields | rome | pike | t3 | 1650 | 864 | 0 | 0 |
+| chaonians | rome | pike | t3 | 1650 | 864 | 0 | 0 |
+| sacred_band | rome | spear | t3 | 1385 | 1250 | 0 | 0 |
+| picked_hoplites | rome | spear | t3 | 1310 | 1175 | 0 | 0 |
+| cretans | rome | archer | t3 | 512 | 576 | 40 | 40 |
+| scutarii | rome | heavy | t2 | 720 | 810 | 0 | 0 |
+| gallic_nobles | rome | heavy | t3 | 1014 | 1092 | 0 | 0 |
+
+The West's prices do not move: `w_pikemen2` (Veteran Pikemen) keeps 840 gold (140 %, as priced on 2026-11-26) by a "price_add" of +20 against the pike line's new 120 % (it was -21 against 161 %); no other West row is on a changed line. Every tier 2 and 3 row of both packs costs more than the tier below it (checked in pack_test).
+
+New pins (`campaign_sim --format=11`, 6 x 60): Rome `e7148d1a 9c8cb134 e5fe949d dad09592 987e801c 22e2768d` (every seed moved); West unchanged, `72da744a 7513d8cc a47a4909 0a3b0b91 d6473ae7 6a1d329c`.
