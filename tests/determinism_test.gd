@@ -154,7 +154,7 @@ extends SceneTree
 ## (see _rout_sc). "--only=walls": the wall-order set pieces alone.
 ## Street fighting (2026-10-15, docs/PATHING_SPEC.md phases C1-C7;
 ## "--only=street", also in the full run): street-cover, bounds, hold (see
-## _check_street).
+## _check_street); street-line (2026-11-28, _check_street_line).
 ## Exits 0 on success, 1 on failure.
 
 const SeaChecks := preload("res://tests/sea_checks.gd")
@@ -7782,6 +7782,174 @@ func _check_street() -> void:
 		print("PASS street (C): street-cover: 40 buccaneers lost %d at a street's mouth, %d in the open (%d %%; killed %d / %d), 4 seeds; bounds: arrived at tick %d after %d bounds, the holders shot %d times, nobody shot on the move, nobody inside a house, %d lost / %d killed; hold: a line filled the street in %d files of %d men; identical on repeat and across snapshot / restore" % [
 			lt, lo, lt * 100 / maxi(lo, 1), kt, ko, int(c["arrive_t"]), int(c["bounds"]), int(c["held_shots"]), int(c["lost0"]), int(c["lost1"]),
 			int(h["files"]), int(h["alive"])])
+	else:
+		for x in bad:
+			_fail(str(x))
+	_check_street_line()
+
+
+## street-line (2026-11-28; docs/design/battle_sim.md "A formed line keeps its
+## protection in a street"): 60 heavy foot (Rome's sword line) on Hold in a
+## street of a Castrum town (seed 707, level 2, no walls; the first block of
+## its east street, about 9 m of free ground across: the line squeezes to 10
+## files on town ground), attacked from the front by 80 heavy foot 50 m up the
+## street. Over STREET_SEEDS: no man covered at the reach count (front rank,
+## both neighbours by him, tested on the state the step starts from) has more
+## than one enemy counted against him from his front at full strength (the
+## rest press in at COVER_PRESS_PEN, as in the open); the line has lost at
+## most STREET_LINE_LOST men by tick STREET_LINE_T; identical on repeat and
+## across a snapshot / restore at tick 600.
+const STREET_LINE_T := 800
+const STREET_LINE_LOST := 122  # (sum over STREET_SEEDS; 130 before the mend, when a covered man had the walk cap of 3)
+const STREET_LINE_DEF_T := 48  # (metres along the street from the forum: the line's anchor)
+const STREET_LINE_ATT_T := 98
+
+
+func _street_line_sc() -> Dictionary:
+	var hv := UT.index_of("heavy")
+	var city := {"seed": 707, "level": 2, "walls": 0, "bld": [1, 2, 4], "plan": MapGen.PLAN_CASTRUM, "coast": 0}
+	var terr := {"kind": Terrain.K_FLAT, "seed": 710, "forest": 0, "ground": MapGen.PAL_GREEN}
+	var r := Scenarios.settlement(city, terr, [[hv, 80]], [[hv, 60]], 0, [])
+	var sc: Dictionary = r["scenario"]
+	var st: Array = r["layout"]["streets"][1]
+	var x0 := int(st[0])
+	var y0 := int(st[1])
+	var dx := int(st[2]) - x0
+	var dy := int(st[3]) - y0
+	var l := maxi(FM.isqrt(dx * dx + dy * dy), 1)
+	var face := FM.atan2_a(dy, dx)
+	sc["units"] = [Scenarios.unit(0, hv, 60, x0 + dx * STREET_LINE_DEF_T / l, y0 + dy * STREET_LINE_DEF_T / l, face, 12),
+		Scenarios.unit(1, hv, 80, x0 + dx * STREET_LINE_ATT_T / l, y0 + dy * STREET_LINE_ATT_T / l, (face + 512) & 1023)]
+	sc["ai_sides"] = []
+	sc["orders"] = [{"tick": 0, "type": BattleSim.ORDER_STANCE, "unit": 0, "stance": BattleSim.STANCE_HOLD},
+		Scenarios.attack(0, 1, 0, 0)]
+	sc.erase("deploy_zones")
+	return sc
+
+
+## Man t of `sim` is covered as BattleSim._covered tests it (read only: no
+## scratch written).
+func _street_covered(sim: BattleSim, t: int) -> bool:
+	var u: int = sim.unit_of[t]
+	if sim.state[t] != BattleSim.S_FIGHTING and sim.state[t] != BattleSim.S_FORMED:
+		return false
+	if not sim._close_order(u) or sim.u_charge[u] != 0:
+		return false
+	var files := maxi(mini(sim.files_of(u), sim.u_alive[u]), 1)
+	var sl: int = sim.slot_of[t]
+	if sl < 1 or sl >= files - 1:
+		return false
+	var base: int = sim.u_slot_base[u]
+	for dj in [-1, 1]:
+		var j: int = sim.slot_soldier[base + sl + dj]
+		if j < 0 or (sim.state[j] != BattleSim.S_FIGHTING and sim.state[j] != BattleSim.S_FORMED) \
+				or FM.approx_len(sim.pos_x[j] - sim.pos_x[t], sim.pos_y[j] - sim.pos_y[t]) > BattleSim.COVER_R:
+			return false
+	return true
+
+
+func _street_line_run(p_seed: int, snap_at: int, ticks: int) -> Dictionary:
+	var sc := _street_line_sc()
+	var sim := BattleSim.new()
+	sim.setup(sc, p_seed)
+	var twin = null
+	var twin_bad := 0
+	var hashes := PackedInt64Array()
+	var ev := {"cov": 0, "over": 0, "worst": 0, "sq": 0, "files": 0, "urban": 0, "lost0": 0, "lost1": 0}
+	for k in ticks:
+		var pre := {}
+		var pre_tg := {}
+		if k % 2 == 0 and sim.u_contact[0] != 0:
+			var b0: int = sim.u_slot_base[0]
+			for q in sim.u_alive[0]:
+				var t: int = sim.slot_soldier[b0 + q]
+				if _street_covered(sim, t):
+					pre[t] = 0
+			var b1: int = sim.u_slot_base[1]
+			for q in sim.u_alive[1]:
+				var i: int = sim.slot_soldier[b1 + q]
+				if sim.target[i] >= 0 and pre.has(sim.target[i]):
+					pre_tg[i] = sim.target[i]
+		sim.step()
+		hashes.append(sim.state_hash())
+		if twin != null:
+			twin.step()
+			if twin.state_hash() != sim.state_hash():
+				twin_bad += 1
+		if k == snap_at:
+			twin = BattleSim.new()
+			twin.setup(sc, p_seed)
+			if not twin.restore(sim.snapshot()) or twin.state_hash() != sim.state_hash():
+				twin_bad += 1000
+		if not pre.is_empty():
+			if int(ev["files"]) == 0:
+				ev["sq"] = sim.u_sq[0]
+				ev["files"] = sim.files_of(0)
+				ev["urban"] = 1 if (sim.veg_bits(sim.u_ax[0], sim.u_ay[0]) & MapGen.V_URBAN) != 0 else 0
+			# (The enemies counted against a covered man at this tick's reach
+			# count: they had him as their man when the step began, still have,
+			# were counted (_rc_ok) and stand in his unit's front zone. A man
+			# the sim's own _covered found out of cover at the count, after the
+			# step began, is left out.)
+			for i in pre_tg:
+				var t: int = pre_tg[i]
+				if sim.target[i] == t and sim._rc_ok[i] == sim.tick - 1 \
+						and sim._zone(0, sim.pos_x[i], sim.pos_y[i]) == BattleSim.ZONE_FRONT:
+					pre[t] = int(pre[t]) + 1
+			for t in pre:
+				if sim._cv_tk[t] == sim.tick - 1 and sim._cv[t] == 0:
+					continue
+				var n := int(pre[t])
+				if n > 0:
+					ev["cov"] += 1
+				if n > 1:
+					ev["over"] += 1
+				ev["worst"] = maxi(int(ev["worst"]), n)
+		if k + 1 == STREET_LINE_T:
+			ev["lost0"] = sim.u_count0[0] - sim.u_alive[0]
+			ev["lost1"] = sim.u_count0[1] - sim.u_alive[1]
+	ev["hashes"] = hashes
+	ev["twin_bad"] = twin_bad if snap_at >= 0 and twin != null else (0 if snap_at < 0 else -1)
+	return ev
+
+
+func _check_street_line() -> void:
+	var bad: Array = []
+	var cov := 0
+	var over := 0
+	var worst := 0
+	var l0 := 0
+	var l1 := 0
+	var shape := ""
+	var h11 := PackedInt64Array()
+	for sd in STREET_SEEDS:
+		var e := _street_line_run(sd, -1, STREET_LINE_T)
+		if sd == 11:
+			h11 = e["hashes"]
+		cov += int(e["cov"])
+		over += int(e["over"])
+		worst = maxi(worst, int(e["worst"]))
+		l0 += int(e["lost0"])
+		l1 += int(e["lost1"])
+		if int(e["sq"]) <= 0 or int(e["urban"]) == 0:
+			bad.append("street-line: seed %d not squeezed on town ground (u_sq %d, urban %d)" % [sd, int(e["sq"]), int(e["urban"])])
+		if shape == "":
+			shape = "%d files" % int(e["files"])
+	if cov == 0:
+		bad.append("street-line: no covered man was attacked from the front")
+	if over != 0:
+		bad.append("street-line: %d samples of a covered man with more than 1 frontal attacker at full strength (at most %d)" % [over, worst])
+	if l0 > STREET_LINE_LOST:
+		bad.append("street-line: the line lost %d men by tick %d over %d seeds (at most %d; 130 before the mend)" % [l0, STREET_LINE_T,
+			STREET_SEEDS.size(), STREET_LINE_LOST])
+	var a := _street_line_run(11, 600, STREET_LINE_T)
+	if a["hashes"] != h11:
+		bad.append("street-line: the repeat diverged")
+	if int(a["twin_bad"]) != 0:
+		bad.append("street-line: the restored copy diverged (%d)" % int(a["twin_bad"]))
+	if bad.is_empty():
+		print("PASS street-line: 60 heavy foot holding a 10 m street (%s, town ground) against 80: %d samples of a covered man attacked from the front, never more than 1 at full strength; the line lost %d, the attackers %d by tick %d over %d seeds (at most %d); identical on repeat and across snapshot / restore" % [
+			shape, cov, l0, l1, STREET_LINE_T, STREET_SEEDS.size(), STREET_LINE_LOST])
 	else:
 		for x in bad:
 			_fail(str(x))

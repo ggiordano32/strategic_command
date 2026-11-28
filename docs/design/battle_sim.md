@@ -6410,3 +6410,46 @@ Every row whose price or ammunition changed (price, gold; West: none):
 The West's prices do not move: `w_pikemen2` (Veteran Pikemen) keeps 840 gold (140 %, as priced on 2026-11-26) by a "price_add" of +20 against the pike line's new 120 % (it was -21 against 161 %); no other West row is on a changed line. Every tier 2 and 3 row of both packs costs more than the tier below it (checked in pack_test).
 
 New pins (`campaign_sim --format=11`, 6 x 60): Rome `e7148d1a 9c8cb134 e5fe949d dad09592 987e801c 22e2768d` (every seed moved); West unchanged, `72da744a 7513d8cc a47a4909 0a3b0b91 d6473ae7 6a1d329c`.
+
+## A formed line keeps its protection in a street (as built, 2026-11-28)
+
+The owner's rule (2026-11-14): melee is formations; a formed line's order is its protection. The doctrine in streets
+(agreed 2026-11-28): pike, spear and sword stay formed, a line across the street.
+
+**The fault.** The reach cap (`_reach_cap_count`, `_rc_cap`, `_rc_capped` in sim/battle_sim.gd) counts the enemies
+within reach of a man and bars or penalises the ones over his cap. `_rc_cap` asked `_rc_capped` first: any man of a
+unit squeezed in a corridor (`u_sq > 0`) or on a wall walk got `WALK_REACH_MAX` 3, with `_rc_fo` 0 (every enemy
+counts, the ones over the cap stand off). Only otherwise did it ask `_covered` (a front-rank man of a foot unit in
+close order with both neighbours by him) and give `COVER_MAX` 1 (or the row's `line_cap`) for an enemy in his front
+zone, the ones over the cap pressing in at `COVER_PRESS_PEN`. So a sword or spear line squeezed in a street could be
+fought three men to one from the front.
+
+**The order of checks now.** For a man of a unit squeezed on town ground (`veg_bits` of the unit's anchor has
+`MapGen.V_URBAN`, the same test the street ranks `STREET_RANKS` use; the unit not a wall unit), `_rc_cap` runs the
+covered-man test first: a covered man has the open field's cap for an enemy in his front zone. A man who is not
+covered (an end file, a man beside a gap or out of his place), and any enemy outside his front zone, gets the walk
+cap of 3 as before. Every other case is as it was: a wall unit, a squeezed unit off town ground (a gap between rocks,
+a field's house blocks outside a settlement), a unit that is not squeezed. Pikes are not touched: a formed pike
+block's men are never counted (`u_formed`), and its reach is its own branch. No state was added: `_rc_lim`, `_rc_fo`,
+`_rc_n`, `_cv` are per-tick scratch outside the snapshot and the hash.
+
+**Measured (step 0).** A Castrum town (seed 707, level 2, no walls), the first block of its east street (about 9 m
+of free ground across), 60 heavy foot on Hold squeezed to 10 files, 80 heavy foot attacking up the street; seeds 3,
+11, 22. Before: a covered man's cap was 3 and up to 3 enemies were counted against him from his front at full
+strength (183 to 353 samples over 1 a run). The same line on open ground: cap 1, at most 1 at full strength (the rest
+press in at the penalty).
+
+**The set piece "street-line"** (tests/determinism_test.gd `--only=street`, `_check_street_line`): that street over
+STREET_SEEDS 11 / 22 / 33 / 44, 800 ticks. A man is covered when the test's copy of `_covered` finds him so on the
+state the step starts from (and the sim's own `_cv` does not say otherwise at the count); an enemy counts against him
+when it had him as its man at the start, still has, was counted (`_rc_ok`) and stands in his unit's front zone.
+Asserts: no covered man has more than 1 (after: 0 samples over 1 in 1527; with the mend taken out 813, at most 3);
+the line has lost at most `STREET_LINE_LOST` 122 men by tick 800 over the four seeds (130 before; the attackers
+lost 72 after, 60 before); identical on repeat and across a snapshot / restore at tick 600.
+
+**What it does to a fight.** Modest: in the probe over eight seeds the line lost 196 against 206 by tick 700 and the
+attackers 117 against 100. The open field's cover cap lets the enemies over the cap press in at `COVER_PRESS_PEN`,
+where the walk cap had barred them, so a covered man still meets two or three blades, one at full strength.
+
+**Not built.** An end file whose outer side is a house face within 1.5 m does not count as covered (the survey's
+optional extra). The town storm's win rates with the harder lines are not measured.

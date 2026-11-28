@@ -18129,7 +18129,8 @@ func _update_soldiers() -> void:
 ## order with both neighbours by him (_covered): only enemies standing in
 ## his unit's front zone are counted and barred, at most COVER_MAX of them;
 ## flank and rear attackers never are. (On a walk or in a squeezed street the
-## walk cap holds instead.)
+## walk cap holds instead; in a street on town ground a covered man keeps this
+## cap against his front: _rc_cap.)
 func _reach_cap_count() -> void:
 	var any := false
 	for u in n_units:
@@ -18179,12 +18180,21 @@ func _reach_cap_count() -> void:
 ## The cap an enemy man at (x, y) is under going for man t this tick: 0 none,
 ## WALK_REACH_MAX for a man on a walk or in a squeezed street (_rc_capped),
 ## COVER_MAX for a covered man (_covered) when (x, y) is in his unit's front
-## zone. Sets t's _rc_lim / _rc_fo for the count.
+## zone. Sets t's _rc_lim / _rc_fo for the count. A formed line in a street
+## (2026-11-28; docs/design/battle_sim.md "A formed line keeps its protection
+## in a street"): for a man of a unit squeezed on town ground (V_URBAN under
+## its anchor, not on a wall) the covered-man test comes first, so a covered
+## man has the open field's cap for an enemy in his front zone; any other
+## enemy, and a man not covered, the walk cap.
 func _rc_cap(x: int, y: int, t: int) -> int:
-	if _rc_capped(t):
-		_rc_lim[t] = WALK_REACH_MAX
-		_rc_fo[t] = 0
-		return WALK_REACH_MAX
+	var capped := _rc_capped(t)
+	if capped:
+		var ut := unit_of[t]
+		if COVER_MAX <= 0 or u_wall[ut] != 0 or u_sq[ut] <= 0 \
+				or (veg_bits(u_ax[ut], u_ay[ut]) & MapGen.V_URBAN) == 0:
+			_rc_lim[t] = WALK_REACH_MAX
+			_rc_fo[t] = 0
+			return WALK_REACH_MAX
 	if COVER_MAX > 0:
 		var cap := t_line_cap[u_type[unit_of[t]]]  # (the row's own cap; -1 the global one)
 		if cap < 0:
@@ -18193,6 +18203,10 @@ func _rc_cap(x: int, y: int, t: int) -> int:
 			_rc_lim[t] = cap
 			_rc_fo[t] = 1
 			return cap
+	if capped:
+		_rc_lim[t] = WALK_REACH_MAX  # (squeezed in a street, not covered or not from his front)
+		_rc_fo[t] = 0
+		return WALK_REACH_MAX
 	return 0
 
 
