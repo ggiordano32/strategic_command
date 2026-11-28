@@ -5020,7 +5020,42 @@ func _j_sail_arrive() -> void:
 	cs.tap(cs.overlay.to_screen(pp))
 	await process_frame
 	await process_frame
-	_check(cs.sel_army >= 0 and cs.dock_order(900) < 0, "sail and dock: a plain tap on the garrisoned port selects the army, orders nothing")
+	_check(cs.dock_order(900) == pr and cs.sel_fleet == 900 and cs.sel_army < 0, "sail and dock: a plain tap with an empty fleet on the garrisoned port orders fdock")
+	# A fleet with troops aboard: the same plain tap still selects the army and orders nothing.
+	cs.orders = []
+	cs._replan()
+	cs.dock_mode = -1
+	cs.blockade_mode = -1
+	cs.select_fleet(900)
+	(CFleetS.fleet(cs.ps, 900)["carry"] as Array).append({"id": 299998, "f": eng, "r": pr, "units": [{"t": "musketeers", "n": 10}], "from": -1, "moved": 0, "busy": 0, "mp": 300,
+		"mode": 0, "stance": 0, "idle": 0, "x": 0, "y": 0, "dest_x": -1, "dest_y": -1, "tgt": -1})
+	_j_banner(pr, eng, pp)
+	await process_frame
+	await create_timer(0.7).timeout
+	cs.tap(cs.overlay.to_screen(pp))
+	await process_frame
+	await process_frame
+	_check(cs.sel_army >= 0 and cs.dock_order(900) < 0, "sail and dock: a plain tap with troops aboard on the garrisoned port selects the army, orders nothing")
+	# The way out for an empty fleet: a tap on empty sea deselects it, then the tap on the port selects the army.
+	cs.orders = []
+	cs._replan()
+	cs.dock_mode = -1
+	cs.blockade_mode = -1
+	cs.select_fleet(900)
+	await process_frame
+	var fpos: Dictionary = cs.overlay.fleet_positions()
+	if fpos.has(900) and cs.overlay.fleet_at(fpos[900]) == 900:
+		cs.tap(fpos[900])   # (a tap on the selected fleet's own marker deselects it)
+	else:
+		cs.deselect_all()
+	await process_frame
+	_j_banner(pr, eng, pp)
+	await process_frame
+	await create_timer(0.7).timeout
+	cs.tap(cs.overlay.to_screen(pp))
+	await process_frame
+	await process_frame
+	_check(cs.sel_fleet < 0 and cs.sel_army >= 0 and cs.dock_order(900) < 0, "sail and dock: with the fleet deselected a tap on the garrisoned port selects the army")
 	cs.orders = []
 	cs._replan()
 	cs.select_fleet(900)

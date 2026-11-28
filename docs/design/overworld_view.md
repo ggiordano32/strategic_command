@@ -1523,3 +1523,13 @@ Names: symbol_boxes() lists the marker circle of each town drawn as a marker; a 
 Tests: slot_land_test (stacks with a banner within 34 px of a neighbour West 6 -> 0 of 116, Rome 17 -> 0 of 96; off-land and fall-back counts unchanged), name_clear_test (zooms 0.85 and 2.0 added, a header note says it runs headless without town plans: every town is a marker and a name stands at its marker, so it does not see a name lifted over a painted town; at all five zooms covered names any / own / another's 1968 / 1840 / 128 off, 54 / 42 / 12 on; names on another town's marker dot 0 off and 0 on at every zoom; no name at rule 0 to 2 meets a marker dot; slot_land_test, name_clear_test, army_pin_test, touch_view_test, multiselect_test, mini_map_test headless PASS 6 of 6). The pictures and slot_shots --why are the evidence for Port Royal (rule 1, above Sevilla la Nueva's dot at both zooms), Roma and Larissa (rule 0, normal place, at both zooms).
 
 Open: Port Royal's name stands directly under Sevilla la Nueva's at zoom 2.0; Carthage with three armies was measured and is not a fault (the third banner is 40.7 px from Hadrumetum, outside AVOID_R); row_feet (armies in the open) does not use the banner rule; at zoom 0.85 six Achaea states have a rule 0 name that the dodge between names pushes onto a mark (reported, not asserted, not checked against main).
+
+## A fleet's plain tap on a port with an army on it
+
+**An empty fleet's plain tap (as built, 2026-11-28).** A plain left tap (no mode armed) with one of our fleets selected, by case:
+(a) an empty fleet, our port, no army on it: orders the dock (`fdock`), as before.
+(b) an empty fleet, our port with an army on it: orders the dock (before: selected the army). Needs a town under the point, no cargo, not a flota, `CFleet.can_dock`; `_empty_dock_tap` in `_tap_fleets`.
+(c) a fleet with troops aboard, our port: without an army the tap is the loaded fleet's landing or sail order (it docks only after the Dock button), with an army it selects the army; unchanged.
+(d) any fleet, a tap on an army's banner that is not over a town: selects the army; unchanged.
+(e) an empty fleet, a port it cannot dock at (not ours, no harbour, a flota) with an army on it: selects the army; unchanged (the blockade of an enemy port by a plain tap still needs no army on it).
+The right-click and the armed Dock / Blockade modes order on a town whatever stands on it. The player gives up selecting a garrison by a tap on its port while an empty fleet is selected; he taps the fleet's own marker (or closes the panel) first.

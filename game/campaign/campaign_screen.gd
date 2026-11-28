@@ -4527,7 +4527,7 @@ func _tap_fleets(p: Vector2, order: bool = false) -> bool:   # (order: the right
 		select_fleet(fid)
 		_t("campaign_input", {"what": "select_fleet"})
 		return true
-	if mine_f and (overlay.army_at(p) < 0 or ((order or dock_mode == sel_fleet or blockade_mode == sel_fleet) and overlay.settlement_at(p) >= 0)):
+	if mine_f and (overlay.army_at(p) < 0 or ((order or dock_mode == sel_fleet or blockade_mode == sel_fleet) and overlay.settlement_at(p) >= 0) or _empty_dock_tap(sf, overlay.settlement_at(p))):
 		var c := MapOverlay.cell_of_point(_map_point(p))
 		var tsr := overlay.settlement_at(p)
 		# (Sea lanes) an enemy harbour with no troops aboard: blockade it; a lane we could raid: raid it.
@@ -4605,6 +4605,12 @@ func _tap_fleets(p: Vector2, order: bool = false) -> bool:   # (order: the right
 				show_side(func(box): panels.fleet_panel(box, sel_fleet))
 			return true
 	return false
+
+
+## (2026-11-28) An empty fleet's plain tap on a port town it can dock at docks, even with an army's banner on the town:
+## the one case where the fleet's order wins over the banner (a loaded fleet, any other town or a banner away from a town still select the army).
+func _empty_dock_tap(sf: Dictionary, tsr: int) -> bool:
+	return tsr >= 0 and (sf["carry"] as Array).is_empty() and not sf.has("flota") and CFleet.can_dock(ps, f, tsr)
 
 
 ## The land cell where fleet voyages to land at tapped land cell c: c itself when it lies on the coast, else the
