@@ -2432,6 +2432,9 @@ func legend_entries() -> Array:
 	out.append({"cluster": mk, "key": "mark_cover", "name": "Cover", "icon": Kit.UiIcons.tex("stance_cover"), "title": "Cover",
 		"tip": "A shield at the marker's upper left, against whoever shot at the unit last: green heavy cover (a house or a wall), half-filled yellow light cover (a yard wall, rubble, woods). Nothing: open ground.",
 		"states": ["Heavy", "Light"]})
+	out.append({"cluster": mk, "key": "mark_forming", "name": "Forming", "icon": Kit.UiIcons.tex("stance_line"), "title": "Forming",
+		"tip": "Forming: running back into a line across the street; they go back to cover when the threat is gone.",
+		"states": []})
 	return out
 
 
@@ -2844,6 +2847,8 @@ func update_cards(sim) -> void:
 			summary += " | Attack-move: " + ("halted to fight" if adv == BattleSim.ADV_HOLD else ("charging" if adv == BattleSim.ADV_CHARGE else "marching"))
 			if word == "":
 				word = "Attack-move"
+		if word == "" and sim.u_state[u] == BattleSim.U_READY and sim.street_forming(u):
+			word = "Forming"   # (shot running back into line across a street; its mark is in the status marks)
 		f.state_text = word
 		f.summary = summary + " " + mstate
 		if f.vet > 0:
@@ -3296,6 +3301,9 @@ class CardFace extends Control:
 	## The status marks (StatusMarks.marks_of: "poison", "burn", "win", "lose", "lose!"): small discs at the right end of the
 	## headcount bar, left of the shot count (the tide's mark last, so it is the one kept when the card is short).
 	var marks: Array = []
+	var last_avail := 0.0   # (tests) the width the count and word line may take, and the width it measured
+	var last_line_w := 0.0
+	var last_word := ""   # (tests) the state word drawn on the last draw, "" when none
 	const MARK_D := 11.0
 	## The sea's ship bars: x taken from the headcount bar's left end for its glyph; its fill colour (alpha 0: the side's).
 	var lead := 0.0
@@ -3546,6 +3554,7 @@ class CardFace extends Control:
 			if ak_use == 2:
 				draw_line(krc.position + Vector2(0, 11), krc.position + Vector2(11, 0), Color(0.95, 0.35, 0.3), 1.4)
 		var line := str(alive)
+		last_word = ""
 		var mslots := mark_slots(font, line)
 		last_mslots = mslots
 		var mres := mslots.size() * (MARK_D + 2.0)
@@ -3567,7 +3576,19 @@ class CardFace extends Control:
 				SUPP_RED if supp == 2 else SUPP_YELLOW)
 			line = ""
 		elif state_text != "" and not narrow:
-			line += " " + state_text
+			var sw := state_text
+			var avail := bw - aw - kw - 4 - mres
+			if sw == "Forming":
+				# (the short form is chosen by width, as "Supp." is; if that does not fit either, no word: never a clipped one)
+				if font.get_string_size(line + " " + sw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > avail:
+					sw = "Form."
+					if font.get_string_size(line + " " + sw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > avail:
+						sw = ""
+			last_word = sw
+			last_avail = avail
+			if sw != "":
+				line += " " + sw
+			last_line_w = font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		if line != "" and not dbg_skip.has("count"):
 			draw_string(font, Vector2(bx + 2, by + 10), line, HORIZONTAL_ALIGNMENT_LEFT, maxf(bw - aw - kw - 4 - mres, 8), 11, txt)
 		if narrow and state_text != "" and state != ST_OK:

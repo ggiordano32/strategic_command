@@ -4,6 +4,7 @@ extends RefCounted
 ##   poison  a green drop: men of the unit are poisoned (u_poisoned)
 ##   burn    a flame: the unit burns (u_burn)
 ##   win     a solid up triangle: the unit is winning its melee
+##   form    three short bars: a musket company in a street is forming a line across it (BattleSim.street_forming)
 ##   lose    a solid down triangle: it is losing (pulsing when about to break: morale under the shaken line, 450)
 ## The melee tide has no sim state. Once a sim second the tracker samples every unit's men alive and morale; the men a
 ## unit lost in each second go into a ring of WIN_SEC seconds, and so do the men its melee opponents lost (the enemy
@@ -226,7 +227,7 @@ func _eval(sim: BattleSim, u: int, sec: int) -> void:
 
 
 ## Unit u's marks, in priority order (at most MAX_MARKS): "lose" or "lose!" (pulsing: about to break), "fire" (under fire),
-## "poison", "burn", "win", "fire+" (winning the exchange of fire).
+## "form" (forming a line across the street), "poison", "burn", "win", "fire+" (winning the exchange of fire).
 func marks_of(sim: BattleSim, u: int) -> Array:
 	var out := []
 	if u < 0 or u >= sim.n_units or sim.u_state[u] >= BattleSim.U_DESTROYED or sim.u_alive[u] <= 0:
@@ -236,6 +237,8 @@ func marks_of(sim: BattleSim, u: int) -> Array:
 		out.append("lose!" if sim.u_morale[u] - sim.u_fright[u] < SHAKEN else "lose")
 	if u < fire.size() and fire[u] < 0:
 		out.append("fire")
+	if ready and sim.street_forming(u):
+		out.append("form")   # (a comparison per unit; nothing else is read while no unit is latched)
 	if sim.poi_on != 0 and sim.u_poisoned[u] > 0:
 		out.append("poison")
 	if sim.u_burn[u] > 0:
@@ -260,6 +263,8 @@ func lines_of(sim: BattleSim, u: int) -> Array:
 				var die := maxi(pn / BattleSim.POISON_PER, 1)
 				out.append("Poisoned: %d %s, losing %s every %d s." % [pn, "man" if pn == 1 else "men",
 					"one" if die == 1 else str(die), secs])
+			"form":
+				out.append("Forming a line across the street: an enemy is closing. They go back to cover when the threat is gone.")
 			"burn":
 				out.append("Burning: the men are on fire and lose heart while it lasts.")
 			"win":
@@ -283,6 +288,7 @@ const COL_POISON := Color(0.55, 0.95, 0.22)
 const COL_BURN := Color(1.0, 0.55, 0.15)
 const COL_WIN := Color(0.35, 0.9, 0.42)
 const COL_LOSE := Color(1.0, 0.32, 0.25)
+const COL_FORM := Color(0.62, 0.8, 1.0)
 const COL_FIRE := Color(1.0, 0.78, 0.3)
 const COL_FLOOD := Color(0.45, 0.78, 1.0)   # (the sea: taking water)
 const COL_STRUCK := Color(0.92, 0.92, 0.88)  # (the sea: struck her colours)
@@ -295,6 +301,7 @@ static func col_of(kind: String) -> Color:
 		"burn": return COL_BURN
 		"win", "fire+": return COL_WIN
 		"fire": return COL_FIRE
+		"form": return COL_FORM
 		"flood": return COL_FLOOD
 		"struck": return COL_STRUCK
 	return COL_LOSE
@@ -355,6 +362,10 @@ static func draw_mark(ci: CanvasItem, kind: String, c: Vector2, d: float, t: flo
 			var cy := ay + dn * r * 0.5
 			ci.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.4, cy), c + Vector2(0, cy + dn * r * 0.34),
 				c + Vector2(r * 0.4, cy)]), g, maxf(1.2, r * 0.2))
+		"form":
+			# three short bars, the stance glyph of the line (ui_icons "stance_line")
+			for by in [-0.62, -0.08, 0.46]:
+				ci.draw_rect(Rect2(c + Vector2(-r * 0.62, r * by), Vector2(r * 1.24, maxf(1.2, r * 0.2))), g)
 		"win":
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r * 0.62), c + Vector2(r * 0.62, r * 0.4),
 				c + Vector2(-r * 0.62, r * 0.4)]), g)

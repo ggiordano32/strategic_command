@@ -6594,3 +6594,5 @@ stance, so the men on spots fire in their rank's turn, not on their own reload. 
 are the same in cover and formed. The line in cover fired more balls because it fired longer: its fire killed slower
 (the men on spots had most of their shots blocked by their cover's line of fire), the pikes broke later (534 / 414
 ticks against 269 / 318) and a line stops shooting at a broken target. Left as it is: the owner decides.
+
+**The view's mark (as built, 2026-11-28).** A unit latched by `_street_form` shows a "form" status mark: `StatusMarks.marks_of` adds it after "fire" (priority: lose, fire, form, poison, burn, win, fire+; at most three marks) for a ready unit with `sim.street_forming(u)`, drawn by `draw_mark` as a light-blue disc with three bars, on the card (`CardFace`) and over the marker (`Overlay._draw_status_marks`, hidden far out like the other marks but "lose"), with the fog rule of `marks_shown`. `lines_of` gives its sentence for the plate and the card summary. The card's word (`hud.gd`) is "Forming" when nothing weightier is said. The view only reads; nothing is written to the sim. Test: tests/street_form_mark_test.gd.

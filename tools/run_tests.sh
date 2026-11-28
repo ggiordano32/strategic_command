@@ -31,6 +31,7 @@ input_test|
 plants3d_test|--quality=high
 sea_tap_test|
 siege3d_test|
+street_form_card_test|
 table_motion_test|
 town3d_test|--quality=high
 town_paint_test|--pack=both
