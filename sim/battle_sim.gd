@@ -2403,6 +2403,7 @@ var stat_blast_down: int = 0        # ... their down ticks in all
 var stat_blast_held: int = 0        # ... throws blocked (a wall, a building, a walk's edge): only downed
 var stat_unit_burn: int = 0         # units set burning
 var stat_ram_blows: int = 0
+var stat_wall_blows: int = 0        # melee blows (not parting, not a door fight) struck at a man _reach_ok calls out of reach: 0 (statistics only)
 var stat_mbat_blows: int = 0          # native siege: the melee batter's blows (gates and palisade stretches)
 var stat_unbar: int = 0             # gates opened from inside
 var stat_tower_hits: int = 0        # shots that struck a tower
@@ -17664,7 +17665,11 @@ func _update_soldiers() -> void:
 						else _find_target_cone(x, y, SEARCH_FRONT, fcos, fsin, enemy_head)
 			elif pk_slot and pole:
 				# A pikeman at his place (ARM_OUT_ON): his man kept within
-				# pike reach (and a metre); every third tick an enemy at close
+				# pike reach (and a metre) with no wall, shut gate or house
+				# between (_reach_ok, every tick on a settlement map, as the
+				# generic keep within reach: the slot strike below asks
+				# nothing more, his man being kept or found by an _obs search
+				# this tick); every third tick an enemy at close
 				# quarters he cannot present the shaft to is his man (the
 				# sidearm); else ranks 1..ranks_reach of a formed block look
 				# ahead as before; a man of a flipping block turns to the
@@ -17681,6 +17686,8 @@ func _update_soldiers() -> void:
 						kd2 = kx * kx + ky * ky
 						if kd2 > (pk_reach + M) * (pk_reach + M):
 							t = -1
+						elif obr and not _reach_ok(x, y, px[t], py[t]):
+							t = -1  # (a wall, a shut gate or a house between: another man, as the generic keep)
 						elif not pk_flip and kd2 > (ARM_CLOSE + M) * (ARM_CLOSE + M) and (tk + i) % 3 == 0 \
 								and (slot >= pike_ranks or _zone(u, px[t], py[t]) != ZONE_FRONT):
 							t = -1  # (pinned in front: no turning, the pike only ahead)
@@ -17712,6 +17719,8 @@ func _update_soldiers() -> void:
 							var ky := py[t] - y
 							if kx * kx + ky * ky > (reach + M) * (reach + M):
 								t = -1
+							elif obr and not _reach_ok(x, y, px[t], py[t]):
+								t = -1  # (not through a wall, a shut gate or a house)
 					if t < 0 and (tk + i) % 3 == 0:
 						t = _find_target_cone_obs(x, y, reach, fcos, fsin, enemy_head) if obr \
 							else _find_target_cone(x, y, reach, fcos, fsin, enemy_head)
@@ -18695,6 +18704,9 @@ func _melee(a: int, d: int, pen: int, parting: bool = false) -> void:
 	stat_attacks += 1
 	var ua := unit_of[a]
 	var ud := unit_of[d]
+	if obs_on != 0 and not parting and not (occ_on != 0 and (u_occ[ua] > 0 or u_occ[ud] > 0)) \
+			and not _reach_ok(pos_x[a], pos_y[a], pos_x[d], pos_y[d]):
+		stat_wall_blows += 1  # (statistics: a blow through a wall, a shut gate or a house; tests/determinism_test.gd "shut inner gate")
 	# Front, flank or rear by where the attacker stands relative to the
 	# defender's *unit* (its line and facing), not how the struck man is
 	# turned: the shield, the to-hit bonus and the morale hit all follow it.

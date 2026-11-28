@@ -6453,3 +6453,17 @@ where the walk cap had barred them, so a covered man still meets two or three bl
 
 **Not built.** An end file whose outer side is a house face within 1.5 m does not count as covered (the survey's
 optional extra). The town storm's win rates with the harder lines are not measured.
+
+## A pike does not strike through a wall (as built, 2026-11-28)
+
+A formed pike keeps and strikes a man only if it could reach him: nothing impassable between them. This is the rule every other weapon already kept: through a wall, a shut gate or a house, never.
+
+What was wrong. The soldier update (`_update_soldiers`) has three ways a man keeps his target from tick to tick. The generic keep (any man not at a pike block's places) drops a man behind a wall, a gate or a building corner: on a settlement map (`obr`) it asks `_reach_ok` every other tick, and every tick once he is within reach, so no blow goes through. The two pike branches did not: the pikeman at his place (`pk_slot and pole`, ARM_OUT_ON) kept his man while he stood within pike reach plus a metre, and the formed block (`pike_formed`) within reach plus a metre, by distance alone. The pike's strike, in the slot-following branch, has no wall test of its own. So a formed pike block in a town fought a man across a house's corner or a wall for as long as he stayed within about 5 m. The release check found it: the set piece "shut inner gate" counted 475 man-ticks of an attacker in reach of a man behind a wall (bound 250), one pair 39 ticks running, and a probe counted 29 blows through a wall; across seeds 53000 to 53004 there were 54 such blows and every one was a formed pike's.
+
+`_reach_ok(x0, y0, x1, y1)` tests the nav grid at the midpoint (over ground or a ditch; a midpoint on the walkway is reach only for two men both on the walk or a tower, in a siege), at both ends (ground or ditch), and, beyond 3 m (Manhattan), at the two quarter points. A broken gate, a breach and a wall walk's own fights are as they were: their cells are ground (or walk) and `_reach_ok` lets them through. It costs three to five nav lookups; on a map without obstacles near the unit `obr` is false and it is not asked.
+
+What it does now. Both pike keep branches drop a kept man when `obr` and `_reach_ok` says he cannot be reached; the man looks for another at his next search, as a man of any other weapon does (the searches, `_find_target_obs` and `_find_target_cone_obs`, already refuse a man behind a wall). The test runs every tick in those branches; the slot strike needs none, because its man was kept or found by an obstacle-aware search in the same tick and neither man has moved in between. A pike's reach, its ranks, the wall walk, `_rc_cap` and the PIKE_PRESS lunge (a man of another weapon pressed against an enemy pike wall) are unchanged.
+
+Statistics: `stat_wall_blows` counts melee blows struck at a man `_reach_ok` calls out of reach (not a parting blow, not a door fight of an occupied building); not in `state_hash()`. The set piece "shut inner gate" asserts it 0, and one (attacker, target) pair across a wall at most 2 ticks running (seed 53003: shut 1521, across 160, longest 1, ram 1927).
+
+Cost: none measurable (5.14 / 5.34 ms a tick on the shut-gate run before, 5.15 / 5.37 after).

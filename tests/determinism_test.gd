@@ -3507,6 +3507,10 @@ func _shut_run(snap_check: bool) -> Dictionary:
 	var shut := -1
 	var ram_at := -1
 	var snap_bad := -1
+	var wall0: int = sim.stat_wall_blows
+	var prev := {}
+	var runs := {}
+	var maxrun := 0
 	# (7000 ticks since 2026-11-16: the besiegers start behind their equipment row and this battle
 	# shuts the acropolis at tick 4871, not about 2700; the ram is sent at it about 900 ticks later.)
 	while sim.tick < 7000 and sim.winner < 0:
@@ -3517,6 +3521,7 @@ func _shut_run(snap_check: bool) -> Dictionary:
 		for u in sim.n_units:
 			if ram_at < 0 and sim.u_side[u] == 0 and sim.u_carry[u] >= 0 and sim.u_gtarget[u] == sim.cit_gate:
 				ram_at = sim.tick
+		var cur := {}
 		for i in sim.n:
 			var t: int = sim.target[i]
 			if t < 0 or sim.state[i] != BattleSim.S_FIGHTING or sim.u_side[sim.unit_of[i]] != 0:
@@ -3526,6 +3531,15 @@ func _shut_run(snap_check: bool) -> Dictionary:
 			var rr: int = sim.u_reach[sim.unit_of[i]] + 1024
 			if dx * dx + dy * dy <= rr * rr and not sim._reach_ok(sim.pos_x[i], sim.pos_y[i], sim.pos_x[t], sim.pos_y[t]):
 				across += 1
+				var key: int = i * 100000 + t
+				var rn: int = int(runs.get(key, 0)) + 1 if prev.has(key) else 1
+				cur[key] = true
+				runs[key] = rn
+				maxrun = maxi(maxrun, rn)
+		for key in prev:
+			if not cur.has(key):
+				runs.erase(key)
+		prev = cur
 		if snap_check and sim.tick == 2000:
 			var b := BattleSim.new()
 			b.setup(sc, 53003)
@@ -3540,7 +3554,8 @@ func _shut_run(snap_check: bool) -> Dictionary:
 					snap_bad = k
 					break
 	return {"hashes": hashes, "shut": shut, "hack": (sim.stat_gate_hack - hack0) / 100, "across": across,
-		"ram_at": ram_at, "blows": sim.stat_ram_blows, "snap_bad": snap_bad, "winner": sim.winner, "tick": sim.tick}
+		"ram_at": ram_at, "blows": sim.stat_ram_blows, "snap_bad": snap_bad, "winner": sim.winner, "tick": sim.tick,
+		"wall_blows": sim.stat_wall_blows - wall0, "maxrun": maxrun}
 
 
 func _check_shut_inner_gate() -> void:
@@ -3558,11 +3573,18 @@ func _check_shut_inner_gate() -> void:
 	# pairs of at most 2 ticks each, no defender on the walk, 0 blows struck
 	# through a wall; it counts brief target picks, not blows, so the bound
 	# is 250.)
-	if int(a["shut"]) < 0 or int(a["hack"]) > 0 or int(a["across"]) > 250 or int(a["ram_at"]) < 0:
+	# (wall_blows and maxrun since 2026-11-28, "A pike does not strike through a wall": after 8d15e0a this seed
+	# counted across 475, one pair 39 ticks running and 29 blows through a wall (a probe's count, every one by a
+	# formed pike: the pike keep branches of _update_soldiers kept a man by distance alone, with no _reach_ok);
+	# 53000 to 53004 had 1, 11, 3, 29, 10 such blows, all a formed pike's. With the pike keep asking _reach_ok:
+	# shut 1521, across 160, longest pair 1, ram 1927, 0 blows through a wall (the five seeds 0; longest pair 1 to 2).
+	# stat_wall_blows is statistics only, not in state_hash().)
+	if int(a["shut"]) < 0 or int(a["hack"]) > 0 or int(a["across"]) > 250 or int(a["ram_at"]) < 0 \
+			or int(a["wall_blows"]) != 0 or int(a["maxrun"]) > 2:
 		_fail("shut inner gate: %s" % str(a))
 		return
-	print("PASS shut inner gate: the acropolis shut at tick %d; hacked 0; man-ticks within reach of a man behind a wall %d; the ram sent at it at tick %d (%d blows); winner %d at %d; identical on repeat and across snapshot / restore" % [
-		a["shut"], a["across"], a["ram_at"], a["blows"], a["winner"], a["tick"]])
+	print("PASS shut inner gate: the acropolis shut at tick %d; hacked 0; man-ticks within reach of a man behind a wall %d (one pair at most %d ticks running); blows through a wall %d; the ram sent at it at tick %d (%d blows); winner %d at %d; identical on repeat and across snapshot / restore" % [
+		a["shut"], a["across"], a["maxrun"], a["wall_blows"], a["ram_at"], a["blows"], a["winner"], a["tick"]])
 
 
 # ------------------------------------------------------ defender layout ---
