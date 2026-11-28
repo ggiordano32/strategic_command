@@ -5848,3 +5848,43 @@ and where no building is near (Campeche: 2,419 and 3,228 unit-ticks in cover).
 
 Test: tests/ai_storm_test.gd `_case_street_line`. Open: the win rates (tools/balance `open_town`, `west_walls`); archers and
 other loose rows; the latch also ran for a unit holding a building (BattleSim._street_form did not test `u_occ`: found by this piece's probes and mended in the same commit, `_sf_out`).
+
+## 98. The AI leaves archers to their fall-back in a town; the citadel's archers hold (as built, 2026-11-28; the doctrine in streets, piece 5)
+
+`sim/battle_ai.gd` (`skirm_back`), `sim/siege_ai.gd` (`think`, `_cit_hold`), `sim/battle_sim.gd` (`town_fallback`,
+`town_fallback_row`, `_missile_think`). Piece 5 of the doctrine in streets ("skirmishers and other missile troops: loose
+from cover, fall back when charged") makes the sim fall back a loose missile row on town ground from a charge, by the
+skirmishers' block of `_missile_think` (foot within SKIRM_INF 30 m, horse within SKIRM_CAV 55 m, measured to the
+enemy's front; not on Hold). The AI left only skirmishers (`u_skirm`) to that fall-back (item 95's `skirm_back`, the
+fight jitter pass of 2026-10-16). So it sent every falling-back archer back to its post at its next think. In the shut
+inner gate battle that was 667 orders: 371 `_go_home` by `_cit_guard`, 85 attacks by `_cit_guard`, 211 by `_storm` to the
+attackers' archers.
+
+The rule as built:
+1. *The skirmisher's rule for the town rule.* `skirm_back(sim, u)` is also true for a unit for which
+   `BattleSim.town_fallback(u)` holds (not a skirmisher, not on Hold, `_sloose(u, SL_BACK)`; the same accessor gives
+   `_missile_think` its `loose`, so the AI does not copy the sim's conditions). For such a unit the threat is measured
+   with `sim._unit_dist` (to the enemy's front, as the sim measures it), plus SKIRM_HYST, so the AI and the sim agree at
+   the edge. Every caller of `skirm_back` (SiegeAI's think, `_storm_adv`, BattleAI's `_advance`) leaves the unit alone
+   meanwhile. Nothing else of the AI changes.
+2. *The citadel's archers hold.* With point 1 alone, a citadel archer unit (A_CIT) fell back out through the open
+   citadel gate (tick 1577) and stayed out: 30 to 96 m from the centre (cit_r 20 m), chased by two attacking units for
+   1513 unit-ticks. `_citadel` shuts the gate only when every A_CIT unit is inside cit_r or an attacker is near, so the
+   shut came at 5371. So SiegeAI's think, for every A_CIT unit before `_skirm_back`, calls `_cit_hold`: when its row falls
+   back by the town rule in the Line stance (`BattleSim.town_fallback_row`: STREET_LOOSE_ON and t_sloose SL_BACK) and it
+   is not on Hold, the AI orders the Hold stance (key 28). The sim's rule is unchanged: Hold is the player's lever too.
+   Skirmisher rows are not changed. The reserve's and the attackers' archers keep the Line stance and the fall-back.
+3. No new state. With STREET_LOOSE_ON 0 both accessors are false and the AI plays as before (the shut inner gate battle:
+   1521 / 160 / 1927 / side 0 at 5631, as with the rule off before).
+
+Measured (rule on; before the change, then after):
+
+| Battle | Orders to falling-back units | Result |
+|---|---|---|
+| Shut inner gate (walls-2 polis, seed 53003) | 667, then 15 (0 while a threat was within the distances) | shut 2531, then 2801; ram 3357, then 3837; no winner by 7000 (side 1 at 7771 run on) |
+| Attica walls 1 (seed 53000) | 180, then 51 (all to the attackers) | side 1 at 6741, then a draw at 9001 (rule off: side 0 at 8641) |
+| Attica walls 2 (seed 53000) | 64, then 5 | side 1 at 6801, then side 1 at 5331 (rule off: side 1 at 6111) |
+
+In the shut inner gate battle the gate now waits on the attackers' foot fighting in the gateway (`gate_busy`, about tick
+1600 to 2600), not on an archer outside. tests/ai_storm_test.gd: `cit_hold` and `town_back` (each fails with its part
+taken out by hand).

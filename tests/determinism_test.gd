@@ -156,7 +156,7 @@ extends SceneTree
 ## "--only=street", also in the full run): street-cover, bounds, hold (see
 ## _check_street); street-line (2026-11-28, _check_street_line); street-shot
 ## (2026-11-28, _check_street_shot); street-form (2026-11-28, _check_street_form); street-form-occ (2026-11-28,
-## _check_street_form_occ).
+## _check_street_form_occ); street-loose (2026-11-28, _check_street_loose).
 ## Exits 0 on success, 1 on failure.
 
 const SeaChecks := preload("res://tests/sea_checks.gd")
@@ -7813,6 +7813,7 @@ func _check_street() -> void:
 	_check_street_shot()
 	_check_street_form()
 	_check_street_form_occ()
+	_check_street_loose()
 
 
 ## street-line (2026-11-28; docs/design/battle_sim.md "A formed line keeps its
@@ -8353,6 +8354,208 @@ func _check_street_form_occ() -> void:
 	if bad.is_empty():
 		print("PASS street-form-occ: 40 musketeers holding a house, 120 heavy foot ordered at them from 60 m: held %s ticks, in contact %s of them, never latched formed (street_forming false at every tick, stat_sform 0, sf_on 0), %d seeds" % [
 			str(held), str(ct), STREET_OCC_SEEDS.size()])
+	else:
+		for x in bad:
+			_fail(str(x))
+
+## street-loose (2026-11-28; docs/design/battle_sim.md "Loose shot in a town"): 60 archers (Rome's, cover 0, skirm 0,
+## mel_street loose) halted in cover_town's street mouth (town ground) with fire at will. Over STREET_SEEDS: (a) with
+## 60 pikemen standing STREET_SHOT_GAP m up the street (they do not shoot), the archers are on cover spots within
+## STREET_LOOSE_IN ticks of their first target with at least STREET_LOOSE_MEN men laid on them (step 0, before the
+## rule: never on spots, 0 man-ticks); (b) 120 heavy foot STREET_SHOT_GAP m off charge at tick STREET_FORM_AT: the
+## archers fall back (an order to move, BattleSim._missile_think's skirmish block) before contact, the chargers' front
+## more than CONTACT_MARGIN (12 m) off when they turn (step 0: no fall-back; contact at tick 403, 45 to 51 archers
+## lost 300 ticks after it); identical on repeat and across a snapshot / restore at STREET_LOOSE_SNAP, mid fall-back.
+## Over STREET_OCC_SEEDS: (c) 40 archers holding a house in west_town 12 (street-form-occ's house and approach) and
+## (d) 60 archers on open ground STREET_LOOSE_OUT m outside cover_town's mouth (no town ground under them), each
+## charged by 120 heavy foot, run with the rule on and off (STREET_LOOSE_ON; in the house on from STREET_OCC_SETTLE,
+## when they hold it: in the street before they go in the rule is theirs): the same state hash at every tick, never on
+## spots, never ordered back.
+const STREET_LOOSE_T := 600
+const STREET_LOOSE_IN := 20  # (ticks: the cover sought every VIS_T; measured: on spots from the first target's tick, tick 1)
+const STREET_LOOSE_MEN := 40  # (each seed; measured 47 to 49 of 60 laid on spots; step 0, before the rule: never on spots)
+const STREET_LOOSE_SNAP := 360  # (the first fall-back at ticks 336 to 346 on the probe's seeds)
+const STREET_LOOSE_OUT := 80  # (metres from the street spot out past the mouth: the fields)
+
+
+func _street_loose_sc(en_key: String, n_en: int, out: int) -> Dictionary:
+	var sc := Scenarios.cover_town(UT.index_of("archer"), UT.index_of(en_key), 60, n_en)
+	var d: Dictionary = sc["units"][0]
+	var a: Dictionary = sc["units"][1]
+	var dx := int(a["x_m"]) - int(d["x_m"])
+	var dy := int(a["y_m"]) - int(d["y_m"])
+	var l := maxi(FM.isqrt(dx * dx + dy * dy), 1)
+	d["x_m"] = int(d["x_m"]) + dx * out / l
+	d["y_m"] = int(d["y_m"]) + dy * out / l
+	a["x_m"] = int(d["x_m"]) + dx * STREET_SHOT_GAP / l
+	a["y_m"] = int(d["y_m"]) + dy * STREET_SHOT_GAP / l
+	sc["orders"] = [{"tick": 0, "type": BattleSim.ORDER_HALT, "unit": 0}]
+	return sc
+
+
+func _street_loose_run(p_seed: int, charge: bool, snap_at: int) -> Dictionary:
+	var sc := _street_loose_sc("heavy" if charge else "w_pikemen", 120 if charge else 60, 0)
+	var sim := BattleSim.new()
+	sim.setup(sc, p_seed)
+	if charge:
+		sim.queue_order(BattleSim.make_attack_order(STREET_FORM_AT, 1, 0, 0))
+	var twin = null
+	var twin_bad := 0
+	var hashes := PackedInt64Array()
+	var ev := {"first": -1, "men": 0, "cvb": -1, "urban": 0, "back": -1, "back_d": -1, "back_ct": -1, "ct": -1}
+	var cs_prev := 0
+	var got := 0
+	for k in STREET_LOOSE_T:
+		sim.step()
+		hashes.append(sim.state_hash())
+		if twin != null:
+			twin.step()
+			if twin.state_hash() != sim.state_hash():
+				twin_bad += 1
+		if k == snap_at:
+			twin = BattleSim.new()
+			twin.setup(sc, p_seed)
+			if not twin.restore(sim.snapshot()) or twin.state_hash() != sim.state_hash():
+				twin_bad += 1000
+		if sim.stat_cs_men != cs_prev:
+			got = sim.stat_cs_men - cs_prev  # (only unit 0 takes spots here)
+			cs_prev = sim.stat_cs_men
+		if sim.u_cvb[0] < 0:
+			got = 0
+		if int(ev["first"]) < 0 and sim.u_ftarget[0] >= 0:
+			ev["first"] = sim.tick
+			ev["urban"] = 1 if (sim.veg_bits(sim.u_ax[0], sim.u_ay[0]) & MapGen.V_URBAN) != 0 else 0
+		if int(ev["first"]) >= 0 and sim.tick == int(ev["first"]) + STREET_LOOSE_IN:
+			ev["men"] = got
+			ev["cvb"] = sim.u_cvb[0]
+		if int(ev["ct"]) < 0 and sim.u_contact[0] != 0:
+			ev["ct"] = sim.tick
+		if int(ev["back"]) < 0 and sim.u_order[0] == BattleSim.O_MOVE:
+			ev["back"] = sim.tick
+			ev["back_d"] = _street_form_near(sim, 0, 1)
+			ev["back_ct"] = sim.u_contact[0]
+	ev["hashes"] = hashes
+	ev["twin_bad"] = twin_bad if snap_at >= 0 and twin != null else (0 if snap_at < 0 else -1)
+	return ev
+
+
+## street-loose (c), (d): unit `who` of scenario sc, charged by unit `by` at tick `at`, run with the rule on from tick
+## `on_from` (off before it) and with the rule off: [first tick the two hashes differ (-1 none), ticks on spots, ticks
+## ordered to move, ticks in contact, ticks with u_occ set, town ground under it at the start].
+func _street_loose_pair(sc: Dictionary, p_seed: int, who: int, by: int, ticks: int, pre: Array, at: int, on_from: int) -> Array:
+	var runs := []
+	for on in [1, 0]:
+		BattleSim.STREET_LOOSE_ON = on if on_from <= 0 else 0
+		var sim := BattleSim.new()
+		sim.setup(sc.duplicate(true), p_seed)
+		for o in pre:
+			sim.queue_order(o)
+		sim.queue_order(BattleSim.make_attack_order(at, by, who, 0))
+		var hs := PackedInt64Array()
+		var r := [0, 0, 0, 0, 1 if (sim.veg_bits(sim.u_ax[who], sim.u_ay[who]) & MapGen.V_URBAN) != 0 else 0]
+		for k in ticks:
+			if sim.tick == on_from:
+				BattleSim.STREET_LOOSE_ON = on
+			sim.step()
+			hs.append(sim.state_hash())
+			if sim.u_cvb[who] >= 0:
+				r[0] += 1
+			if sim.tick > at and sim.u_order[who] == BattleSim.O_MOVE:
+				r[1] += 1
+			if sim.u_contact[who] != 0:
+				r[2] += 1
+			if sim.u_occ.size() > who and sim.u_occ[who] > 0:
+				r[3] += 1
+		runs.append([hs, r])
+	BattleSim.STREET_LOOSE_ON = 1
+	var h1: PackedInt64Array = runs[0][0]
+	var h0: PackedInt64Array = runs[1][0]
+	var diff := -1
+	for t in h1.size():
+		if h1[t] != h0[t]:
+			diff = t + 1
+			break
+	return [diff] + runs[0][1]
+
+
+func _check_street_loose() -> void:
+	var bad: Array = []
+	var men := []
+	var turn_d := []
+	var h11 := PackedInt64Array()
+	for sd in STREET_SEEDS:
+		var e := _street_loose_run(sd, false, -1)
+		men.append(int(e["men"]))
+		if int(e["first"]) < 0 or int(e["urban"]) == 0:
+			bad.append("street-loose: seed %d: first target at %d, town ground %d (the set piece wants a target, town ground)" % [
+				sd, int(e["first"]), int(e["urban"])])
+		elif int(e["cvb"]) < 0 or int(e["men"]) < STREET_LOOSE_MEN:
+			bad.append("street-loose: seed %d: %d ticks after their first target the archers are %s with %d men on spots (at least %d; never before the rule)" % [
+				sd, STREET_LOOSE_IN, "in cover" if int(e["cvb"]) >= 0 else "not in cover", int(e["men"]), STREET_LOOSE_MEN])
+		var c := _street_loose_run(sd, true, -1)
+		if sd == 11:
+			h11 = c["hashes"]
+		turn_d.append(int(c["back_d"]) / BattleSim.M)
+		if int(c["back"]) < 0 or int(c["back_d"]) <= BattleSim.CONTACT_MARGIN or int(c["back_ct"]) != 0 \
+				or (int(c["ct"]) >= 0 and int(c["ct"]) < int(c["back"])):
+			bad.append("street-loose: seed %d, charged: fell back at tick %d with the heavy foot's front %d m off, in contact %d, first contact at %d (wanted: back before contact, the front more than 12 m off)" % [
+				sd, int(c["back"]), int(c["back_d"]) / BattleSim.M, int(c["back_ct"]), int(c["ct"])])
+	var a := _street_loose_run(11, true, STREET_LOOSE_SNAP)
+	if a["hashes"] != h11:
+		bad.append("street-loose: the repeat diverged")
+	if int(a["twin_bad"]) != 0:
+		bad.append("street-loose: the restored copy diverged (%d)" % int(a["twin_bad"]))
+	# (c) In a house: street-form-occ's house in west_town 12, archers for the musketeers.
+	var sc0 := Scenarios.west_town(12, 1, 0, 0, Terrain.K_FLAT, MapGen.PAL_GREEN, MapGen.CUL_LATIN)
+	sc0["ai_sides"] = []
+	sc0["deploy_time"] = 0
+	sc0["equip"] = []
+	sc0["orders"] = []
+	var g := BattleSim.new()
+	g.setup(sc0.duplicate(true), 1)
+	var b := -1
+	var bd := 1 << 40
+	for k in g.ob_ok.size():
+		if g.ob_ok[k] == 0 or g.ob_sn[k] < 10 or g.ob_flat[k] != 0:
+			continue
+		var dd := FM.approx_len(g.ob_dx[k] - g.field_w / 2, g.ob_dy[k] - g.field_h / 2)
+		if dd < bd:
+			bd = dd
+			b = k
+	var hres := []
+	if b < 0:
+		bad.append("street-loose: no house in west_town 12")
+	else:
+		var oc := FM.cos_a(g.ob_face[b])
+		var os := FM.sin_a(g.ob_face[b])
+		var p := BattleSim.open_snap(g, g.ob_dx[b] + oc * 60 * BattleSim.M / FM.TRIG_ONE, g.ob_dy[b] + os * 60 * BattleSim.M / FM.TRIG_ONE,
+			MapGen.NAV_GROUND)
+		var dp := BattleSim.open_snap(g, g.ob_dx[b], g.ob_dy[b], MapGen.NAV_GROUND)
+		sc0["units"] = [Scenarios.unit(0, UT.index_of("heavy"), 120, p.x / BattleSim.M, p.y / BattleSim.M, FM.atan2_a(dp.y - p.y, dp.x - p.x)),
+			Scenarios.unit(1, UT.index_of("archer"), 40, dp.x / BattleSim.M, dp.y / BattleSim.M, 0)]
+		for sd in STREET_OCC_SEEDS:
+			var pre := [{"tick": 1, "type": BattleSim.ORDER_OCCUPY, "unit": 1, "building": b}, BattleSim.make_fire_order(1, 1, 0),
+				BattleSim.make_fire_order(STREET_OCC_SETTLE + 1, 1, 1)]
+			var r := _street_loose_pair(sc0, sd, 1, 0, STREET_OCC_SETTLE + STREET_OCC_T, pre, STREET_OCC_SETTLE + 1, STREET_OCC_SETTLE)
+			hres.append(r)
+			if int(r[4]) < STREET_OCC_T / 2 or int(r[3]) == 0:
+				bad.append("street-loose: seed %d, in a house: held %d ticks, in contact %d (the set piece wants the house held and reached)" % [sd, int(r[4]), int(r[3])])
+			elif int(r[0]) >= 0 or int(r[1]) != 0:
+				bad.append("street-loose: seed %d, in a house: the hashes with the rule on and off differ from tick %d, on spots %d ticks (wanted: equal, none)" % [sd, int(r[0]), int(r[1])])
+	# (d) In the open outside the town.
+	var ores := []
+	var osc := _street_loose_sc("heavy", 120, STREET_LOOSE_OUT)
+	for sd in STREET_OCC_SEEDS:
+		var r := _street_loose_pair(osc, sd, 0, 1, STREET_LOOSE_T, [], STREET_FORM_AT, 0)
+		ores.append(r)
+		if int(r[5]) != 0 or int(r[3]) == 0:
+			bad.append("street-loose: seed %d, in the open: town ground %d under the archers, in contact %d (the set piece wants the fields and a charge that arrives)" % [sd, int(r[5]), int(r[3])])
+		elif int(r[0]) >= 0 or int(r[2]) != 0:
+			bad.append("street-loose: seed %d, in the open: the hashes with the rule on and off differ from tick %d, ordered back %d ticks (wanted: equal, never)" % [sd, int(r[0]), int(r[2])])
+	if bad.is_empty():
+		print("PASS street-loose: 60 archers halted in a street: on spots %d ticks after their first target with %s men (at least %d); charged by 120 heavy foot they fell back with the front %s m off (more than 12; before contact); in a house (held %s ticks, in contact %s) and in the open (in contact %s ticks) the same hashes with the rule on and off, no spots, no fall-back; repeat and snapshot / restore equal; %d + %d seeds" % [
+			STREET_LOOSE_IN, str(men), STREET_LOOSE_MEN, str(turn_d), str(hres.map(func(x): return x[4])), str(hres.map(func(x): return x[3])),
+			str(ores.map(func(x): return x[3])), STREET_SEEDS.size(), STREET_OCC_SEEDS.size()])
 	else:
 		for x in bad:
 			_fail(str(x))

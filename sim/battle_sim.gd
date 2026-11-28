@@ -2529,6 +2529,17 @@ const STREET_CREW := 5
 const STREET_SINGLE := 6
 static var STREET_SHOT_ON := 1    # (static: tests switch it off) 1: a cover_line row on town ground, standing, with an enemy to shoot in range, fights from cover as if shot at (_line_cover); 0 only once shot at
 var t_street := PackedInt32Array() # STREET_* by type (setup, from mel_street; not state)
+# Loose shot in a town (the doctrine in streets, piece 5, 2026-11-28; _sloose): a foot missile row whose street doctrine
+# is "loose" (mel_kind missile or skirm: archers, the gastraphetes, the atlatl men; never a close fighter) with its
+# anchor on town ground takes cover spots in loose order when standing or shooting in the Line stance (as a cover row in
+# Take cover: _cs_ok, _cover_places, _pm_on) and falls back from a charge by the skirmishers' own block of
+# _missile_think (SKIRM_INF, SKIRM_CAV, SKIRM_BACK; not on Hold), the threat measured to its front (_unit_dist).
+# What a row already has it keeps: a cover row (Take cover by default) gets no second cover rule in the Line stance,
+# a skirmisher row's own skirmish mode (u_skirm, which an order may switch off) decides its fall-back.
+static var STREET_LOOSE_ON := 1   # (static: tests switch it off) 1: loose shot in a town, as above; 0 as before
+const SL_COVER := 1               # t_sloose bits: the row takes cover spots in the Line stance in a town (t_cover 0)
+const SL_BACK := 2                # ... it falls back from a charge in a town (t_skirm 0)
+var t_sloose := PackedInt32Array() # SL_* by type: loose shot in a town (setup, from mel_street, mel_kind, cover, skirm; not state)
 # Shot forms across the street when charged (the doctrine in streets, piece 4, 2026-11-28; _street_form): a cover_line
 # unit standing in the Line stance on town ground forms (gives up its cover spots and takes Hold street's shape, the
 # line across the street: _squeeze's hold branch) when an enemy unit coming at it (_sf_coming) is within SKIRM_INF
@@ -3672,9 +3683,15 @@ func _load_types() -> void:
 	t_mclose.resize(nt)
 	t_pvol.resize(nt)
 	t_street.resize(nt)
+	t_sloose.resize(nt)
 	for t in nt:
 		var sk := UT.STREET_KINDS.find(UT.text(t, "mel_street"))
 		t_street[t] = sk + 1 if sk >= 0 and sk < UT.STREET_KINDS.size() - 1 else STREET_NONE
+		var smk := UT.text(t, "mel_kind")
+		t_sloose[t] = 0
+		if t_street[t] == STREET_LOOSE and (smk == "missile" or smk == "skirm") and t_cls[t] == UT.CLS_MISSILE \
+				and t_mount[t] == UT.MOUNT_FOOT and t_char[t] == 0 and t_fixed[t] == 0 and t_crew_sh[t] <= 1:
+			t_sloose[t] = (SL_COVER if t_cover[t] == 0 else 0) | (SL_BACK if t_skirm[t] == 0 else 0)
 		t_pvol[t] = 1 if UT.text(t, "mel_kind") == "close" and UT.stat(t, "pistols") > 0 else 0
 		if DOC_FB_ON == 0 and UT.stat(t, "fb_sec") != 0:
 			t_arm_out[t] = 0
@@ -13970,7 +13987,8 @@ func step() -> void:
 				_cover_seek(u)
 				if u_cvb[u] >= 0:
 					_cover_snap(u)
-			elif (u + tick) % VIS_T == 0 and (u_stance[u] != STANCE_LINE or u_cvb[u] >= 0 or u_bnd[u] >= 2 or _line_cover(u)):
+			elif (u + tick) % VIS_T == 0 and (u_stance[u] != STANCE_LINE or u_cvb[u] >= 0 or u_bnd[u] >= 2 or _line_cover(u) \
+					or _sloose(u, SL_COVER)):
 				_cover_seek(u)  # (men into cover: phases C0, C2)
 	if skd_on != 0:
 		for u in n_units:
@@ -16510,7 +16528,10 @@ func _missile_think(u: int) -> void:
 	# Skirmish mode: fall back from approaching infantry or cavalry.
 	var threat := -1
 	var wary := false  # (a threat within SKIRM_MOVE_CLEAR % of its distance: a kept move waits)
-	if u_skirm[u] != 0 and order != O_WITHDRAW and u_fighting[u] * 4 < u_alive[u]:
+	# (Loose shot in a town, piece 5: a row that is not a skirmisher falls back by this block too, not on Hold; the
+	# threat measured to its front, _unit_dist, as _street_form does: to centroids a deep column's front was at contact.)
+	var loose := town_fallback(u)
+	if (u_skirm[u] != 0 or loose) and order != O_WITHDRAW and u_fighting[u] * 4 < u_alive[u]:
 		var best := 0
 		for o in n_units:
 			if u_side[o] == u_side[u] or u_state[o] != U_READY:
@@ -16520,7 +16541,7 @@ func _missile_think(u: int) -> void:
 			var dx := u_cx[o] - u_cx[u]
 			var dy := u_cy[o] - u_cy[u]
 			var lim := SKIRM_CAV if u_cls[o] == UT.CLS_CAV else SKIRM_INF
-			var d := FM.approx_len(dx, dy)
+			var d := _unit_dist(u, o) if loose else FM.approx_len(dx, dy)
 			if d < lim * SKIRM_MOVE_CLEAR / 100:
 				wary = true
 			if d < lim and (threat < 0 or d < best):
@@ -19357,7 +19378,7 @@ func _pm_on(u: int) -> bool:
 	if t_crew_sh[ty] > 1 or (t_m_gun[ty] == 0 and t_m_arc[ty] == 0):
 		return false
 	var sn := u_stance[u]
-	return sn == STANCE_COVER or (sn == STANCE_HOLD and t_cover[u_otype[u]] != 0)
+	return sn == STANCE_COVER or (sn == STANCE_HOLD and t_cover[u_otype[u]] != 0) or (sn == STANCE_LINE and _sloose(u, SL_COVER))
 
 
 func _pm_unit(u: int) -> void:
@@ -24929,6 +24950,32 @@ func _sf_out(u: int) -> bool:
 	return (occ_on != 0 and u_occ[u] > 0) or u_wall[u] != 0
 
 
+## Loose shot in a town (the doctrine in streets, piece 5, 2026-11-28; STREET_LOOSE_ON): unit u is of a loose missile
+## row with the rule's part `bit` (t_sloose, SL_COVER or SL_BACK: mel_street loose, mel_kind missile or skirm, foot
+## missile troops; never a close fighter nor a cover_line row), ready, its anchor on town ground (V_URBAN, as
+## _street_shot tests it), and in the street: not holding a building nor on a wall walk (_sf_out), not on a stair, not
+## working engines, not in the West fort (its walls or its parade: in_fort) and not in field works. Its stance and
+## order are its callers' tests.
+func _sloose(u: int, bit: int) -> bool:
+	if STREET_LOOSE_ON == 0 or (t_sloose[u_otype[u]] & bit) == 0 or u_state[u] != U_READY or _sf_out(u) or u_stair[u] != 0 \
+			or u_neng[u] != 0 or in_fort(u) or (fw_on != 0 and u_fws[u] < 100):
+		return false
+	return (veg_bits(u_ax[u], u_ay[u]) & MapGen.V_URBAN) != 0
+
+
+## Read-only, for the AI (BattleAI.skirm_back, docs/AI.md 98) and _missile_think: unit u, not a skirmisher (u_skirm 0),
+## falls back from a charge by the town rule (piece 5: _sloose SL_BACK, not on Hold); its threats are measured to their
+## front (_unit_dist), not centre to centre as a skirmisher's.
+func town_fallback(u: int) -> bool:
+	return u_skirm[u] == 0 and u_stance[u] != STANCE_HOLD and _sloose(u, SL_BACK)
+
+
+## Read-only, for the AI (SiegeAI._cit_hold, docs/AI.md 98): unit u's row falls back from a charge by the town rule in
+## the Line stance (STREET_LOOSE_ON and t_sloose SL_BACK); false with the rule off.
+func town_fallback_row(u: int) -> bool:
+	return STREET_LOOSE_ON != 0 and (t_sloose[u_otype[u]] & SL_BACK) != 0
+
+
 ## Read-only, for the view (the Forming chip): unit u is formed across the street because it was charged (piece 4);
 ## never while it holds a building or stands on a wall walk (_sf_out).
 func street_forming(u: int) -> bool:
@@ -24949,6 +24996,11 @@ func _cs_ok(u: int) -> bool:
 	var o := u_order[u]
 	var sn := u_stance[u]
 	if sn == STANCE_LINE and o != O_MOVE:
+		if _sloose(u, SL_COVER):
+			# (Loose shot in a town, piece 5: as a cover row in Take cover, standing or shooting from where it stands.)
+			if _u_obs[u] == 0 and not (o == O_NONE and _obs_within(u, CS_R_TAKE)):
+				return false
+			return o == O_NONE or (o == O_ATTACK and u_ammo[u] > 0 and u_moved[u] == 0)
 		return _line_cover(u) and (_u_obs[u] != 0 or _obs_within(u, CS_R_TAKE))  # (fourth pass: lines fight from cover)
 	if _u_obs[u] == 0 and not (o == O_NONE and u_stance[u] == STANCE_COVER and _obs_within(u, CS_R_TAKE)):
 		return false
@@ -25023,14 +25075,15 @@ func _cover_places(u: int, cs_old: PackedInt32Array) -> void:
 	# cover standing: the cover about 12 m off too. Line troops take the
 	# chest-high cover too since it shelters them, 2026-11-06: a yard wall.)
 	var csr := CS_R
+	var loose := u_stance[u] == STANCE_LINE and _sloose(u, SL_COVER)  # (loose shot in a town, piece 5: laid out as Take cover)
 	if u_order[u] == O_NONE:
 		if u_stance[u] == STANCE_HOLD:
 			csr = CS_R_HOLD
-		elif u_stance[u] == STANCE_COVER:
+		elif u_stance[u] == STANCE_COVER or loose:
 			csr = CS_R_TAKE
 	# (A line fighting from cover, fourth pass: spots within CS_R_TAKE; only where a man still shoots: a corner's
 	# edge, or the lee of what he fires over (lower than CS_H_LINE); no rows behind; the rest keep their places.)
-	var line := u_stance[u] == STANCE_LINE
+	var line := u_stance[u] == STANCE_LINE and not loose
 	if line:
 		csr = CS_R_TAKE
 	var csh := CS_H

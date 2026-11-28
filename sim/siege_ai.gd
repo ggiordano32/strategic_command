@@ -336,6 +336,8 @@ static func think(sim) -> void:
 			continue
 		if sim.obs_on != 0 and _watchdog(sim, u, unit_period[side]):
 			continue
+		if sim.u_ai[u] == A_CIT:
+			_cit_hold(sim, u)  # (before _skirm_back: a citadel unit is not left to fall back out of the citadel)
 		if _skirm_back(sim, u):
 			continue  # (falling back from a threat by the sim's skirmish rule: no order over it)
 		if BattleAI.supp_fallback(sim, u, kn):
@@ -1693,6 +1695,14 @@ static func fort_press(sim, side: int) -> bool:
 		return false
 	sim.ai_fort[side] = 2
 	return true
+
+
+## A unit posted in the citadel (A_CIT) whose row would fall back from a charge by the town rule in the Line stance
+## (BattleSim.town_fallback_row: loose shot in a town) is given the Hold stance, once: the sim's fall-back took it out
+## through the open citadel gate and kept the gate from shutting (docs/AI.md 98). Skirmisher rows are not changed.
+static func _cit_hold(sim, u: int) -> void:
+	if sim.u_stance[u] != STANCE_HOLD and sim.town_fallback_row(u) and sim.stance_ok(sim.u_type[u]):
+		BattleAI._order(sim, u, {"type": ORDER_STANCE, "stance": STANCE_HOLD}, 28)
 
 
 ## In the citadel: attack attackers that get in, else hold the post

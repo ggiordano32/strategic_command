@@ -20,6 +20,12 @@ extends SceneTree
 ##   the generated Latin town of the same seed, since a West town's works have no outer gates) no attack-move is
 ##   given to a shooter, outside or inside the houses; in a West town with works (walls 1, n_outer 0, wwalls 1) and in
 ##   the walled town _storm_adv is false for a shooter outside the houses and for one whose anchor is set onto urban ground.
+## cit_hold (docs/AI.md 98): the shut inner gate battle of tests/determinism_test.gd (a walls-2 polis, seed 53003, the
+##   defenders sent to the acropolis): with STREET_LOOSE_ON 1 the citadel's archer units (A_CIT, rows the town
+##   fall-back rule applies to) are on Hold by tick 60; with 0 they are in the Line stance.
+## town_back (docs/AI.md 98): a walls-2 storm of Athens' plan (tests/town_balance.gd's --town=rome:attica, seed 53000):
+##   the reserve's archers fall back by the town rule (BattleSim.town_fallback) and the AI gives a unit no order while
+##   a threat is within the sim's distances of it (SKIRM_INF / SKIRM_CAV to the threat's front, as _missile_think).
 ## same: one battle with the allowance 600 run twice ends on the same state_hash; a snapshot taken while a unit is
 ##   halted on its storm attack-move, restored into a second sim and run on, ends on the same hash.
 const BattleSim := preload("res://sim/battle_sim.gd")
@@ -63,6 +69,8 @@ func _init() -> void:
 	_case_not_them()
 	_case_same()
 	_case_street_line()
+	_case_cit_hold()
+	_case_town_back()
 	print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
 	quit(0)
 
@@ -477,3 +485,105 @@ func _case_street_line() -> void:
 		_check(pike[BattleSim.STANCE_HOLD] == 1 and sword[BattleSim.STANCE_HOLD] == 1 and pike[BattleSim.STANCE_LINE] + sword[BattleSim.STANCE_LINE] == 0,
 			"street_line (SP_SHOT_LINE %d): the defending pikes and swords at their street posts are on Hold street" % sp)
 	SiegeAI.SP_SHOT_LINE = was
+
+
+class TSim extends "res://sim/battle_sim.gd":
+	var n_back := 0       # AI orders to a unit with a threat within the town rule's distances
+	var n_fb := 0         # town fall-backs seen (a unit under the rule, a threat within the distances)
+	func town_threat(u: int) -> bool:
+		if not town_fallback(u) or u_order[u] == O_WITHDRAW or u_fighting[u] * 4 >= u_alive[u]:
+			return false
+		for o in n_units:
+			if u_side[o] == u_side[u] or u_state[o] != U_READY:
+				continue
+			if u_cls[o] == UT.CLS_MISSILE and not (t_m_gun[u_type[o]] != 0 and u_order[o] == O_ATTACK and u_target[o] == u):
+				continue
+			if _unit_dist(u, o) < (SKIRM_CAV if u_cls[o] == UT.CLS_CAV else SKIRM_INF):
+				return true
+		return false
+	func queue_order(order: Dictionary) -> void:
+		var u := int(order.get("unit", -1))
+		if u >= 0 and int(order.get("player", 0)) >= BattleAI.AI_PLAYER_BASE and town_threat(u):
+			n_back += 1
+		super.queue_order(order)
+
+
+## The shut inner gate battle's start (tests/determinism_test.gd _shut_run): its outer gates broken, the defenders
+## (not horse, engines or towers) sent to the acropolis as citadel units.
+func _shut_start(sim) -> void:
+	sim.setup(Scenarios.fair_siege(700, 2, 1, {"ram": 1}), 53003)
+	for g in sim.n_gates:
+		if sim.g_cit[g] == 0:
+			sim._break_gate(g)
+	sim.step()
+	sim.ai_cit[1] = 1
+	for u in sim.n_units:
+		if sim.u_side[u] != 1 or sim.u_state[u] != 0 or sim.is_tower(u) or sim.u_cls[u] == UT.CLS_CAV \
+				or sim.u_cls[u] == UT.CLS_ART:
+			continue
+		BattleAI._set_mode(sim, u, SiegeAI.A_CIT)
+		var post: Vector3i = SiegeAI._fallback_post(sim, u)
+		sim.u_ai_x[u] = post.x
+		sim.u_ai_y[u] = post.y
+		BattleAI._order(sim, u, {"type": 1, "x": post.x, "y": post.y, "facing": post.z, "width": 12 * 1024, "run": 1}, 2)
+
+
+func _case_cit_hold() -> void:
+	print("\n== cit_hold: the AI puts the citadel's archers on Hold when the town fall-back rule is on (docs/AI.md 98)")
+	var was: int = BattleSim.STREET_LOOSE_ON
+	for on in [1, 0]:
+		BattleSim.STREET_LOOSE_ON = on
+		var sim := BattleSim.new()
+		_shut_start(sim)
+		while sim.tick < 60:
+			sim.step()
+		var hold := 0
+		var line := 0
+		var other := 0
+		for u in sim.n_units:
+			if sim.u_side[u] != 1 or sim.u_state[u] != BattleSim.U_READY or sim.u_ai[u] != SiegeAI.A_CIT \
+					or (sim.t_sloose[sim.u_otype[u]] & BattleSim.SL_BACK) == 0:
+				continue
+			if sim.u_stance[u] == BattleSim.STANCE_HOLD:
+				hold += 1
+			elif sim.u_stance[u] == BattleSim.STANCE_LINE:
+				line += 1
+			else:
+				other += 1
+		print("STREET_LOOSE_ON %d: citadel archer units on Hold %d, Line %d, other %d" % [on, hold, line, other])
+		if on == 1:
+			_check(hold >= 1 and line == 0 and other == 0, "cit_hold: with the rule on every citadel archer unit is on Hold (at least one)")
+		else:
+			_check(line >= 1 and hold == 0 and other == 0, "cit_hold: with the rule off every citadel archer unit is in the Line stance")
+	BattleSim.STREET_LOOSE_ON = was
+
+
+func _case_town_back() -> void:
+	print("\n== town_back: no AI order to an archer unit falling back by the town rule (docs/AI.md 98)")
+	CData.use_pack("rome")
+	var st := CState.new_campaign("bal", 5, [], {}, [], "rome")
+	var r := CData.region_index("attica")
+	st["regions"][r]["level"] = 2
+	var got := false
+	for sl in st["regions"][r]["slots"]:
+		if int(sl[0]) == CData.WALLS:
+			sl[1] = 2
+			got = true
+	if not got:
+		st["regions"][r]["slots"].append([CData.WALLS, 2])
+	var eq2 := {"ladders": 3, "ram": 1, "mantlets": 4, "towers": 1,
+		"extra": [[UT.index_of("scorpions"), 12], [UT.STONE, 18], [UT.STONE, 18]]}
+	var sc: Dictionary = Scenarios.fair_siege(700, 2, CData.region_culture(r), eq2, CTown.battle_plan(st, r))
+	CData.use_pack("west")
+	var sim := TSim.new()
+	sim.setup(sc, 53000)
+	while sim.tick < 5400 and sim.winner < 0:
+		sim.step()
+		if sim.tick % 10 == 0:
+			for u in sim.n_units:
+				if sim.u_side[u] == sim.city_def and sim.town_threat(u):
+					sim.n_fb += 1
+	print("town_back: winner %d at tick %d; defender unit-ticks (every 10th) with a threat within the town rule's distances %d; AI orders to such a unit %d" % [
+		sim.winner, sim.tick, sim.n_fb, sim.n_back])
+	_check(sim.n_fb >= 20, "town_back: the defenders' archers are charged in the town (at least 20 sampled unit-ticks)")
+	_check(sim.n_back == 0, "town_back: no AI order to an archer unit while a threat is within the town rule's distances")
