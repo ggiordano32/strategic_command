@@ -1573,7 +1573,7 @@ func _ship_cases() -> void:
 	CData.use_pack("west")
 	var sb := Battle.new()
 	var sc := Scenarios.shore_battle(1, 0, [0])
-	var tf := CData.faction_index("tierra_firme")
+	var tf := CData.faction_index("new_spain")
 	for e in sc["ships"]:
 		e["f"] = tf
 	sb.custom_scenario = sc

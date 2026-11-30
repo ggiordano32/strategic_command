@@ -7,8 +7,8 @@ extends SceneTree
 ## the longest), interceptions, raids and field battles; at the end a pacing
 ## table (largest faction at turns 15 / 30 / 60, eliminations, the first turn a
 ## faction holds 20 regions with 3 key cities). It plays the current format only
-## (CState.VERSION, 11 since 2026-11-26: the 10 px grid; --format=11 is accepted, any other value is refused: the
-## formats below 11 were removed on 2026-11-26); --twice plays every seed again
+## (CState.VERSION, 12 since 2026-11-30: Tierra Firme merged into Spain; --format=12 is accepted, any other value is refused: the
+## formats below 12 were removed on 2026-11-30); --twice plays every seed again
 ## and compares the final hashes. It also reports contact battles, zone stops are not counted, and the moves
 ## refused as "mustering" (an army taking recruits that turn). Each seed also
 ## prints the campaign AI's competency counters (campaign/cai_profile.gd).
@@ -117,7 +117,7 @@ func _init() -> void:
 			every = int(a.get_slice("=", 1))
 		elif a.begins_with("--format="):
 			if int(a.get_slice("=", 1)) != CState.VERSION:
-				push_error("campaign_sim plays format %d only (the older formats were removed on 2026-11-26)" % CState.VERSION)
+				push_error("campaign_sim plays format %d only (the older formats were removed on 2026-11-30)" % CState.VERSION)
 				quit(1)
 				return
 		elif a == "--warm":

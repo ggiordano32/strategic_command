@@ -2081,7 +2081,7 @@ have no weather".
   22 -> 16). The reload factor is applied to the effect, not the reload, because a deck volley is only one or two shots. Which volleys
   count as powder:
   - The crew kit's volley (crew and captain figures), when the kit's `arms` (`ST.DECK_CREWS`) name a pistol or a musket. That is navy,
-    england, dutch, france and brethren. new_spain and tierra_firme ("sword and buckler"), the Miskito and Itza bows, and Rome's,
+    england, dutch, france and brethren. new_spain ("sword and buckler"; tierra_firme, which had the same crew, is merged into new_spain since 2026-11-30), the Miskito and Itza bows, and Rome's,
     Carthage's and the Greeks' javelins, slings and bows do not count.
   - A troop kit, when its unit row has `m_gun` 1 (muskets, buccaneers, pistols, dragoons, marines, militia). Troops with no kit count
     (`DECK_TROOPS`, musket and bayonet).

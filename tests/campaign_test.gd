@@ -3760,7 +3760,8 @@ func _ai_skilled() -> void:
 	# (Moved 2026-11-26 at the merge of the 10 px grid with the tier prices of the same day: the AI buys at other prices;
 	# was 0ff16a5f on the branch, the same rng.)
 	# (Moved 2026-11-28 with the tier price table at ten a side: the AI buys at other prices; was 586988d7, rng 2423354977.)
-	_check(CState.hash_text(g) == "2dc5e39f" and int(g["rng"]) == 903788862,
+	# (Moved 2026-11-30 with Carthage Cautious and the Gauls Aggressive, format 12; was 2dc5e39f, the same rng.)
+	_check(CState.hash_text(g) == "562d3194" and int(g["rng"]) == 903788862,
 		"Average plays and draws the RNG exactly as before step 4 (%s, rng %d)" % [CState.hash_text(g), int(g["rng"])])
 	var ge := CState.new_campaign("test", 4242, [])
 	ge["factions"][_f("macedon")]["ai_skill"] = CP.EASY
@@ -3784,7 +3785,8 @@ func _ai_skilled() -> void:
 	# (Moved 2026-11-26 with the tier prices: the AI buys at other prices; on the 20 px grid d40064a1, rng 3955059168.)
 	# (Moved 2026-11-26 at the merge of the 10 px grid with the tier prices; was 9860cc17, rng 3395375836 on the branch.)
 	# (Moved 2026-11-28 with the tier price table at ten a side: the AI buys at other prices; was f944fcbe, rng 1047140856.)
-	_check(CState.hash_text(ge) == "a7cb22e3" and int(ge["rng"]) == 1308769913,
+	# (Moved 2026-11-30 with Carthage Cautious and the Gauls Aggressive, format 12; was a7cb22e3, the same rng.)
+	_check(CState.hash_text(ge) == "65ba657c" and int(ge["rng"]) == 1308769913,
 		"an Easy faction plays exactly as before step 4 (%s, rng %d)" % [CState.hash_text(ge), int(ge["rng"])])
 	CAI.no_beasts = false
 	CBattle.old_walls = false
@@ -4250,7 +4252,7 @@ func _shown_odds() -> void:
 	CData.use_pack("west")
 	var mi := _f("miskito")
 	var iz := _f("itza")
-	var tf := _f("tierra_firme")
+	var tf := _f("new_spain")
 	var en := _f("england")
 	var st := CState.new_campaign("t", 77, [mi], {}, [], "west")
 	var cu := CData.region_index("cumana")
@@ -5236,7 +5238,7 @@ func _sea_lanes() -> void:
 	var en1 := int(CRules.income(sp, eng)["lanes"])
 	var vb := CLanes.lane_state(sp, hv, {})
 	var vtot := int(CLanes.base_value(sp, hv))
-	_check(int(vb["pa"]) + int(vb["pb"]) == vtot and ns1 < ns0 and en1 > en0 and (ns0 - ns1) + (en1 - en0) >= 0,
+	_check(int(vb["pa"]) + int(vb["pb"]) == vtot and int(vb["pa"]) > 0 and int(vb["pb"]) > 0 and en1 > en0,  # (since 2026-11-30 Spain also owns the far ends of other lanes to Veracruz, so its whole income can rise: the lane's own split is checked)
 		"lane trade: split by ownership (Veracruz to England: New Spain %d -> %d, England %d -> %d)" % [ns0, ns1, en0, en1])
 	# No trade with the enemy: England and New Spain are at war, so the lane between their ports pays nothing; at peace it pays.
 	var spw := CState.copy(sp)
@@ -6130,7 +6132,7 @@ func _marker_at(list: Array, c: int) -> bool:
 func _pl_setup(humans: Array, mk_ships: Array, troops_aboard: bool = false) -> Array:
 	CData.use_pack("west")
 	var mk := _f("miskito")
-	var tf := _f("tierra_firme")
+	var tf := _f("new_spain")
 	var bf := _r("bluefields")
 	var pb := _r("portobelo")
 	var st := CState.new_campaign("pl", 7, humans, {}, [], "west")
@@ -6163,7 +6165,7 @@ func _pl_setup(humans: Array, mk_ships: Array, troops_aboard: bool = false) -> A
 ## (2026-11-05) The defender's choice at a contested landing: fight at sea (the checks above) or stand off.
 func _stand_off_checks(st: Dictionary, b: Dictionary, mid: int, tid: int, army_id: int, pan) -> void:
 	var mk := _f("miskito")
-	var tf := _f("tierra_firme")
+	var tf := _f("new_spain")
 	var bf := _r("bluefields")
 	_check(CFleet.can_stand_off(st, b) and SeaScreen.stand_off_for(st, b, mk) and not SeaScreen.stand_off_for(st, b, tf)
 		and (b.get("dock", []) as Array) == [[mid, bf]],
@@ -6215,7 +6217,7 @@ func _pl_event(st: Dictionary, kind: String) -> Dictionary:
 func _port_landing() -> void:
 	CData.use_pack("west")
 	var mk := _f("miskito")
-	var tf := _f("tierra_firme")
+	var tf := _f("new_spain")
 	var bf := _r("bluefields")
 	var beach := CFleet.beach(bf)
 	var pan := Panels.new(null)
@@ -6355,9 +6357,9 @@ func _port_landing() -> void:
 	var t_cap := pan.event_text({"k": "captured", "r": bf, "f": tf, "from": mk, "sea": 7, "turn": 1}, mk)
 	var t_old := pan.event_text({"k": "landed", "f": tf, "army": 1, "fleet": 1, "r": bf, "x": 0, "y": 0, "turn": 1}, mk)
 	print("  ", t_land, " | ", t_pend, " | ", t_sea, " | ", t_pen, " | ", t_cap)
-	_check(t_land.begins_with("Tierra Firme landed %d units at Bluefields Lagoon from the sea (" % int(le["n"])) and t_land.contains("galleons")
+	_check(t_land.begins_with("Spain landed %d units at Bluefields Lagoon from the sea (" % int(le["n"])) and t_land.contains("galleons")
 		and t_pend.contains("waits on the sea battle") and t_sea.begins_with("Your fleet at Bluefields (2 ships with")
-		and t_sea.contains("put to sea when the town fell to Tierra Firme") and t_pen.contains("could not get out")
+		and t_sea.contains("put to sea when the town fell to Spain") and t_pen.contains("could not get out")
 		and t_cap.contains("landed from the sea") and t_old == "An army landed in Bluefields Lagoon.",
 		"port landing: the report lines name the landing side, units, ships and the fate of the port's fleet")
 	var vis_ev := Sight.event_seen(stn, mk, _pl_event(stn, "landed"))
@@ -6839,7 +6841,6 @@ func _ai_ambition() -> void:
 	var mi := _f("miskito")
 	var en := _f("england")
 	var ns := _f("new_spain")
-	var tf := _f("tierra_firme")
 	var want_i: Array[int] = []
 	for k in ["belize", "valladolid", "merida", "campeche", "tabasco"]:
 		want_i.append(_r(k))
@@ -6877,8 +6878,8 @@ func _ai_ambition() -> void:
 		"ambition: the target bonus falls along the list %s, none off it or for England" % str(p))
 	_check(CAI._amb_value(st, iz, _r("belize"), kn) > CAI.region_value(st, _r("belize"), iz)
 		and CAI._amb_value(st, iz, _r("havana"), kn) == CAI.region_value(st, _r("havana"), iz), "ambition: Belize is worth more to the Itza")
-	# The war: the holder of the next region (Belize: England; then New Spain at Merida; the Miskito: Tierra Firme).
-	_check(CAI.ambition_foe(st, iz) == en and CAI.ambition_foe(st, mi) == tf, "ambition: the Itza's war is on England, the Miskito's on Tierra Firme")
+	# The war: the holder of the next region (Belize: England; then New Spain at Merida; the Miskito: Spain, since 2026-11-30 Portobelo is Spain's).
+	_check(CAI.ambition_foe(st, iz) == en and CAI.ambition_foe(st, mi) == ns, "ambition: the Itza's war is on England, the Miskito's on Spain")
 	var s3 := CState.copy(st)
 	s3["regions"][_r("belize")]["owner"] = iz
 	_check(CAI.ambition_next(s3, iz) == _r("merida") and CAI.ambition_foe(s3, iz) == ns, "ambition: Belize taken, Merida next (New Spain)")
@@ -6888,6 +6889,16 @@ func _ai_ambition() -> void:
 		if int(a["f"]) != iz:
 			for u in a["units"]:
 				u["n"] = 1
+	# (Since 2026-11-30 Spain also holds Tierra Firme's old armies at Cartagena and Portobelo; they are taken off so Spain is as
+	# weak against the Itza as it was (and its three towns made independent), and the test keeps its meaning.)
+	var keep: Array = []
+	for a in sw["armies"]:
+		if int(a["f"]) == ns and int(a["r"]) in [_r("cartagena"), _r("portobelo")]:
+			continue
+		keep.append(a)
+	sw["armies"] = keep
+	for k in ["cartagena", "portobelo", "mompox"]:
+		sw["regions"][_r(k)]["owner"] = -1  # (their garrisons count in Spain's strength: the Itza would no longer reach the war ratio)
 	var n := CState.nf()
 	for g in n:
 		if g != en and g != ns:
@@ -7921,7 +7932,7 @@ func _dip_call_gains() -> void:
 	CData.use_pack("west")
 	var misk := _f("miskito")
 	var eng := _f("england")
-	var tf := _f("tierra_firme")
+	var tf := _f("new_spain")
 	var st := CState.new_campaign("test", 4242, [misk], {}, [], "west")
 	st["turn"] = 10
 	for g in [misk, eng]:
@@ -8081,7 +8092,7 @@ func _dip_west() -> void:
 	CState.set_dip(g, misk, eng, CState.TRADE)
 	CRules.apply_agreement(g, misk, eng, "cancel_trade")
 	var other := false
-	for k in ["new_spain", "tierra_firme", "france", "dutch"]:
+	for k in ["new_spain", "france", "dutch"]:
 		if CState.dip(g, misk, _f(k)) >= CState.TRADE:
 			other = true
 	_check(not other and CRules.recruit_check(g, misk, cab, "musketeers") == CDip.TREATY_LINE_WHY,
@@ -8399,7 +8410,7 @@ func _war_cover() -> void:
 func _shore_support() -> void:
 	CData.use_pack("west")
 	var mk := _f("miskito")
-	var tf := _f("tierra_firme")
+	var tf := _f("new_spain")
 	var bf := _r("bluefields")
 	var beach := CFleet.beach(bf)
 	var pan := Panels.new(null)
@@ -8869,7 +8880,7 @@ func _rt_retreat_ev(st: Dictionary, id: int) -> Dictionary:
 func _overland_retreat() -> void:
 	CData.use_pack("west")
 	var en := _f("england")
-	var tf := _f("tierra_firme")
+	var tf := _f("new_spain")
 	var dar := _r("darien")
 	var car := _r("cartagena")
 	var mom := _r("mompox")
@@ -9037,7 +9048,7 @@ func _rout_rules() -> void:
 	CGrid.ensure()
 	CFleet.ensure()
 	var en := _f("england")
-	var tf := _f("tierra_firme")
+	var tf := _f("new_spain")
 	var dar := _r("darien")
 	var car := _r("cartagena")
 	var pr: Array = _rt_pair(car, 3, false)

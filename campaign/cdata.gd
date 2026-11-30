@@ -941,7 +941,7 @@ const CHAR_NEEDS := {"hero_foot": [BARRACKS, 2], "hero_missile": [BARRACKS, 2], 
 ## West (CChars.allowed); a kind not listed here is Rome's.
 const CHAR_FACTIONS := {
 	"sea_captain": ["england", "france", "dutch", "brethren"], "privateer": ["england", "france", "dutch", "brethren"],
-	"missionary": ["new_spain", "tierra_firme", "france"], "shaman": ["itza", "miskito"]}
+	"missionary": ["new_spain", "france"], "shaman": ["itza", "miskito"]}
 
 
 ## The name list of faction f (the pack's NAMES_BY_FACTION for its key, else

@@ -18,7 +18,7 @@ func _new() -> Dictionary:
 	CData.use_pack("west")
 	var st := CState.new_campaign("w", 11, [CData.faction_index("miskito")], {}, [], "west")
 	mi = CData.faction_index("miskito")
-	foe = CData.faction_index("tierra_firme")
+	foe = CData.faction_index("new_spain")
 	CRules.declare_war(st, mi, foe)
 	CRules.declare_war(st, mi, CData.faction_index("new_spain"))
 	st["armies"] = []

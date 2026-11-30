@@ -43,7 +43,7 @@ func _run() -> void:
 	await _f(4)
 	UiScale.apply(root)
 	await _f(4)
-	var west := fort in ["new_spain", "tierra_firme", "england", "france", "dutch", "brethren", "itza", "miskito"]
+	var west := fort in ["new_spain", "england", "france", "dutch", "brethren", "itza", "miskito"]
 	CData.use_pack("west" if west else "rome")
 	var st := CS.default_setup(seed_v)
 	st["map"]["fortified"] = 1

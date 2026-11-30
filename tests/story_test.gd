@@ -571,7 +571,7 @@ func _step2() -> void:
 	st = _answer(st, 0)
 	var eng := CData.faction_index("england")
 	var spa := CData.faction_index("new_spain")
-	var tf := CData.faction_index("tierra_firme")
+	var tf := CData.faction_index("england")
 	CStory._fx(st, pf, [["dip2", "england", "new_spain", "war"], ["marque", "england"]])
 	_check(CSea.has_marque(st, eng, pf) and CState.dip(st, eng, pf) == CState.PEACE and CState.at_war(st, eng, spa),
 		"the commission: England's letter of marque, peace with England, England at war with Spain")

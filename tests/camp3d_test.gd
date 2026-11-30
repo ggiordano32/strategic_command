@@ -50,7 +50,7 @@ func _open(fkey: String, seed_v := 9, river := -1, weather := "") -> void:
 	if battle != null:
 		battle.queue_free()
 		await _f(2)
-	var west: bool = fkey in ["england", "brethren", "itza", "france", "dutch", "new_spain", "tierra_firme", "miskito"]
+	var west: bool = fkey in ["england", "brethren", "itza", "france", "dutch", "new_spain", "miskito"]
 	CData.use_pack("west" if west else "rome")
 	var st := CS.default_setup(seed_v)
 	st["map"]["fortified"] = 1

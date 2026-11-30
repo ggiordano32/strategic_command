@@ -11,7 +11,9 @@ extends RefCounted
 ## by the rules (JSON load does not keep key order). The state carries its own
 ## RNG ("rng", xorshift32) used by the rules and the AI.
 ##
-## Format (VERSION 11; version 11 (2026-11-26) is version 10 on the 10 px grid: every cell index, cell coordinate,
+## Format (VERSION 12; version 12 (2026-11-30) removes the faction tierra_firme from the West pack (its towns divided among new_spain, england,
+## france and the dutch, so the West has 7 factions and every faction index after new_spain moved: no state of an older West
+## campaign can be read); version 11 (2026-11-26) is version 10 on the 10 px grid: every cell index, cell coordinate,
 ## fleet route and storm position is a cell of grids of 10 map px (CGrid.s() = 2), so no state of an older format can
 ## be read; version 10 adds trust, alliances and passage (repute, regard, gift,
 ## passage, fought, regard_log, optional aleaving and called, settings
@@ -19,7 +21,7 @@ extends RefCounted
 ## version 9 adds the breached walls (regions[r].breach, optional, absent = 0);
 ## version 8 adds the fog of war ("fog", factions[f].mem);
 ## version 7 adds the teams; versions 1-5 (city_seed, builder data, sieges, free movement, cells) came earlier.
-## Formats below 11 were removed on 2026-11-26: such a state is refused (MIN_VERSION), never migrated), all
+## Formats below 12 were removed on 2026-11-30 (11 and below on 2026-11-26 and before): such a state is refused (MIN_VERSION), never migrated), all
 ## top-level keys:
 ##   format "strategic_command_campaign", version, name, seed, turn (0 =
 ##   280 BC summer), phase ("plan" | "battles" | "over"), rng,
@@ -102,10 +104,11 @@ const CGrid := preload("res://campaign/cgrid.gd")
 const UT := preload("res://sim/unit_types.gd")
 
 const FORMAT := "strategic_command_campaign"
-const VERSION := 11
-## Oldest format this build reads: formats below 11 were removed on 2026-11-26 (a save or an online campaign of an
-## older format is refused, never loaded; format 10 is the same rules on the 20 px grid, whose cells mean other places).
-const MIN_VERSION := 11
+const VERSION := 12
+## Oldest format this build reads: formats below 12 were removed on 2026-11-30 (a save or an online campaign of an
+## older format is refused, never loaded; format 11 names the faction tierra_firme, which no longer exists, and format 10 is
+## the same rules on the 20 px grid, whose cells mean other places).
+const MIN_VERSION := 12
 
 const WAR := 0
 const PEACE := 1

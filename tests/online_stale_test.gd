@@ -202,7 +202,7 @@ func _walk() -> void:
 	for pack in ["rome", "west"]:
 		CData.use_pack(pack)
 		var fa := CData.faction_index("rome" if pack == "rome" else "new_spain")
-		var fb := CData.faction_index("carthage" if pack == "rome" else "tierra_firme")
+		var fb := CData.faction_index("carthage" if pack == "rome" else "england")
 		var s: Dictionary = CState.new_campaign("W", 7, [fa, fb], {}, [], pack)
 		var turns := 0
 		while turns < 10 and str(s["phase"]) != "over":

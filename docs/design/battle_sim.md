@@ -5068,7 +5068,7 @@ the kind's `obj`, not the row's.
 | Boarding Grenadiers (`boarding_grenadiers`) | `heavy`, 2 | Barracks 2 | the Brethren | 60, 7 (420) | the cutlass men's exactly (40 / 26, armour 3, hp 90, morale 700, cover) | grenade: 15 m, min 3 m, 2 a man, reload 12 s |
 | Canoe Raiders (`canoe_raiders`) | `light`, 2 | Barracks 1 (`UNIT_NEEDS`) | Miskito | 60, 4 (240) | attack 38, defence 24, walk 1.85 / run 5.0 (warriors 1.75 / 4.8), `cover` 1, `amphib` 1 | the Rome javelinmen's javelin (40 m, damage 42, ap 60, 6 a man) |
 | Holcan Warriors (`holcan`) | `heavy`, 2 | Barracks 2 | Itza | 60, 6 (360) | attack 46, defence 26, damage 46, armour 0, hp 100, morale 900 | none |
-| Mortars (`mortar`) | `mortar`, 1 | Workshop 3 (`ART_LEVEL`) | New Spain, Tierra Firme, England, France, the Dutch | 12 (3 pieces of 4), 50 (600) | crews as the guns' | shell: 300 m, min 60 m, 8 a piece, reload 60 s, damage 200, burst 4 m, `m_arc` 1 (over walls), spread 6 % + 2 m, speed 30 m/s, `m_obj` 500, walk 0.4, deploy 24 s, `e_hp` 320 |
+| Mortars (`mortar`) | `mortar`, 1 | Workshop 3 (`ART_LEVEL`) | Spain, England, France, the Dutch (since 2026-11-30: Tierra Firme is merged into Spain) | 12 (3 pieces of 4), 50 (600) | crews as the guns' | shell: 300 m, min 60 m, 8 a piece, reload 60 s, damage 200, burst 4 m, `m_arc` 1 (over walls), spread 6 % + 2 m, speed 30 m/s, `m_obj` 500, walk 0.4, deploy 24 s, `e_hp` 320 |
 
 **What differs from the plan.**
 - **Class.** The grenadiers, boarding grenadiers and canoe raiders are `cls` missile, not infantry: the sim runs the fire
@@ -5111,7 +5111,7 @@ history gives them darts, stones and poison. Seven West rows and one ammunition 
 caracoling). Each is a West row, a sprite set (the 6-bit field has 34 of 64 used), a roster and AI entry in
 `campaign/data/west.gd`, a UNIT_NEEDS entry, a book page and a custom battle list entry.
 
-- **Mounted arquebusiers** (New Spain and Tierra Firme; Stables 1 + Range 1; `horse_skirmish`): Spain's horse
+- **Mounted arquebusiers** (Spain (since 2026-11-30: Tierra Firme is merged into Spain); Stables 1 + Range 1; `horse_skirmish`): Spain's horse
   shot. `cls` cav, an arquebus (musket range, the dragoons' reload), the step-2 caracole and pistols-at-contact
   brace; melee between dragoons and lancers, armour light, cost a little above dragoons. Played: ride to the
   flank of a native party in the open and shoot it out of cover's reach; charge only the routed. The field piece
@@ -5212,7 +5212,7 @@ Seven rows after the mortar in `UnitTypes.WEST_LATE` (every earlier index unchan
 
 | Row (key) | Line, role | Buildings (`UNIT_NEEDS`) | Who | Men, cost | Melee | Missile |
 |---|---|---|---|---|---|---|
-| Mounted Arquebusiers (`mounted_arquebusiers`) | `dragoon` (tier 1), `horse_skirmish` | Stables 1 + Range 1 | New Spain, Tierra Firme | 40, 11 (440) | cls cav; attack 28, defence 25, armour 5, damage 30, hp 135, morale 680, charge 30, lancers' walk 2.2 / run 8.6; `pistols` 2 | the dragoons' musket exactly (120 m, 120, 20 rounds, reload 24 s) |
+| Mounted Arquebusiers (`mounted_arquebusiers`) | `dragoon` (tier 1), `horse_skirmish` | Stables 1 + Range 1 | Spain (since 2026-11-30: Tierra Firme is merged into Spain) | 40, 11 (440) | cls cav; attack 28, defence 25, armour 5, damage 30, hp 135, morale 680, charge 30, lancers' walk 2.2 / run 8.6; `pistols` 2 | the dragoons' musket exactly (120 m, 120, 20 rounds, reload 24 s) |
 | Marines (`marines`) | `marine`, `line` | Barracks 2 + Shipyard 1 | England, the Dutch | 80, 7 (560) | attack 28, defence 22, damage 32, armour 5, hp 90, morale 740 | the musketeers' musket, 16 rounds |
 | Landed Naval Guns (`naval_gun`) | `naval_gun`, `guns_field` | Workshop 1 + Shipyard 1 | the Brethren, the Dutch | 12 (3 pieces of 4), 50 (600) | crews as the heavy gun's | roundshot: 450 m, damage 400, 8 rounds, reload 48 s, `m_obj` 550, walk 0.3, deploy 20 s, `e_hp` 360 |
 | Colonial Militia (`colonial_militia`) | `militia`, `line` | Barracks 1 | all five nations | 140, 3 (420) | attack 16, defence 14, armour 0, damage 22, hp 75, morale 380 | fowling piece: 100 m, damage 110, 12 rounds, reload 18 s, `m_spread2` 175; `upkeep_pct` 70 |
@@ -5271,7 +5271,7 @@ Seven rows after the mortar in `UnitTypes.WEST_LATE` (every earlier index unchan
   The AI's build-up (`AI_BUILDUP_LINES`) raises only the line's first requirement (Barracks 2 / Workshop 1); the Shipyard
   comes from the fleet AI's own yard-building (`cai_fleet`), which builds one at its best port. If the military centre
   is inland, the AI's marines wait.
-- **Rosters.** New Spain and Tierra Firme: `dragoon` ["mounted_arquebusiers"], `militia`; England: `marine`, `militia`;
+- **Rosters.** New Spain (Tierra Firme's too until 2026-11-30): `dragoon` ["mounted_arquebusiers"], `militia`; England: `marine`, `militia`;
   France: `militia`; the Dutch: `marine`, `naval_gun`, `militia`; the Brethren: `naval_gun`, `maroon`; the Itza: `javelin`
   ["atlatl"], `sling`; the Miskito: `maroon`, `sling`.
 - **AI mixes** (sums as before; the share comes from the nearest line): New Spain cav 12 -> 9 + dragoon 3; Tierra Firme cav
@@ -5311,7 +5311,7 @@ custom battle toggle, and the campaign AI raising it as it raises Rome's.
   hidden, Sabotage of batteries and gates, Attempt on a general or hero, taken by a crowd): the assassin row
   re-skinned (a hat, a dark coat, a knife and a pistol); price 800. Played: ashore before the assault, he spikes
   the fort's guns and unbars the gate for the boarders.
-- **Missionary** (New Spain, Tierra Firme, France; Market 1; agent, the diplomat's rules): the diplomat row in a
+- **Missionary** (Spain, France (since 2026-11-30: Tierra Firme is merged into Spain); Market 1; agent, the diplomat's rules): the diplomat row in a
   robe with a cross, unarmed, the steadying aura (30 m, fear losses halved); his Parley succeeds more often
   against native units (new row field `parley_vs`: a list of packs or roles, here the natives' rows, with
   `parley_bonus` +25 points on both rolls), and on the campaign a missionary standing in a native region of ours
@@ -5406,7 +5406,7 @@ two campaign pins moved (the AI now raises the West's own characters, not Rome's
   The book names the shaman Ah Kin (Itza) and Sukia (Miskito) in its text; the row's name is "Shaman".
 - **Campaign**: `CData.CHAR_NEEDS` sea captain Shipyard 1, privateer Market 2, missionary Market 1, shaman Barracks 1.
   `CData.CHAR_FACTIONS` lists who may raise the West's four (sea captain and privateer: England, France, the Dutch, the
-  Brethren; missionary: New Spain, Tierra Firme, France; shaman: Itza, Miskito); `CChars.allowed(kind, f)` is true for a
+  Brethren; missionary: Spain, France (since 2026-11-30: Tierra Firme is merged into Spain); shaman: Itza, Miskito); `CChars.allowed(kind, f)` is true for a
   West kind only in the West pack for those factions, and for Rome's six only outside the West pack (so Rome's six
   never appear in the West and the West's four never in Rome); `CChars.recruit_check` refuses the rest with "not for
   your people". `CChars.KINDS` lists the ten (Rome's six first), `slot_of` maps sea captain and shaman to the hero slot,

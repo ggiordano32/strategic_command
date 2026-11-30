@@ -30,7 +30,7 @@ const BattleSim := preload("res://sim/battle_sim.gd")
 const SeaChecks := preload("res://tests/sea_checks.gd")
 
 ## A Rome AI-only campaign (seed 4242) after 20 turns, all rules as they are.
-const ROME_20 := "5c432bc4"  # (2026-11-28: the tier price table at ten a side, the AI buys at other prices; was 4ded74aa) the 10 px grid merged with the tier prices of the same day (2026-11-26: the AI buys at other prices; f6170341 on the branch, bb60923e on the 20 px grid); before that, on the branch: Lusitania and Gallaecia stay inland on the fine grid, as at 20 px (2026-11-26, later still; was 69c9832e); before that: the land search's weight CGrid.H_PCT 130 on the 10 px grid (2026-11-26, later; was 0175adbb); a relief battle stores the besiegers' bearing and the grid's river edges count a crossing, not a touch (2026-11-26, later; was b633d4dd); the 10 px cells (2026-11-26, format 11: the grid data regenerated at 10 px a cell; was 22c4f653); Rome's stall under the walls (2026-11-15, docs/AI.md 89: the AI approaches a walled town for a siege, no peace mid-siege for a long war alone; e46e0192 until then); walls with teeth (2026-11-15: garrisons by walls, no storm without kit from walls 1, the starving camp; 3033882c until then); a storm on arrival is an assault, only real gate-breakers open a stone gate (2026-11-14: the AI no longer counts scorpions as a way through stone walls; b5c98753 until then); rout losses, shattered armies, landless armies (2026-11-12: a version 10 beaten army loses a share in the pursuit, is destroyed when shattered far from friendly ground or caught twice in a turn, a faction with no region lives on its melting armies; was b5262f45, V8 47f1e34a, V7 60d003b1); the grid meets the painted map (2026-11-12: the grid data regenerated, a cell is land where the painting is land at its centre; was a5d5dd52, V8 7e902d1e, V7 97796217); the lanes trade by agreement and the overland retreat, combined (2026-11-09: the regeneration on one code; was ab3e4c61 on the retreat's branch, 0b9bccd0 on the lanes commit); the overland retreat (2026-11-09: a beaten army retreats over land only, the battle's own ring no longer shuts it in, re-embarks or holds, a draw moves nobody; was 8067f7b8, V8 7f211185, V7 30fd8575); the weather rules (2026-11-09: a pending battle's weather drawn from the state's RNG, the "weather" key; was 2248d3f2, V8 fc2c0b14, V7 40d911a5); the build order reaches the roster (2026-11-09, docs/AI.md 76: the siege train, the gun mix, the Workshop fund, the Rome live mix; was aa29df12, V8 744343fb, V7 dc6bac17); targeting the works (2026-11-07: the campaign AI's siege guns and storm wait, the Rome walls refit; was 75b8e0ce, V8 47a14683, V7 680cbe40); veterancy and Retrain (2026-11-06: units earn experience in the format 10 play, the strength term, the AI's VET_CARE; was 4daae73e, V8 b6fe6d9f, V7 6e805a45); a landing is contested, a fleet puts to sea when its port falls (2026-11-02: the fleets taken in port now put to sea; was baa3c917, V8 f01dadef, V7 5ec08908); the attack fixes (2026-11-01: across-border battles kept, the targets' cells kept out of a march, the zone lock lifted; was 21a43b4b, V8 f0dc9719, V7 7695d001); wars the AI can cover (docs/AI.md 43, 2026-10-27: the format 10 play moves; was 2e6c4e43, V8 f060bd62, V7 51767b5f); format 10 (trust, AI-AI alliances and calls to arms, 2026-10-26: the play moves; was 239212f3, V8 7d094e62, V7 de4e8cfd); format 9 (breached walls, 2026-10-24: only the version key; as format 8 it is the old 7d094e62, ROME_20_V8; no trade with the enemy, 2026-10-23: was 0f451773, V7 was 9425a021; FLEET_R 5, 2026-10-23: was 2cd9a3eb; Docking, 2026-10-23: was e588f4c3; SEA_AWAY_PCT 120 at Average, 2026-10-23: was e9ea81e2; Rome data: Syracuse start fleet, SEA_TRADE_PCT 50, 2026-10-23: was 65b64803; garrisons against landings, docs/AI.md 12.2, 2026-10-23: was a2def14b; Rome fleets, R2, 2026-10-23: was 91b91238; the AI's odds as win chances, docs/AI.md 12.1, 2026-10-22: was 244711de and 6fd1aac2 as format 7; the sea lanes pay in the income, 2026-10-22: was 70843c45 and 57aa56ba as format 7; fog-of-war memory; was 575e23d5, 2026-10-17; d60c218a until the auto-resolve refit, 3c26a0bc until the memory gained lvl / wl, 2026-10-22)
+const ROME_20 := "45c20e21"  # (2026-11-30: Carthage Cautious and the Gauls Aggressive, format 12; was 5c432bc4) (2026-11-28: the tier price table at ten a side, the AI buys at other prices; was 4ded74aa) the 10 px grid merged with the tier prices of the same day (2026-11-26: the AI buys at other prices; f6170341 on the branch, bb60923e on the 20 px grid); before that, on the branch: Lusitania and Gallaecia stay inland on the fine grid, as at 20 px (2026-11-26, later still; was 69c9832e); before that: the land search's weight CGrid.H_PCT 130 on the 10 px grid (2026-11-26, later; was 0175adbb); a relief battle stores the besiegers' bearing and the grid's river edges count a crossing, not a touch (2026-11-26, later; was b633d4dd); the 10 px cells (2026-11-26, format 11: the grid data regenerated at 10 px a cell; was 22c4f653); Rome's stall under the walls (2026-11-15, docs/AI.md 89: the AI approaches a walled town for a siege, no peace mid-siege for a long war alone; e46e0192 until then); walls with teeth (2026-11-15: garrisons by walls, no storm without kit from walls 1, the starving camp; 3033882c until then); a storm on arrival is an assault, only real gate-breakers open a stone gate (2026-11-14: the AI no longer counts scorpions as a way through stone walls; b5c98753 until then); rout losses, shattered armies, landless armies (2026-11-12: a version 10 beaten army loses a share in the pursuit, is destroyed when shattered far from friendly ground or caught twice in a turn, a faction with no region lives on its melting armies; was b5262f45, V8 47f1e34a, V7 60d003b1); the grid meets the painted map (2026-11-12: the grid data regenerated, a cell is land where the painting is land at its centre; was a5d5dd52, V8 7e902d1e, V7 97796217); the lanes trade by agreement and the overland retreat, combined (2026-11-09: the regeneration on one code; was ab3e4c61 on the retreat's branch, 0b9bccd0 on the lanes commit); the overland retreat (2026-11-09: a beaten army retreats over land only, the battle's own ring no longer shuts it in, re-embarks or holds, a draw moves nobody; was 8067f7b8, V8 7f211185, V7 30fd8575); the weather rules (2026-11-09: a pending battle's weather drawn from the state's RNG, the "weather" key; was 2248d3f2, V8 fc2c0b14, V7 40d911a5); the build order reaches the roster (2026-11-09, docs/AI.md 76: the siege train, the gun mix, the Workshop fund, the Rome live mix; was aa29df12, V8 744343fb, V7 dc6bac17); targeting the works (2026-11-07: the campaign AI's siege guns and storm wait, the Rome walls refit; was 75b8e0ce, V8 47a14683, V7 680cbe40); veterancy and Retrain (2026-11-06: units earn experience in the format 10 play, the strength term, the AI's VET_CARE; was 4daae73e, V8 b6fe6d9f, V7 6e805a45); a landing is contested, a fleet puts to sea when its port falls (2026-11-02: the fleets taken in port now put to sea; was baa3c917, V8 f01dadef, V7 5ec08908); the attack fixes (2026-11-01: across-border battles kept, the targets' cells kept out of a march, the zone lock lifted; was 21a43b4b, V8 f0dc9719, V7 7695d001); wars the AI can cover (docs/AI.md 43, 2026-10-27: the format 10 play moves; was 2e6c4e43, V8 f060bd62, V7 51767b5f); format 10 (trust, AI-AI alliances and calls to arms, 2026-10-26: the play moves; was 239212f3, V8 7d094e62, V7 de4e8cfd); format 9 (breached walls, 2026-10-24: only the version key; as format 8 it is the old 7d094e62, ROME_20_V8; no trade with the enemy, 2026-10-23: was 0f451773, V7 was 9425a021; FLEET_R 5, 2026-10-23: was 2cd9a3eb; Docking, 2026-10-23: was e588f4c3; SEA_AWAY_PCT 120 at Average, 2026-10-23: was e9ea81e2; Rome data: Syracuse start fleet, SEA_TRADE_PCT 50, 2026-10-23: was 65b64803; garrisons against landings, docs/AI.md 12.2, 2026-10-23: was a2def14b; Rome fleets, R2, 2026-10-23: was 91b91238; the AI's odds as win chances, docs/AI.md 12.1, 2026-10-22: was 244711de and 6fd1aac2 as format 7; the sea lanes pay in the income, 2026-10-22: was 70843c45 and 57aa56ba as format 7; fog-of-war memory; was 575e23d5, 2026-10-17; d60c218a until the auto-resolve refit, 3c26a0bc until the memory gained lvl / wl, 2026-10-22)
 
 var fails := 0
 
@@ -146,7 +146,7 @@ func _hash_view() -> void:
 func _west() -> void:
 	var g0 := CData.gen
 	CData.use_pack("west")
-	_check(CData.pack == "west" and CData.region_count() == 49 and CData.faction_count() == 8, "use_pack(\"west\"): 49 regions, 8 factions")
+	_check(CData.pack == "west" and CData.region_count() == 49 and CData.faction_count() == 7, "use_pack(\"west\"): 49 regions, 7 factions (Tierra Firme merged into Spain, 2026-11-30)")
 	_check(CData.ERA == "AD" and CData.START_YEAR == 1650 and CData.LON_PCT == 940, "West calendar and projection")
 	_check(CGrid.width() == 376 and CGrid.count() == 376 * 235 and CGrid.s() == 2, "West grid 376 x 235 (10 px cells, s 2)")
 	var st := CState.new_campaign("w", 99, [], {}, [], "west")
@@ -234,8 +234,8 @@ func _fleets() -> void:
 	var st := CState.new_campaign("w", 11, [eng], {}, [], "west")
 	_check(CData.ships_on() and CData.CHAINS.size() == 8 and str(CData.CHAINS[CData.SHIPYARD]["key"]) == "shipyard",
 		"West: ships on, the Shipyard chain")
-	_check((st["fleets"] as Array).size() >= 10 and CFleet.fleets_of(st, CData.faction_index("new_spain")).size() == 3,
-		"West start: %d fleets (New Spain 3)" % (st["fleets"] as Array).size())
+	_check((st["fleets"] as Array).size() >= 10 and CFleet.fleets_of(st, CData.faction_index("new_spain")).size() == 5,
+		"West start: %d fleets (New Spain 5, Tierra Firme's two with them)" % (st["fleets"] as Array).size())
 	var pr := CData.region_index("port_royal")
 	_check(CState.building(st, pr, CData.SHIPYARD) == 2 and CFleet.dock(pr) >= 0 and CFleet.harbour(pr) >= 0,
 		"Port Royal: Shipyard 2, a harbour and a dock")
@@ -366,7 +366,7 @@ func _heavy_guns() -> void:
 		and not str(ws["desc"]).contains("stone") and CData.CHAINS.size() == 8, "the West's Workshop: three levels, heavy guns in its text")
 	var st := CState.new_campaign("w", 5, [CData.faction_index("england")], {}, [], "west")
 	var ok := true
-	for fk in ["new_spain", "tierra_firme", "england", "france", "dutch"]:
+	for fk in ["new_spain", "england", "france", "dutch"]:
 		var f := CData.faction_index(fk)
 		var r: int = CState.regions_of(st, f)[0]
 		for lv in [0, 2, 3]:
@@ -431,9 +431,9 @@ func _batch1() -> void:
 		"boarding_grenadiers": [["brethren"], {B: 2}],
 		"canoe_raiders": [["miskito"], {B: 1}],
 		"holcan": [["itza"], {B: 2}],
-		"mortar": [["new_spain", "tierra_firme", "england", "france", "dutch"], {W: 3}],
+		"mortar": [["new_spain", "england", "france", "dutch"], {W: 3}],
 	}
-	var facs := ["new_spain", "tierra_firme", "england", "france", "dutch", "brethren", "itza", "miskito"]
+	var facs := ["new_spain", "england", "france", "dutch", "brethren", "itza", "miskito"]
 	var ok_all := true
 	var ok_low := true
 	for key in want:
@@ -545,15 +545,15 @@ func _batch2() -> void:
 	var W := CData.WORKSHOP
 	var Y := CData.SHIPYARD
 	var want := {
-		"mounted_arquebusiers": [["new_spain", "tierra_firme"], {S: 1, R: 1}],
+		"mounted_arquebusiers": [["new_spain"], {S: 1, R: 1}],
 		"marines": [["england", "dutch"], {B: 2, Y: 1}],
 		"naval_gun": [["brethren", "dutch"], {W: 1, Y: 1}],
-		"colonial_militia": [["new_spain", "tierra_firme", "england", "france", "dutch"], {B: 1}],
+		"colonial_militia": [["new_spain", "england", "france", "dutch"], {B: 1}],
 		"maroons": [["brethren", "miskito"], {B: 1}],
 		"atlatl": [["itza"], {R: 1}],
 		"w_slingers": [["itza", "miskito"], {B: 1}],
 	}
-	var facs := ["new_spain", "tierra_firme", "england", "france", "dutch", "brethren", "itza", "miskito"]
+	var facs := ["new_spain", "england", "france", "dutch", "brethren", "itza", "miskito"]
 	var ok_all := true
 	var ok_low := true
 	for key in want:
@@ -709,8 +709,8 @@ func _batch3() -> void:
 	# Who may raise which, in the West: every faction x every kind with the buildings at 3 and money.
 	var want := {
 		"sea_captain": ["england", "france", "dutch", "brethren"], "privateer": ["england", "france", "dutch", "brethren"],
-		"missionary": ["new_spain", "tierra_firme", "france"], "shaman": ["itza", "miskito"]}
-	var facs := ["new_spain", "tierra_firme", "england", "france", "dutch", "brethren", "itza", "miskito"]
+		"missionary": ["new_spain", "france"], "shaman": ["itza", "miskito"]}
+	var facs := ["new_spain", "england", "france", "dutch", "brethren", "itza", "miskito"]
 	var st := CState.new_campaign("b3", 7, [CData.faction_index("england")], {}, [], "west")
 	var ok_who := true
 	var ok_needs := true
@@ -757,7 +757,7 @@ func _batch3() -> void:
 	_check(CAI._hero_kind_of(CData.faction_index("england"), arm) == "sea_captain" and CAI._hero_kind_of(CData.faction_index("brethren"), arm) == "sea_captain"
 		and CAI._hero_kind_of(CData.faction_index("france"), arm) == "sea_captain" and CAI._hero_kind_of(CData.faction_index("dutch"), arm) == "sea_captain"
 		and CAI._hero_kind_of(CData.faction_index("itza"), arm) == "shaman" and CAI._hero_kind_of(CData.faction_index("miskito"), arm) == "shaman"
-		and CAI._hero_kind_of(CData.faction_index("new_spain"), arm) == "" and CAI._hero_kind_of(CData.faction_index("tierra_firme"), arm) == "",
+		and CAI._hero_kind_of(CData.faction_index("new_spain"), arm) == "",
 		"batch 3: the AI's hero in the West: a sea captain for the coast nations and the Brethren, a shaman for the natives, none for the Spanish")
 	# Rome: the West's four are refused, Rome's six are not.
 	CData.use_pack("rome")
@@ -845,7 +845,7 @@ func _sea() -> void:
 	CData.use_pack("west")
 	var eng := CData.faction_index("england")
 	var ns := CData.faction_index("new_spain")
-	var tf := CData.faction_index("tierra_firme")
+	var tf := CData.faction_index("dutch")
 	var bret := CData.faction_index("brethren")
 	var st := CState.new_campaign("w", 11, [eng], {}, [], "west")
 	_check(CSea.pirate(bret) and not CSea.pirate(eng) and CSea.haven(st, CData.region_index("port_de_paix")),

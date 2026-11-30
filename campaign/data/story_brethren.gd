@@ -107,10 +107,10 @@ const HAVEN_STEP := 5
 const ARMADA_HUNT_ATT := 35
 ## The Spanish nations (the haven shield, cstory.gd shielded): the attention provokes only them;
 ## the others are provoked by a sacked or blockaded port of theirs (PROVOKE_TURNS = 8, default).
-const SPANISH: Array[String] = ["new_spain", "tierra_firme"]
+const SPANISH: Array[String] = ["new_spain"]
 ## The punitive landing a nation sends after the first sack of one of its ports (cstory.gd _punitive):
 ## two companies of its line troops, 3-5 turns on, a turn's warning before.
-const PUNITIVE := {"new_spain": ["musketeers", "w_pikemen"], "tierra_firme": ["musketeers", "rodeleros"],
+const PUNITIVE := {"new_spain": ["musketeers", "w_pikemen"],
 	"england": ["musketeers", "musketeers"], "france": ["musketeers", "buccaneers"], "dutch": ["musketeers", "musketeers"],
 	"itza": ["native_warriors", "native_bowmen"], "miskito": ["native_warriors", "native_bowmen"]}
 ## Shown on a port's card before it is stormed (view; "{nation}" is its owner).
@@ -546,12 +546,12 @@ const EVENTS: Array[Dictionary] = [
 			{"t": "Accept the commission", "need": {"p_ge": ["favour", 30]}, "why": "Ashby will not sign for a man he does not trust (patron favour 30)",
 				"hint": "A letter of marque from England: peace with England, Port Royal's harbour open to you, and half as much again for Spanish plunder while England fights Spain.",
 				"say": ["ashby", "Splendid. Do try not to hang, Captain. It would reflect so poorly on my judgement."],
-				"fx": [["dip2", "england", "new_spain", "war"], ["dip2", "england", "tierra_firme", "war"], ["marque", "england"], ["flag", "marque"],
+				"fx": [["dip2", "england", "new_spain", "war"], ["marque", "england"], ["flag", "marque"],
 					["p", "favour", 10], ["sched", "tip_marque", 0]]},
 			{"t": "Buy his signature (400 gold)", "need": {"gold_ge": 400}, "why": "Not enough gold in the chest",
 				"hint": "The same letter of marque, for 400 gold in the right pockets.",
 				"say": ["lindo", "Four hundred, of which Sir Thomas sees three. My commission. You understand."],
-				"fx": [["gold", -400], ["dip2", "england", "new_spain", "war"], ["dip2", "england", "tierra_firme", "war"], ["marque", "england"],
+				"fx": [["gold", -400], ["dip2", "england", "new_spain", "war"], ["marque", "england"],
 					["flag", "marque"], ["flag", "bought_marque"], ["p", "favour", 5], ["sched", "tip_marque", 0]]},
 			{"t": "No flag but ours", "hint": "No letter, no master. The crew cheers; Ashby does not forget an insult.",
 				"say": ["mercy", "Vane said the same to the last Governor. The crew will drink to that tonight. Ashby will remember it longer than they will."],
@@ -769,7 +769,7 @@ const EVENTS: Array[Dictionary] = [
 			["mercy", "And hear me plain: England has leave to come for Tortuga now. Nothing holds Ashby's ships off the haven any more but our guns."],
 		],
 		"chron": "England and Spain made peace at Madrid. Every commission against Spain was revoked, and Port Royal turned on its pirates.",
-		"fx": [["dip2", "england", "new_spain", "peace"], ["dip2", "england", "tierra_firme", "peace"], ["unmarque", "england"],
+		"fx": [["dip2", "england", "new_spain", "peace"], ["unmarque", "england"],
 			["dip", "england", "war"], ["p", "favour", -100], ["flag", "treaty"], ["actor_att", "armada", 20],
 			["actor_add", "armada", [{"t": "sloop", "nm": "Santo Cristo"}]], ["sched", "price", 1], ["sched", "lindo_test", 1]]},
 	{"id": "escape", "focus": "port_royal", "act": 2, "title": "Run the gauntlet", "when": {"flag": "treaty", "turn": [22, 24], "near": ["port_royal", 6]},

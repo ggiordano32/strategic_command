@@ -617,7 +617,7 @@ func _walls_state(pk: String, r: int, walls: int, kit: String, ratio: int, attk:
 	var fa := CData.faction_index(attk) if native else (0 if pk == "rome" else CData.faction_index("england"))
 	var fd := 1
 	if pk == "west":
-		fd = CData.faction_index("tierra_firme") if CData.region_culture(r) == 0 else CData.faction_index("itza")
+		fd = CData.faction_index("new_spain") if CData.region_culture(r) == 0 else CData.faction_index("itza")
 		if fd == fa:
 			fd = CData.faction_index("miskito")
 	st["regions"][r]["owner"] = fd

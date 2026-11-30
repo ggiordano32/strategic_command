@@ -42,7 +42,7 @@ var link_turn := 3
 var offline_turn := 5
 var fa := 0
 var fb := 1
-var pack := "rome"  # --pack=west: A plays New Spain, B Tierra Firme (CData.use_pack)
+var pack := "rome"  # --pack=west: A plays New Spain, B England (CData.use_pack)
 var me := 0
 var net: NetScript
 var oc: OnlineCampaign
@@ -91,7 +91,7 @@ func _main() -> void:
 			pack = v
 	CData.use_pack(pack)
 	fa = CData.faction_index("rome" if pack == "rome" else "new_spain")
-	fb = CData.faction_index("carthage" if pack == "rome" else "tierra_firme")
+	fb = CData.faction_index("carthage" if pack == "rome" else "england")
 	me = fa if role == "A" else fb
 	net = _new_net("acc_" + role)
 	await process_frame

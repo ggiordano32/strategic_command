@@ -130,7 +130,7 @@ func _build(pack: String, key: String) -> Dictionary:
 		fa = 0 if owner != 0 else 1
 		units = [{"t": "heavy", "n": 120}, {"t": "general", "n": 30}]
 	elif owner == 5:
-		fa = CData.faction_index("tierra_firme")
+		fa = CData.faction_index("new_spain")
 	if owner >= 0:
 		CState.set_dip(st, fa, owner, CState.WAR)
 	st["turn"] = 2

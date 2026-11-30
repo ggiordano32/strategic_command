@@ -1318,6 +1318,7 @@ func _j_setup() -> void:
 	hold = true
 	cs.queue_free()
 	await process_frame   # (R2: the Rome screen has fleets now, so it must be gone before the pack switches)
+	await process_frame   # (a second frame: the freed screen must not be drawn once the pack has switched; the West has 7 factions since 2026-11-30, Rome 8)
 	CData.use_pack("west")
 	var eng := CData.faction_index("england")
 	var st := CState.new_campaign("Fleets", 3, [eng], {}, [], "west")
@@ -2203,6 +2204,7 @@ func _j_ship() -> void:
 	hold = true
 	cs.queue_free()
 	await process_frame
+	await process_frame   # (a second frame: the freed screen must not be drawn once the pack has switched; the West has 7 factions since 2026-11-30, Rome 8)
 	var CFleet := preload("res://campaign/cfleet.gd")
 	var mk := CData.faction_index("miskito")
 	var st := CState.new_campaign("Yard", 3, [mk], {}, [], "west")
@@ -2297,6 +2299,7 @@ func _j_board() -> void:
 	var CFleet := preload("res://campaign/cfleet.gd")
 	cs.queue_free()
 	await process_frame
+	await process_frame   # (a second frame: the freed screen must not be drawn once the pack has switched; the West has 7 factions since 2026-11-30, Rome 8)
 	var mk := CData.faction_index("miskito")
 	var st := CState.new_campaign("Board", 3, [mk], {}, [], "west")
 	cs = CampaignScreen.new()
@@ -2473,6 +2476,7 @@ func _dp_run() -> void:
 	hold = true
 	cs.queue_free()
 	await process_frame
+	await process_frame   # (a second frame: the freed screen must not be drawn once the pack has switched; the West has 7 factions since 2026-11-30, Rome 8)
 	CData.use_pack("west")
 	var mk := CData.faction_index("miskito")
 	var eng := CData.faction_index("england")
@@ -2785,7 +2789,8 @@ func _dp_run() -> void:
 		and cs.panels.event_text(evs["won_vs_enemy"], f).contains("%+d" % CDip.REG_CALL_BATTLE)
 		and cs.panels.event_text(evs["repute_kept"], f).contains("kept faith with %s" % CData.faction_name(eng)),
 		"chronicle: a call kept says why, small gains included (%s | %s)" % [cs.panels.event_text(evs["kept_faith"], f), cs.panels.event_text(evs["took_from_enemy"], f)])
-	CData.use_pack("rome")
+	# (The pack switch back to Rome moved to the next step, after this West screen is freed: drawn under Rome's 8 factions a West
+	# state of 7 read past its diplomacy matrix, 2026-11-30.)
 	cs.close_dialog()
 	root.content_scale_size = win
 	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND  # (project.godot)
@@ -2803,9 +2808,10 @@ func _so_run() -> void:
 	hold = true
 	cs.queue_free()
 	await process_frame
+	await process_frame   # (a second frame: the freed screen must not be drawn once the pack has switched; the West has 7 factions since 2026-11-30, Rome 8)
 	CData.use_pack("west")
 	var mk := CData.faction_index("miskito")
-	var tf := CData.faction_index("tierra_firme")
+	var tf := CData.faction_index("new_spain")
 	var bf := CData.region_index("bluefields")
 	var pb := CData.region_index("portobelo")
 	var st := CState.new_campaign("Landing", 7, [mk], {}, [], "west")
@@ -3601,6 +3607,7 @@ func _c3_bar() -> void:
 	hold = true
 	cs.queue_free()
 	await process_frame
+	await process_frame   # (a second frame: the freed screen must not be drawn once the pack has switched; the West has 7 factions since 2026-11-30, Rome 8)
 	var st := CState.new_campaign("C3", 3, [rome])
 	cs = CampaignScreen.new()
 	cs.no_bar = false
@@ -3811,6 +3818,7 @@ func _c3_fleet() -> void:
 	hold = true
 	cs.queue_free()
 	await process_frame
+	await process_frame   # (a second frame: the freed screen must not be drawn once the pack has switched; the West has 7 factions since 2026-11-30, Rome 8)
 	CData.use_pack("west")
 	var eng := CData.faction_index("england")
 	var st := CState.new_campaign("C3F", 3, [eng], {}, [], "west")

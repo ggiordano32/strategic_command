@@ -11,7 +11,7 @@ const Scenarios := preload("res://sim/scenarios.gd")
 const BoardView := preload("res://game/board_view.gd")
 const BattleSim := preload("res://sim/battle_sim.gd")
 const CData := preload("res://campaign/cdata.gd")
-const SIDES := ["england", "tierra_firme"]   # (the shots' factions: their colours and the ships' names)
+const SIDES := ["england", "new_spain"]   # (the shots' factions: their colours and the ships' names)
 var battle: Battle
 var out := "user://shore.png"
 var zoom := 2.5

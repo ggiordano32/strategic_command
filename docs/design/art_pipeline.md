@@ -2746,7 +2746,7 @@ it out, `glow` lifts it in dim weather).
 | hellene | macedon, epirus, greeks, syracuse | bank and wattle, ridge tents with a faction stripe, a pennon |
 | punic | carthage | bank and wattle, striped pavilions, the crescent-and-disc standard, amphorae |
 | tribal | gauls, iberians | bank and wattle, hide shelters, the boar standard, a spit |
-| euro | new_spain, tierra_firme, england, france, dutch | earth and gabions, wedge and bell tents, the officer's marquee, stacked muskets, kegs, a brazier, lantern posts, the colours |
+| euro | new_spain, tierra_firme (merged into new_spain since 2026-11-30; its camp kind stays in the exporter), england, france, dutch | earth and gabions, wedge and bell tents, the officer's marquee, stacked muskets, kegs, a brazier, lantern posts, the colours |
 | pirate | brethren | a barricade of casks, chests and a spar, sailcloth lean-tos, rum casks, a boat, the black flag |
 | native | itza, miskito | a lashed log palisade, palm-thatch shelters, a weapon rack, a canoe, a feather staff |
 

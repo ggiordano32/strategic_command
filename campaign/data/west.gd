@@ -59,7 +59,7 @@ const REGIONS: Array[Dictionary] = [
 	{"key": "st_augustine", "name": "La Florida", "city": "San Agustin", "area": "Florida", "terrain": FLAT, "lon": -8131, "lat": 2989, "wealth": 3, "level": CITY, "walls": 1, "land": 0, "ground": GREEN, "forest": 55, "culture": LATIN},
 	{"key": "pensacola", "name": "Pensacola", "city": "Pensacola", "area": "Gulf Coast", "terrain": FLAT, "lon": -8724, "lat": 3047, "wealth": 2, "level": VILLAGE, "walls": 0, "land": 0, "ground": GREEN, "forest": 60, "culture": LATIN},
 	{"key": "new_orleans", "name": "Louisiana", "city": "Nouvelle-Orleans", "area": "Gulf Coast", "terrain": VALLEY, "lon": -9007, "lat": 2995, "wealth": 4, "level": TOWN, "walls": 0, "land": 0, "ground": GREEN, "forest": 55, "culture": LATIN},
-	# Tierra Firme (the Spanish Main)
+	# The Spanish Main (Cartagena, Portobelo and Mompox Spain's; Santa Marta England's, Maracaibo France's, Coro and La Guaira the Dutch's since 2026-11-30)
 	{"key": "cartagena", "name": "Cartagena", "city": "Cartagena de Indias", "area": "Spanish Main", "terrain": FLAT, "lon": -7546, "lat": 1039, "wealth": 7, "level": CITY, "walls": 2, "land": 1, "ground": DRY, "forest": 30, "culture": LATIN},
 	{"key": "santa_marta", "name": "Santa Marta", "city": "Santa Marta", "area": "Spanish Main", "terrain": HILL, "lon": -7420, "lat": 1124, "wealth": 4, "level": TOWN, "walls": 0, "land": 1, "ground": DRY, "forest": 35, "culture": LATIN},
 	{"key": "mompox", "name": "Magdalena", "city": "Santa Cruz de Mompox", "area": "Spanish Main", "terrain": FLAT, "lon": -7443, "lat": 924, "wealth": 4, "level": TOWN, "walls": 0, "land": 1, "ground": GREEN, "forest": 60, "culture": LATIN},
@@ -143,7 +143,7 @@ const SEA_LANES: Array = [
 	["santo_domingo", "san_juan"], ["san_juan", "san_german"], ["san_juan", "port_of_spain"],
 	["havana", "port_royal"],
 	# The Carrera de Indias and the Windward Passage (2026-10-22): Havana is the
-	# gathering port for the Tierra Firme fleets.
+	# gathering port for the Spanish fleets.
 	["havana", "portobelo"], ["havana", "cartagena"], ["havana", "santo_domingo"],
 	["port_royal", "santo_domingo"], ["cartagena", "santo_domingo"],
 ]
@@ -170,38 +170,33 @@ const SEA_LANE_EXITS: Array = [
 ## "palette" (a sprite palette key, game/sprite_atlas.gd; the West factions have
 ## their own, named like the faction) and "blurb" are view-only.
 const FACTIONS: Array[Dictionary] = [
-	{"key": "new_spain", "culture": LATIN, "name": "New Spain", "adj": "Spanish", "color": "d9a31f", "capital": "havana", "no_marque": 1,
+	{"key": "new_spain", "culture": LATIN, "name": "Spain", "adj": "Spanish", "color": "d9a31f", "capital": "havana", "no_marque": 1,
 		"palette": "new_spain", "blurb": "Gold-drunk viceroys and iron galleons: the Crown's heavy line holds the Indies, and God help whoever says otherwise.",
-		"regions": ["havana", "puerto_principe", "santiago_de_cuba", "veracruz", "tampico", "campeche", "merida", "st_augustine"], "treasury": 1600,
+		"regions": ["havana", "puerto_principe", "santiago_de_cuba", "veracruz", "tampico", "campeche", "merida", "st_augustine", "cartagena", "portobelo", "mompox"], "treasury": 1600,
 		"armies": [["havana", ["musketeers", "w_pikemen", "musketeers", "rodeleros", "lancers", "light_gun", "general"]],
 			["veracruz", ["musketeers", "w_pikemen", "rodeleros", "general"]],
-			["santiago_de_cuba", ["w_pikemen", "musketeers", "general"]]],
+			["santiago_de_cuba", ["w_pikemen", "musketeers", "general"]],
+			["cartagena", ["w_pikemen", "musketeers", "musketeers", "rodeleros", "lancers", "lancers", "general"]],
+			["portobelo", ["musketeers", "w_pikemen", "lancers", "general"]]],
 		"mix": {"musket": 35, "pike": 25, "heavy": 15, "cav": 9, "dragoon": 3, "light_gun": 3, "field_gun": 3, "mortar": 2, "general": 4, "dogs": 2},
 		"ai_style": AI_BALANCED, "composition": {"arms": ["musket", "pike", "heavy"], "art_pct": 10, "cav_pct": 10, "upgrade": 2}},
-	{"key": "tierra_firme", "culture": LATIN, "name": "Tierra Firme", "adj": "Tierra Firme", "color": "e0702a", "capital": "cartagena", "no_marque": 1,
-		"palette": "tierra_firme", "blurb": "The silver coast of the Spanish Main, where every mule-train is a king's ransom and every watchtower a loaded gun.",
-		"regions": ["cartagena", "santa_marta", "mompox", "portobelo", "maracaibo", "coro", "la_guaira"], "treasury": 1800,
-		"armies": [["cartagena", ["w_pikemen", "musketeers", "musketeers", "rodeleros", "lancers", "lancers", "general"]],
-			["portobelo", ["musketeers", "w_pikemen", "lancers", "general"]]],
-		"mix": {"musket": 30, "pike": 20, "heavy": 15, "cav": 21, "dragoon": 4, "light_gun": 3, "mortar": 2, "general": 4},
-		"ai_style": AI_CAUTIOUS, "composition": {"arms": ["cav", "musket", "pike"], "art_pct": 5, "cav_pct": 25, "upgrade": 1}},
 	{"key": "england", "culture": GREEK, "name": "England", "adj": "English", "color": "c8402f", "capital": "port_royal",
 		"palette": "england", "blurb": "Roundheads turned rum-runners: a few sturdy pike-blocks, a lot of cannon, and a firm belief that Jamaica is a perfectly good place to be sent for treason.",
-		"regions": ["port_royal", "sevilla_jamaica", "belize"], "treasury": 1800,
+		"regions": ["port_royal", "sevilla_jamaica", "belize", "santa_marta"], "treasury": 1800,
 		"armies": [["port_royal", ["w_pikemen", "w_pikemen", "musketeers", "musketeers", "musketeers", "pistoleers", "pistoleers", "light_gun", "general"]],
 			["sevilla_jamaica", ["w_pikemen", "musketeers", "musketeers", "general"]]],
 		"mix": {"musket": 34, "marine": 3, "pike": 25, "grenadier": 3, "pistol": 17, "dragoon": 3, "light_gun": 5, "field_gun": 3, "mortar": 2, "general": 4},
 		"ai_style": AI_BALANCED, "composition": {"arms": ["musket", "pike", "pistol"], "art_pct": 10, "cav_pct": 20, "upgrade": 1}},
 	{"key": "france", "culture": GREEK, "name": "France", "adj": "French", "color": "3f7fd8", "capital": "leogane",
 		"palette": "france", "blurb": "Lilies, lace and lead shot: the buccaneers of Saint-Domingue fight like cavaliers and drink like musketeers.",
-		"regions": ["leogane", "new_orleans"], "treasury": 1600,
+		"regions": ["leogane", "new_orleans", "maracaibo"], "treasury": 1600,
 		"armies": [["leogane", ["musketeers", "musketeers", "w_pikemen", "buccaneers", "buccaneers", "pistoleers", "general"]],
 			["new_orleans", ["musketeers", "w_pikemen", "buccaneers", "general"]]],
 		"mix": {"musket": 33, "pike": 20, "buccaneer": 25, "pistol": 12, "dragoon": 3, "mortar": 2, "general": 4},
 		"ai_style": AI_BALANCED, "composition": {"arms": ["musket", "buccaneer", "pike"], "art_pct": 0, "cav_pct": 15, "upgrade": 1}},
 	{"key": "dutch", "culture": PUNIC, "name": "The Dutch", "adj": "Dutch", "color": "2fa8a0", "capital": "port_of_spain",
 		"palette": "dutch", "blurb": "Herring, tulips and a West India Company with a very large ledger: they will sell you the rope and then the gallows.",
-		"regions": ["port_of_spain", "cumana"], "treasury": 2200,
+		"regions": ["port_of_spain", "cumana", "coro", "la_guaira"], "treasury": 2200,
 		"armies": [["port_of_spain", ["musketeers", "musketeers", "musketeers", "w_pikemen", "w_pikemen", "field_gun", "light_gun", "general"]],
 			["cumana", ["musketeers", "musketeers", "w_pikemen", "light_gun", "general"]]],
 		"mix": {"musket": 35, "marine": 5, "pike": 25, "light_gun": 15, "field_gun": 5, "naval_gun": 2, "mortar": 3, "general": 4},
@@ -261,10 +256,6 @@ const ROSTERS := {
 		"heavy": ["rodeleros", "", ""], "cav": ["lancers", "", ""], "light_gun": ["light_gun"], "field_gun": ["field_gun", "heavy_gun"],
 		"mortar": ["mortar"], "dragoon": ["mounted_arquebusiers", "", ""], "militia": ["colonial_militia"],
 		"siege": ["wagon", "wagon2", "wagon3"], "general": ["general"], "dogs": ["dog_handlers"]},
-	"tierra_firme": {"musket": ["musketeers", "musketeers2", ""], "pike": ["w_pikemen", "w_pikemen2", ""],
-		"heavy": ["rodeleros", "", ""], "cav": ["lancers", "", ""], "light_gun": ["light_gun"], "field_gun": ["", "heavy_gun"],
-		"mortar": ["mortar"], "dragoon": ["mounted_arquebusiers", "", ""], "militia": ["colonial_militia"],
-		"siege": ["wagon", "wagon2", "wagon3"], "general": ["general"]},
 	"england": {"musket": ["musketeers", "musketeers2", ""], "pike": ["w_pikemen", "w_pikemen2", ""],
 		"pistol": ["pistoleers", "cuirassiers", ""], "light_gun": ["light_gun"], "field_gun": ["field_gun", "heavy_gun"],
 		"grenadier": ["grenadiers", "", ""], "dragoon": ["dragoons", "", ""], "mortar": ["mortar"],
@@ -334,7 +325,7 @@ const AI_KIN: Array = [["itza", "miskito"]]
 ## regions in order, the first wanted most]. Each list follows the land routes outward from the tribe's start: the
 ## Itza from Tayasal north up the Yucatan's east coast and round it (Belize, Valladolid, Merida, Campeche, then
 ## Tabasco at the Gulf's foot); the Miskito from the Mosquito Coast south (Bluefields, Talamanca, Granada inland off
-## Bluefields, Veraguas, then Tierra Firme's Portobelo, the Darien and, by sea from Portobelo, Cartagena).
+## Bluefields, Veraguas, then Spain's Portobelo, the Darien and, by sea from Portobelo, Cartagena).
 const AI_AMBITION: Array = [
 	["itza", "kin", ["belize", "valladolid", "merida", "campeche", "tabasco"]],
 	["miskito", "kin", ["bluefields", "talamanca", "granada", "veraguas", "portobelo", "darien", "cartagena"]],
@@ -361,11 +352,11 @@ const AI_LIVE_MIX := 1
 ## not Spain, whose drill is the tercio's). A faction not listed (and the
 ## independents) runs none; a pack without the table (Rome) every one.
 ## The Swedish salvo (bit 3) is built and redesigned (docs/AI.md 44.6 "Redesign", 2026-10-30: no pike targets, the step back, the pike kept as the screen) but still measured short of the bit off on salvo_field (32 of 48 English wins against 38; play_field level, 16 / 16): no campaign faction has the bit yet; custom battles and scenario keys get every bit.
-const PLAYS := {"new_spain": 3, "tierra_firme": 3, "england": 2, "france": 2, "dutch": 2,
+const PLAYS := {"new_spain": 3, "england": 2, "france": 2, "dutch": 2,
 	"brethren": 0, "itza": 4, "miskito": 4}
 
 const START_WARS: Array = [
-	["new_spain", "england"], ["new_spain", "brethren"], ["tierra_firme", "brethren"],
+	["new_spain", "england"], ["new_spain", "brethren"],
 	["brethren", "dutch"],
 	["france", "new_spain"],  # (2026-11-16) 1650s: France at war with Spain, so the Brethren's French marque pays against Spanish towns from turn 1
 ]
@@ -378,7 +369,7 @@ const START_TREATIES: Array = [["miskito", "england", "alliance"], ["france", "b
 
 ## Treaty lines (format 10, cdip.gd line_why): the Miskito raise their musket
 ## line only while they trade (or are allied) with a European nation.
-const TREATY_LINES := {"miskito": {"musket": ["new_spain", "tierra_firme", "england", "france", "dutch"]}}
+const TREATY_LINES := {"miskito": {"musket": ["new_spain", "england", "france", "dutch"]}}
 
 ## (Guns carry no special kinds yet.) One special arrow per native nation
 ## (owner 2026-10-24): the Itza (the city builders, sieges) fire arrows, the

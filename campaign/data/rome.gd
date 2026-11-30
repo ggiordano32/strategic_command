@@ -23,6 +23,8 @@ const VILLAGE := E.VILLAGE
 const TOWN := E.TOWN
 const CITY := E.CITY
 const AI_BALANCED := E.AI_BALANCED
+const AI_CAUTIOUS := E.AI_CAUTIOUS
+const AI_AGGRESSIVE := E.AI_AGGRESSIVE
 const RANGE := E.RANGE
 const WORKSHOP := E.WORKSHOP
 
@@ -123,9 +125,9 @@ const SEA_LANES: Array = [
 ## (region + unit type keys), and the AI's preferred army make-up
 ## (line -> weight; lines missing from the roster are ignored).
 ## AI flavour (docs/AI.md 5): "ai_style" the default personality, written
-## into a new campaign's factions[f] when not BALANCED (all BALANCED for
-## now: the user wants Carthage CAUTIOUS and the Gauls AGGRESSIVE once
-## personalities do something, docs/AI.md 8 step 5); "composition" the
+## into a new campaign's factions[f] when not BALANCED (Carthage CAUTIOUS and
+## the Gallic Tribes AGGRESSIVE since 2026-11-30, the owner's word; the rest
+## BALANCED; docs/AI.md 8 step 5); "composition" the
 ## army style the recruitment and deployment will follow (not read by
 ## anything yet): {"arms": preferred lines, best first; "art_pct": share of
 ## artillery in a field army, %; "cav_pct": share of cavalry, %; "upgrade":
@@ -144,7 +146,7 @@ const FACTIONS: Array[Dictionary] = [
 			["baetica", ["light", "light", "javelin", "javelin", "cav", "sufet"]]],
 		"mix": {"spear": 25, "heavy": 15, "light": 15, "javelin": 15, "archer": 5, "cav": 25, "camel": 5, "elephant": 5,
 			"cav_missile": 5, "sling": 5, "general": 4, "light_art": 3},
-		"ai_style": AI_BALANCED, "composition": {"arms": ["cav", "spear", "light"], "art_pct": 0, "cav_pct": 25, "upgrade": 1}},
+		"ai_style": AI_CAUTIOUS, "composition": {"arms": ["cav", "spear", "light"], "art_pct": 0, "cav_pct": 25, "upgrade": 1}},
 	{"key": "macedon", "culture": GREEK, "name": "Macedon", "adj": "Macedonian", "color": "e0b02a", "capital": "macedonia",
 		"regions": ["macedonia", "thessalia"], "treasury": 1600,
 		"armies": [["macedonia", ["pike", "pike", "pike", "cav", "cav", "archer", "light", "javelin", "hetairoi_guard"]]],
@@ -182,7 +184,7 @@ const FACTIONS: Array[Dictionary] = [
 		"armies": [["arverni", ["light", "light", "light", "heavy", "cav", "cav", "javelin", "chieftain"]],
 			["cisalpina", ["light", "light", "light", "cav", "javelin", "chieftain"]]],
 		"mix": {"light": 45, "heavy": 20, "cav": 20, "javelin": 10, "archer": 5, "cav_missile": 5, "general": 4, "dogs": 3},
-		"ai_style": AI_BALANCED, "composition": {"arms": ["light", "heavy", "cav"], "art_pct": 0, "cav_pct": 20, "upgrade": 0}},
+		"ai_style": AI_AGGRESSIVE, "composition": {"arms": ["light", "heavy", "cav"], "art_pct": 0, "cav_pct": 20, "upgrade": 0}},
 ]
 
 ## Rosters: line -> unit type key per tier (1-3); "" = not available.

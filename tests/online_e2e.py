@@ -5,7 +5,7 @@ and two headless Godot clients (tests/online_client.gd) playing one campaign.
     python3 tests/online_e2e.py [--port 8071] [--turns 9] [--keep]
     python3 tests/online_e2e.py --teams [--port 8072]   (3 humans, one join code)
     python3 tests/online_e2e.py --pack=west [--port 8073]  (the same with the West pack:
-        A New Spain, B Tierra Firme)
+        A Spain, B England)
 
 Builds the server (tools/build_server.sh, into build/server-test/), starts it in test mode on a temp
 data dir, starts a fake webhook, runs client A (Rome, creates) and client B
@@ -170,7 +170,7 @@ def main():
     ap.add_argument("--pack", default="rome", help="content pack: rome (default) or west")
     ap.add_argument("--bin", default="", help="build the server binary to this path (default build/server-test/scserver)")
     args = ap.parse_args()
-    na, nb = ("Rome", "Carthage") if args.pack == "rome" else ("New Spain", "Tierra Firme")
+    na, nb = ("Rome", "Carthage") if args.pack == "rome" else ("Spain", "England")
     if args.teams and args.port == 8071:
         args.port = 8072
 

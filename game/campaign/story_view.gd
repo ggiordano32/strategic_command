@@ -835,7 +835,7 @@ static func autoplay(sd: int, turns: int) -> Dictionary:
 	if "--story-grudge" in OS.get_cmdline_user_args():
 		# (testing aid: Spain's port sacked and the attention up, Mercy's lines due)
 		CStory.S(st)["p"]["heat"] = 25
-		CStory._provoke(st, CData.faction_index("tierra_firme"), int(st["turn"]), "sack", CData.region_index("cartagena"))
+		CStory._provoke(st, CData.faction_index("new_spain"), int(st["turn"]), "sack", CData.region_index("cartagena"))
 		CStory.check(st)
 	var ses := {"subs": [], "plans": {}, "seen": {}}
 	if turns > 0:

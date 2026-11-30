@@ -44,7 +44,7 @@ func _f(n: int) -> void:
 
 
 func _run() -> void:
-	var west: bool = fkey in ["england", "brethren", "itza", "france", "dutch", "new_spain", "tierra_firme", "miskito"]
+	var west: bool = fkey in ["england", "brethren", "itza", "france", "dutch", "new_spain", "miskito"]
 	CData.use_pack("west" if west else "rome")
 	var st := CS.default_setup(seed_v)
 	st["map"]["fortified"] = 1

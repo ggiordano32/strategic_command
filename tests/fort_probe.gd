@@ -26,7 +26,7 @@ const MIX := {
 }
 
 var args := {"att": "miskito", "town": "cumana", "walls": "1", "turns": "0", "poles": "0", "mult": "1", "gar": "100",
-	"seeds": "8", "seed0": "0", "field": "0", "out": "", "def": "tierra_firme", "defarmy": "0", "pack": "west"}
+	"seeds": "8", "seed0": "0", "field": "0", "out": "", "def": "new_spain", "defarmy": "0", "pack": "west"}
 
 
 func _fidx(key: String) -> int:

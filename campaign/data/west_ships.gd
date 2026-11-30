@@ -31,7 +31,7 @@ const SHORE_SUPPORT := 1
 const ROWS: Array[Dictionary] = [
 	{"key": "sloop", "name": "Sloop", "cost": 300, "upkeep": 15, "guns": 8, "hull": 30, "crew": 60, "speed": 400,
 		"cap": 1, "coastal": 0, "oars": 0, "yard": 1, "storm": 8,
-		"factions": ["new_spain", "tierra_firme", "england", "france", "dutch", "brethren", "miskito"],
+		"factions": ["new_spain", "england", "france", "dutch", "brethren", "miskito"],
 		"role": "Scout, raider and ferry for one company; runs from anything bigger.",
 		"desc": "Fast and handy, a few light guns: scouting, raiding and one company of men."},
 	{"key": "brigantine", "name": "Brigantine", "cost": 500, "upkeep": 25, "guns": 14, "hull": 45, "crew": 90, "speed": 370,
@@ -41,12 +41,12 @@ const ROWS: Array[Dictionary] = [
 		"desc": "Two masts and a long reach: the pirates' and the traders' favourite."},
 	{"key": "frigate", "name": "Frigate", "cost": 900, "upkeep": 45, "guns": 30, "hull": 70, "crew": 200, "speed": 340,
 		"cap": 3, "coastal": 0, "oars": 0, "yard": 2, "storm": 16,
-		"factions": ["new_spain", "tierra_firme", "england", "france", "dutch"],
+		"factions": ["new_spain", "england", "france", "dutch"],
 		"role": "The navy's workhorse: wins gun duels, escorts the flota, carries three.",
 		"desc": "A fast warship with a full gun deck: the workhorse of every navy."},
 	{"key": "galleon", "name": "Galleon", "cost": 1400, "upkeep": 70, "guns": 40, "hull": 110, "crew": 300, "speed": 240,
 		"cap": 6, "coastal": 0, "oars": 0, "yard": 3, "storm": 35,
-		"factions": ["new_spain", "tierra_firme"],
+		"factions": ["new_spain"],
 		"role": "The treasure hauler: a regiment in the hold, slow, fights only when cornered.",
 		"desc": "Slow, high-castled and heavy: a treasure hold and room for a regiment."},
 	{"key": "ship_of_the_line", "name": "Ship of the line", "cost": 2000, "upkeep": 100, "guns": 70, "hull": 150, "crew": 500,
@@ -125,8 +125,8 @@ const START_FLEETS: Array = [
 	["new_spain", "havana", ["galleon", "frigate", "sloop"]],
 	["new_spain", "veracruz", ["galleon"]],
 	["new_spain", "santiago_de_cuba", ["frigate"]],
-	["tierra_firme", "cartagena", ["galleon", "frigate"]],
-	["tierra_firme", "portobelo", ["frigate"]],
+	["new_spain", "cartagena", ["galleon", "frigate"]],
+	["new_spain", "portobelo", ["frigate"]],
 	["england", "port_royal", ["frigate", "frigate", "sloop", "sloop"]],
 	["france", "leogane", ["frigate", "sloop", "sloop", "sloop"]],
 	["france", "new_orleans", ["sloop", "sloop"]],
@@ -181,7 +181,7 @@ const FLOTA_EVERY := 8
 const FLOTA_OWNER := "new_spain"
 const FLOTA_PARTS: Array = [
 	["veracruz", "new_spain", ["galleon", "galleon"]],
-	["portobelo", "tierra_firme", ["galleon", "galleon"]],
+	["portobelo", "new_spain", ["galleon", "galleon"]],
 ]
 const FLOTA_MEET := "havana"
 const FLOTA_WAIT := 2
@@ -381,7 +381,7 @@ const ESCORT_INFAMY: Array[int] = [30, 60]
 ## straightest; the Spaniards (soldiers aboard), the Brethren and the
 ## natives' canoes board.
 const SEA_CREWS := {"england": [115, 100], "dutch": [112, 100], "france": [102, 110], "new_spain": [95, 115],
-	"tierra_firme": [95, 115], "brethren": [92, 130], "miskito": [85, 120], "itza": [80, 115]}
+	"brethren": [92, 130], "miskito": [85, 120], "itza": [80, 115]}
 ## The battle's wind: the campaign's (WIND_FROM_DEG, WIND_STRENGTH) shifted
 ## by up to SEA_WIND_VAR degrees and 15 strength (seeded).
 const SEA_WIND_VAR := 30
