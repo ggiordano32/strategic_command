@@ -241,8 +241,79 @@ const GOLDEN := {"skirmish": "6f7d33bf8cd90abc", "bench_2000": "27c3c4301590a02c
 var _ok := true
 
 
+## Parts (2026-11-30, tools/det_parts.sh): every check of the full run reachable by a key, "--only=<key>" (and
+## "--only=run:<RUNS key>" for one RUNS scenario); "--list-parts" prints the keys of a partition of the full run, one
+## a line, in the longest-first order the runner starts them. The old cumulative keys (deploy, layout, equipment,
+## blocking) run just their own checks here, and "destr" is its five checks as before (so destr_ai, fire and towers
+## are not in the partition beside it). The full run without arguments is the chain at the end of _init, as before.
+const PART_CHECKS := {
+	"end": ["_check_end"], "wp": ["_check_wp", "_check_wp_atk"],
+	"deploy": ["_check_deploy", "_check_deploy_unlimited", "_check_town_zone", "_check_tower_gun_lof", "_check_kills_by"],
+	"layout": ["_check_layout"], "equipment": ["_check_equipment"], "siege_tower": ["_check_siege_tower"],
+	"shut_inner_gate": ["_check_shut_inner_gate"], "engines": ["_check_engines"], "over_walls": ["_check_over_walls"],
+	"ammo": ["_check_ammo"], "blast": ["_check_blast"], "wagon": ["_check_wagon"], "camels": ["_check_camels"],
+	"elephants": ["_check_elephants"], "general": ["_check_general"], "dogs": ["_check_dogs"], "chars": ["_check_chars"],
+	"stakes": ["_check_stakes"], "fortified": ["_check_fortified"], "light_art": ["_check_light_art"],
+	"mantlets": ["_check_mantlets"], "carry": ["_check_carry"], "crossing": ["_check_crossing"],
+	"reinf": ["_check_reinf"], "guns": ["_check_guns"], "cover": ["_check_cover"], "linger": ["_check_linger"],
+	"street": ["_check_street"], "west": ["_check_west"], "plays": ["_check_plays"],
+	"fort": ["_check_fort", "_check_fort_overwatch", "_check_fort_fallback"], "shore": ["_check_shore"],
+	"occupy": ["_check_occupy"],
+	"destr": ["_check_destr", "_check_destr_ai", "_check_preset_breach", "_check_fire", "_check_towers"],
+	"native": ["_check_native"], "town": ["_check_town"], "sea": ["_check_sea"], "blocking": ["_check_blocking"],
+	"flow": ["_check_flow"], "walls": ["_check_wall_orders", "_check_line_clamp"], "reach": ["_check_reach"],
+	"stairs": ["_check_stairs"], "rout": ["_check_rout"], "plans": ["_check_plans"], "city_maps": ["_check_city_maps"],
+	"snapshots": ["_check_snapshots"], "maps": ["_check_maps"], "symmetry": ["_check_symmetry"],
+	"skirm_front": ["_check_skirm_front"], "golden": ["_check_golden"],
+	"destr_ai": ["_check_destr_ai"], "fire": ["_check_fire"], "towers": ["_check_towers"],
+	"destr_core": ["_check_destr", "_check_preset_breach"],
+	"runs": ["_check_runs"]}
+## The partition (PART_CHECKS keys plus one "run:<scenario>" for each RUNS entry), longest first.
+const PART_LIST := ["crossing", "fort", "shut_inner_gate", "snapshots", "run:siege_punic@ai", "street",
+	"town", "run:siege_polis@ai", "run:siege_eq_polis2~sa", "sea", "run:siege_eq_ring3", "destr_ai",
+	"run:siege_city@ai~ea", "run:bench_2000@4", "chars", "run:bench_2000@4~sa", "layout", "run:siege_city@ai",
+	"run:siege_city@ai~sa", "run:siege_castrum@ai", "run:bench_2000@4~ea", "run:bench_2000@3", "mantlets",
+	"destr_core", "shore", "run:siege_village@ai", "run:siege_city@ai~ae", "general", "flow",
+	"run:siege_hill@ai", "run:siege_city@ai~as", "run:bench_2000", "run:bench_2000~ss", "run:bench_2000~ee",
+	"run:battle_2000@2", "run:ai_woods~as", "run:siege_oppidum@ai", "west", "blocking", "run:battle_2000@0",
+	"reinf", "plays", "plans", "deploy", "run:cit_ops", "cover", "native", "golden", "run:ai_hill", "rout",
+	"stairs", "fire", "wp", "end", "towers", "siege_tower", "skirm_front", "fortified", "equipment", "carry",
+	"run:test_attack_uphill", "reach", "walls", "run:gate_ops", "stakes", "run:test_woods",
+	"run:test_ridge_defend", "run:skirmish@0", "occupy", "dogs", "ammo", "linger", "run:ai_ridge", "light_art",
+	"guns", "camels", "blast", "run:test_cav_art", "over_walls", "elephants", "wagon", "symmetry",
+	"run:test_cav_spears", "run:test_bolts_crest", "engines", "city_maps", "maps"]
+
+
+func _check_runs() -> void:
+	for scen in RUNS:
+		_run_check(scen)
+
+
+## Runs one part's checks and ends the process with the usual RESULT line; returns false when the key is unknown.
+func _run_part(key: String) -> bool:
+	if key.begins_with("run:"):
+		if not RUNS.has(key.substr(4)):
+			return false
+		_run_check(key.substr(4))
+	elif PART_CHECKS.has(key):
+		for fn in PART_CHECKS[key]:
+			call(fn)
+	else:
+		return false
+	print("RESULT: ", "PASS" if _ok else "FAIL")
+	quit(0 if _ok else 1)
+	return true
+
+
 func _init() -> void:
 	for arg in OS.get_cmdline_user_args():
+		if arg == "--list-parts":
+			for k in PART_LIST:
+				print(k)
+			quit(0)
+			return
+		if arg.begins_with("--only=") and _run_part(arg.get_slice("=", 1)):
+			return
 		if arg.begins_with("--run="):
 			_run_check(arg.get_slice("=", 1))
 			print("RESULT: ", "PASS" if _ok else "FAIL")
