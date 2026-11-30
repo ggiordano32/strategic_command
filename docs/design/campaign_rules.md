@@ -1956,7 +1956,7 @@ benefits of the nations. I think Pirate vs Native vs European should mostly suff
 - *Three ways to play* (the ninth How to play section, `SECTIONS` id `ways`, lines `ways_1` Europeans, `ways_2` Pirates, `ways_3` Natives; the
   title menu, the campaign Menu and the battle Menu all list `SECTIONS`). Every claim is a rule as built: the Europeans (no building cap,
   `chain_levels` full; frigates for all, ships of the line for England and the Dutch only, Spain's galleons carry six, `west_ships.gd`; the
-  natives have no gun rows); the Brethren (`CSea`: lane raid `LANE_RAID_TAKE`, sack by policy: `SACK_TURNS` 3 of the town's income and
+  natives have no gun rows); the Brethren (`CSea`: lane raid `LANE_RAID_TAKE`, sack by policy: `SACK_TURNS` 3 of a nation's town's income (8 for a town with no owner, `SACK_TURNS_FREE`, since 2026-11-19 (corrected 2026-11-30 to match the data)) and
   `SACK_TREASURY_PCT` of the owner's gold, every building a level down, haven crews `HAVEN_PCT` 20 % cheaper up to 45 % with infamy, `INFAMY_SACK`
   12 a sack, `MARQUE_TURNS` 12 and `MARQUE_BONUS_PCT` 50, "pirates live on while they have a ship"); the Itza and the Miskito (cover on their
   rows, `CHAIN_CAP_FACTIONS`: no Stables, War lodge and Range level 2, `POLE_FACTIONS` scaling poles from a War lodge 2, the Itza's Holcan and fire

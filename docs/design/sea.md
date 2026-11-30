@@ -61,15 +61,15 @@ buildings those men go to ground behind what is there and take far fewer
 hits (missiles and guns), and they fire from cover. Line infantry (Spain's
 tercios, English and Dutch foot) do not take cover: they stand in
 formation, and their strengths are volley discipline, morale and pike
-protection. Line of sight: woods, rocks and buildings block sight and
+protection. Since 2026-11-28 musketeers take cover in a town firefight and form a line across the street when charged, and archers and atlatl men take cover and fall back in a town (battle_sim.md "Shot takes cover in a town firefight", "Shot forms across the street when charged", "Loose shot in a town"; the open field and woods are as written here) (corrected 2026-11-30 to match the data). Line of sight: woods, rocks and buildings block sight and
 shots, so ambush works.
 
 **Asymmetry (to design per faction).** Spain: rich, forts, tercios, the
 flota, slow galleons. England and the Dutch: navies, trade, ships of the
-line, strong guns. France: buccaneers, alliances with natives,
-privateers. The Brethren: the pirate loop above. Itza: jungle, cover,
-ambush, a lake fortress, no need of ships. Miskito: canoe raids, English
-muskets by trade, friends of pirates.
+line, strong guns. France: buccaneers, privateers, a letter of marque with the
+Brethren and a war with New Spain from turn 1. The Brethren: the pirate loop above. Itza: jungle, cover,
+ambush, a lake fortress, war canoes, piraguas, fire canoes and the Great canoe. Miskito: canoe raids, English
+muskets by trade, allied to England from turn 1, friends of pirates. (corrected 2026-11-30 to match the data).
 
 ### Sea battles (as built, N3a, 2026-10-14)
 
@@ -1785,7 +1785,7 @@ for the owner: the levers tried (dead zone for tall onto middle at 60 m; `DECK_B
 halved) moved the scripted brigantine cells by 0 and the AI cell by at most 5 points; see `docs/AI.md` 90.
 ### Pirates after the owner's playtest (as built, 2026-11-16)
 
-The owner: "the brethren don't work well at the moment. They raid a city, but can't hold it... there is no income to build even a raiding army." Rules as built (full text in `docs/design/campaign_rules.md` section 13): a human pirate's win at a port is answered Sack or Hold (the outcome's `sack` 1 / 2; no answer holds if it may); an army aboard a pirate fleet docked in its own, a friendly or the marque patron's port refills 8 % + 6 % a level of the port's line building a turn, free; France starts at war with Spain so the marque's +50 % pays against Spanish towns from turn 1. Measured and not built: the sack lump for independent towns and the haven's recruits (the session report).
+The owner: "the brethren don't work well at the moment. They raid a city, but can't hold it... there is no income to build even a raiding army." Rules as built (full text in `docs/design/campaign_rules.md` section 13): a human pirate's win at a port is answered Sack or Hold (the outcome's `sack` 1 / 2; no answer holds if it may); an army aboard a pirate fleet docked in its own, a friendly or the marque patron's port refills 8 % + 6 % a level of the port's line building a turn, free; France starts at war with Spain so the marque's +50 % pays against Spanish towns from turn 1. Measured and not built: the sack lump for independent towns and the haven's recruits (the session report). Since 2026-11-19: both are built, an independent town's sack pays `SACK_TURNS_FREE` 8 turns of its income (a nation's town still 3) and a haven recruits 2 companies a turn (campaign_rules.md "The sack pays more, a haven recruits and builds like a town").
 
 ### Hurricanes: rarer, smaller, one summer turn, a fixed track with an exact forecast (as built, 2026-11-19)
 

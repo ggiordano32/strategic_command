@@ -510,7 +510,7 @@ handlers' men); auto-resolve by the handlers' price (the pack's in it); a
 fought outcome adds the pack's kills to the handlers' row. AI mixes "dogs"
 3, only through the mix (`CAI.BEAST_LINES`; `--no-dogs`: weight 0).
 
-**Heroes and agents** (2026-10-10, STATUS 8a; `campaign/cchars.gd`): a hero (Champion, Master of Archers, Master of Horse, Master Engineer), an assassin and a diplomat ride with an army without a unit slot or upkeep, one of each slot per army. State: `chars` [{id, kind, f, name, army (-1 in a city), r, wounded}], `next_char` (both absent until the first is raised), region `cq`, faction `ransom`. Orders `recruit_char`, `attach`, `detach` (checks in cchars.gd); characters move with their army and merge with it; an army lost sends them to the nearest city of ours wounded 3 turns; left in a city that falls they are captured. Battles: fit characters go in as the scenario's `chars`; a fallen one is wounded 5 turns; prisoners pay 5 gold a man at the end of the turn; auto-resolve adds the hero's `char_pct` (6 %). AI: knobs `CHAR_HERO`, `CHAR_DIPLOMAT`.
+**Heroes and agents** (2026-10-10, STATUS 8a; `campaign/cchars.gd`): a hero (Champion, Master of Archers, Master of Horse, Master Engineer), an assassin and a diplomat ride with an army without a unit slot or upkeep, one of each slot per army. The game today: these six (hero, assassin, diplomat) are raised only in the Rome pack; in the West pack the four characters are the sea captain and the privateer (England, France, the Dutch, the Brethren), the missionary (New Spain, Tierra Firme, France) and the shaman (the Itza, the Miskito; `CHAR_FACTIONS` in `campaign/cdata.gd`; slots Hero, Privateer, Missionary) (corrected 2026-11-30 to match the data). State: `chars` [{id, kind, f, name, army (-1 in a city), r, wounded}], `next_char` (both absent until the first is raised), region `cq`, faction `ransom`. Orders `recruit_char`, `attach`, `detach` (checks in cchars.gd); characters move with their army and merge with it; an army lost sends them to the nearest city of ours wounded 3 turns; left in a city that falls they are captured. Battles: fit characters go in as the scenario's `chars`; a fallen one is wounded 5 turns; prisoners pay 5 gold a man at the end of the turn; auto-resolve adds the hero's `char_pct` (6 %). AI: knobs `CHAR_HERO`, `CHAR_DIPLOMAT`.
 
 **The general** (2026-10-09; docs/DESIGN.md "The general"; **no upkeep**: the row's `upkeep_pct` is 0, decided 2026-10-09): line
 "general", one key per faction (`ROSTERS`: Rome `legate`, Carthage
@@ -1838,12 +1838,13 @@ the Shipyard at `SHIPYARD` 7).
 | Ship | Cost | Upkeep | Guns | Hull | Crew | Speed | Carries | Yard | Built by |
 |---|---|---|---|---|---|---|---|---|---|
 | Sloop | 300 | 15 | 8 | 30 | 60 | 400 | 1 | 1 | all but the Itza |
-| Brigantine | 500 | 25 | 14 | 45 | 90 | 370 | 2 | 1 | England, France, Dutch, Brethren |
+| Brigantine | 500 | 25 | 14 | 45 | 90 | 370 | 2 | 1 | England, France, Dutch, Brethren, Miskito (as England's ally, at Canoe yard 3) |
 | Frigate | 900 | 45 | 30 | 70 | 200 | 340 | 3 | 2 | Spain (both), England, France, Dutch |
 | Galleon | 1400 | 70 | 40 | 110 | 300 | 240 | 6 | 3 | Spain (both) |
 | Ship of the line | 2000 | 100 | 70 | 150 | 500 | 280 | 4 | 3 | England, Dutch |
-| War canoe (coastal, rowed) | 120 | 5 | 2 | 10 | 40 | 300 | 1 | 0 | Itza, Miskito |
+| War canoe (coastal, rowed) | 120 | 5 | 2 | 10 | 40 | 300 | 3 | 0 | Itza, Miskito |
 
+  The Brigantine's builders and the war canoe's "Carries" 3 are as the data has them (corrected 2026-11-30 to match the data); the rows added since (piragua 260, Great canoe 420 for the Itza only, fire canoe 90, fire ship 160) are in `west_ships.gd`.
   Power of a ship = (guns x 10 + hull + crew / 5) x (hull % + crew %) /
   200; a fleet's is the sum. Captured ships of other kinds are kept.
 - **Shipyard** chain (West only, a port: a region whose harbour exists):
@@ -2054,7 +2055,7 @@ sails in step 5; a `marque` proposal to a player is posted). Numbers:
 - **The flota.** From turn `FLOTA_FIRST` 4, every `FLOTA_EVERY` 8 turns
   (`CSea.next_flota`: a function of the turn), at the end of the turn
   before: 2 galleons at Veracruz's dock (New Spain's treasure) and 2 at
-  Portobelo's (Tierra Firme's), each with `FLOTA_GOLD` 900 aboard and
+  Portobelo's (Tierra Firme's), each with `FLOTA_GOLD` 600 aboard (the first galleon, the capitana, `FLOTA_CAPITANA_GOLD` 1800; corrected 2026-11-30 to match the data) and
   crews at `FLOTA_CREW` 50 %, all owned by New Spain (else the first part's
   faction alive); a part sails while its origin is held by its faction or
   the owner. Event `flota` (chronicle). They sail by the rules (step 5,
@@ -2075,7 +2076,7 @@ sails in step 5; a `marque` proposal to a player is posted). Numbers:
     battle, `apply_outcome`) sacks it by the faction's policy (`sack_policy
     {v}`: 0 auto = hold while it has fewer than `PIRATE_HOLD` 2 regions,
     else sack; 1 sack; 2 hold): gold = `SACK_TURNS` 3 turns of the region's
-    base income + `SACK_TREASURY_PCT` 15 % of the owner's treasury (at most
+    base income (`SACK_TURNS_FREE` 8 turns for a town with no owner, since 2026-11-19 (corrected 2026-11-30 to match the data)) + `SACK_TREASURY_PCT` 15 % of the owner's treasury (at most
     `SACK_TREASURY_MAX` 1000, taken from it), a quarter if it was sacked in
     the last `SACK_COOLDOWN` 8 turns; every building a level down (level 1
     gone), construction lost, growth halved, garrison at least 10 %; the

@@ -36,6 +36,7 @@ roughly the "Average" level.
    cautious is a flavour knob (risk appetite), not a competence knob; a
    cautious Skilled AI is still deadly. Personality can be per faction
    (Carthage cautious and rich; Gauls aggressive).
+   The game today: every Rome faction is set Balanced in `campaign/data/rome.gd`; the West sets Tierra Firme, the Dutch, the Itza and the Miskito Cautious, the Brethren Aggressive and the rest Balanced (corrected 2026-11-30 to match the data).
 6. **Average should feel like a decent human.** The benchmark for Average
    is "my friend who has played a few campaigns": knows to flank, forgets
    sometimes, overreaches a little. Skilled is the player who reads the
@@ -398,6 +399,7 @@ conquest. Per-level probabilities as above.
 Personality shifts thresholds; skill decides how well the chosen plan is
 executed. Default per faction in `cdata` (e.g. Carthage cautious, Gauls
 aggressive, Rome balanced); overridable at campaign start.
+The game today: Rome's table sets all eight factions Balanced (Carthage and the Gauls are not yet Cautious and Aggressive); the West's table (`campaign/data/west.gd`) is as in section 1, item 5 (corrected 2026-11-30 to match the data).
 
 Personality also covers **how a faction fields its armies**, so a late-game
 Roman army feels different from a late-game Gallic one at the same skill:
@@ -425,7 +427,7 @@ read by anything):
 
 `ai_style` is copied into a new campaign's `factions[f]` when it is not
 Balanced (every faction is Balanced for now; Carthage Cautious and the
-Gauls Aggressive come with step 5). `composition` complements the existing
+Gauls Aggressive come with step 5). Since the West pack: the table of `campaign/data/west.gd` sets Tierra Firme, the Dutch, the Itza and the Miskito Cautious and the Brethren Aggressive; Rome's stays all Balanced (corrected 2026-11-30 to match the data). `composition` complements the existing
 `mix` weights (which recruitment already follows).
 
 **Decisions (user, 2026-10-06):** if fog of war is ever added the AI obeys
