@@ -6407,7 +6407,7 @@ Every row whose price or ammunition changed (price, gold; West: none):
 | scutarii | rome | heavy | t2 | 720 | 810 | 0 | 0 |
 | gallic_nobles | rome | heavy | t3 | 1014 | 1092 | 0 | 0 |
 
-The West's prices do not move: `w_pikemen2` (Veteran Pikemen) keeps 840 gold (140 %, as priced on 2026-11-26) by a "price_add" of +20 against the pike line's new 120 % (it was -21 against 161 %); no other West row is on a changed line. Every tier 2 and 3 row of both packs costs more than the tier below it (checked in pack_test).
+The West's prices do not move: `w_pikemen2` (Veteran Pikemen) keeps 840 gold (140 %, as priced on 2026-11-26) by a "price_add" of +20 against the pike line's new 120 % (it was -21 against 161 %); no other West row is on a changed line. Since 2026-11-30 (the owner: "720 to follow Rome's line"): the price_add is gone and the row costs 720 gold (upkeep 108); the West's pins moved to 8a23f165 4e2cab99 baeb8ea2 1a1f0a64 3f1a2b4e e5a42ea1. Every tier 2 and 3 row of both packs costs more than the tier below it (checked in pack_test).
 
 New pins (`campaign_sim --format=11`, 6 x 60): Rome `e7148d1a 9c8cb134 e5fe949d dad09592 987e801c 22e2768d` (every seed moved); West unchanged, `72da744a 7513d8cc a47a4909 0a3b0b91 d6473ae7 6a1d329c`.
 

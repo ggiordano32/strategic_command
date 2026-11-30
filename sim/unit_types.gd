@@ -1801,8 +1801,7 @@ const WEST_TIERS: Array[Dictionary] = [
 		"blurb": "Old soldiers of the European wars who load faster and stand their ground.",
 		"add": {"m_reload": -20, "m_spread2": -15}, "price_add": -8},  # 117 %: 702 gold, cost 7 a man (the line's 125 % was 750; 2026-11-26)
 	{"key": "w_pikemen2", "role": "line", "of": "w_pikemen", "tier": 2, "name": "Veteran Pikemen", "short": "Vet Pike",
-		"blurb": "Tercio veterans who keep the hedge of points steady under fire.",
-		"price_add": 20},  # 140 %: 840 gold, kept as priced on 2026-11-26 (the pike line is 120 % since 2026-11-28)
+		"blurb": "Tercio veterans who keep the hedge of points steady under fire."},  # the pike line's 120 %: 720 gold, upkeep 108 (owner 2026-11-30: "720 to follow Rome's line"; it was 840 by price_add 20 before)
 	{"key": "cuirassiers", "role": "horse_skirmish", "of": "pistoleers", "tier": 2, "name": "Cuirassiers", "short": "Cuirassiers",
 		"blurb": "Armoured shock horse, not a plain upgrade: pistol riders in three-quarter armour who ride down foot, no better than pistoleers against horse or fire, and dearer.",
 		"add": {"armour": 6, "mass": 40, "charge": 10, "run": -30}, "price_add": 10},
