@@ -3137,7 +3137,7 @@ were, and the library removes that.
   `ai_skill`). Bit 0 the tercio, bit 1 the countermarch; later plays take the
   next bits. The campaign fills it from the faction's row (`west.gd`
   `PLAYS`: Spain tercio and countermarch, England, France and the Dutch the
-  countermarch, the natives and the Brethren none yet; Rome every bit, which
+  countermarch and the Swedish salvo (since 2026-11-30: the salvo is on for England, France and the Dutch in the campaign), the natives and the Brethren none yet; Rome every bit, which
   is a no-op: no Rome row has a gun and no play triggers without one). Custom
   battles and scenario keys get every bit.
 - `AIProfile.PLAYS_ON` (id 300): 0 Easy, 1 Average, 1 Skilled. A play reads
@@ -3215,7 +3215,7 @@ default profile too when it is not empty (only the plays' tail makes it so).
 Counter `AP.C_PLAY_TERCIO` ("play_tercio", once a battle per side). The battle
 view has no chronicle or notice line for AI events: no HUD element added.
 Campaign: `west.gd` `PLAYS` (new_spain and tierra_firme 3, england, france,
-dutch 2, brethren, itza, miskito 0), `CData.PLAYS` / `CData.plays_of(f)`
+dutch 2 (since 2026-11-30: the salvo is on for England, France and the Dutch in the campaign) (now 10), brethren, itza, miskito 0), `CData.PLAYS` / `CData.plays_of(f)`
 (a pack without the table, Rome: -1; a West faction not listed and the
 independents: 0); `cbattle._ai_profiles` returns the plays too and both
 scenario builders put `ai_plays` in only when a side is not -1 (Rome
@@ -3914,9 +3914,9 @@ kept build faces them about (88 / 44).
 **Kept, the bit off.** The build keeps the redesign at the knobs above; the
 target is met on play_field (19 of 48, at or above 16, the Spanish losses
 up) and missed on salvo_field (28 against 38), so England, France and the
-Dutch stay at `PLAYS` 2 (`west.gd`); custom battles and scenario keys get
+Dutch stay at `PLAYS` 2 (`west.gd`) (since 2026-11-30: the salvo is on for England, France and the Dutch in the campaign); custom battles and scenario keys get
 the play. `asym_field` and the campaign are unchanged (the four
-`campaign_sim` hash lines equal the pins). Test: `determinism_test.gd
+`campaign_sim` hash lines equal the pins). Since 2026-11-30: the bit is on (`PLAYS` 10) for England, France and the Dutch on the owner's word; measured again that day on f5ee1c1 (`asym_probe`, 48 seeds, English side 1) `salvo_field` is 47 of 48 English wins with and without it and `play_field` 44 of 48 with and without it, about 20 more English men and 9 to 16 more Spanish lost a battle; the campaign pins did not move. Test: `determinism_test.gd
 --only=plays` (`_check_salvo`): the set piece's target is now 300 rodeleros
 (no salvo at a lone pike block, checked); Average: the pike never charges
 and stays behind the lines, the lines step back at least 5 m with fire held
