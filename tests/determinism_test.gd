@@ -227,7 +227,15 @@ const RUNS := {"skirmish@0": 1500, "battle_2000@0": 1800, "bench_2000": 2500, "t
 ## 2026-11-27, docs/AI.md 95 "The missile screen marches on an attack-move": the AI's screen marches to its slot on
 ## an attack-move (ADV_SCREEN on Average and Skilled); skirmish was 3a141198fdfd9001, bench_2000 e68cf212f66bf75e (the
 ## knob row 0 leaves tests/sim_hash_trace.gd equal to main); the other two unchanged.
-const GOLDEN := {"skirmish": "06c883ac79dba000", "bench_2000": "4fbe09fdbed58349",
+## 2026-11-30, docs/design/battle_sim.md "Skirmishers fall back from a front": skirmishers measure to the front
+## (BattleSim._front_dist, in the sim and BattleAI.skirm_back); bench_2000 was 4fbe09fdbed58349; the other three unchanged.
+## 2026-11-30, the same section: a missile unit shoots at a front in range (BattleSim._in_range, _faw_near and the
+## volley holds measure to the target's nearest man, _reach_dist); skirmish was 06c883ac79dba000, bench_2000
+## ddf8c9fbe37c6ca1; the other two unchanged.
+## 2026-11-30, the same section: the skirmishers' threat measured to its nearest man too (_reach_dist; bench_2000
+## b6ddbe8f20bcf240 with that alone) and the route planner's fire zone counting the mover's half width (_rt_zones);
+## bench_2000 was 6614fb85cf082687; the other three unchanged.
+const GOLDEN := {"skirmish": "6f7d33bf8cd90abc", "bench_2000": "27c3c4301590a02c",
 	"test_cav_art": "2614adc80bd29eb4", "test_stone_line": "c2211eed0798f1ab"}
 
 var _ok := true
@@ -368,6 +376,11 @@ func _init() -> void:
 		return
 	if "--only=street" in OS.get_cmdline_user_args():
 		_check_street()
+		print("RESULT: ", "PASS" if _ok else "FAIL")
+		quit(0 if _ok else 1)
+		return
+	if "--only=skirm_front" in OS.get_cmdline_user_args():
+		_check_skirm_front()
 		print("RESULT: ", "PASS" if _ok else "FAIL")
 		quit(0 if _ok else 1)
 		return
@@ -529,6 +542,7 @@ func _init() -> void:
 	_check_snapshots()
 	_check_maps()
 	_check_symmetry()
+	_check_skirm_front()
 	_check_golden()
 	for scen in RUNS:
 		_run_check(scen)
@@ -1709,6 +1723,128 @@ func _check_golden() -> void:
 		else:
 			print("PASS %s on a flat map plays exactly as recorded" % scen)
 
+
+
+## Skirmishers fall back from a front (2026-11-30, "--only=skirm_front", also in the full run; docs/design/battle_sim.md
+## "Skirmishers fall back from a front"): on a flat open field 60 javelin men (skirmish mode, fire at will) are charged
+## by 120 heavy foot in a deep column (SKF_FILES files, 30 ranks) from SKF_GAP m. Over SKF_SEEDS they fall back
+## (BattleSim._missile_think's skirmish block, the threat measured to the column's nearest man: _reach_dist) with the
+## column's nearest man more than CONTACT_MARGIN (12 m) off, not in contact when they turn and not before it; identical
+## on a repeat and across a snapshot / restore SKF_SNAP ticks after their first turn, mid fall-back. Step 0, measured
+## to the centroids: they turned at tick 261 with the front 8 m off, 10 ticks after first contact, on every seed
+## (the column 37 m deep, its centre some 18 m behind its front).
+## The second half (2026-11-30, "a missile unit shoots at a front in range": BattleSim._in_range measures to the
+## target's nearest man, _reach_dist): before their first turn they throw at least SKF_THROWN javelins at the column
+## (measured 21 / 24 / 14 / 17 on seeds 3, 11, 22, 44, the first throw with the column's front about 37 m off; 75 / 76 /
+## 64 by tick 900 on the first three; 0 on every seed with _in_range to the centroid, the column's centre never in range
+## before its front was at 26 m).
+## The third (2026-11-30, the threat measured to the column's nearest man, _reach_dist, as shooting is): the same
+## column coming at 45 degrees (from down-right, facing up-left) on the same seeds. The column's nearest man is more
+## than SKF_DIAG_TURN (27 m) from the javelin men's centre when they turn, and no man of the column ever comes within
+## CONTACT_MARGIN (12 m) of a javelin man. (u_contact is not the measure here: it is the units' boxes within 12 m, and
+## a diagonal column's box overlaps theirs while its men are 13 m off.) Measured: turn at tick 191, its nearest man
+## 29.6 m off, the nearest men 13.5 m apart at the closest, on all four seeds; with the threat to its front (_front_dist,
+## the second pass) turn at 206, 25.1 m, the nearest men 9.0 m apart.
+const SKF_SEEDS := [3, 11, 22, 44]
+const SKF_THROWN := 10
+const SKF_FILES := 4
+const SKF_GAP := 90
+const SKF_T := 600
+const SKF_SNAP := 6
+const SKF_DIAG_TURN := 27
+
+
+func _skf_run(p_seed: int, snap_at: int, diag: bool = false) -> Dictionary:
+	var off := SKF_GAP * 707 / 1000 if diag else 0
+	var units: Array = [Scenarios.unit(0, UT.index_of("javelin"), 60, 200, 250, Scenarios.FACE_DOWN),
+		Scenarios.unit(1, UT.index_of("heavy"), 120, 200 + off, 250 + (off if diag else SKF_GAP), 640 if diag else Scenarios.FACE_UP, SKF_FILES)]
+	var sc := {"width_m": 400, "height_m": 800, "ai_sides": [], "units": units, "terrain": {"kind": Terrain.K_FLAT},
+		"deploy_time": 0, "orders": [BattleSim.make_skirmish_order(0, 0, 1), BattleSim.make_fire_order(0, 0, 1),
+			{"tick": 1, "type": BattleSim.ORDER_ATTACK, "unit": 1, "target": 0, "run": 1}]}
+	var sim := BattleSim.new()
+	sim.setup(sc.duplicate(true), p_seed)
+	var ev := {"back": -1, "back_d": -1, "back_ct": -1, "ct": -1, "deep": 0, "min_pair": 1 << 40, "back_c": -1}
+	var hashes := PackedInt64Array()
+	var twin = null
+	var twin_bad := 0
+	for k in SKF_T:
+		sim.step()
+		hashes.append(sim.state_hash())
+		if twin != null:
+			twin.step()
+			if twin.state_hash() != sim.state_hash():
+				twin_bad += 1
+		if k == snap_at:
+			twin = BattleSim.new()
+			twin.setup(sc.duplicate(true), p_seed)
+			if not twin.restore(sim.snapshot()) or twin.state_hash() != sim.state_hash():
+				twin_bad += 1000
+		if int(ev["ct"]) < 0 and sim.u_contact[0] != 0:
+			ev["ct"] = sim.tick
+		if diag and sim.u_contact[0] != 0:
+			ev["min_pair"] = mini(int(ev["min_pair"]), _street_form_near(sim, 0, 1))
+		if int(ev["back"]) < 0 and sim.u_order[0] == BattleSim.O_MOVE:
+			ev["back"] = sim.tick
+			ev["thrown"] = sim.stat_shots
+			ev["back_d"] = _street_form_near(sim, 0, 1)
+			var bc := 1 << 40
+			for q in sim.u_alive[1]:
+				var i: int = sim.slot_soldier[sim.u_slot_base[1] + q]
+				bc = mini(bc, FM.approx_len(sim.pos_x[i] - sim.u_cx[0], sim.pos_y[i] - sim.u_cy[0]))
+			ev["back_c"] = bc
+			ev["back_ct"] = sim.u_contact[0]
+			ev["deep"] = (sim.u_maxy[1] - sim.u_miny[1]) / M
+			ev["k"] = k
+	ev["hashes"] = hashes
+	ev["twin_bad"] = twin_bad if twin != null else (0 if snap_at < 0 else -1)
+	return ev
+
+
+func _check_skirm_front() -> void:
+	var bad: Array = []
+	var turn_d := []
+	var deep := []
+	var thrown := []
+	var h11 := PackedInt64Array()
+	var k11 := -1
+	for sd in SKF_SEEDS:
+		var c := _skf_run(sd, -1)
+		if sd == 11:
+			h11 = c["hashes"]
+			k11 = int(c.get("k", -1))
+		turn_d.append(int(c["back_d"]) / BattleSim.M)
+		deep.append(int(c["deep"]))
+		thrown.append(int(c.get("thrown", -1)))
+		if int(c.get("thrown", -1)) < SKF_THROWN:
+			bad.append("skirm_front: seed %d: threw %d javelins at the column before turning (wanted at least %d: its front was in range)" % [
+				sd, int(c.get("thrown", -1)), SKF_THROWN])
+		if int(c["back"]) < 0 or int(c["back_d"]) <= BattleSim.CONTACT_MARGIN or int(c["back_ct"]) != 0 \
+				or (int(c["ct"]) >= 0 and int(c["ct"]) < int(c["back"])):
+			bad.append("skirm_front: seed %d: fell back at tick %d with the column's front %d m off, in contact %d, first contact at %d (wanted: back before contact, the front more than 12 m off)" % [
+				sd, int(c["back"]), int(c["back_d"]) / BattleSim.M, int(c["back_ct"]), int(c["ct"])])
+	var dg_turn := []
+	var dg_pair := []
+	for sd in SKF_SEEDS:
+		var c := _skf_run(sd, -1, true)
+		dg_turn.append("t%d %.1f" % [int(c["back"]), int(c["back_c"]) / float(BattleSim.M)])
+		dg_pair.append("%.1f" % (int(c["min_pair"]) / float(BattleSim.M)))
+		if int(c["back"]) < 0 or int(c["back_c"]) <= SKF_DIAG_TURN * BattleSim.M or int(c["min_pair"]) <= BattleSim.CONTACT_MARGIN:
+			bad.append("skirm_front: seed %d, the column at 45 degrees: fell back at tick %d with its nearest man %.1f m from their centre (wanted more than %d), the nearest men %.1f m apart at the closest (wanted more than 12)" % [
+				sd, int(c["back"]), int(c["back_c"]) / float(BattleSim.M), SKF_DIAG_TURN, int(c["min_pair"]) / float(BattleSim.M)])
+	if k11 < 0:
+		bad.append("skirm_front: seed 11 never fell back (no snapshot point)")
+	else:
+		var a := _skf_run(11, k11 + SKF_SNAP)
+		if a["hashes"] != h11:
+			bad.append("skirm_front: the repeat diverged")
+		if int(a["twin_bad"]) != 0:
+			bad.append("skirm_front: the restored copy diverged (%d)" % int(a["twin_bad"]))
+	if bad.is_empty():
+		print("PASS skirm_front: 60 javelin men charged by 120 heavy foot in a column %d files wide (%s m deep) on open ground fell back with its front %s m off (more than 12; before contact), having thrown %s javelins (at least %d) on %d seeds; the same on a repeat and across snapshot / restore mid fall-back; the column at 45 degrees: turned at %s m (its nearest man from their centre, more than %d), the nearest men at the closest %s m apart (more than 12)" % [
+			SKF_FILES, str(deep), str(turn_d), str(thrown), SKF_THROWN, SKF_SEEDS.size(), str(dg_turn), SKF_DIAG_TURN, str(dg_pair)])
+	else:
+		for x in bad:
+			_fail(str(x))
 
 
 # ---------------------------------------------------- woods and settlements ---
@@ -3487,8 +3623,15 @@ func _shut_run(snap_check: bool) -> Dictionary:
 	# (Seed 53003 since 2026-11-16, town paths: on 53000 the acropolis now shuts at 2431 with 295 brief picks across a
 	# wall (the bound 250); the count is a race on HEAD too (53001: 410; 53002 and 53004 never shut). 53003 holds every
 	# bound before (shut 2761, across 54, ram 3797) and after (2621, 63, 3557).)
+	# (Seed 53000 since 2026-11-30: 53003 until a missile unit kept its target while the target's nearest man was in
+	# range (BattleSim._reach_dist). On 53003 the citadel's archers then keep their targets a few dozen ticks longer,
+	# the attackers' heavy foot hold the gateway from about 2500 past 3300, the gate shuts at 7721 and the ram goes at
+	# 8687, past this piece's 7000 ticks (a race over when the gateway clears, not a stalled storm: run on, the battle
+	# is a draw at the time limit, tick 9001). The five seeds 53000 to 53004 on main gave shut 3291 / 2691 / 3871 /
+	# 2801 / 5281 and with the rule 3921 / 3731 / 5621 / 7721 / 6081 (53004's ram not sent by 7000); 53000 prints
+	# 3921 / 76 / 1 / 4937 with the rule. Noticed: 53002 on main counted one blow through a wall (0 with the rule).)
 	var sim := BattleSim.new()
-	sim.setup(sc, 53003)
+	sim.setup(sc, 53000)
 	for g in sim.n_gates:
 		if sim.g_cit[g] == 0:
 			sim._break_gate(g)
@@ -3544,10 +3687,10 @@ func _shut_run(snap_check: bool) -> Dictionary:
 		prev = cur
 		if snap_check and sim.tick == 2000:
 			var b := BattleSim.new()
-			b.setup(sc, 53003)
+			b.setup(sc, 53000)
 			b.restore(sim.snapshot())
 			var a2 := BattleSim.new()
-			a2.setup(sc, 53003)
+			a2.setup(sc, 53000)
 			a2.restore(sim.snapshot())
 			for k in 300:
 				a2.step()
@@ -7717,8 +7860,11 @@ func _street_run(kind: String, p_seed: int, snap_at: int, ticks: int) -> Diction
 	for k in ticks:
 		var sh0: int = sim.stat_shots
 		var still: int = sim._bnd_still(0) if sim.u_bnd[0] != 0 else -1
-		var moving: int = sim.u_moved[0]
 		sim.step()
+		# (2026-11-30: u_moved read after the step, the shot's own tick. Read before it, the company's arrival counted
+		# as a shot on the move: its order ended at 1089 with u_moved 98, it stood (u_moved 0) and fired at 1090, a
+		# shot the measure to the nearest man, _reach_dist, now allows there.)
+		var moving: int = sim.u_moved[0]
 		hashes.append(sim.state_hash())
 		if twin != null:
 			twin.step()

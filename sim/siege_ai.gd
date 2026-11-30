@@ -3543,7 +3543,7 @@ static func _wall_shift(sim, side: int, ag: int) -> void:
 static func _anyone_in_range(sim, u: int) -> bool:
 	for o in sim.n_units:
 		if sim.u_side[o] != sim.u_side[u] and sim.u_state[o] == U_READY \
-				and sim._unit_dist(u, o) <= sim.range_vs(u, o):
+				and sim._reach_dist(u, o, sim.range_vs(u, o)) <= sim.range_vs(u, o):  # (_in_range's measure, 2026-11-30)
 			return true
 	return false
 

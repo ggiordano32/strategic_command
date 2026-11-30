@@ -3557,8 +3557,8 @@ static func _move(sim, u: int, x: int, y: int, face: int, width: int, run: int, 
 
 
 ## Missile unit u skirmishing (u_skirm) with a foot or horse enemy within
-## the sim's skirmish distance (BattleSim SKIRM_INF / SKIRM_CAV, centroid to
-## centroid, as _missile_think measures) + SKIRM_HYST: the sim falls it
+## the sim's skirmish distance (BattleSim SKIRM_INF / SKIRM_CAV, to the threat's
+## nearest man: BattleSim._reach_dist, as _missile_think measures) + SKIRM_HYST: the sim falls it
 ## back; the AI gives it no order meanwhile (it sent it back to its post every second
 ## and the sim fell it back again, its anchor and facing swinging: fight
 ## jitter pass, 2026-10-16). Shared with the field's missile screen on its attack-move (_advance, docs/AI.md 95).
@@ -3575,7 +3575,7 @@ static func skirm_back(sim, u: int) -> bool:
 		if sim.u_cls[o] == UT.CLS_MISSILE and not (sim.t_m_gun[sim.u_type[o]] != 0 and sim.u_order[o] == O_ATTACK and sim.u_target[o] == u):
 			continue
 		var lim: int = (SKIRM_CAV_R if sim.u_cls[o] == UT.CLS_CAV else SKIRM_INF_R) + SKIRM_HYST
-		var d: int = sim._unit_dist(u, o) if town else FM.approx_len(sim.u_cx[o] - sim.u_cx[u], sim.u_cy[o] - sim.u_cy[u])
+		var d: int = sim._unit_dist(u, o) if town else sim._reach_dist(u, o, lim)
 		if d < lim:
 			return true
 	return false

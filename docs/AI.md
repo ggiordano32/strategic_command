@@ -5681,6 +5681,8 @@ Open:
 - The town storm's marches (survey rows S1, S2, S4): the shooters' two marches are built switched off (section 96);
   `_breach_go` and the melee foot keep plain marches.
 
+Since 2026-11-30 skirm_back measures a skirmisher's threats to their nearest man with BattleSim._reach_dist, as _missile_think does and as every "in range" the AI asks of a missile unit (_in_range) does (the town rule's units keep _unit_dist), so the AI still leaves the unit alone exactly while the sim falls it back.
+
 ## 96. The storm's shooters march on an attack-move (as built and measured, 2026-11-27; on for Average and Skilled in open towns with no works)
 
 `sim/siege_ai.gd` (`_storm`, `_storm_adv`, `ADV_HOLD`, `ADV_ARRIVE`, `STORM_ADV_SAME`), `sim/battle_ai.gd`

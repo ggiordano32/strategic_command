@@ -210,7 +210,11 @@ func _case_back(held: bool) -> void:
 				break
 			if held and reorder_t >= 0:
 				break
-		var during := _marches(sim, j, fall_t, clear_t if clear_t >= 0 else sim.tick) if fall_t >= 0 else -1
+		# (2026-11-30: the window ends at clear_t - 1. The tick counts up at the end of a step and the AI thinks at the
+		# start of the next, so its march order after the clearance carries the tick clear_t; with the threat measured
+		# to its front (BattleSim._front_dist then, its nearest man, _reach_dist, since), the clearance comes one think earlier and that order fell on the window's
+		# last tick, counted as if given during the fall-back.)
+		var during := _marches(sim, j, fall_t, clear_t - 1 if clear_t >= 0 else sim.tick) if fall_t >= 0 else -1
 		print("seed %d (the lines engage at %s): fall-back at %.1f s, clear at %.1f s, AI march orders between %d, falls %d, resumes %d, held at %s, ordered again at %s (u_pmt %s)" % [
 			sd, ("%.1f s" % (eng_t / 10.0)) if eng_t >= 0 else "never", fall_t / 10.0, clear_t / 10.0, during, sim.stat_skm_fall, sim.stat_skm_resume,
 			("%.1f s" % (held_t / 10.0)) if held_t >= 0 else "-", ("%.1f s" % (reorder_t / 10.0)) if reorder_t >= 0 else "-",

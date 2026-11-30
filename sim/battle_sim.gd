@@ -300,9 +300,10 @@ const R_LINE := 0                # t_role: indices of UT.ROLE_ORDER
 const R_SKIRMISH := 1
 const R_HORSE_SKIRMISH := 5
 const R_GUNS_SIEGE := 7
-const SKIRM_INF := 30 * M        # skirmishers fall back from infantry this close
+const SKIRM_INF := 30 * M        # skirmishers fall back from infantry this close (to its nearest man: _reach_dist, 2026-11-30)
 const SKIRM_CAV := 55 * M
 const SKIRM_BACK := 35 * M
+const REACH_SLACK := M           # _reach_dist walks the target's men only when its box is this much nearer (2026-11-30)
 
 # Artillery. Engines are their own packed arrays (e_*); a battery's soldiers
 # are its crews. Crew slot s works engine W[s % nw] (W = the working engines),
@@ -7597,12 +7598,16 @@ func _rt_pct(u: int) -> int:
 
 ## The zones of the enemies of unit u's side it would go round on its way from (ax, ay) to (gx, gy) (rz, rz_n), 8
 ## ints each: [0, x0, y0, x1, y1] an enemy's box and RT_MARGIN and u's half width (RT_OWN at most); [1, cx, cy, cos, sin, range, cos of the half arc,
-## %] a shooter's front; [2, ax, ay, cos, sin, half width, depth, %] a melee unit's front. Enemies its side sees, on
+## %] a shooter's front (its range, RT_MARGIN and u's whole half width); [2, ax, ay, cos, sin, half width, depth, %] a melee unit's front. Enemies its side sees, on
 ## the ground, formed, not routing, not in a building or on a wall; a zone holding the goal is left out (the unit
 ## means to go there), a box holding the anchor too (it stands by it already).
 func _rt_zones(u: int, ax: int, ay: int, gx: int, gy: int) -> void:
 	var sd := u_side[u]
 	var mg := RT_MARGIN + mini(unit_half_width(u), RT_OWN)  # (the anchor's way: its own files either side too)
+	# (A shooter's range counts u's whole half width, not capped: it shoots at u's nearest man, _reach_dist, and the
+	# planned way is its anchor's, the front's middle; its ranks follow on the same way, its outer files do not.
+	# 2026-11-30, docs/design/battle_sim.md "Skirmishers fall back from a front": roles_sim_test "route front".)
+	var own := unit_half_width(u)
 	rz_n = 0
 	if rz.size() < n_units * 2 * RZ_N:
 		rz.resize(n_units * 2 * RZ_N)
@@ -7620,7 +7625,7 @@ func _rt_zones(u: int, ax: int, ay: int, gx: int, gy: int) -> void:
 		var c := FM.cos_a(u_face[e])
 		var sn := FM.sin_a(u_face[e])
 		if t_m_range[ty] > 0 and u_ammo[e] > 0:
-			var rng := t_m_range[ty] + RT_MARGIN
+			var rng := t_m_range[ty] + RT_MARGIN + own
 			var ca := FM.cos_a(maxi(RT_ARC, t_arc[ty]))
 			if _rz_in(1, u_cx[e], u_cy[e], c, sn, rng, ca, gx, gy) == 0:
 				_rz_add(1, u_cx[e], u_cy[e], c, sn, rng, ca, RT_FIRE_PCT, u_cx[e] - rng, u_cy[e] - rng, u_cx[e] + rng, u_cy[e] + rng)
@@ -12567,7 +12572,7 @@ func _adv_shot(u: int) -> int:
 		return -1
 	if ft >= 0 and not lof_units(u, ft):
 		return -1
-	if ft >= 0 and t_m_gun[ty] != 0 and _unit_dist(u, ft) > t_m_volley[ty] and not _closing(ft, u):
+	if ft >= 0 and t_m_gun[ty] != 0 and _reach_dist(u, ft, t_m_volley[ty]) > t_m_volley[ty] and not _closing(ft, u):
 		return -1  # (fire at will holds a gun line's volley there: _gun_unit)
 	return ft
 
@@ -16525,7 +16530,9 @@ func _missile_think(u: int) -> void:
 		return
 	var ty := u_type[u]
 	var order := u_order[u]
-	# Skirmish mode: fall back from approaching infantry or cavalry.
+	# Skirmish mode: fall back from approaching infantry or cavalry, the threat measured to its nearest man (_reach_dist,
+	# shooting's measure, 2026-11-30: to centroids a deep column's front was at contact when they turned, and to its
+	# front, head-on only, a column coming at 45 degrees still reached them; BattleAI.skirm_back the same).
 	var threat := -1
 	var wary := false  # (a threat within SKIRM_MOVE_CLEAR % of its distance: a kept move waits)
 	# (Loose shot in a town, piece 5: a row that is not a skirmisher falls back by this block too, not on Hold; the
@@ -16538,10 +16545,8 @@ func _missile_think(u: int) -> void:
 				continue
 			if u_cls[o] == UT.CLS_MISSILE and not (t_m_gun[u_type[o]] != 0 and u_order[o] == O_ATTACK and u_target[o] == u):
 				continue  # (a gun unit coming for it to close range is a threat too: balance T)
-			var dx := u_cx[o] - u_cx[u]
-			var dy := u_cy[o] - u_cy[u]
 			var lim := SKIRM_CAV if u_cls[o] == UT.CLS_CAV else SKIRM_INF
-			var d := _unit_dist(u, o) if loose else FM.approx_len(dx, dy)
+			var d := _unit_dist(u, o) if loose else _reach_dist(u, o, lim * SKIRM_MOVE_CLEAR / 100)
 			if d < lim * SKIRM_MOVE_CLEAR / 100:
 				wary = true
 			if d < lim and (threat < 0 or d < best):
@@ -16687,7 +16692,7 @@ func _faw_near(u: int, rng: int, gab: int, ready_only: bool) -> int:
 			continue  # (a hidden man, a unit nobody sees)
 		if gab == UT.AB_AUTO and not _gren_ok(u, o):
 			continue  # (grenades on Auto: a formed block or a held building only)
-		var d := _unit_dist(u, o)
+		var d := _reach_dist(u, o, rng * 2 if hgt else rng)  # (to its nearest man: _in_range's measure)
 		if d > rng and (not hgt or d > range_vs(u, o)):
 			continue
 		if d <= rng and d > rng * ARC_OVER_WALL_PCT / 100 and lob_over_wall(u, o) and d > range_vs(u, o):
@@ -16704,14 +16709,15 @@ func _faw_near(u: int, rng: int, gab: int, ready_only: bool) -> int:
 
 
 ## Unit t within missile unit u's range (`rng` on a flat map; on hilly
-## ground the height-adjusted range).
+## ground the height-adjusted range), measured to t's nearest man (_reach_dist, 2026-11-30: a deep column's front
+## in range is in range; the minimum on the old measure).
 func _in_range(u: int, t: int, rng: int) -> bool:
-	var d := _unit_dist(u, t)
-	if d < t_m_min[u_type[u]]:
+	if _unit_dist(u, t) < t_m_min[u_type[u]]:
 		return false  # (a grenadier's minimum: not at men in contact; no other foot or horse has one)
 	if ter_on == 0 and obs_on == 0 and fwh_on == 0:
-		return d <= rng
-	return d <= range_vs(u, t)
+		return _reach_dist(u, t, rng) <= rng
+	var rvt := range_vs(u, t)
+	return _reach_dist(u, t, rvt) <= rvt
 
 
 ## An enemy in range that is not locked in melee.
@@ -16721,6 +16727,25 @@ func _any_clean_target(u: int, rng: int) -> bool:
 				and _in_range(u, o, rng):
 			return true
 	return false
+
+
+## A missile unit's measure (_in_range, _faw_near, the volley holds, and the skirmishers' threat: _missile_think,
+## BattleAI.skirm_back; 2026-11-30, docs/design/battle_sim.md "Skirmishers fall back from a front"): from unit u's
+## centroid to t's nearest man, at any angle (head-on its front rank, side-on its flank file, from behind its rear rank), never more than _unit_dist. t's men are walked only when
+## the nearest point of t's box is more than REACH_SLACK nearer than _unit_dist (a line seen head-on is not: the
+## old measure) and no further than `cap` (the largest range the caller compares; beyond it, _unit_dist).
+func _reach_dist(u: int, t: int, cap: int) -> int:
+	var d := _unit_dist(u, t)
+	var cx := u_cx[u]
+	var cy := u_cy[u]
+	var bd := FM.approx_len(clampi(cx, u_minx[t], u_maxx[t]) - cx, clampi(cy, u_miny[t], u_maxy[t]) - cy)
+	if d - bd <= REACH_SLACK or bd > cap:
+		return d
+	var base := u_slot_base[t]
+	for s in u_alive[t]:
+		var i := slot_soldier[base + s]
+		d = mini(d, FM.approx_len(pos_x[i] - cx, pos_y[i] - cy))
+	return d
 
 
 ## Distance between unit centroids less the target's half extent (cheap).
@@ -19686,7 +19711,7 @@ func _gun_unit(u: int) -> void:
 		return
 	if acc < reload or (u_moved[u] != 0 and t_rider[ty] == 0 and still < 0):
 		return
-	if (u_order[u] != O_ATTACK or u_target[u] != ft) and _unit_dist(u, ft) > t_m_volley[ty] and not _closing(ft, u) \
+	if (u_order[u] != O_ATTACK or u_target[u] != ft) and _reach_dist(u, ft, t_m_volley[ty]) > t_m_volley[ty] and not _closing(ft, u) \
 			and not (RETURN_FIRE_ON != 0 and obs_on != 0 and u_sbu0[u] == ft + 1 and tick - u_sbt0[u] <= LOF_FIRE_T):
 		stat_volley_held += 1
 		return
@@ -29756,7 +29781,7 @@ func _cm_unit(u: int, ft: int, still: int) -> void:
 	if u_moved[u] != 0 and still < 0:
 		return  # (foot stand to fire)
 	var ty := u_type[u]
-	var d := _unit_dist(u, ft)
+	var d := _reach_dist(u, ft, t_m_volley[ty])
 	if (u_order[u] != O_ATTACK or u_target[u] != ft) and d > t_m_volley[ty] and not _closing(ft, u):
 		stat_volley_held += 1
 		return
