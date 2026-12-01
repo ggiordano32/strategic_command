@@ -44,7 +44,7 @@ A grand strategy game in the pirate-period Caribbean. It starts as rival powers 
 
 - **Decided.** A line squad is 15 men. Buccaneers are 10. Dawn of War 4 is the reference for unit size and quantity.
 - **Decided.** One campaign unit is one squad: an army of 12 units (today's cap) is 12 squads, and two armies on a side make a battle of 24. Nothing in the campaign rules has to change for it.
-- **Decided.** Quantities follow Warhammer 40,000's tabletop units: Astra Militarum and Skitarii for the humans, Orks or Tyranids for the horde. The table is the main session's reading of that (unit sizes as the tabletop's datasheets give them, written from memory: to be checked against the books where an exact number matters). Proposed until the owner has read it.
+- **Decided.** Quantities follow Warhammer 40,000's tabletop units: Astra Militarum and Skitarii for the humans, Orks or Tyranids for the horde. The table is the main session's reading of that (unit sizes as the tabletop's datasheets give them, written from memory). The owner on 2026-11-30: "Yeah the quantities look good." Decided.
 
 | Ours | Men | The tabletop unit it follows |
 |---|---|---|
@@ -171,7 +171,7 @@ Decided by the owner on 2026-11-30 ("I agree on all counts. Desktop is the only 
 
 Open now:
 
-1. The quantities table of P1: does it read right against the Warhammer units the owner has in mind?
+1. (Closed 2026-11-30: "Yeah the quantities look good.")
 2. Tyranids, not Orks, as the model for the horde?
 
 ## 9. What the pivot does to the current To do list
@@ -218,7 +218,7 @@ An Opus diagnosis read the sim, the AI, the map generator, the view and the camp
 | B | Morale at squad size: the open duel breaks in 20 to 30 s | sim core | A |
 | C | Cover lets a share of shots through: 60 to 90 s behind good cover | sim core | B |
 | D | A formed musket squad beats a loose one hand to hand | rows, doctrine | A |
-| E | The close camera: perspective, 60 to 80 m of street, turn, mouse and keys | view | |
+| E | The close camera. E1: a close preset inside today's camera (nearer zoom, lower tilt; it already turns and tilts), judged from pictures. E2, only if E1 does not read as a street: a true perspective view | view | |
 | F | The district map: 250 to 350 m, streets 12 to 16 m, lanes 8 to 10 m, the field sized to the armies | map generator | |
 | G | The AI at squad size: gaps, routing range, skirmishers that close | AI | B, F |
 | H | Cover objects the player selects: slots, a protected side | sim core, view | C, E, F |
@@ -226,3 +226,5 @@ An Opus diagnosis read the sim, the AI, the map generator, the view and the camp
 | J | A custom "District" battle to play it | UI | F, I |
 
 Two lanes, one agent each: the sim lane (A, B, C, D, G, H in turn) and the view and map lane (E, F, J). The first playable release for the owner is when A to F and J are in: pirates against Spaniards in a district, at the close camera, with today's cover. H follows it.
+
+**The camera, found on 2026-11-30 (a Sonnet builder stopped at its step 0, as briefed; nothing changed).** The battle is a 2D scene with a 3D scene behind it. The camera is a 2D camera over a tilted board; the 3D camera is placed from it each frame, orthographic, so that the 2D overlay (markers, flags, rings, paths, smoke, prints) lies on the 3D ground. Every pick, drag, box and preview goes through that one flat mapping (about 36 places in `game/battle.gd`, 28 in `game/overlay.gd`, some 14 ground layers, the figures' tiers and the painted-card soldiers' shaders). A true perspective camera is therefore a new view layer of a few thousand lines, not a camera setting. What exists already: right-drag turn, tilt on Home and End (25 to 60 degrees), W A S D and arrow pan, PageUp and PageDown zoom. So E is cut in two: E1 tries the close view inside today's camera, and the owner judges from pictures whether E2 is worth its cost. A long lens at a steep angle, which is how StarCraft 2 looks, is close to what an orthographic view gives.

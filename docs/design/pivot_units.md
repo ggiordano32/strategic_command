@@ -2,7 +2,7 @@
 
 Started 2026-11-30, with `docs/design/pivot.md`. The owner: "Let's define unit capabilities and I can use that for concept art". Everything here is **proposed** by the main session unless marked decided; the owner's decisions of the same day are in section 7. Numbers are coarse on purpose: they say what a thing is, not what it is worth. Nothing is built.
 
-Each creature has an **art brief** that can be handed to an artist or an image tool as it stands.
+Each creature has an **art brief** that can be handed to an artist or an image tool as it stands. Add to every brief: "It should look ancient, like a living fossil from before the dinosaurs: the heavy, simple, segmented build of a sea scorpion or a trilobite, shell like weathered stone, an animal and not a demon or a machine."
 
 ## 1. The species: one family look
 
@@ -10,12 +10,13 @@ Name (decided): **the Buried** (what the sailors call them). Decided direction: 
 
 What every caste shares, so that they read as one species:
 
+- **Old.** The owner: "I want them to feel old, like something that gave the dinosaurs problems". They are a line older than the dinosaurs and they look it: the body plans of the first armoured sea animals (the sea scorpion, the trilobite, the horseshoe crab, the great clawed swimmers of the oldest seas), not of modern insects. Simple, heavy, segmented, with nothing delicate. A big one carries its age on it: plates grown in rings like a tree, old breaks healed over, shell that could pass for stone or for a fossil until it moves.
 - **Born in the dark.** No eyes, or small dead ones. They sense by long feelers and by vibration through the ground. Feelers are always moving.
 - **Shell.** Jointed plates, wet when they come up. The young castes are pale: bone white, translucent amber at the joints. The old and the large are darker and crusted with lime and cave growth, like a hull with barnacles.
 - **One colour that means "alive and dangerous".** A dull amber glow under the plates at the joints and the soft parts. It is also where they can be hurt. The glow brightens before an attack and goes out at death.
 - **Sun and dry air wear them down.** Out of the ground too long, the wet sheen goes chalky and cracked. They prefer night, rain, shade and cellars.
 - **Sound.** Clicking and rasping (legs on shell), no voices. A pack is heard before it is seen.
-- **Not machines and not demons.** They are animals with a colony's purpose: they forage, carry their dead home as food, protect their breeders. A wounded one tries to get back to its hole.
+- **Not machines and not demons** (the owner: "They are not demons, that is the correct direction"). They are animals with a colony's purpose: they forage, carry their dead home as food, protect their breeders. A wounded one tries to get back to its hole.
 - **For the table.** The game looks like painted miniatures on a tabletop. Each caste needs one silhouette a player knows at a glance from above and behind: three values (pale shell, dark joints, amber glow), no fine noise.
 
 ## 2. Sizes side by side
@@ -141,7 +142,8 @@ Decided by the owner on 2026-11-30:
 
 1. **The name is the Buried.** ("Agreed on the name")
 2. **Hunters climb house walls**, in a later build, not the first. ("I like the house wall climbing, let's keep that as intended for later builds")
-3. **The Spitter shoots straight**: cover stops it. ("Spitter shot straight, cover game sounds good")
-4. **Amber accents** are the species' colour to start from. ("amber accents is a fine place to start")
+3. **They feel old**, "like something that gave the dinosaurs problems", and they are not demons. (His sentence broke off after "problems and"; the rest is to be added when he gives it.)
+4. **The Spitter shoots straight**: cover stops it. ("Spitter shot straight, cover game sounds good")
+5. **Amber accents** are the species' colour to start from. ("amber accents is a fine place to start")
 
 Noted for the builds: in the sim the hunters and the Guard have ancestors. War dogs and elephants are already units, and that is where their first rows start.
