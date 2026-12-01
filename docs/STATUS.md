@@ -171,7 +171,7 @@ The goal and its five steps are in "Where we are headed" above; where each stand
 - **Distribution D**: built, never exercised (see Distribution above).
 - **A navy for Rome**: R1 to R3 built; polish and the Gades-Tingis lane left.
 - **3D figures for all soldiers**: the default since 2026-11-22; later a Rome-style continuous overworld and an American West game.
-- **The ancient species**: the owner committed on 2026-11-30 to an ancient species emerging from underground near the Bermuda Triangle, in the pirate-period Caribbean, with the human factions forced into a coalition, and to a pivot of the battlefield toward closer, street-by-street fighting with placed cover. Reference drafts are in `strategic_command_reference/` (not final; under audit); a plan is being drawn up with him; nothing decided here.
+- **The ancient species**: the owner committed on 2026-11-30 to an ancient species emerging from underground near the Bermuda Triangle, in the pirate-period Caribbean, with the human factions forced into a coalition, and to a pivot of the battlefield toward closer, street-by-street fighting with placed cover. Reference drafts are in `strategic_command_reference/` (not final; under audit); the design guide is `docs/design/pivot.md` (started 2026-11-30: squads of 15 and 10 decided; the other pieces proposed, eight decisions open).
 
 ## Open items by area
 
