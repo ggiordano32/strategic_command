@@ -1,6 +1,6 @@
 # The pivot: design guide
 
-Started 2026-11-30. This is a guide for decisions, not a record of things built. Nothing in it is built yet.
+Started 2026-11-30. This is a guide for decisions, not a record of things built. Nothing in it is built yet. The owner answered the first eight open decisions the same day ("I agree on all counts"): section 8.
 
 How to read it. **Decided** is the owner's word. **Proposed** is the default the main session plans on until the owner says otherwise. **Open** needs the owner's answer before the piece is built. When a piece is built, its "as built" record goes to the design file of its area (`battle_sim.md`, `siege_and_towns.md`, `campaign_rules.md`) and this guide keeps one line pointing there.
 
@@ -17,6 +17,8 @@ A grand strategy game in the pirate-period Caribbean. It starts as rival powers 
 - "I understand we are not base building, so it cant be exactly the same. But I want to come up with a way that this can play out. Defending sections of the city from the monsters, moving back through the city, creating cover models that we can put in the streets to actually select some buccaneers and take cover behind."
 - "I think 15 men for the line and 10 for buccaneers. We can use dawn of war 4 as our reference for unit size and quantity."
 - "I want to get large pieces figured out first then refine them so we can do less long balancing sessions."
+- On the eight decisions of section 8: "I agree on all counts. Desktop is the only target for now."
+- "How about Warhammer units for quantities. Orks or tyranids for hord and Astra militarum and skitarii for the humans"
 
 ## 3. Pillars
 
@@ -34,24 +36,45 @@ A grand strategy game in the pirate-period Caribbean. It starts as rival powers 
 
 **Changes.** Unit size. The battle camera and controls. How a town is laid out. Cover. What a battle is fought for (objectives, not only the enemy's rout). A new enemy. The story. An ally fighting on the player's side.
 
-**Parked (proposed).** The Rome pack, frozen as it is: kept running where that is free, never a reason to hold a pivot piece back. The balance pass of the old scale: its numbers describe companies of 60 to 120 men and die with them. Weekly turns from the drafts: not taken; the calendar stays two turns a year until the story needs otherwise.
+**Parked (decided 2026-11-30).** Phones and tablets: the desktop is the only target for now. The Rome pack, frozen as it is: kept running where that is free, never a reason to hold a pivot piece back. The balance pass of the old scale: its numbers describe companies of 60 to 120 men and die with them. Weekly turns from the drafts: not taken; the calendar stays two turns a year until the story needs otherwise.
 
 ## 5. The large pieces
 
 ### P1. Scale: squads
 
 - **Decided.** A line squad is 15 men. Buccaneers are 10. Dawn of War 4 is the reference for unit size and quantity.
-- **Proposed.** One campaign unit is one squad: an army of 12 units (today's cap) is 12 squads, up to 180 men; two armies on a side make a battle of 24 squads. Nothing in the campaign rules has to change for it. Pikes 15. Other skirmishers and assault foot 10. Horse 8. A gun is one piece with a crew of 5. A general's guard 6.
+- **Decided.** One campaign unit is one squad: an army of 12 units (today's cap) is 12 squads, and two armies on a side make a battle of 24. Nothing in the campaign rules has to change for it.
+- **Decided.** Quantities follow Warhammer 40,000's tabletop units: Astra Militarum and Skitarii for the humans, Orks or Tyranids for the horde. The table is the main session's reading of that (unit sizes as the tabletop's datasheets give them, written from memory: to be checked against the books where an exact number matters). Proposed until the owner has read it.
+
+| Ours | Men | The tabletop unit it follows |
+|---|---|---|
+| Line: musketeers, pikemen | 15 (decided) | Astra Militarum infantry squad (10; Cadian Shock Troops 10 or 20) |
+| Skirmish and assault foot: buccaneers (decided), coureurs, cutlass men, rodeleros, Holcan, canoe raiders, marines, grenadiers | 10 | Skitarii Rangers and Vanguard (10), Kasrkin (10) |
+| Horse: lancers | 6 | Rough Riders (5 or 10), Serberys Raiders (3 or 6) |
+| Light guns | 2 pieces, 3 crew each | Heavy Weapons Squad (3 teams of 2) |
+| A heavy gun | 1 piece, crew of 5 | Field Ordnance Battery |
+| Command: the Captain or a general with a guard | 5 | Command Squad (5) |
+| An army | 12 squads, about 120 to 160 men | an infantry army of the Astra Militarum at full size is about a hundred men |
+| Hunters | 20 | Hormagaunts (10 or 20); Ork Boyz are the same (10 or 20) |
+| Spitters | 5 | Tyranid Warriors, Hive Guard (3 or 6) |
+| A brute | 1 | Carnifex (1 or 2) |
+| Workers: foragers, excavators | 10 | Termagants, Ripper swarms |
+| Coordinator (later) | 3 | Tyranid Warriors as the synapse creatures |
+| Burrower that opens a breach (later) | 1 | Trygon, Mawloc |
+| Breeder | 1, does not move | Tervigon |
+| Creatures in one battle | two to three for every man, over the whole fight, in waves | a horde army fields about twice the bodies of a human one |
+
+- **Proposed.** The Tyranids are the model for the horde, not the Orks: castes grown for a job, a creature that keeps the others together, one that tunnels, one that breeds. The numbers come out the same either way.
 - **Proposed.** On open ground a line squad stands in two ranks, about 8 m wide. Several squads side by side dress into one line by a group order. That is the open line warfare: the line is made of squads the player can still pull apart.
 - **Proposed.** With 15 men every loss shows, so men must fall more slowly than today. Coarse targets, to be set once and then held: equal squads firing in the open, one breaks in 20 to 30 seconds; behind good cover, 60 to 90 seconds; hand to hand, a formed squad beats a loose one in under 20 seconds.
-- **Open.** Does a squad take replacements during a battle, as in Dawn of War, at a held powder store or at the boats? Proposed: yes, slowly, only at those places.
+- **Decided.** A squad takes replacements during a battle, slowly, only at a held powder store or at the boats.
 - **About the reference.** Public previews of Dawn of War 4 confirm squads, heroes that attach to squads and an expanded sync-kill system; they do not give squad sizes or a unit cap. The owner's 15 and 10 are the numbers.
 
 ### P2. Camera and controls
 
-- **Proposed.** The default view shows about 60 to 80 m of street, tilted low enough to see faces of buildings. The player can pull back to see a whole district but fights at the close view. Mouse: box select, right click to move, a click on cover to take it. Touch: tap and drag as today.
+- **Proposed.** The default view shows about 60 to 80 m of street, tilted low enough to see faces of buildings. The player can pull back to see a whole district but fights at the close view. Box select, right click to move, a click on cover to take it, keys for groups and abilities.
 - **Proposed.** A selected squad shows the cover near it and where its men would stand before the order is given.
-- **Open.** Is the phone still a place to fight battles, or only the campaign map? Proposed: build the close battle for laptop and desktop first, read the phone after the first slice plays.
+- **Decided.** The desktop is the only target for now: mouse and keyboard, a large screen. No phone or tablet work on the pivot. (The main session reads "desktop" as the game on a desktop or laptop computer, in the browser as today or as the desktop export.)
 
 ### P3. The city as a battlefield
 
@@ -83,8 +106,8 @@ A grand strategy game in the pirate-period Caribbean. It starts as rival powers 
   - **A breach.** The ground opens where there was warning (sound, moving earth). Only so many come through at a time. A work party with powder seals it.
 - **Proposed.** The creatures do not rout as men do. A pack loses cohesion when its numbers fall or its leader dies, and pulls back to its breach.
 - **Proposed.** Difficulty is one dial: how many come through and how fast. Unit numbers are not tuned per mission.
-- **Open.** Does the enemy shoot at all? Proposed: yes, the one caste above.
-- **Open.** The body. Proposed direction for concept art: cave arthropods and crustaceans grown large (blind hunters like cave centipedes, a brute like an armoured land crab). It belongs to the Caribbean and it looks like nothing the player has fought.
+- **Decided.** The enemy shoots: the one caste above.
+- **Decided.** The body, as a direction for concept art before any model: cave arthropods and crustaceans grown large (blind hunters like cave centipedes, a brute like an armoured land crab). It belongs to the Caribbean and it looks like nothing the player has fought.
 - Later: the coordinator, the carrier, something that burrows under a wall.
 
 ### P7. The enemy on the campaign map
@@ -104,8 +127,8 @@ A grand strategy game in the pirate-period Caribbean. It starts as rival powers 
 
 - **Proposed.** An operation is a battle with a purpose, caused by something on the map: a colony reaches a port, a founder sets out, an ally's convoy is cut off. A small set of reusable purposes (hold, evacuate, escort, destroy, intercept, seal) covers them.
 - **Proposed.** A few authored missions carry the turns of the story, with the characters: the open gate (first contact), the harbour evacuation (the first alliance), the first nursery, the harbour held together (the compact), the chambers below. The drafts' sixteen bespoke operations are not taken as a list.
-- **Proposed.** "The Brethren's Due", the 45-turn story of today, is retired when its replacement plays, not before.
-- **Open.** How many authored missions. Proposed: the five above.
+- **Decided.** "The Brethren's Due", the 45-turn story of today, is not worked on further (its gaps and the divided ending are dropped) and is retired when its replacement plays.
+- **Decided.** Five authored missions, the ones above; the rest are caused by the world.
 
 ### P10. Look and feel
 
@@ -133,24 +156,32 @@ Each step is whole, rough and playable, and is released for the owner to play be
 - Against the creatures the dial is how many arrive, not what each one is worth.
 - Nothing from the old scale is balanced again.
 
-## 8. Open decisions, with the main session's recommendation
+## 8. Decisions
 
-1. Does the enemy shoot? Yes: one ranged caste.
-2. Is the phone a battle target? Laptop and desktop first; decide after step 1 plays.
-3. Rome: frozen as it is.
-4. Authored missions: five, the rest caused by the world.
-5. One campaign unit is one squad: yes.
-6. Replacements during a battle: yes, slowly, at the powder store and the boats.
-7. The creatures' body: cave arthropods and crustaceans; concept art before any model.
-8. The old To do list (section 9): confirm what is dropped.
+Decided by the owner on 2026-11-30 ("I agree on all counts. Desktop is the only target for now."), each as the main session had recommended it:
+
+1. The enemy shoots: one ranged caste.
+2. The desktop is the only target for now.
+3. Rome is frozen as it is.
+4. Five authored missions; the rest caused by the world.
+5. One campaign unit is one squad.
+6. Replacements during a battle: slowly, at the powder store and the boats.
+7. The creatures' body: cave arthropods and crustaceans grown large; concept art before any model.
+8. The old To do list: section 9 as written.
+
+Open now:
+
+1. The quantities table of P1: does it read right against the Warhammer units the owner has in mind?
+2. Tyranids, not Orks, as the model for the horde?
 
 ## 9. What the pivot does to the current To do list
 
 - **Carried into the pivot.** Cover spots placed where a man sees the enemy (becomes P4). The fall-back along the streets (P5). Reinforcements with no cap and no choice of who waits (P5). Pursuit and leash in towns (decided in step 1's play).
-- **Kept as they are.** Release w29a. The server, the devices, the AM02 cutover, distribution. Ship models. The fleet tap after the owner has played.
-- **Dropped with the old scale (proposed).** The balance pass. Siege tuning of towers, works and light artillery. The storm marches. The random aim at a deep column.
-- **Dropped with the old story (proposed).** The Brethren story gaps and the divided ending.
-- **Frozen with Rome (proposed).** The Rome overworld update, Rome's own faction taking no town, Rome's navy polish.
+- **Parked with phones and tablets (decided).** Reading the phone's and tablet's frame rates, the features never played on a phone, the figures' poses on Graphics Low.
+- **Kept as they are.** Release w29a. The server, the AM02 cutover, distribution. Ship models. The fleet tap after the owner has played.
+- **Dropped with the old scale (decided).** The balance pass. Siege tuning of towers, works and light artillery. The storm marches. The random aim at a deep column.
+- **Dropped with the old story (decided).** The Brethren story gaps and the divided ending.
+- **Frozen with Rome (decided).** The Rome overworld update, Rome's own faction taking no town, Rome's navy polish.
 
 ## 10. The reference drafts
 

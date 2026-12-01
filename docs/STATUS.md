@@ -89,20 +89,24 @@ Newest first, one line a milestone. Dated rows with the numbers are in `docs/his
 - **Release w29a** (state format 12): ends the running campaigns; the server must be rebuilt and restarted when nobody plays. Waiting for the owner's go. It carries the skirmisher change, Tierra Firme into Spain, the salvo for three nations, the pikemen at 720 and the parallel determinism test.
 - **After the release**: `/api/info` must say state_version 12, the three web checks, `tools/test_release_gate.sh` (it fails until a format 12 chain has run), then the STATUS release line and a history row.
 
+#### The pivot (design guide: `docs/design/pivot.md`)
+The owner's direction since 2026-11-30; it comes before the older items below. Decided: squads of 15 (line) and 10 (buccaneers and other skirmish and assault foot), one campaign unit a squad, the desktop the only target for now, the enemy shoots, Rome frozen, five authored missions, replacements in battle at the powder store and the boats, Warhammer's tabletop units as the reference for quantities.
+- **Survey: what assumes companies of 60 to 120 men** in the sim, the map generator, the AI, the view and the campaign, with one battle run at 15 and 10 men to see what breaks. First, before any build.
+- **Step 1: a district fight between men**: squads, the close camera, one district with wider streets, cover objects the player selects (guide P1 to P4). Pirates against Spaniards as a custom battle.
+- **Step 2: hold the harbour**: sectors with jobs, reserves through held entry points, the fall-back order, hunters, a breach, the boats (P5, P6).
+- **Step 3: a colony's cycle on one island**: campaign rules only (P7); can be built beside steps 1 and 2.
+- **Concept art for the creatures**: cave arthropods and crustaceans grown large; before any model.
+- **Cover spots placed where a man sees the enemy**: the side and end of the obstacle toward the threat, for line rows and the cover trait. The fault: men on spots fire 3.2 shots per 1000 man-ticks against 6.1 off them. Three rules tried and none merged (the corner skip, the retry at a visible man, seeing spots only). The owner on 2026-11-30: "also yes" to diagnose and mend; the mend is its own piece after the release. (Since 2026-11-30 part of the pivot: guide P4.)
+
 #### Campaign map
-- **Brethren story gaps** (the goal "finish the story once"): effects other than crew, hull, fame and infamy reach the lead only; a divided ending is undecided (a question below); the landing sends no ship; vote dialogs on a phone.
 - **Campaign AI**: wars by trespass or call to arms are not shielded in the tutorial; Rome's own faction takes no town in 18 of 72 campaigns; AI-only play never breaches walls.
 - **Tap on a river crossing** shows its name; contact across a river edge without a crossing. Small.
 - **Contact across a narrow spit** merges fleets across land (under 3 cells). Decision 2026-11-30: left as is unless seen in play. The Strait of Messina stays open to fleets.
 - **Santa Marta and Maracaibo** stand undefended beside Spain after the split; Spain holds 18 to 25 regions at turn 60. Seen in the last measure, not acted on.
 
 #### Battles and sieges
-- **Cover spots placed where a man sees the enemy**: the side and end of the obstacle toward the threat, for line rows and the cover trait. The fault: men on spots fire 3.2 shots per 1000 man-ticks against 6.1 off them. Three rules tried and none merged (the corner skip, the retry at a visible man, seeing spots only). The owner on 2026-11-30: "also yes" to diagnose and mend; the mend is its own piece after the release.
 - **The AI's fire game**: attackers aim fire at houses; defenders avoid timber houses against fire troops and put fires out.
 - **Skirmishers' fall-back along the street graph** (piece 5b). The step-0 measure called it low value; consider skipping.
-- **Storm marches**: halting inside a town with works costs the attack (Skilled 81 to 25 to 31 %), not looked into; in a walled town no storm shooter reaches the houses within 800 s.
-- **Missile aim**: a volley aims at a random man, so javelins at a deep column reach about half the line's count; re-aiming changes line against line.
-- **Siege tuning**: siege towers, field works and light artillery numbers; the fort-town fix for walls 1 and 2; Portobelo.
 - **Pursuit and leash in towns**: the owner's call after a town playtest.
 - **Smaller**: units on a stair under the building rules; the crossing battles that moved after "a pike does not strike through a wall" are not traced; men on spots of a Line unit do not kneel at a low wall; mid-battle reinforcements have no cap on armies and no choice of who waits (low value).
 
@@ -113,7 +117,6 @@ Newest first, one line a milestone. Dated rows with the numbers are in `docs/his
 
 #### UI and overworld view
 - **Fleet tap on land deselects the fleet**: held by the owner until he has played the current build ("i need to test the latest version before you make tapping land deselect the fleet").
-- **Rome overworld update** (the owner 2026-11-25: "We also need an overworld update to Rome"): a gap audit of West against Rome was started; its list is not recorded.
 - **City models in the overworld** (the owner: "probably you personally taking a pass at the models for the cities"): the towns pass leftovers: Rome's walls, harbour and mansions use the Spanish set for every culture, the Roman wall set serves all, the havens have one manner.
 - **Map leftovers**: a docked fleet's marker covers the garrison's banners where town plans are off; an army's reach fill is redrawn every frame; two tap rows snap far.
 - **Waypoints**: three-finger group moves replace the chain; the key is a US-layout key.
@@ -122,11 +125,8 @@ Newest first, one line a milestone. Dated rows with the numbers are in `docs/his
 
 #### Art
 - **Hunyuan character models**: captain plume and hat, the licence check, the rest of the cast.
-- **Figures' poses on Graphics Low and the compatible path**: decided after a phone and laptop battle.
 
 #### Devices, tests and server
-- **Played on a phone, tablet and mouse**: not yet for the Paths overlay, ships on Low, crests, beaches, markers, the mouse scheme, the fog view, the command bar.
-- **Frame rates**: the phone's last session read 14 fps in a 1171-man custom battle; the town scene's triangles, a phone sea row and the laptop render scale are to be read from telemetry.
 - **AM02 VM cutover** (the owner's call): stop here, re-sync data, start there, point Caddy, the owner logs in; the server disk cap and off-machine backups go with it.
 - **Telemetry retention**: 180 days recommended, not set.
 - **66 untracked .uid files** to commit at the end of the audit work.
@@ -140,12 +140,20 @@ Newest first, one line a milestone. Dated rows with the numbers are in `docs/his
 - **Release w29a**: go, knowing format 12 ends the old campaigns and the server restarts?
 - **Cover spot mend**: schedule it after the release?
 - **Fleet tap**: still wanted once he has played the build?
-- **Divided Brethren ending**: what should it do, and should story effects other than crew, hull, fame and infamy reach both players?
 - **Hunyuan licence**: cleared for release?
 - **Telemetry retention**: 180 days?
 - **Parked calls**: polis hill artillery floor, horse storm doors, a pursuit bonus for equal-speed pursuers, leash and run in towns, the dugouts' boarding clamp, may a blockader attack docked fleets, the galleon keep-off, walls 2 target 24 or 35, a grenadier endgame role, garrison and starving.
 
+#### Dropped, frozen or parked with the pivot (the owner 2026-11-30: "I agree on all counts. Desktop is the only target for now.")
+Kept here as they stood, so the record is whole. Dropped with the old scale and the old story:
+- **Brethren story gaps** (the goal "finish the story once"): effects other than crew, hull, fame and infamy reach the lead only; a divided ending is undecided (a question below); the landing sends no ship; vote dialogs on a phone.
+- **Storm marches**: halting inside a town with works costs the attack (Skilled 81 to 25 to 31 %), not looked into; in a walled town no storm shooter reaches the houses within 800 s.
+- **Missile aim**: a volley aims at a random man, so javelins at a deep column reach about half the line's count; re-aiming changes line against line.
+- **Siege tuning**: siege towers, field works and light artillery numbers; the fort-town fix for walls 1 and 2; Portobelo.
+- **Divided Brethren ending**: what should it do, and should story effects other than crew, hull, fame and infamy reach both players?
+
 #### Balance pass (parked until the queues are done)
+Dropped with the pivot on 2026-11-30: its numbers describe companies of 60 to 120 men. The notes as they stood:
 The owner's order (2026-11-26): the campaign map and battles queues first; balance of battles, sieges and the campaign after.
 - **Storms**: Rome's attackers win 22 to 24 % since the archers' rule (29 before); the West's 35 % since the range change (44 before). Cartagena, San Juan and St Augustine swung beyond their intervals.
 - **Siege cells**: targets agreed 2026-11-26 (walls 1: 55 to 60 %, walls 2: 35 to 40, walls 3: about 20); the West's walls 1 and 2 sit near 41 %; Port Royal walls 0 (2 to 4 of 16), Havana walls 1, Portobelo.
@@ -154,6 +162,14 @@ The owner's order (2026-11-26): the campaign map and battles queues first; balan
 - **Sea**: dugouts win 1 of 8 at equal gold; brigantines against galleons 1 of 72; side 0 wins 45 % pooled, to be read.
 - **Campaign**: Skilled against Average about 47 %; the AI picks the best-regarded ally even when it would refuse (27 of 70); Rome's Workshop 1 comes at turn 40 in half the campaigns; elephants and naval guns about 0; Miskito storm weak, Itza and Brethren often eliminated.
 - **Walls 3 endgame and palisade**: a citadel holds at the limit in 8 of 24; a palisade with ladders and a ram at 1 to 1: formula 38 %, sim 78 %.
+
+#### Frozen with Rome (the pack stays as it is)
+- **Rome overworld update** (the owner 2026-11-25: "We also need an overworld update to Rome"): a gap audit of West against Rome was started; its list is not recorded.
+
+#### Parked with phones and tablets
+- **Played on a phone, tablet and mouse**: not yet for the Paths overlay, ships on Low, crests, beaches, markers, the mouse scheme, the fog view, the command bar.
+- **Frame rates**: the phone's last session read 14 fps in a 1171-man custom battle; the town scene's triangles, a phone sea row and the laptop render scale are to be read from telemetry.
+- **Figures' poses on Graphics Low and the compatible path**: decided after a phone and laptop battle.
 
 #### State not settled
 - **Embark several armies**: largely built with multi-select in November; drag and grouped undo may remain. No row says it was closed.
