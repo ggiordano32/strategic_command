@@ -1,12 +1,12 @@
 # The pivot: what each unit can do (for concept art and for the first builds)
 
-Started 2026-11-30, with `docs/design/pivot.md`. The owner: "Let's define unit capabilities and I can use that for concept art". Everything here is **proposed** by the main session unless marked decided. Numbers are coarse on purpose: they say what a thing is, not what it is worth. Nothing is built.
+Started 2026-11-30, with `docs/design/pivot.md`. The owner: "Let's define unit capabilities and I can use that for concept art". Everything here is **proposed** by the main session unless marked decided; the owner's decisions of the same day are in section 7. Numbers are coarse on purpose: they say what a thing is, not what it is worth. Nothing is built.
 
 Each creature has an **art brief** that can be handed to an artist or an image tool as it stands.
 
 ## 1. The species: one family look
 
-Provisional name: **the Buried** (what the sailors call them). Decided direction: cave arthropods and crustaceans grown large. All of them are drawn from animals that live in or around the Caribbean, so they look like they belong under these islands.
+Name (decided): **the Buried** (what the sailors call them). Decided direction: cave arthropods and crustaceans grown large. All of them are drawn from animals that live in or around the Caribbean, so they look like they belong under these islands.
 
 What every caste shares, so that they read as one species:
 
@@ -40,7 +40,7 @@ A man is 1.7 m. A street lane is 8 to 10 m wide, a high street 12 to 16 m.
 
 - **Drawn from:** the mantis shrimp that spears, the cave centipede.
 - **Job:** kill men who are alone, reloading, running, or serving a gun.
-- **Moves:** faster than a running man, slower than a horse. Low and many-legged. Goes over low cover (crates, a low wall) without slowing. Cannot pass a barricade or a wall. Climbs a rough house wall slowly, and is helpless while it climbs.
+- **Moves:** faster than a running man, slower than a horse. Low and many-legged. Goes over low cover (crates, a low wall) without slowing. Cannot pass a barricade or a wall. Climbs a rough house wall slowly, and is helpless while it climbs (decided; a later build, not the first).
 - **Attacks:** two folded spear arms that shoot forward. It leaps the last few metres, pins one man and stabs. One hunter fights one man at a time.
 - **Dies to:** one musket ball. Has no armour. A volley at close range stops a rush.
 - **Will not:** charge the front of formed pikes or a manned barricade. The pack circles and looks for a flank, a gap, a window.
@@ -54,7 +54,7 @@ A man is 1.7 m. A street lane is 8 to 10 m wide, a high street 12 to 16 m.
 - **Drawn from:** the pistol shrimp (one huge snapping claw that fires a shock through water), the fiddler crab's lopsided body.
 - **Job:** make men stay behind cover. Break a firing line that stands in the open at street range.
 - **Moves:** at a man's walk. Plants itself to fire.
-- **Attacks:** one oversized claw cocks open, then snaps: a slug of water and grit in a straight line, about 40 m. It fires straight, not in an arc, so a wall or a barricade stops it. One shot about every 8 seconds. A hit kills a man and staggers those beside him.
+- **Attacks:** one oversized claw cocks open, then snaps: a slug of water and grit in a straight line, about 40 m. It fires straight, not in an arc, so a wall or a barricade stops it (decided: a cover game). One shot about every 8 seconds. A hit kills a man and staggers those beside him.
 - **Dies to:** three or four musket balls; aimed fire from marksmen; anything from behind. Muskets outrange it: in the open a line shoots it down before it closes. In streets it gets its range.
 - **Weak place:** the small claw side and the soft body behind the big claw. From the front the claw is a shield.
 - **Tells:** the claw cocks open with a rising whine and the amber glow gathers in its hinge, two seconds before the shot. The player can see where it is aimed.
@@ -135,10 +135,13 @@ They exist already; this is what each is for against the Buried. Sizes are in th
 - A Coordinator beats nothing itself: it makes the packs stay. Loses to a marksman.
 - So the player needs: pikes or a barricade for the hunters, cover for the spitters, a gun or grenades for the guard, marksmen for what stands at the back, and a way out before the sprayers arrive. No one squad does it all, and that is the coalition.
 
-## 7. Open
+## 7. Decisions
 
-1. The name. "The Buried" until something better.
-2. Hunters climbing house walls: wanted, or too much for the first build?
-3. Whether the Spitter's straight shot (a cover game) is right, against a lobbed one (a keep-moving game). Proposed: straight.
-4. The amber glow as the species' one colour, and as the mark of where to shoot.
-5. In the sim the hunters and the Guard have ancestors: war dogs and elephants are already units. That is where their first builds start.
+Decided by the owner on 2026-11-30:
+
+1. **The name is the Buried.** ("Agreed on the name")
+2. **Hunters climb house walls**, in a later build, not the first. ("I like the house wall climbing, let's keep that as intended for later builds")
+3. **The Spitter shoots straight**: cover stops it. ("Spitter shot straight, cover game sounds good")
+4. **Amber accents** are the species' colour to start from. ("amber accents is a fine place to start")
+
+Noted for the builds: in the sim the hunters and the Guard have ancestors. War dogs and elephants are already units, and that is where their first rows start.
