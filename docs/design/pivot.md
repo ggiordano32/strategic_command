@@ -28,7 +28,8 @@ A grand strategy game in the pirate-period Caribbean. It starts as rival powers 
 4. **Battles are close.** Few men, each one visible. The player places squads, not masses.
 5. **Position beats numbers.** Cover, barricades, lines of fire and the moment to fall back decide a fight.
 6. **The story comes out of the world.** Events on the map cause the missions; characters carry them.
-7. **Large pieces first, coarse numbers.** Every piece is built whole and rough, played, then refined. No long balance pass on a piece that may still change shape.
+7. **Co-op, not versus (decided 2026-11-30).** The owner: "I dont anticipate all units of the Buried to be playable, so some of these things can only function as one offs for the single player focus. We will worry about multiplayer later. I want coop to be a thing, but im not worried about humans players against human players in this game. Coop focused". The game is one or two players against the world. Nothing is balanced for men against men played by two people. The Buried are the AI's: a caste may exist for one mission only, with a rule no other unit has. Co-op still needs every battle to be equal on both players' machines, so one-offs live in the sim like everything else.
+8. **Large pieces first, coarse numbers.** Every piece is built whole and rough, played, then refined. No long balance pass on a piece that may still change shape.
 
 ## 4. What stays, what changes, what is parked
 
@@ -55,6 +56,7 @@ A grand strategy game in the pirate-period Caribbean. It starts as rival powers 
 | A heavy gun | 1 piece, crew of 5 | Field Ordnance Battery |
 | Command: the Captain or a general with a guard | 5 | Command Squad (5) |
 | An army | 12 squads, about 120 to 160 men | an infantry army of the Astra Militarum at full size is about a hundred men |
+| Crawlers (added 2026-11-30; proposed) | 30 | Ripper swarms, Termagants at full strength |
 | Hunters | 20 | Hormagaunts (10 or 20); Ork Boyz are the same (10 or 20) |
 | Spitters | 5 | Tyranid Warriors, Hive Guard (3 or 6) |
 | A brute | 1 | Carnifex (1 or 2) |
@@ -99,7 +101,8 @@ A grand strategy game in the pirate-period Caribbean. It starts as rival powers 
 
 ### P6. The enemy in battle
 
-- **Proposed.** The enemy must press in two ways, or half of P4 is useless. First castes:
+- **Decided as a direction (2026-11-30).** The species is a caste species whose queens breed new castes as the war goes on: the old brood (crab, worm, fossil forms) first, then improved range, heavy and fast melee forms, then forms never seen ("so old its alien"), the later ones better in sunlight. `docs/design/pivot_units.md` section 4a.
+- **Proposed.** The enemy must press in two ways, or half of P4 is useless. First castes (with the Crawler, a swarm of 30 lighter than the hunters, added by the owner the same day):
   - **Hunters.** A pack of about 20. Fast, weak one by one. They pull down men who stand alone or are reloading. They break against pikes and barricades.
   - **Spitters.** Shoot from about 40 m, slowly. They are the reason to be in cover.
   - **A brute.** One large creature, armoured in front. It breaks barricades and doors. It needs a gun, grenades or a flank.
@@ -114,6 +117,7 @@ A grand strategy game in the pirate-period Caribbean. It starts as rival powers 
 
 - **Proposed.** Take the draft's colony rules nearly as written (`strategic_command_reference/Factions/Underground Faction Development.md`): food carried to a colony, a nursery, a breeder, a founder that travels as a visible group and costs the colony its replacements while it is raised. The same rules for the AI as for any later player. No reinforcement without an origin.
 - **Proposed.** The breach is in the channel north of Hispaniola, between San Juan and St Augustine: both are towns on the map and corners of the Triangle.
+- **Proposed.** A new caste is a queen's project: time and food during which she raises fewer fighters, visible to the player, stopped by starving or killing her; the caste spreads only with founders of her line.
 - **Proposed.** First build: one island, two possible nursery sites, a few feeding grounds, one sea crossing. It is campaign rules only and can be built beside the battle pieces.
 - Fights underground are at the surface for now: cellars, sea caves, mine heads, and a breeding chamber in a cenote open to the sky. No roofed maps.
 
@@ -155,6 +159,7 @@ Each step is whole, rough and playable, and is released for the owner to play be
 - Measures answer one question each (does a squad in cover last three times as long as in the open?) with the existing `tools/balance`. No win-rate tables across every town and wall level.
 - Against the creatures the dial is how many arrive, not what each one is worth.
 - Nothing from the old scale is balanced again.
+- No versus play: the two sides of a battle need not be fair to each other. A fight is tuned to be won with skill and lost without it, which is one number (how many arrive), not a table.
 
 ## 8. Decisions
 
