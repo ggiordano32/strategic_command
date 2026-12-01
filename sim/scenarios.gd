@@ -818,13 +818,35 @@ static func _row(types: Array, sizes: Dictionary, cx: int, y: int, gap: int) -> 
 	return out
 
 
-## Frontage in metres of a unit of `count` soldiers of type ty at default files.
-static func _width_m(ty: int, count: int) -> int:
+## Frontage in metres of a unit of `count` soldiers of type ty at default files
+## (squads 1: the scenario key "squads", files by squad_files where it decides them).
+static func _width_m(ty: int, count: int, squads: int = 0) -> int:
+	if squads != 0 and squad_files(ty, count) > 0:
+		return squad_files(ty, count) * UT.stat(ty, "file_sp") / 1024
 	var b := UT.base_of(ty)
 	var files := maxi(int(FILES.get(b, 4)) * count / maxi(int(SIZE.get(b, count)), 1), 4)
 	if UT.stat(ty, "files0") > 0:
 		files = maxi(UT.stat(ty, "files0") * count / maxi(UT.size_of(ty), 1), 4)
 	return files * UT.stat(ty, "file_sp") / 1024
+
+
+## Battles at squad size (the scenario key "squads": 1; docs/design/battle_sim.md "Battles at squad size"):
+## the files a unit of `count` men of type ty deploys in. Formed foot (a foot row whose street doctrine is
+## "line" or "cover_line") stands in two ranks: ceil(count / 2) files (15 men: 8 and 7; 10: 5 and 5); horse of
+## SQUAD_HORSE_MAX men or fewer in one rank (count files); -1 for every other row (loose order, larger horse,
+## guns, characters, beasts: their files as without the key).
+const SQUAD_HORSE_MAX := 8
+static func squad_files(ty: int, count: int) -> int:
+	if count <= 0 or UT.stat(ty, "char") != 0:
+		return -1
+	if UT.cls(ty) == UT.CLS_CAV or UT.stat(ty, "mount") != 0:
+		return count if count <= SQUAD_HORSE_MAX else -1
+	if UT.cls(ty) == UT.CLS_ART:
+		return -1
+	var st := UT.text(ty, "mel_street")
+	if st == "line" or st == "cover_line":
+		return (count + 1) / 2
+	return -1
 
 
 # ----------------------------------------------------- the fortified camp ---

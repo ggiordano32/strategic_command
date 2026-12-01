@@ -219,7 +219,7 @@ An Opus diagnosis read the sim, the AI, the map generator, the view and the camp
 
 | # | Piece | Kind | After |
 |---|---|---|---|
-| A | The scenario key; formed foot in two ranks; capture counted by share | sim core | |
+| A | The scenario key; formed foot in two ranks; capture counted by share. **Built 2026-11-30**: `docs/design/battle_sim.md` "Battles at squad size (as built, 2026-11-30)" | sim core | |
 | B | Morale at squad size: the open duel breaks in 20 to 30 s | sim core | A |
 | C | Cover lets a share of shots through: 60 to 90 s behind good cover | sim core | B |
 | D | A formed musket squad beats a loose one hand to hand | rows, doctrine | A |
@@ -233,3 +233,5 @@ An Opus diagnosis read the sim, the AI, the map generator, the view and the camp
 Two lanes, one agent each: the sim lane (A, B, C, D, G, H in turn) and the view and map lane (E, F, J). The first playable release for the owner is when A to F and J are in: pirates against Spaniards in a district, at the close camera, with today's cover. H follows it.
 
 **The camera, found on 2026-11-30 (a Sonnet builder stopped at its step 0, as briefed; nothing changed).** The battle is a 2D scene with a 3D scene behind it. The camera is a 2D camera over a tilted board; the 3D camera is placed from it each frame, orthographic, so that the 2D overlay (markers, flags, rings, paths, smoke, prints) lies on the 3D ground. Every pick, drag, box and preview goes through that one flat mapping (about 36 places in `game/battle.gd`, 28 in `game/overlay.gd`, some 14 ground layers, the figures' tiers and the painted-card soldiers' shaders). A true perspective camera is therefore a new view layer of a few thousand lines, not a camera setting. What exists already: right-drag turn, tilt on Home and End (25 to 60 degrees), W A S D and arrow pan, PageUp and PageDown zoom. So E is cut in two: E1 tries the close view inside today's camera, and the owner judges from pictures whether E2 is worth its cost. A long lens at a steep angle, which is how StarCraft 2 looks, is close to what an orthographic view gives.
+
+**What piece A found for the later pieces (2026-11-30).** The town battles that ended undecided were not caused by the capture rule: the attackers never walked into the square; they hunted the last defending squads 100 to 140 m away, in firing duels that never end (piece B), and the siege AI's stall rule gives up after too few kills by the old scale's count (`S_STALL_PROG`, piece G). A pike squad of an odd number of men in two ranks is never "formed" by the sim's test (it wants two full ranks: 15 men in 8 files have 7 behind): piece D must settle it, or pikes have no pike wall. The siege AI still reads the old 10-man capture count in one place; deployment and siege gear sizing still read the scenario's files.

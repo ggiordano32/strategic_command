@@ -729,6 +729,11 @@ const STRIKE_TOP := 2 * M        # a stone striking a work this near its top (or
 const CAPTURE_TICKS := 600       # attackers hold the plaza this long: the defenders break
 const CAPTURE_CLEAR := 12 * M    # ... with no defender unit this far beyond the plaza
 const CAPTURE_MEN := 10          # an attacking unit needs this many men to hold it
+# Battles at squad size (the scenario key "squads": 1; docs/design/battle_sim.md "Battles at squad size (as built,
+# 2026-11-30)"): a unit holds the plaza or a West fort by share (_cap_holds), formed foot stands in two ranks.
+const CAPTURE_SHARE := 4         # squads: an attacking unit holds with this many men alive or half its starting men, the smaller ...
+const CAPTURE_SHARE_MIN := 2     # ... and never fewer than this (a lone straggler does not hold)
+const SQ_MIN_FILES := 3          # squads: a two-rank unit's smallest front (its files shrink with its losses down to this)
 const FORT_STAIR_OFF := 1 << 30  # a West fort's stair whose foot the way does not reach (a bastion's pocket) is taken last (descent_end, ascent_end)
 const FORT_CAP_TICKS := 300      # a West fort (slice 2c): attackers hold its parade this long, none of its garrison on it: the fort falls
 const FORT_GUN_SECTOR := 171     # ... its guns shoot within this of their platform's outward way (60 degrees either side)
@@ -2288,6 +2293,13 @@ var dep_out: int = -1       # settlement maps: the attackers' piece of open grou
 ## Battle time limit (ticks; scenario "time_limit" in seconds, absent = 900).
 ## Hashed only when not the default.
 var time_limit: int = TIME_LIMIT
+## Battles at squad size (scenario "squads": 1; 0 absent): two ranks for formed foot (_base_files, setup), capture by
+## share (_cap_holds). Static for the battle; hashed only when 1 (other battles hash as before).
+var squads: int = 0
+## The scenario's battles-at-squad-size key, as setup reads it (tests, later pieces).
+static func squads_of(scenario: Dictionary) -> int:
+	return 1 if int(scenario.get("squads", 0)) == 1 else 0
+var t_sqk := PackedInt32Array()  # squads: 1 a type that stands in two ranks (Scenarios.squad_files: formed foot; setup, not state)
 ## Siege equipment and wall towers (section "siege" at the end). Hashed only
 ## when the battle has any (sg_on), so battles without them hash as before.
 var sg_on: int = 0
@@ -2789,6 +2801,12 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 	time_limit = maxi(int(scenario.get("time_limit", TIME_LIMIT / TICKS_PER_SECOND)), 60) * TICKS_PER_SECOND
 	rt_human = maxi(int(scenario.get("rt_human", RT_DETOUR_HUMAN)), 0)
 	rejoin_on = 1 if int(scenario.get("rejoin", 1)) != 0 else 0
+	squads = squads_of(scenario)
+	t_sqk = PackedInt32Array()
+	if squads != 0:
+		t_sqk.resize(UT.count())
+		for t in UT.count():
+			t_sqk[t] = 1 if Scenarios.squad_files(t, Scenarios.SQUAD_HORSE_MAX + 1) > 0 else 0  # (horse: one rank, files = men)
 	var units: Array = scenario["units"]
 	if riv_on != 0:
 		# Off the water; the far bank's holder faces the crossing (fortified:
@@ -3125,6 +3143,8 @@ func setup(scenario: Dictionary, p_seed: int) -> void:
 			# forced march): this % of its type's morale.
 			u_morale[u] = (t_morale[ty] + VET_MOR[u_vet[u]]) * clampi(int(ud["morale_pct"]), 10, 100) / 100
 		u_files[u] = clampi(int(ud.get("files", 20)), 1, cnt)
+		if squads != 0 and int(ud.get("files_own", 0)) == 0 and Scenarios.squad_files(ty, cnt) > 0:
+			u_files[u] = Scenarios.squad_files(ty, cnt)  # (squads: two ranks, small horse one; "files_own": 1 keeps the unit's files)
 		u_ax[u] = int(ud["x_m"]) * M
 		u_ay[u] = int(ud["y_m"]) * M
 		u_face[u] = int(ud["facing"]) & FM.ANGLE_MASK
@@ -6592,6 +6612,10 @@ func _base_files(u: int) -> int:
 		var cf := carry_files(self, u, q)
 		if cf > 0:
 			return cf
+	if squads != 0 and t_sqk[u_type[u]] != 0:
+		# Squads: two ranks as it loses men (files shrink to SQ_MIN_FILES; a deeper order stays deeper).
+		var al := u_alive[u]
+		return mini(u_files[u], maxi((al + 1) / 2, mini(SQ_MIN_FILES, maxi(al, 1))))
 	return u_files[u]
 
 
@@ -10747,7 +10771,7 @@ func _update_capture() -> void:
 		if u_side[u] == city_def:
 			if u_wall[u] == 0 and absi(dx) <= rc and absi(dy) <= rc and (occ_on == 0 or u_occ[u] == 0):
 				contested = true  # (men in a house by the square do not hold the square: slice 2c)
-		elif u_alive[u] >= CAPTURE_MEN and absi(dx) <= r and absi(dy) <= r:
+		elif _cap_holds(u) and absi(dx) <= r and absi(dy) <= r:
 			held = true
 	if held and not contested:
 		cap_t += TICKS_PER_SECOND
@@ -10793,7 +10817,7 @@ func _fort_capture() -> void:
 		if u_side[u] == city_def:
 			if t_fixed[u_type[u]] == 0:
 				dfn = true
-		elif u_alive[u] >= CAPTURE_MEN:
+		elif _cap_holds(u):
 			att = true
 	if att and not dfn:
 		fort_t += TICKS_PER_SECOND
@@ -10807,6 +10831,17 @@ func _fort_capture() -> void:
 		if u_side[u] == city_def and u_state[u] == U_READY and in_fort(u):
 			_start_rout(u)
 			u_routs[u] = MAX_ROUTS + 1
+
+
+## Attacking unit u has the men to hold the plaza or a West fort's parade: CAPTURE_MEN; at squad size (squads)
+## CAPTURE_SHARE or half its starting men, whichever is smaller, at least CAPTURE_SHARE_MIN, and never a gun's crew
+## or a character (without the key a crew under CAPTURE_MEN never held either).
+func _cap_holds(u: int) -> bool:
+	if squads == 0:
+		return u_alive[u] >= CAPTURE_MEN
+	if t_cls[u_type[u]] == UT.CLS_ART or u_char[u] != 0:
+		return false
+	return u_alive[u] >= maxi(mini(CAPTURE_SHARE, u_count0[u] / 2), CAPTURE_SHARE_MIN)
 
 
 ## Unit u is in the West harbour fort (slice 2c): on its walls (the only
@@ -26298,6 +26333,8 @@ func state_hash() -> int:
 		ctx.update(ai_adv.to_byte_array())
 	if ai_shold[0] != -1 or ai_shold[1] != -1:
 		ctx.update(ai_shold.to_byte_array())
+	if squads != 0:
+		ctx.update(PackedInt64Array([squads]).to_byte_array())  # (battles at squad size; without the key as before)
 	if ai_stand[0] != 0 or ai_stand[1] != 0:
 		ctx.update(ai_stand.to_byte_array())
 	if strk_used != 0:

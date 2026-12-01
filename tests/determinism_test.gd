@@ -256,7 +256,7 @@ const PART_CHECKS := {
 	"stakes": ["_check_stakes"], "fortified": ["_check_fortified"], "light_art": ["_check_light_art"],
 	"mantlets": ["_check_mantlets"], "carry": ["_check_carry"], "crossing": ["_check_crossing"],
 	"reinf": ["_check_reinf"], "guns": ["_check_guns"], "cover": ["_check_cover"], "linger": ["_check_linger"],
-	"street": ["_check_street"], "west": ["_check_west"], "plays": ["_check_plays"],
+	"street": ["_check_street"], "west": ["_check_west"], "squads": ["_check_squads"], "plays": ["_check_plays"],
 	"fort": ["_check_fort", "_check_fort_overwatch", "_check_fort_fallback"], "shore": ["_check_shore"],
 	"occupy": ["_check_occupy"],
 	"destr": ["_check_destr", "_check_destr_ai", "_check_preset_breach", "_check_fire", "_check_towers"],
@@ -275,7 +275,7 @@ const PART_LIST := ["crossing", "fort", "shut_inner_gate", "snapshots", "run:sie
 	"run:siege_city@ai~sa", "run:siege_castrum@ai", "run:bench_2000@4~ea", "run:bench_2000@3", "mantlets",
 	"destr_core", "shore", "run:siege_village@ai", "run:siege_city@ai~ae", "general", "flow",
 	"run:siege_hill@ai", "run:siege_city@ai~as", "run:bench_2000", "run:bench_2000~ss", "run:bench_2000~ee",
-	"run:battle_2000@2", "run:ai_woods~as", "run:siege_oppidum@ai", "west", "blocking", "run:battle_2000@0",
+	"run:battle_2000@2", "run:ai_woods~as", "run:siege_oppidum@ai", "west", "squads", "blocking", "run:battle_2000@0",
 	"reinf", "plays", "plans", "deploy", "run:cit_ops", "cover", "native", "golden", "run:ai_hill", "rout",
 	"stairs", "fire", "wp", "end", "towers", "siege_tower", "skirm_front", "fortified", "equipment", "carry",
 	"run:test_attack_uphill", "reach", "walls", "run:gate_ops", "stakes", "run:test_woods",
@@ -579,6 +579,7 @@ func _init() -> void:
 	_check_linger()
 	_check_street()
 	_check_west()
+	_check_squads()
 	_check_plays()
 	_check_fort()
 	_check_shore()
@@ -752,6 +753,122 @@ func _check_west() -> void:
 		_fail("west_town: restored copies diverged (%d of %d ticks)" % [bad, checks])
 	else:
 		print("PASS west_town: snapshot / restore at 300 and 900 runs on identically (%d ticks checked); wt_on %d" % [checks, sim2.wt_on])
+
+
+## Battles at squad size, piece A ("--only=squads", also in the full run; docs/design/battle_sim.md "Battles at squad
+## size (as built, 2026-11-30)"): under the scenario key "squads": 1 a 15-man musket squad deploys 8 files in two ranks
+## about 8 m wide, a 10-man formed squad (rodeleros) 5 files in two, 6 horse in one rank; after 5 deaths the musket
+## squad still stands in two ranks (5 files); the same scenario without the key deploys 4 files (the old rule);
+## squads AI against AI is identical on repeat (1,500 ticks) and across snapshot / restore at 1,300, mid-fight (the key
+## hashed); a squad of 10 with 6 men left (its morale set back to full) holds an empty West plaza to its capture under
+## the key and does not without it.
+func _check_squads() -> void:
+	var mus := UT.index_of("musketeers")
+	var rod := UT.index_of("rodeleros")
+	var lan := UT.index_of("lancers")
+	var pik := UT.index_of("w_pikemen")
+	var mk := func(key: int) -> Dictionary:
+		var units := [Scenarios.unit(0, mus, 15, 100, 200, Scenarios.FACE_UP), Scenarios.unit(0, rod, 10, 130, 200, Scenarios.FACE_UP),
+			Scenarios.unit(0, lan, 6, 160, 200, Scenarios.FACE_UP), Scenarios.unit(1, mus, 15, 130, 40, Scenarios.FACE_DOWN)]
+		var sc := {"width_m": 260, "height_m": 260, "ai_sides": [], "units": units, "terrain": {"kind": Terrain.K_FLAT}}
+		if key != 0:
+			sc["squads"] = 1
+		return sc
+	var s := BattleSim.new()
+	s.setup(mk.call(1), 7)
+	while s.tick < 60:
+		s.step()
+	var w := (s.u_maxx[0] - s.u_minx[0]) / M
+	var got := [s.squads, s.files_of(0), s.files_of(1), s.files_of(2), w, Scenarios._width_m(mus, 15, 1)]
+	for k in 5:
+		s._remove(s.slot_soldier[s.u_slot_base[0] + s.u_alive[0] - 1], BattleSim.GONE_KILLED)
+	while s.tick < 120:
+		s.step()
+	var f10: int = s.files_of(0)
+	var r10 := (s.u_alive[0] + f10 - 1) / f10
+	if got != [1, 8, 5, 6, int(got[4]), 8] or w < 6 or w > 10 or s.u_alive[0] != 10 or f10 != 5 or r10 != 2:
+		_fail("squads: key %d, files musket %d rodeleros %d lancers %d, musket front %d m (width_m %d); after 5 deaths %d men in %d files, %d ranks (want 1, 8, 5, 6, 6-10 m, 8; 10 in 5, 2)" % [
+			got[0], got[1], got[2], got[3], w, got[5], s.u_alive[0], f10, r10])
+	else:
+		print("PASS squads: 15 musketeers 8 files in 2 ranks, %d m wide; 10 rodeleros 5 by 2; 6 lancers one rank; after 5 deaths 10 men in 5 files, 2 ranks" % w)
+	var s0 := BattleSim.new()
+	s0.setup(mk.call(0), 7)
+	if s0.squads != 0 or s0.files_of(0) != 4 or s0.state_hash() == s.state_hash():
+		_fail("squads: without the key the musket squad has %d files (want 4, the old rule), key %d" % [s0.files_of(0), s0.squads])
+	else:
+		print("PASS squads: without the key the same squad deploys 4 files (the old rule)")
+	# AI against AI under the key (the two AIs close after about 110 s): identical on repeat, and across snapshot /
+	# restore at 1,300, mid-fight.
+	var fight := func() -> Dictionary:
+		var units := [Scenarios.unit(0, mus, 15, 100, 180, Scenarios.FACE_UP), Scenarios.unit(0, mus, 15, 130, 180, Scenarios.FACE_UP),
+			Scenarios.unit(0, pik, 15, 160, 180, Scenarios.FACE_UP), Scenarios.unit(0, lan, 6, 190, 180, Scenarios.FACE_UP),
+			Scenarios.unit(1, mus, 15, 100, 80, Scenarios.FACE_DOWN), Scenarios.unit(1, mus, 15, 130, 80, Scenarios.FACE_DOWN),
+			Scenarios.unit(1, pik, 15, 160, 80, Scenarios.FACE_DOWN), Scenarios.unit(1, lan, 6, 190, 80, Scenarios.FACE_DOWN)]
+		return {"width_m": 300, "height_m": 260, "ai_sides": [0, 1], "units": units, "terrain": {"kind": Terrain.K_FLAT}, "squads": 1}
+	var hs: Array = []
+	var lost := 0
+	for rep in 2:
+		var sim := BattleSim.new()
+		sim.setup(fight.call(), 4242)
+		var h := PackedInt64Array()
+		while sim.tick < 1500 and sim.ended == 0:
+			sim.step()
+			if sim.tick % 50 == 0:
+				h.append(sim.state_hash())
+		hs.append(h)
+		lost = 0
+		for u in sim.n_units:
+			lost += sim.u_count0[u] - sim.u_alive[u]
+	var sim2 := BattleSim.new()
+	sim2.setup(fight.call(), 4242)
+	while sim2.tick < 1300:
+		sim2.step()
+	var copy := BattleSim.new()
+	copy.setup(fight.call(), 4242)
+	var bad := 0
+	if not copy.restore(sim2.snapshot()) or copy.squads != 1:
+		bad = -1
+	else:
+		for t in 120:
+			sim2.step()
+			copy.step()
+			if sim2.state_hash() != copy.state_hash():
+				bad += 1
+	if hs[0] != hs[1] or bad != 0 or lost == 0:
+		_fail("squads: AI against AI repeat %s, restored copy diverged %d ticks (-1 refused), %d men lost" % [
+			"same" if hs[0] == hs[1] else "DIVERGED", bad, lost])
+	else:
+		print("PASS squads: AI against AI 1500 ticks identical on repeat (%d men lost), snapshot / restore at 1300 runs on identically 120 ticks" % lost)
+	# Capture by share: a squad of 10 with 6 left on an empty West plaza (the one defending unit far off it).
+	var caps := []
+	for key in [1, 0]:
+		var city := {"seed": 12, "level": 1, "walls": 0, "bld": [1, 2, 4], "plan": MapGen.CUL_LATIN, "coast": 0,
+			"founder": MapGen.CUL_LATIN, "west": 1}
+		var terr := {"kind": Terrain.K_FLAT, "seed": 87, "forest": 0, "ground": MapGen.PAL_GREEN}
+		var r := Scenarios.settlement(city, terr, [[rod, 10]], [[mus, 15]], 1, [])
+		var sc: Dictionary = r["scenario"]
+		var pl: Array = (r["layout"] as Dictionary)["plaza"]
+		sc["units"] = [Scenarios.unit(0, rod, 10, int(pl[0]), int(pl[1]), Scenarios.FACE_UP),
+			Scenarios.unit(1, mus, 15, 8, 8, Scenarios.FACE_DOWN)]
+		sc["ai_sides"] = []
+		sc.erase("deploy_zones")
+		if key != 0:
+			sc["squads"] = 1
+		var c := BattleSim.new()
+		c.setup(sc, 11)
+		for k in 4:
+			c._remove(c.slot_soldier[c.u_slot_base[0] + c.u_alive[0] - 1], BattleSim.GONE_KILLED)
+		c.u_morale[0] = c.t_morale[c.u_type[0]]  # (four men at once would rout it: the piece is about the count)
+		var cap := 0
+		while c.tick < BattleSim.CAPTURE_TICKS + 200 and c.stat_capture == 0:
+			c.step()
+			cap = maxi(cap, c.cap_t)
+		caps.append([c.u_alive[0], cap, c.stat_capture, c.u_state[1]])
+	if int(caps[0][0]) != 6 or int(caps[0][2]) != 1 or int(caps[0][3]) != BattleSim.U_ROUTING or int(caps[1][1]) != 0 or int(caps[1][2]) != 0:
+		_fail("squads: capture by share [men, longest hold, captures, defender state]: key %s, no key %s (want 6 men, 1 capture, routing; no key: 0 hold)" % [
+			str(caps[0]), str(caps[1])])
+	else:
+		print("PASS squads: 6 men of a 10-man squad take an empty plaza under the key (held %d s, the defenders rout); without it they never hold it" % (int(caps[0][1]) / 10))
 
 
 ## Sea battles (N3a; tests/sea_checks.gd): the sea scenarios identical on
