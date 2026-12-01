@@ -21,6 +21,7 @@ This file is the index. The design and the "as built" records of each pass live 
 - `docs/design/distribution.md`: networking (live lockstep, custom battles, the campaign server), platforms and tooling, distribution (itch.io, standalone server). Sections: 5. Networking; Live battles: deterministic lockstep; Campaign: save-store server; 6. Platforms and tooling; Live battles: as built (milestone 5, 2026-10-05); Campaign server: as built (milestone 4, 2026-10-05); Custom battles and head-to-head (as built, October 2026); Distribution (agreed and built 2026-10-17).
 - `docs/design/audio.md`: sound. Sections: Audio (as built, 2026-10-10).
 - `docs/design/pivot.md`: the pivot of 2026-11-30: the design guide for the pirate-period grand strategy game that ends in a coalition against an underground species, with close battles of squads of 10 to 15 men. Sections: the game in one paragraph, the owner's words, pillars, what stays and changes, the large pieces P1 to P11, order of work, numbers, open decisions, the current To do list under the pivot, the reference drafts.
+- `docs/design/pivot_units.md`: the pivot's units: the species' family look, sizes side by side, each caste of the Buried (what it does, how it moves, attacks and dies, the tells its art must carry, an art brief), the men at squad size against them, who beats whom. Proposed, for concept art and the first builds.
 
 ## Section index (title, file)
 

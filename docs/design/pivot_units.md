@@ -1,0 +1,144 @@
+# The pivot: what each unit can do (for concept art and for the first builds)
+
+Started 2026-11-30, with `docs/design/pivot.md`. The owner: "Let's define unit capabilities and I can use that for concept art". Everything here is **proposed** by the main session unless marked decided. Numbers are coarse on purpose: they say what a thing is, not what it is worth. Nothing is built.
+
+Each creature has an **art brief** that can be handed to an artist or an image tool as it stands.
+
+## 1. The species: one family look
+
+Provisional name: **the Buried** (what the sailors call them). Decided direction: cave arthropods and crustaceans grown large. All of them are drawn from animals that live in or around the Caribbean, so they look like they belong under these islands.
+
+What every caste shares, so that they read as one species:
+
+- **Born in the dark.** No eyes, or small dead ones. They sense by long feelers and by vibration through the ground. Feelers are always moving.
+- **Shell.** Jointed plates, wet when they come up. The young castes are pale: bone white, translucent amber at the joints. The old and the large are darker and crusted with lime and cave growth, like a hull with barnacles.
+- **One colour that means "alive and dangerous".** A dull amber glow under the plates at the joints and the soft parts. It is also where they can be hurt. The glow brightens before an attack and goes out at death.
+- **Sun and dry air wear them down.** Out of the ground too long, the wet sheen goes chalky and cracked. They prefer night, rain, shade and cellars.
+- **Sound.** Clicking and rasping (legs on shell), no voices. A pack is heard before it is seen.
+- **Not machines and not demons.** They are animals with a colony's purpose: they forage, carry their dead home as food, protect their breeders. A wounded one tries to get back to its hole.
+- **For the table.** The game looks like painted miniatures on a tabletop. Each caste needs one silhouette a player knows at a glance from above and behind: three values (pale shell, dark joints, amber glow), no fine noise.
+
+## 2. Sizes side by side
+
+A man is 1.7 m. A street lane is 8 to 10 m wide, a high street 12 to 16 m.
+
+| Caste | In a group of | Body | Against a man |
+|---|---|---|---|
+| Forager | 10 | 0.8 m long | knee high |
+| Hunter | 20 | 2 m long | waist high, as long as a man lying down |
+| Spitter | 5 | 3 m long | its back at a man's chest, its raised claw above his head |
+| Coordinator | 3 | body 1.2 m, legs 2.5 m tall, feelers 4 m across | looks over a man's head |
+| Guard | 1 | 5 m long, 4 m wide, 3 m tall | fills half a lane; a coach with armour |
+| Excavator | 1 | 4 m long, low | a longboat that digs |
+| Carrier | 1 | shell 8 m across | a ship's boat turned over |
+| Founder | 1 | 3 m | an ox, soft |
+| Breeder | 1 | 15 m | fills a chamber; does not move |
+
+## 3. The castes that fight (needed first)
+
+### Hunter (a pack of 20)
+
+- **Drawn from:** the mantis shrimp that spears, the cave centipede.
+- **Job:** kill men who are alone, reloading, running, or serving a gun.
+- **Moves:** faster than a running man, slower than a horse. Low and many-legged. Goes over low cover (crates, a low wall) without slowing. Cannot pass a barricade or a wall. Climbs a rough house wall slowly, and is helpless while it climbs.
+- **Attacks:** two folded spear arms that shoot forward. It leaps the last few metres, pins one man and stabs. One hunter fights one man at a time.
+- **Dies to:** one musket ball. Has no armour. A volley at close range stops a rush.
+- **Will not:** charge the front of formed pikes or a manned barricade. The pack circles and looks for a flank, a gap, a window.
+- **Cohesion:** a pack that loses half its number, or its coordinator, pulls back to its breach.
+- **Tells the art must carry:** the folded spear arms (always visible, like a mantis at rest); the crouch before a leap; feelers swept back at a run.
+- **Corpse:** curls like a dead shrimp. Foragers come for it.
+- **Art brief:** A pale, eyeless predator the size of a large hound and as long as a man, low to the ground on many jointed legs, with two folded spear limbs held under its head like a mantis shrimp. Wet bone-white shell, dark joints, a dull amber glow where the plates meet. Long feelers. Shown beside a 17th century musketeer for scale, on cobbles, at night.
+
+### Spitter (5)
+
+- **Drawn from:** the pistol shrimp (one huge snapping claw that fires a shock through water), the fiddler crab's lopsided body.
+- **Job:** make men stay behind cover. Break a firing line that stands in the open at street range.
+- **Moves:** at a man's walk. Plants itself to fire.
+- **Attacks:** one oversized claw cocks open, then snaps: a slug of water and grit in a straight line, about 40 m. It fires straight, not in an arc, so a wall or a barricade stops it. One shot about every 8 seconds. A hit kills a man and staggers those beside him.
+- **Dies to:** three or four musket balls; aimed fire from marksmen; anything from behind. Muskets outrange it: in the open a line shoots it down before it closes. In streets it gets its range.
+- **Weak place:** the small claw side and the soft body behind the big claw. From the front the claw is a shield.
+- **Tells:** the claw cocks open with a rising whine and the amber glow gathers in its hinge, two seconds before the shot. The player can see where it is aimed.
+- **Art brief:** An eyeless crustacean the size of a small cart with one enormous claw, as big as its whole body, held up like a shield, and one small claw. The big claw is a weapon that fires: thick hinge, amber light building inside it. Squat, heavy legs braced wide. Pale lime-crusted shell. Shown firing down a colonial street from behind a broken cart.
+
+### Guard (1)
+
+- **Drawn from:** the mantis shrimp that smashes, the coconut crab, the land crab.
+- **Job:** break what men hide behind. Walk the pack up a street.
+- **Moves:** slowly. Turns slowly. Does not stop for musket fire.
+- **Attacks:** two club arms. Smashes a barricade in a few blows, a door in one, a gun carriage in one. Sweeps men aside.
+- **Shell:** from the front, musket balls do nothing. Hunters advance behind it as behind a moving wall.
+- **Dies to:** a cannon ball; grenades under it; fire; fire from the flank or rear into the joints of the legs. Legs can be broken one side at a time: then it drags and turns in a circle. Pikes hold it off but do not kill it.
+- **Tells:** rears and lifts both clubs before a blow (men can get away from the barricade). The plates of its back open like gills when it has been in the sun too long.
+- **Corpse:** stays where it falls and is cover for whoever holds it.
+- **Art brief:** An armoured crab-like giant, as tall as a house door is twice over and as wide as half a street, with a domed shell crusted like a ship's hull and two massive club limbs folded at its front. No eyes, short thick feelers. Amber glow only at the leg joints and under the rim of the shell. Smaller pale hunters crowd behind it. Shown pushing through a barricade of barrels and carts while pikemen give ground.
+
+### Excavator, and the breach it makes (1)
+
+- **Drawn from:** the mole cricket, the burrowing ghost shrimp of Caribbean shallows.
+- **Job:** open a way up where the men are not looking. It does not fight.
+- **How a breach comes:** first sound (scraping under the street), then cobbles lift and dust rises, then the ground falls in. From first sign to open hole is long enough for a squad to get there. Killing or driving off the excavator before the hole is open stops it.
+- **The breach:** a hole with a rim of spoil. Only so many come through at a time. A work party with powder kegs seals it; they must be kept alive while they do.
+- **Art brief:** A long, low, blind digger with two broad spade limbs at the front and a wedge-shaped head, plates worn smooth and earth-stained. Shown half out of a collapsed street, cobbles and soil heaped around the hole, pale shapes climbing out behind it.
+
+## 4. The castes that come later
+
+### Coordinator (3)
+
+- **Drawn from:** the tailless whip scorpion of Caribbean caves, with its very long feeler legs.
+- **Job:** keeps packs working together. While one stands near, hunters do not give up and they strike together.
+- **Body:** small and frail, held high on thin legs, with whip feelers spread four metres wide and held up like a ship's rigging. It stays back. It signals by rasping and by pulses of amber light along the feelers.
+- **Dies to:** a marksman's ball. Cannon fire near it deafens it for a few seconds. When it dies the packs near it hesitate and pull back.
+- **Art brief:** A tall, spindly, eyeless creature standing over a man's head on thin stilt legs, small flat body, with two enormously long whip-like feelers held up and out, faint amber light running along them. Standing still at the back of a street behind a rush of hunters.
+
+### Sprayer (5)
+
+- **Drawn from:** the vinegaroon (the whip scorpion that sprays acid), the bombardier beetle.
+- **Job:** the answer to cover. Sprays a short cone of burning acid over a wall, about 12 m. Men must leave the cover or die in it. The Guard breaks a barricade; the Sprayer empties it.
+- **Art brief:** A heavy-bodied whip scorpion the size of an ox, pale and wet, its abdomen raised and aimed forward over its back, steam and a thin yellow haze at the tip.
+
+### Forager (10)
+
+- **Drawn from:** the giant isopod of the deep Caribbean, the land hermit crab.
+- **Job:** food. They do not fight. In a battle they drag the dead (men and their own) back to the breach. Each body carried off feeds the colony; each forager killed is food it does not get.
+- **Art brief:** A knee-high armoured woodlouse shape, pale, many short legs, dragging a wrapped bundle backwards toward a hole. A dozen of them among the dead after a fight.
+
+### Carrier, Founder, Breeder (the campaign's castes)
+
+- **Carrier:** a domed shell eight metres across, like a horseshoe crab. Wades and swims between coasts with brood and a founder slung under the shell. Slow, low in the water, leaves a wake. Boats and canoes are its enemy. **Art brief:** a great domed horseshoe-crab shell low in moonlit shallows, pale sacs hanging beneath it, hunters riding on its back.
+- **Founder:** a young breeder on its one journey. Soft, pale, swollen, the size of an ox, carried and guarded. Killing it ends a colony before it starts. **Art brief:** a soft, translucent, heavy-bodied creature with a small armoured head, borne along by foragers, ringed by hunters, in a jungle stream bed.
+- **Breeder:** fills its chamber and never moves. A small armoured front, a vast pale body behind, workers all over it. The chamber is a cenote, open to the sky. Killing it stops births there; what is already hatched fights on. **Art brief:** an enormous pale egg-laying body filling the floor of a flooded sinkhole, a small armoured head and forelimbs at one end, foragers tending it, daylight falling from the opening above, men with powder kegs on the rim.
+
+## 5. The men, at the new size
+
+They exist already; this is what each is for against the Buried. Sizes are in the guide (line 15, the others 10, horse 6).
+
+| Squad | Can | Cannot | Best against |
+|---|---|---|---|
+| Musketeers (15) | volley at long range, outranges every caste; fire from cover | fight hand to hand for long; reload while rushed | Spitters and Guards' flanks in the open; hunters at range |
+| Pikemen (15) | hold a street: hunters will not charge a formed front; hold a Guard off | shoot; stand under Spitters' fire in the open | Hunters; the mouth of a breach |
+| Buccaneers (10) | aimed shots from cover, long muskets, pistols and cutlass when rushed | hold a front | Spitters, Coordinators, an Excavator at work |
+| Coureurs des Bois (10) | marksmen; move unseen in rough ground | fight in a street press | Coordinators, Spitters |
+| Cutlass men, Rodeleros (10) | storm a house or a breach rim; the rodeleros' steel shields turn a Spitter's shot from the front | take a rush in the open | Hunters in rooms and yards; Foragers |
+| Grenadiers (10) | grenades over a wall or under a Guard | carry many | a pack in a lane; a Guard |
+| Holcan, Canoe Raiders (10) | ambush from cover, strike and go | stand in a line | a Founder's escort; Carriers in the shallows |
+| Lancers (6) | run down what flees in open ground | fight in streets | Foragers, Coordinators, a pack in the open |
+| A light gun | canister down a street | turn fast; live without a guard | packs |
+| A heavy gun | break a Guard's shell | be anywhere quickly | Guards, an open breach |
+| Any squad, as a work party | build a barricade from what is at hand; carry powder to seal a breach | fight while working | |
+
+## 6. Who beats whom (fixed before any number)
+
+- Hunters beat: lone squads, reloading muskets, gun crews, anything running. Lose to: pikes' front, barricades, a volley at close range, canister.
+- Spitters beat: men in the open at street range, a pike block. Lose to: muskets at long range, marksmen, anything behind them; cover stops their shot.
+- A Guard beats: barricades, doors, pikes (pushes through in time). Loses to: a heavy gun, grenades, fire, flank fire at the legs.
+- A Sprayer beats: men in cover. Loses to: anything that shoots it first; it must come within 12 m.
+- A Coordinator beats nothing itself: it makes the packs stay. Loses to a marksman.
+- So the player needs: pikes or a barricade for the hunters, cover for the spitters, a gun or grenades for the guard, marksmen for what stands at the back, and a way out before the sprayers arrive. No one squad does it all, and that is the coalition.
+
+## 7. Open
+
+1. The name. "The Buried" until something better.
+2. Hunters climbing house walls: wanted, or too much for the first build?
+3. Whether the Spitter's straight shot (a cover game) is right, against a lobbed one (a keep-moving game). Proposed: straight.
+4. The amber glow as the species' one colour, and as the mark of where to shoot.
+5. In the sim the hunters and the Guard have ancestors: war dogs and elephants are already units. That is where their first builds start.

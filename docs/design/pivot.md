@@ -108,7 +108,7 @@ A grand strategy game in the pirate-period Caribbean. It starts as rival powers 
 - **Proposed.** Difficulty is one dial: how many come through and how fast. Unit numbers are not tuned per mission.
 - **Decided.** The enemy shoots: the one caste above.
 - **Decided.** The body, as a direction for concept art before any model: cave arthropods and crustaceans grown large (blind hunters like cave centipedes, a brute like an armoured land crab). It belongs to the Caribbean and it looks like nothing the player has fought.
-- Later: the coordinator, the carrier, something that burrows under a wall.
+- Later: the coordinator, the sprayer (the answer to cover), the carrier. Every caste's capabilities, sizes and art brief are in `docs/design/pivot_units.md`.
 
 ### P7. The enemy on the campaign map
 
