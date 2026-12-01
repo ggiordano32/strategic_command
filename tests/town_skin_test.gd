@@ -134,7 +134,9 @@ func _initialize() -> void:
 		print("FAIL: the West pack's harbour is exchanged")
 	# piece 9: a West town is drawn in its founding nation's manner; every other town is the plan's own
 	var want_w := {"port_royal": 4, "sevilla_jamaica": 4, "belize": 4, "leogane": 5, "new_orleans": 5, "port_of_spain": 6, "cumana": 6,
-		"havana": 0, "cartagena": 0, "port_de_paix": 0, "tayasal": 0}
+		"havana": 0, "cartagena": 0, "port_de_paix": 0, "tayasal": 0,
+		# (since 2026-11-30 England, France and the Dutch start holding Santa Marta, Maracaibo, Coro and La Guaira, which Spain founded: the plan's own)
+		"santa_marta": 0, "maracaibo": 0, "coro": 0, "la_guaira": 0}
 	for k in want_w:
 		var got_w := TownPlan.skin_of(CData.region_index(str(k)))
 		if got_w != int(want_w[k]):

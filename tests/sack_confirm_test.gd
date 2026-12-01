@@ -60,11 +60,11 @@ func _open(st: Dictionary) -> void:
 	cs.close_dialog()
 
 
-## A West state with the Brethren's army 500001 attacking Cibao: [state, battle id, a winning outcome].
+## A West state with the Brethren's army (id: its faction's index * 100000 + 1) attacking Cibao: [state, battle id, a winning outcome].
 func _won(st0: Dictionary, _B: int) -> Array:
 	var s := CState.copy(st0)
 	var r := CData.region_index("santiago_caballeros")
-	var a := CState.army(s, 500001)
+	var a := CState.army(s, CData.faction_index("brethren") * 100000 + 1)
 	CState.place(a, CState.ring_cell(r, 0))
 	var b := CRules.start_battle(s, r, a)
 	s["phase"] = "battles"

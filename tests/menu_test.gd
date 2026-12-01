@@ -478,7 +478,7 @@ func _grand_page() -> void:
 	m._back_btn.pressed.emit()
 	# Your grand campaigns: rows from a stub seat store.
 	if net != null:
-		net.accounts.add("stubw", 2, "tok", "Port Royal run", "west", "http://127.0.0.1:8074")
+		net.accounts.add("stubw", 1, "tok", "Port Royal run", "west", "http://127.0.0.1:8074")   # (seat 1 is England in the West since Tierra Firme left the list on 2026-11-30; it was 2)
 		net.accounts.add("stubr", 0, "tok", "Senate game", "rome", "http://127.0.0.1:8074")
 		m.show_page("grand")
 		await _frames(4)

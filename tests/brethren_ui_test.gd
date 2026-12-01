@@ -152,7 +152,7 @@ func _main() -> void:
 		await _frames(2)
 		var s := CState.copy(st0)
 		var r := CData.region_index("santiago_caballeros")
-		var a := CState.army(s, 500001)
+		var a := CState.army(s, CData.faction_index("brethren") * 100000 + 1)
 		CState.place(a, CState.ring_cell(r, 0))
 		var b := CRules.start_battle(s, r, a)
 		s["phase"] = "battles"

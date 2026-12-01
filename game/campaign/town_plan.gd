@@ -3118,6 +3118,9 @@ const SKIN := {
 ## in. A town's founder is the faction that holds its region when the campaign starts (the faction row's "regions");
 ## every other colonial town is the Spanish set, the plan's own.
 const SKIN_NATION := {"england": 4, "france": 5, "dutch": 6}
+## Towns that England, France or the Dutch hold at the start since Tierra Firme was merged into Spain (2026-11-30) but that
+## Spain founded: they keep the plan's own Spanish set (the founder is not always the faction that starts with the town).
+const SPANISH_FOUNDED: Array[String] = ["santa_marta", "maracaibo", "coro", "la_guaira"]
 static var _founder_pack := ""
 static var _founder := PackedInt32Array()
 
@@ -3142,7 +3145,7 @@ static func skin_of(r: int) -> int:
 				continue
 			for key in (fd as Dictionary).get("regions", []):
 				var ri := CData.region_index(str(key))
-				if ri >= 0:
+				if ri >= 0 and not SPANISH_FOUNDED.has(str(key)):
 					_founder[ri] = m
 	return _founder[r]
 

@@ -1533,3 +1533,7 @@ Open: Port Royal's name stands directly under Sevilla la Nueva's at zoom 2.0; Ca
 (d) any fleet, a tap on an army's banner that is not over a town: selects the army; unchanged.
 (e) an empty fleet, a port it cannot dock at (not ours, no harbour, a flota) with an army on it: selects the army; unchanged (the blockade of an enemy port by a plain tap still needs no army on it).
 The right-click and the armed Dock / Blockade modes order on a town whatever stands on it. The player gives up selecting a garrison by a tap on its port while an empty fleet is selected; he taps the fleet's own marker (or closes the panel) first.
+
+## The founder of a town is not always its first holder (2026-11-30)
+
+A West town is drawn in its founders' manner, whoever holds it. The founder was read as the faction whose row lists the region at the start. When Tierra Firme was merged into Spain, Santa Marta went to England, Maracaibo to France, Coro and La Guaira to the Dutch, so the rule would have given Spanish-founded towns English, French and Dutch houses. `TownPlan.SPANISH_FOUNDED` (view only) lists these four; `skin_of` leaves them the plan's own Spanish set. Seven towns are exchanged (Port Royal, Sevilla la Nueva, Belize, Leogane, Nouvelle-Orleans, Port of Spain, Cumana). A town that really changes founder in a later data change needs a line in that list or a founders' table in the data.

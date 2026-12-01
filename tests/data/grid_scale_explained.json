@@ -308,6 +308,48 @@
   "cause": "the search's weight (CGrid.H_PCT 130 on the 10 px grid, 2026-11-26): the 10 px path is the cheapest (309 of 309 points; at H_PCT 150 the 10 px search took 316); the 20 px search took its own cheapest (144 of 144), so the two grids' cheapest paths take different lines"
  },
  {
+  "pack": "west",
+  "row": "reach:army300002",
+  "old": 85200,
+  "new": 99100,
+  "cause": "Tierra Firme was merged into Spain on 2026-11-30 (format 12): its towns changed hands at the start, so the base row (recorded at 20 px before the merge, keys moved to the 7 factions' indices by hand) measures the old holdings; the Dutch gained Coro and La Guaira (friendly ground for their second army's reach from Cumana). No 20 px measurement of the merged start exists (the grid is 10 px only), so the row is explained by the change of holdings and not re-measured at 20 px"
+ },
+ {
+  "pack": "west",
+  "row": "sight:f0",
+  "old": 1049200,
+  "new": 1317300,
+  "cause": "Tierra Firme was merged into Spain on 2026-11-30 (format 12): its towns changed hands at the start, so the base row (recorded at 20 px before the merge, keys moved to the 7 factions' indices by hand) measures the old holdings; Spain gained Cartagena, Portobelo and Mompox, and sees from them. No 20 px measurement of the merged start exists (the grid is 10 px only), so the row is explained by the change of holdings and not re-measured at 20 px"
+ },
+ {
+  "pack": "west",
+  "row": "sight:f1",
+  "old": 580000,
+  "new": 750900,
+  "cause": "Tierra Firme was merged into Spain on 2026-11-30 (format 12): its towns changed hands at the start, so the base row (recorded at 20 px before the merge, keys moved to the 7 factions' indices by hand) measures the old holdings; England gained Santa Marta and sees from it. No 20 px measurement of the merged start exists (the grid is 10 px only), so the row is explained by the change of holdings and not re-measured at 20 px"
+ },
+ {
+  "pack": "west",
+  "row": "sight:f2",
+  "old": 300400,
+  "new": 562600,
+  "cause": "Tierra Firme was merged into Spain on 2026-11-30 (format 12): its towns changed hands at the start, so the base row (recorded at 20 px before the merge, keys moved to the 7 factions' indices by hand) measures the old holdings; France gained Maracaibo and sees from it. No 20 px measurement of the merged start exists (the grid is 10 px only), so the row is explained by the change of holdings and not re-measured at 20 px"
+ },
+ {
+  "pack": "west",
+  "row": "sight:f3",
+  "old": 268400,
+  "new": 440700,
+  "cause": "Tierra Firme was merged into Spain on 2026-11-30 (format 12): its towns changed hands at the start, so the base row (recorded at 20 px before the merge, keys moved to the 7 factions' indices by hand) measures the old holdings; the Dutch gained Coro and La Guaira and see from them. No 20 px measurement of the merged start exists (the grid is 10 px only), so the row is explained by the change of holdings and not re-measured at 20 px"
+ },
+ {
+  "pack": "west",
+  "row": "sight:f6",
+  "old": 580000,
+  "new": 750900,
+  "cause": "Tierra Firme was merged into Spain on 2026-11-30 (format 12): its towns changed hands at the start, so the base row (recorded at 20 px before the merge, keys moved to the 7 factions' indices by hand) measures the old holdings; the Miskito are allied with England, whose sight they share (the same 750900 as England's row). No 20 px measurement of the merged start exists (the grid is 10 px only), so the row is explained by the change of holdings and not re-measured at 20 px"
+ },
+ {
   "pack": "rome",
   "row": "ring:radius",
   "old": 20,

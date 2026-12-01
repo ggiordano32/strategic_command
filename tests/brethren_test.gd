@@ -53,10 +53,10 @@ func _start(st: Dictionary, B: int, FR: int, SP: int) -> void:
 	_check(CSea.plunder_pct(st, B, CData.faction_index("england")) == 100, "no bonus against England (not France's enemy)")
 
 
-## A won assault by the human Brethren's army 500001 on region r (made a battle in a copy of st): [state, battle id, outcome].
+## A won assault by the human Brethren's army (id: its faction's index * 100000 + 1) on region r (made a battle in a copy of st): [state, battle id, outcome].
 func _won(st: Dictionary, B: int, r: int) -> Array:
 	var s := CState.copy(st)
-	var a := CState.army(s, 500001)
+	var a := CState.army(s, CData.faction_index("brethren") * 100000 + 1)
 	CState.place(a, CState.ring_cell(r, 0))
 	var o := CState.owner(s, r)
 	if o >= 0 and CState.dip(s, B, o) != CState.WAR:
@@ -149,9 +149,9 @@ func _sack_hold(st0: Dictionary, B: int) -> void:
 
 
 func _fleet_with_crew(st: Dictionary, B: int) -> Dictionary:
-	var a := CState.army(st, 500001)
+	var a := CState.army(st, CData.faction_index("brethren") * 100000 + 1)
 	var fl: Dictionary = CFleet.fleets_of(st, B)[0]
-	(st["armies"] as Array).remove_at(CState.army_index(st, 500001))
+	(st["armies"] as Array).remove_at(CState.army_index(st, CData.faction_index("brethren") * 100000 + 1))
 	for u in a["units"]:
 		u["n"] = int(u["n"]) / 2
 	(fl["carry"] as Array).append(a)
