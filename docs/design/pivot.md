@@ -186,3 +186,43 @@ Open now:
 ## 10. The reference drafts
 
 Four drafts written for the owner by another AI are in `strategic_command_reference/` ("dont treat them as final, but as a direction we want to go"): `Campaign Foundation.md`, `Campaign Pacing and Missions.md`, `Factions/Underground Faction Development.md`, `Factions/Mech 1 Alien Reference.md`. The audit of 2026-11-30 in short. They fit at the campaign layer: one Spain (done that day), coalition roles that are our rosters, a colony economy that suits the campaign rules, the sea kept important, breaches with a warning and a limit. They do not fit in three places: weekly turns (every pacing number would move), sixteen bespoke operations (a studio's work, and at odds with a story that comes out of the world), and battles inside tunnels (no roofed maps). They are silent on the battlefield: no camera, no scale, no cover, and a roster of eight castes of which five do not fight. The Mech 1 reference is inspiration only; none of its names are used.
+
+## 11. The survey of 2026-11-30: how deep the big companies go, and step 1 in pieces
+
+An Opus diagnosis read the sim, the AI, the map generator, the view and the campaign, and ran battles at 15 and 10 men (70 pirates against 76 Spaniards in squads, the AI on both sides, three seeds in the open and three in a town). Nothing was changed. Its logs are in `~/.cache/sc_squadsurvey/`.
+
+**Where size comes from.** A unit's men are its data row's `size`; the West's rows are 100 musketeers, 120 pikemen, 60 buccaneers. Price is per man. The campaign stores a unit as its men and works in fractions everywhere that matters (strength, upkeep, veterancy, the auto-resolve formula), so one campaign unit as one squad needs no rule changed. There is no pack-level scale today.
+
+**It runs.** Every battle at squad size ran to an end without an error, at a third of the cost in time. Squads in a town took cover by themselves: 10 of 15 men of a musket squad behind cover on average, 13 to 14 at best. The street-line rule acted.
+
+**What breaks at 15 men.**
+- A squad stands four files by four ranks, a column 3 to 6 m wide, not two ranks of 8 m (the smallest front is four files).
+- Taking a town's square needs 10 men alive in the unit: horse and guns can never hold it, a squad of 10 loses the right with one death. Two of three town battles ended undecided.
+- Squads never break under fire. Morale comes back between volleys faster than one or two deaths take it away, so a squad is shot to the last man (235 to 278 seconds) or breaks by the luck of the first volley.
+
+**What plays wrong.**
+- Heavy cover stops every straight shot: a covered squad lost 0 to 1 men in 300 seconds.
+- Fleeing friends within 30 m shake a squad, and the AI stands squads 4 m apart: routs run down the line. Sword foot routed before taking a loss.
+- A formed musket squad loses hand to hand to loose buccaneers (so does a company today).
+- The AI's distances are tuned for fronts of 25 m: buccaneers, half the pirate army, took no loss in five of six battles.
+- The field is at least 560 m wide for a front of about 100 m. West towns are 380 to 600 m with high streets of 8 to 12 m.
+- The battle camera is orthographic. At its nearest it shows 32 m by 18 m from above, with no depth: a map, not a street.
+
+**Against the three targets of P1.** Open fire, one squad breaks in 20 to 30 s: today 0.7 s to 278 s, by luck. Behind cover, 60 to 90 s: today never. Formed beats loose in under 20 s: pikes yes (6 to 8 s), muskets lose. The dials are few: morale's recovery against the reload time, the fear of a volley, the musket's scatter, what heavy cover lets through, the musket rows' hand-to-hand numbers.
+
+**Step 1 in pieces.** Everything squad-specific in the sim sits behind one scenario key, so each piece lands on its own and every existing battle, Rome's above all, stays exactly as it is. The West's rows change to squad sizes in one later commit.
+
+| # | Piece | Kind | After |
+|---|---|---|---|
+| A | The scenario key; formed foot in two ranks; capture counted by share | sim core | |
+| B | Morale at squad size: the open duel breaks in 20 to 30 s | sim core | A |
+| C | Cover lets a share of shots through: 60 to 90 s behind good cover | sim core | B |
+| D | A formed musket squad beats a loose one hand to hand | rows, doctrine | A |
+| E | The close camera: perspective, 60 to 80 m of street, turn, mouse and keys | view | |
+| F | The district map: 250 to 350 m, streets 12 to 16 m, lanes 8 to 10 m, the field sized to the armies | map generator | |
+| G | The AI at squad size: gaps, routing range, skirmishers that close | AI | B, F |
+| H | Cover objects the player selects: slots, a protected side | sim core, view | C, E, F |
+| I | The West's rows at squad sizes, the campaign's battles under the key, a new state format, new pins | data | A to D |
+| J | A custom "District" battle to play it | UI | F, I |
+
+Two lanes, one agent each: the sim lane (A, B, C, D, G, H in turn) and the view and map lane (E, F, J). The first playable release for the owner is when A to F and J are in: pirates against Spaniards in a district, at the close camera, with today's cover. H follows it.

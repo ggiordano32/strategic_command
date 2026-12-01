@@ -91,7 +91,7 @@ Newest first, one line a milestone. Dated rows with the numbers are in `docs/his
 
 #### The pivot (design guide: `docs/design/pivot.md`)
 The owner's direction since 2026-11-30; it comes before the older items below. Decided: squads of 15 (line) and 10 (buccaneers and other skirmish and assault foot), one campaign unit a squad, the desktop the only target for now, the enemy shoots, Rome frozen, five authored missions, replacements in battle at the powder store and the boats, Warhammer's tabletop units as the reference for quantities.
-- **Survey: what assumes companies of 60 to 120 men** in the sim, the map generator, the AI, the view and the campaign, with one battle run at 15 and 10 men to see what breaks. First, before any build.
+- **Step 1 is cut into ten pieces, A to J**, in the guide's section 11, from the survey of 2026-11-30 (battles at squad size run; three things break: the column of four files, the square's 10 men, squads that never break). In work: A (the scenario key, two ranks, capture by share) and E (the close camera).
 - **Step 1: a district fight between men**: squads, the close camera, one district with wider streets, cover objects the player selects (guide P1 to P4). Pirates against Spaniards as a custom battle.
 - **Step 2: hold the harbour**: sectors with jobs, reserves through held entry points, the fall-back order, hunters, a breach, the boats (P5, P6).
 - **Step 3: a colony's cycle on one island**: campaign rules only (P7); can be built beside steps 1 and 2.
