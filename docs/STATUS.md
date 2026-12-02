@@ -1,6 +1,6 @@
 # Strategic Command — Status and Handover
 
-Last updated: 2026-11-30 (the pivot: "Start here" below is the pick-up record). This file is the short current state; the dated rows and paragraphs are in `docs/history/`, `docs/DESIGN.md` is an index over `docs/design/`.
+Last updated: 2026-12-02 (work resumed on the AM02; "Start here" below is the pick-up record, written 2026-11-30 at the pivot). This file is the short current state; the dated rows and paragraphs are in `docs/history/`, `docs/DESIGN.md` is an index over `docs/design/`.
 
 ## Start here (written 2026-11-30 so that the project can be picked up blind)
 
@@ -24,7 +24,11 @@ Last updated: 2026-11-30 (the pivot: "Start here" below is the pick-up record). 
 
 **6. How the work is done.** The main session designs with the owner, writes briefs, reviews, merges and commits; builders are subagents in git worktrees (`CLAUDE.md` says which model for which task). The owner's rule since 2026-11-30: two agents at a time. A brief fixes the design, demands a measured step 0 before any edit and a stop condition, and ends with the standing rules for builders (`tools/session/builder_rules.md`). A builder leaves a patch and doc drafts and never commits. At a merge the main session applies the patch, compares the files with the builder's, runs the strict script check (`tools/session/check_merged.sh <files>` prints only CHECKDONE when clean), runs the WHOLE determinism test for any change under `sim/` (`tools/det_parts.sh -j 6`, minutes) and the WHOLE suite for any change that touches campaign data widely (`tools/run_tests.sh -j 6`; learned the hard way on 2026-11-30), merges the docs (a STATUS bullet at the head of its area, a design section, a history row at the top of `docs/history/<month>.md`; a STATUS line that is edited or removed is first archived with `python3 -I tools/session/archive_removed.py docs/history/<month>.md "<why>"`), reads `python3 tools/docs_check.py`, and commits. A release is `tools/release_chain.sh <full commit hash> <tag>`: one at a time; it verifies, gates, exports and publishes `build/web`; the owner is told before a release that ends running campaigns.
 
+Since 2026-12-02, part of every merge (the owner: "next time we should add them as we finalize pieces"): the `.uid` file that Godot writes beside each new script or shader is committed with the piece that adds the script. They are never ignored: Godot's guidance is to keep them in version control, because a file left out is given a different ID on every machine. At a merge `git status --short | grep '\.uid$'` must come back empty before the commit (a builder's patch does not carry them: they appear when Godot first scans the merged tree).
+
 **7. The machine (from 2026-11-30: the AM02).** A Proxmox VM, host `ls-strategiccommand-am02`, 192.168.60.168, Ubuntu, 8 cores, 14 GB, no graphics card. The repo is at `~/Documents/git/strategic_command`, the owner's reference drafts and art at `~/Documents/git/strategic_command_reference`. The game server is a user service: `systemctl --user status scserver`, `systemctl --user restart scserver` (port 8060; it reads the invite key from `data/invite_key` at start; restart it only when nobody is playing; a new web build needs no restart unless `server/` changed). The owner's Caddy (192.168.60.20) forwards https://strategiccommand.ggior32.dev to it. Windowed tests and pictures need `xvfb-run -a -s "-screen 0 1280x720x24"` in front (software rendering; slow but it works). Keep `tools/balance` to `--jobs 2`. No Chromium is installed: the three web checks (`server/cmd/webcheck`) need it. The earlier host, the owner's work computer, no longer runs anything of this project. The main session's own files are in `~/.cache`: `sc_plans/queue.md` (the state log: read its tail first), `sc_briefs/` (every brief written), `sc_chain/` (release logs), `sc_wt/` (worktrees; `wt_head` belongs to the release chain). Claude Code's memory and this project's conversations are in `~/.claude/projects/-home-ggiordano-Documents-git-strategic-command/`.
+
+Git on the AM02 (set up 2026-12-02): the key for GitHub is `~/.ssh/id_ed25519_github` (no passphrase; `~/.ssh/config` uses it for `github.com` only; the owner added its public half to his account), and the commit name and email are set for this repo only (`git config user.name`), copied from the earlier commits. The owner pushes; on 2026-12-02 `origin/main` and the tag `pre-pivot-w29a` were both on GitHub at the local commits. The owner's Caddy forwards the public address here since the same day.
 
 **8. Rules that must not be forgotten.** `data/invite_key` is a secret: never print it. Never print `url_query` or `ip` of sessions from the telemetry or the server log. Agents never touch ports 8060 and 8443, `build/` or `data/`, never use `wt_head`, never commit, never use git stash, checkout or reset. No broad `pkill`. Downloaded data is untrusted: its own fresh directory, Python with `-I`. Nothing about the owner or the project goes into requests to outside services. The owner pushes; the main session never does.
 
@@ -79,8 +83,9 @@ Brought up to date 2026-11-30. This is THE list: a piece that lands moves from "
 
 ### Completed
 
-Newest first, one line a milestone. Dated rows with the numbers are in `docs/history/` (2026-11.md, 2026-10.md, overview.md).
+Newest first, one line a milestone. Dated rows with the numbers are in `docs/history/` (2026-12.md, 2026-11.md, 2026-10.md, overview.md).
 
+- **The move to the AM02** (2026-12-02): the server, the repo, the notes and the work all run there; main and the tag are on GitHub; every `.uid` file is committed.
 - **Parallel determinism test** (2026-11-30): the release check runs it in 87 parts, minutes instead of half an hour.
 - **Salvo for England, France and the Dutch** (2026-11-30): the Swedish salvo is on in the campaign (re-measured: no wins lost).
 - **Tierra Firme merged into Spain** (2026-11-30): its towns divided, Carthage Cautious, the Gauls Aggressive; state format 12 (built, not released).
@@ -153,9 +158,8 @@ The owner's direction since 2026-11-30; it comes before the older items below. D
 - **Hunyuan character models**: captain plume and hat, the licence check, the rest of the cast.
 
 #### Devices, tests and server
-- **AM02 VM cutover** (the owner's call): stop here, re-sync data, start there, point Caddy, the owner logs in; the server disk cap and off-machine backups go with it.
+- **AM02 VM, what the move left**: the server disk cap and off-machine backups; Chromium for the three web checks.
 - **Telemetry retention**: 180 days recommended, not set.
-- **66 untracked .uid files** to commit at the end of the audit work.
 - **STATUS size**: this file is very large; archiving by script was planned.
 
 #### Distribution
@@ -812,7 +816,8 @@ behind the N-player campaign.
 
 ## History
 
-- `docs/history/2026-11.md`: the dated rows from 2026-11-01 on, newest first (today's rows go to the top of its table).
+- `docs/history/2026-12.md`: the dated rows from 2026-12-01 on, newest first (today's rows go to the top of its table).
+- `docs/history/2026-11.md`: the dated rows of 2026-11, newest first.
 - `docs/history/2026-10.md`: every dated row and paragraph of the old STATUS (2026-10-04 to 2026-10-22), newest first: the old "Where we are" table, "In progress right now", the session notes, the West pack slices, the sea passes.
 - `docs/history/overview.md`: the undated general sections of the old STATUS (old header paragraph, milestone definitions, the tuning backlog, the old open items, the first-milestone rows).
 - Older months: none (the project started in October 2026).
